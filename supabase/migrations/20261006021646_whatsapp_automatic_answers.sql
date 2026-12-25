@@ -22,6 +22,12 @@
 --   still narrows by the rule's own trigger now, then reads the stored decision of the run app.automation_run_id names (the
 --   engine sets it for the run, an AUT-06 retry and a resumed wait), so a rule deleted mid-chain, a retry or a resumed wait
 --   still narrows; only a run with no stored decision (made before this migration) judges the chain as 021637 did.
+-- * (896) ב: a 'collection' step is sent only while the customer (BAL-02's rule, app.whatsapp_collection_has_debt over
+--   app.customer_open_documents, read as the server) has an active debt document with a balance: judged when the step
+--   queues (nothing queued, a step warning) and again by the composer (refused no_open_debt); each time one system line
+--   on the record (kind whatsapp_not_sent, no author, guarded, neither contact nor activity: app.scheduled_no_activity,
+--   app.automation_run_facts and app.automation_event_still_holds redefined with the kind), no notice. (895) א and
+--   (897) א are as built: the button leads only to our page; "owner name" falls back to the business's display name.
 -- * (884) ב: a WhatsApp Cloud template may carry ONE URL button (whatsapp_cloud_templates.meeting_link_button, button_text
 --   1..25 characters; content, so changed only while draft or rejected; owners/admins through column grants) whose address is
 --   our site's /f/book/manage/{{1}}: Meta's dynamic suffix is the customer's CAL-10b change or cancel link token. Only on a
@@ -284,6 +290,467 @@ $$;
 revoke all on function app.whatsapp_automation_values(uuid, uuid, uuid, uuid, integer) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
+-- Owner (896) ב: a collection WhatsApp from an automation goes only while the customer has an active debt document with a
+-- balance: BAL-02's customer (a deal's company, else its contact's company, else the contact alone; a lead holds no
+-- documents), through app.customer_open_documents (active tax invoices, proformas and opening balances, never an imported
+-- one, with a balance by public.money_allocation_state), read as the server (this function is a definer; never under a
+-- person's RLS)
+-- ----------------------------------------------------------------------------
+create or replace function app.whatsapp_collection_has_debt(p_org uuid, p_contact uuid, p_lead uuid, p_deal uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_contact uuid := p_contact;
+  v_company uuid;
+begin
+  if p_deal is not null then
+    select d.company_id, coalesce(v_contact, d.contact_id) into v_company, v_contact
+      from public.deals d where d.organization_id = p_org and d.id = p_deal and d.deleted_at is null;
+  end if;
+  if v_company is null and v_contact is not null then
+    select c.company_id into v_company from public.contacts c where c.organization_id = p_org and c.id = v_contact;
+  end if;
+  if v_company is null and v_contact is null then
+    return false;
+  end if;
+  return cardinality(app.customer_open_documents(p_org, case when v_company is null then v_contact end, v_company)) > 0;
+end;
+$$;
+revoke all on function app.whatsapp_collection_has_debt(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- the one system line on the record (no author; neither contact nor activity: the three skip lists below name its kind)
+create or replace function app.whatsapp_no_debt_note(p_org uuid, p_contact uuid, p_lead uuid, p_deal uuid, p_automation uuid)
+returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  insert into public.activities (organization_id, type, lead_id, contact_id, deal_id, body, metadata)
+  values (p_org, 'system', p_lead, p_contact, p_deal,
+          'הודעת WhatsApp של גבייה לא נשלחה: אין ללקוח חוב פתוח',
+          jsonb_build_object('kind', 'whatsapp_not_sent', 'code', 'no_open_debt', 'automation_id', p_automation));
+end;
+$$;
+revoke all on function app.whatsapp_no_debt_note(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- no person writes, changes or removes such a line (as the payment link entries)
+create or replace function app.activities_whatsapp_not_sent_guard() returns trigger
+language plpgsql security invoker
+set search_path = ''
+as $$
+begin
+  if current_user <> 'authenticated' then
+    if tg_op = 'DELETE' then
+      return old;
+    end if;
+    return new;
+  end if;
+  if tg_op in ('UPDATE', 'DELETE') and coalesce(old.metadata ->> 'kind', '') = 'whatsapp_not_sent' then
+    raise exception 'a WhatsApp not sent on the timeline is history' using errcode = '42501', hint = 'activity:whatsapp_not_sent';
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') and coalesce(new.metadata ->> 'kind', '') = 'whatsapp_not_sent' then
+    raise exception 'only the server writes this entry' using errcode = '42501', hint = 'activity:whatsapp_not_sent';
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.activities_whatsapp_not_sent_guard() from public, anon, authenticated, service_role;
+
+create or replace trigger activities_whatsapp_not_sent_guard before insert or update or delete on public.activities
+  for each row execute function app.activities_whatsapp_not_sent_guard();
+
+-- the line has no author, also when a button press queued the step (touch_row would set the presser): 020750's function
+create or replace trigger activities_zz_whatsapp_not_sent_author before insert on public.activities
+  for each row when (new.type = 'system' and coalesce(new.metadata ->> 'kind', '') = 'whatsapp_not_sent')
+  execute function app.activities_money_entry_author();
+
+-- ----------------------------------------------------------------------------
+-- The line is neither activity nor contact: app.scheduled_no_activity (021490), app.automation_run_facts and
+-- app.automation_event_still_holds (021614), their latest bodies with 'whatsapp_not_sent' beside 'whatsapp_previous_lead'
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION app.scheduled_no_activity(p_auto automations)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_row record;
+  v_count integer := 0;
+  v_page integer;
+  v_scanned integer := 0;
+  v_limit integer := app.scheduled_scan_limit();
+  v_page_size integer := least(200, v_limit);
+  v_after_at timestamptz;
+  v_after_id uuid;
+  v_days integer := greatest(coalesce((p_auto.trigger_config ->> 'days')::int, 3), 1);
+  v_fk text := p_auto.entity_type || '_id';
+  v_extra text := case p_auto.entity_type when 'lead' then ' and t.converted_at is null'
+                                          when 'deal' then ' and t.status = ''open''' else '' end;
+  -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
+  v_inbound text := case when p_auto.entity_type in ('lead', 'contact')
+                         then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = t.organization_id and m.%I = t.id and m.direction = ''inbound'' and not exists (select 1 from public.whatsapp_messages w where w.organization_id = m.organization_id and w.message_id = m.id and w.message_type <> all (app.whatsapp_engagement_types())))', v_fk)
+                         else '' end;
+begin
+  select c.after_at, c.after_id into v_after_at, v_after_id from app.scan_cursor_get(p_auto) c;
+  loop
+    v_page := 0;
+    for v_row in execute format(
+      'select x.id, x.last_at from (
+         select t.id, greatest(coalesce((select max(a.occurred_at) from public.activities a where a.%I = t.id and a.type not in (''automation_note'', ''import_note'', ''share_note'', ''ai_summary'')
+                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''whatsapp_not_sent''))), t.created_at)%s) as last_at
+           from public.%I t
+          where t.organization_id = $1 and t.deleted_at is null %s
+       ) x
+       where x.last_at < now() - make_interval(days => $2)
+         and (x.last_at, x.id) > ($3, $4)
+         and not exists (select 1 from public.automation_runs r
+                          where r.automation_id = $5 and r.run_key = ''noact:'' || x.id || '':'' || x.last_at)
+       order by x.last_at, x.id
+       limit $6', v_fk, v_inbound, app.automation_table(p_auto.entity_type), v_extra)
+      using p_auto.organization_id, v_days, v_after_at, v_after_id, p_auto.id, v_page_size
+    loop
+      v_page := v_page + 1;
+      v_after_at := v_row.last_at;
+      v_after_id := v_row.id;
+      if app.execute_automation(p_auto, v_row.id, 'noact:' || v_row.id || ':' || v_row.last_at) is not null then
+        v_count := v_count + 1;
+      end if;
+    end loop;
+    v_scanned := v_scanned + v_page;
+    if v_page < v_page_size then
+      -- the end of the list: the next run starts again from the oldest record
+      perform app.scan_cursor_set(p_auto, '-infinity', '00000000-0000-0000-0000-000000000000');
+      exit;
+    end if;
+    if v_scanned >= v_limit then
+      perform app.scan_cursor_set(p_auto, v_after_at, v_after_id);
+      exit;
+    end if;
+  end loop;
+  return v_count;
+end;
+$function$
+
+;
+
+CREATE OR REPLACE FUNCTION app.automation_run_facts(p_trigger text, p_config jsonb, p_entity text, p_org uuid, p_id uuid, p_run_key text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_record jsonb;
+  v_text text;
+  v_payment text;
+  v_payload jsonb;
+  v_last timestamptz;
+begin
+  case p_trigger
+    when 'created', 'deal_won', 'deal_lost', 'task_completed' then
+      return '{}'::jsonb;
+    when 'field_changed' then
+      v_record := app.automation_record(p_entity, p_org, p_id);
+      if v_record is null or (p_config ->> 'field') is null then
+        return null;
+      end if;
+      -- AUT-03: a custom field ('cf:<key>') reads its stored value
+      return jsonb_build_object('value', app.automation_field_value(v_record, p_config ->> 'field'));
+    when 'no_activity' then
+      -- the last activity when the run ends, by the rule of the check below (and of app.scheduled_no_activity), so the
+      -- run's own timeline entries (a status or stage change by its steps) count as seen; only later activity ends retries
+      if p_entity not in ('lead', 'contact', 'company', 'deal') then
+        return null;
+      end if;
+      execute format(
+        'select greatest(coalesce((select max(a.occurred_at) from public.activities a
+                           where a.organization_id = $1 and a.%I = $2 and a.type not in (''automation_note'', ''import_note'', ''share_note'', ''ai_summary'')
+                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''whatsapp_not_sent''))),
+                         (select t.created_at from public.%I t where t.organization_id = $1 and t.id = $2))%s)',
+        p_entity || '_id', app.automation_table(p_entity),
+        -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
+        case when p_entity in ('lead', 'contact')
+             then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = $1 and m.%I = $2 and m.direction = %L and not exists (select 1 from public.whatsapp_messages w where w.organization_id = m.organization_id and w.message_id = m.id and w.message_type <> all (app.whatsapp_engagement_types())))', p_entity || '_id', 'inbound')
+             else '' end)
+        into v_last using p_org, p_id;
+      return case when v_last is not null then jsonb_build_object('last_at', v_last) end;
+    when 'stuck_in_stage' then
+      v_text := substring(p_run_key from '^stuck:[0-9a-f-]{36}:(.+)$');
+      if v_text is null then
+        return null;
+      end if;
+      return (select jsonb_build_object('stage_id', d.stage_id, 'stage_entered_at', v_text::timestamptz)
+                from public.deals d where d.organization_id = p_org and d.id = p_id);
+    when 'task_due_soon' then
+      v_text := substring(p_run_key from '^due:[0-9a-f-]{36}:(.+)$');
+      return case when v_text is not null then jsonb_build_object('due_at', v_text::timestamptz) end;
+    when 'birthday' then
+      return (select jsonb_build_object('birth_date', c.birth_date)
+                from public.contacts c where c.organization_id = p_org and c.id = p_id and c.birth_date is not null);
+    when 'date_reached' then
+      v_text := substring(p_run_key from ':([0-9]{4}-[0-9]{2}-[0-9]{2})$');
+      return case when v_text is not null then jsonb_build_object('day', v_text::date) end;
+    when 'payment_received', 'payment_confirmed', 'quote_viewed', 'quote_accepted', 'quote_declined', 'quote_expired', 'document_recorded', 'document_issued', 'document_paid', 'credit_invoice_issued', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show' then
+      v_text := substring(p_run_key from '^event:([0-9]{1,18})$');
+      if v_text is null then
+        return null;
+      end if;
+      -- the outbox event of the run's own type; its payload names the payment, quote, document or meeting
+      select e.payload into v_payload from public.outbox_events e
+       where e.organization_id = p_org and e.id = v_text::bigint and e.event_type = p_trigger;
+      if v_payload is null then
+        return null;
+      end if;
+      if p_trigger like 'payment_%' then
+        return case when v_payload ->> 'payment_id' is not null then jsonb_build_object('payment_id', (v_payload ->> 'payment_id')::uuid) end;
+      elsif p_trigger like 'quote_%' then
+        return case when v_payload ->> 'quote_id' is not null then jsonb_build_object('quote_id', (v_payload ->> 'quote_id')::uuid) end;
+      elsif p_trigger in ('document_recorded', 'document_issued', 'document_paid', 'credit_invoice_issued') then
+        return case when v_payload ->> 'document_id' is not null then jsonb_build_object('document_id', (v_payload ->> 'document_id')::uuid) end;
+      elsif p_trigger = 'meeting_scheduled' then
+        return case when v_payload ->> 'meeting_id' is not null and v_payload ->> 'starts_at' is not null
+                    then jsonb_build_object('meeting_id', (v_payload ->> 'meeting_id')::uuid,
+                                            'starts_at', (v_payload ->> 'starts_at')::timestamptz) end;
+      else
+        return case when v_payload ->> 'meeting_id' is not null then jsonb_build_object('meeting_id', (v_payload ->> 'meeting_id')::uuid) end;
+      end if;
+    when 'payment_link_failed', 'payment_link_abandoned' then
+      -- LNK-05: the payment link named by the run's own outbox event
+      v_text := substring(p_run_key from '^event:([0-9]{1,18})$');
+      if v_text is null then
+        return null;
+      end if;
+      select e.payload into v_payload from public.outbox_events e
+       where e.organization_id = p_org and e.id = v_text::bigint and e.event_type = p_trigger;
+      return case when v_payload ->> 'link_id' is not null then jsonb_build_object('link_id', (v_payload ->> 'link_id')::uuid) end;
+    when 'recurring_charge_failed', 'recurring_charge_failed_final' then
+      -- (836) ד: the cycle (and the declined charge) named by the run's own outbox event
+      v_text := substring(p_run_key from '^event:([0-9]{1,18})$');
+      if v_text is null then
+        return null;
+      end if;
+      select e.payload into v_payload from public.outbox_events e
+       where e.organization_id = p_org and e.id = v_text::bigint and e.event_type = p_trigger;
+      return case when v_payload ->> 'cycle_id' is not null and v_payload ->> 'charge_id' is not null
+                  then jsonb_build_object('cycle_id', (v_payload ->> 'cycle_id')::uuid, 'charge_id', (v_payload ->> 'charge_id')::uuid) end;
+    when 'debt_overdue' then
+      -- AUT-04 follow-up: the document and the due date the scan saw, from the run key
+      v_text := substring(p_run_key from '^debt:([0-9a-f-]{36}):[0-9]{4}-[0-9]{2}-[0-9]{2}:');
+      if v_text is null then
+        return null;
+      end if;
+      return jsonb_build_object('document_id', v_text::uuid,
+                                'due_date', substring(p_run_key from '^debt:[0-9a-f-]{36}:([0-9]{4}-[0-9]{2}-[0-9]{2}):')::date);
+    when 'form_submitted' then
+      -- AUT-03: the form the inquiry came through, from the run's own outbox event
+      v_text := substring(p_run_key from '^event:([0-9]{1,18})$');
+      if v_text is null then
+        return null;
+      end if;
+      select e.payload into v_payload from public.outbox_events e
+       where e.organization_id = p_org and e.id = v_text::bigint and e.event_type = 'form_submitted';
+      return case when v_payload ->> 'form_id' is not null then jsonb_build_object('form_id', (v_payload ->> 'form_id')::uuid) end;
+    when 'schedule' then
+      -- AUT-03: the scheduled time the run belongs to, from the run key sched:<record>:<YYYY-MM-DDTHH:MI>
+      v_text := substring(p_run_key from '^sched:[0-9a-f-]{36}:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})$');
+      return case when v_text is not null then jsonb_build_object('slot', v_text) end;
+    when 'manual' then
+      -- AUT-03: a manual rule (run from the card's button, 'button:' key) has no facts, so AUT-06 never retries it
+      return null;
+    when 'customer_dormant' then
+      -- RET-01: the last purchase the dormancy counts from, from the run key dormant:<record>:<YYYY-MM-DD>, and the day the
+      -- customer became dormant by the thresholds at the time of the run
+      v_text := substring(p_run_key from '^dormant:[0-9a-f-]{36}:([0-9]{4}-[0-9]{2}-[0-9]{2})$');
+      return case when v_text is not null then jsonb_build_object(
+        'last_purchase_on', v_text::date,
+        'dormant_on', (v_text::date + make_interval(months => (select m.dormant_months from app.customer_status_months(p_org) m)))::date) end;
+    else
+      -- a trigger type without a decision: never retried
+      return null;
+  end case;
+exception when others then
+  return null;
+end;
+$function$
+
+;
+
+CREATE OR REPLACE FUNCTION app.automation_event_still_holds(p_trigger text, p_config jsonb, p_entity text, p_org uuid, p_id uuid, p_record jsonb, p_facts jsonb)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_field text := p_config ->> 'field';
+  v_last timestamptz;
+  v_zone text;
+  v_type text;
+  v_day date;
+begin
+  if p_facts is null or p_record is null then
+    return false;
+  end if;
+  case p_trigger
+    when 'created' then
+      return true;
+    when 'deal_won' then
+      return coalesce(p_record ->> 'status' = 'won', false);
+    when 'deal_lost' then
+      return coalesce(p_record ->> 'status' = 'lost', false);
+    when 'task_completed' then
+      return coalesce(p_record ->> 'status' = 'done', false);
+    when 'field_changed' then
+      if v_field is null then
+        return false;
+      end if;
+      -- AUT-03: a custom field ('cf:<key>') reads its stored value
+      if (p_config ->> 'to') is not null then
+        return app.automation_field_value(p_record, v_field) #>> '{}' is not distinct from p_config ->> 'to';
+      end if;
+      return p_facts ? 'value' and app.automation_field_value(p_record, v_field) is not distinct from (p_facts -> 'value');
+    when 'no_activity' then
+      if p_entity not in ('lead', 'contact', 'company', 'deal')
+         or (p_entity = 'lead' and (p_record ->> 'converted_at') is not null)
+         or (p_entity = 'deal' and p_record ->> 'status' is distinct from 'open') then
+        return false;
+      end if;
+      execute format(
+        'select greatest(coalesce((select max(a.occurred_at) from public.activities a
+                           where a.organization_id = $1 and a.%I = $2 and a.type not in (''automation_note'', ''import_note'', ''share_note'', ''ai_summary'')
+                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''whatsapp_not_sent''))),
+                         (select t.created_at from public.%I t where t.organization_id = $1 and t.id = $2))%s)',
+        p_entity || '_id', app.automation_table(p_entity),
+        -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
+        case when p_entity in ('lead', 'contact')
+             then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = $1 and m.%I = $2 and m.direction = %L and not exists (select 1 from public.whatsapp_messages w where w.organization_id = m.organization_id and w.message_id = m.id and w.message_type <> all (app.whatsapp_engagement_types())))', p_entity || '_id', 'inbound')
+             else '' end)
+        into v_last using p_org, p_id;
+      return coalesce(v_last = (p_facts ->> 'last_at')::timestamptz, false);
+    when 'stuck_in_stage' then
+      return coalesce(p_entity = 'deal' and p_record ->> 'status' = 'open'
+                      and p_record ->> 'stage_id' = p_facts ->> 'stage_id'
+                      and (p_record ->> 'stage_entered_at')::timestamptz = (p_facts ->> 'stage_entered_at')::timestamptz, false);
+    when 'task_due_soon' then
+      return coalesce(p_entity = 'task' and p_record ->> 'status' = 'open'
+                      and (p_record ->> 'due_at')::timestamptz = (p_facts ->> 'due_at')::timestamptz, false);
+    when 'birthday' then
+      return coalesce(p_entity = 'contact' and (p_record ->> 'birth_date')::date = (p_facts ->> 'birth_date')::date, false);
+    when 'date_reached' then
+      if v_field is null
+         or (p_entity = 'lead' and (p_record ->> 'converted_at') is not null)
+         or (p_entity = 'deal' and v_field = 'expected_close_date' and p_record ->> 'status' is distinct from 'open')
+         or (p_entity = 'task' and v_field = 'due_at' and p_record ->> 'status' is distinct from 'open') then
+        return false;
+      end if;
+      select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = p_org;
+      v_zone := coalesce(v_zone, 'Asia/Jerusalem');
+      if v_field like 'cf:%' then
+        if p_entity not in ('lead', 'contact', 'company', 'deal') then
+          return false;
+        end if;
+        select f.field_type into v_type from public.field_definitions f
+         where f.organization_id = p_org and f.object_type = p_entity and f.key = substr(v_field, 4) and f.is_active
+           and f.field_type in ('date', 'datetime');
+        if v_type is null then
+          return false;
+        end if;
+        v_day := app.automation_value_day(p_record -> 'custom_fields' ->> substr(v_field, 4), v_type, v_zone);
+      elsif v_field = any (app.automation_date_fields(p_entity)) then
+        if v_field in ('created_at', 'due_at') then
+          v_day := ((p_record ->> v_field)::timestamptz at time zone v_zone)::date;
+        else
+          v_day := (p_record ->> v_field)::date;
+        end if;
+      else
+        return false;
+      end if;
+      return coalesce(v_day = (p_facts ->> 'day')::date, false);
+    when 'payment_received' then
+      return exists (select 1 from public.payments p
+                      where p.organization_id = p_org and p.id = (p_facts ->> 'payment_id')::uuid
+                        and p.status not in ('cancelled', 'failed', 'refunded'));
+    -- AUT-04: the quote, document or meeting is still in the state the event put it in
+    when 'quote_viewed', 'quote_accepted', 'quote_declined', 'quote_expired' then
+      return exists (select 1 from public.quotes q
+                      where q.organization_id = p_org and q.id = (p_facts ->> 'quote_id')::uuid
+                        and q.status = case p_trigger when 'quote_viewed' then 'viewed' when 'quote_accepted' then 'accepted'
+                                                      when 'quote_declined' then 'rejected' else 'expired' end);
+    when 'document_recorded' then
+      return exists (select 1 from public.accounting_documents d
+                      where d.organization_id = p_org and d.id = (p_facts ->> 'document_id')::uuid and d.status = 'active');
+    when 'document_issued', 'credit_invoice_issued' then
+      -- DOC-18: the document the provider issued is still active (not cancelled since)
+      return exists (select 1 from public.accounting_documents d
+                      where d.organization_id = p_org and d.id = (p_facts ->> 'document_id')::uuid and d.status = 'active'
+                        and d.provider is not null);
+    when 'document_paid' then
+      -- DOC-18: the document is still active and still paid in full (app.document_paid_now, the rule that wrote the event)
+      return app.document_paid_now(p_org, (p_facts ->> 'document_id')::uuid);
+    when 'meeting_scheduled' then
+      return exists (select 1 from public.meetings mt
+                      where mt.organization_id = p_org and mt.id = (p_facts ->> 'meeting_id')::uuid and mt.status = 'planned'
+                        and mt.starts_at = (p_facts ->> 'starts_at')::timestamptz);
+    when 'meeting_cancelled', 'meeting_no_show' then
+      return exists (select 1 from public.meetings mt
+                      where mt.organization_id = p_org and mt.id = (p_facts ->> 'meeting_id')::uuid
+                        and mt.status = case p_trigger when 'meeting_cancelled' then 'cancelled' else 'no_show' end);
+    when 'debt_overdue' then
+      -- the document is still active, its due date unchanged and its balance still above zero (app.document_balance)
+      return exists (select 1 from public.accounting_documents d
+                      where d.organization_id = p_org and d.id = (p_facts ->> 'document_id')::uuid and d.status = 'active'
+                        and d.due_date = (p_facts ->> 'due_date')::date)
+         and app.document_balance(p_org, (p_facts ->> 'document_id')::uuid) > 0;
+    when 'payment_link_failed' then
+      -- LNK-05: the link failed and is still unpaid (pending, not paid, cancelled or expired since)
+      return exists (select 1 from public.payment_links l
+                      where l.organization_id = p_org and l.id = (p_facts ->> 'link_id')::uuid
+                        and l.status = 'pending' and l.failed_at is not null);
+    when 'payment_link_abandoned' then
+      -- LNK-05: the link is still unpaid: pending (abandoned) or expired, not paid or cancelled since
+      return exists (select 1 from public.payment_links l
+                      where l.organization_id = p_org and l.id = (p_facts ->> 'link_id')::uuid
+                        and l.status in ('pending', 'expired') and l.abandoned_at is not null);
+    when 'recurring_charge_failed', 'recurring_charge_failed_final' then
+      -- (836) ד: the cycle is still unpaid (not paid by another try, collected by hand, skipped or stopped since)
+      return exists (select 1 from public.recurring_billing_cycles c
+                      where c.organization_id = p_org and c.id = (p_facts ->> 'cycle_id')::uuid)
+         and not app.recurring_cycle_settled(p_org, (p_facts ->> 'cycle_id')::uuid);
+    when 'payment_confirmed' then
+      -- the payment is still confirmed (not moved back to recorded, failed, refunded or cancelled)
+      return exists (select 1 from public.payments p
+                      where p.organization_id = p_org and p.id = (p_facts ->> 'payment_id')::uuid and p.status = 'confirmed');
+    when 'form_submitted' then
+      -- AUT-03: a sent inquiry stays sent (the rule unchanged since the run is checked by the caller)
+      return p_facts ? 'form_id';
+    when 'schedule' then
+      -- AUT-03: the record is still one the schedule runs on (app.schedule_record_open: a lead not converted, an open deal)
+      return p_facts ? 'slot' and app.schedule_record_open(p_entity, p_record);
+    when 'manual' then
+      -- AUT-03: a run from the card's button is never retried
+      return false;
+    when 'customer_dormant' then
+      -- RET-01: no purchase since the run (the same last purchase) and the record is still a contact or company
+      return p_entity in ('contact', 'company')
+         and coalesce(app.customer_last_purchase_all(p_org, case when p_entity = 'contact' then p_id end,
+                                                    case when p_entity = 'company' then p_id end)
+                      = (p_facts ->> 'last_purchase_on')::date, false);
+    else
+      -- a trigger type without a decision is never retried
+      return false;
+  end case;
+end;
+$function$
+
+;
+
+
+-- ----------------------------------------------------------------------------
 -- The automation step send_whatsapp, 021637's body judging the whole step: (881) ב its message type, (882) ב its fields,
 -- (884) ב a template with the meeting link button is refused
 -- ----------------------------------------------------------------------------
@@ -392,6 +859,12 @@ begin
     -- a run with a session (a button press, an admin's test run) judges collection by that person's right
     if v_presser is not null and not coalesce(app.can_record_payments(v_org), false) then
       raise exception 'collection messages need the payments right of the person who pressed';
+    end if;
+    -- owner (896) ב: nothing is queued while the customer has no open debt (the composer judges it again at send time);
+    -- the step is ok with a warning and the record gets the same system line
+    if not app.whatsapp_collection_has_debt(v_org, v_contact, v_lead, v_deal) then
+      perform app.whatsapp_no_debt_note(v_org, v_contact, v_lead, v_deal, p_auto.id);
+      return 'the customer has no open debt';
     end if;
   end if;
   -- (882) ב: the step's field for each variable, exactly the template's count, from the closed list (none = the fixed order)
@@ -1831,6 +2304,18 @@ begin
                     and coalesce(app.org_has_feature(v_org.id, 'payments'), false)) then
           v_refusal := 'feature_off';
           exit judge;
+        end if;
+        -- owner (896) ב: a collection message goes only while the customer has an active debt document with a balance NOW
+        -- (BAL-02's customer, app.customer_open_documents, read as the server); else refused with one system timeline line
+        if (v_job.payload ->> 'message_type') = 'collection' then
+          if (v_job.payload ->> 'deal_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+            v_deal := (v_job.payload ->> 'deal_id')::uuid;
+          end if;
+          if not app.whatsapp_collection_has_debt(v_org.id, v_contact, v_lead, v_deal) then
+            perform app.whatsapp_no_debt_note(v_org.id, v_contact, v_lead, v_deal, v_auto.id);
+            v_refusal := 'no_open_debt';
+            exit judge;
+          end if;
         end if;
         if (v_job.payload ->> 'deal_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
           v_deal := (v_job.payload ->> 'deal_id')::uuid;

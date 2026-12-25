@@ -733,6 +733,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "activity:order_entry": "תשובת הלקוח להזמנה בציר הזמן נכתבת על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותה.",
   "activity:money_entry": "רישום של מסמך או תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   // LNK-05: a failed, expired or abandoned payment link on the timeline
+  "activity:whatsapp_not_sent": "רישום של הודעת WhatsApp שלא נשלחה נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:payment_link_entry": "רישום של קישור תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:record_link_entry": "רישום על קישור שהוסר בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   // LIB-02 (293)-(296): the customer opened a link from the library

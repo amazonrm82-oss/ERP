@@ -115,6 +115,27 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
       ),
     );
 
+  const debt = (contactId: string) =>
+    asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot)
+           values ($1, $2, 'tax_invoice', $3, current_date - 10, 1000) returning id`,
+          [org, contactId, `WAA-${next()}`],
+        )
+      ).id,
+    );
+  const notSentLines = (contactId: string) =>
+    asAdmin(async (q) =>
+      (
+        await q<{ created_by: string | null; metadata: Answer }>(
+          "select created_by, metadata from public.activities where contact_id = $1 and type = 'system' and metadata ->> 'kind' = 'whatsapp_not_sent'",
+          [contactId],
+        )
+      ).rows,
+    );
+
   let utilityTpl: string;
   let marketingTpl: string;
 
@@ -210,6 +231,7 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
 
     // the run: payload type collection, composed as a service message; the keys again at send time
     const gil = await contact({ first: "גיל" });
+    await debt(gil);
     expect(await runStep(saved, gil, collection)).toBeNull();
     const job = await stepJob(saved, gil);
     expect(job.payload).toMatchObject({ channel: "whatsapp", message_type: "collection", automation_id: saved });
@@ -221,6 +243,43 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
     const ron = await contact({ first: "רון" });
     expect((await pgError(runStep(saved, ron, collection, { presser: member.id }))).message).toContain("payments right");
     expect((await pgError(runStep(saved, ron, { ...collection, template_id: marketingTpl }))).message).toContain("message type is not valid");
+  });
+
+  it("(896) ב: a collection step goes only while the customer has an open debt, judged at queue and at send time", async () => {
+    const collection = { type: "send_whatsapp", template_id: utilityTpl, message_type: "collection" };
+    const r = await adminRule([collection]);
+    // no debt: nothing queued, a step warning, one system line on the record (no author)
+    const noa = await contact({ first: "נועה" });
+    expect(await runStep(r, noa, collection)).toBe("the customer has no open debt");
+    expect(await asAdmin(async (q) => (await q("select 1 from app.jobs where payload ->> 'automation_id' = $1 and payload ->> 'contact_id' = $2", [r, noa])).rowCount)).toBe(0);
+    expect(await notSentLines(noa)).toEqual([{ created_by: null, metadata: { kind: "whatsapp_not_sent", code: "no_open_debt", automation_id: r } }]);
+    // no person writes, changes or removes the line
+    const line = await asAdmin(async (q) =>
+      one<{ id: string }>(q, "select id from public.activities where contact_id = $1 and metadata ->> 'kind' = 'whatsapp_not_sent'", [noa]),
+    );
+    expect(await pgError(asUser(owner.id, (q) => q("delete from public.activities where id = $1", [line.id])))).toMatchObject({
+      hint: "activity:whatsapp_not_sent",
+    });
+
+    // an open debt: queued; paid (the document cancelled) before the send: refused no_open_debt with the line
+    const dan = await contact({ first: "דן" });
+    const doc = await debt(dan);
+    expect(await runStep(r, dan, collection)).toBeNull();
+    const job = await stepJob(r, dan);
+    await asUser(owner.id, (q) => q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'שולם' where id = $1", [doc]));
+    expect(await compose(await claim(job.id))).toEqual({ refused: "no_open_debt" });
+    expect(await sendOf(job.id)).toMatchObject({ charged: false });
+    expect((await notSentLines(dan)).length).toBe(1);
+    await finish(job.id);
+
+    // still owed at send time: sent
+    const tom = await contact({ first: "תום" });
+    await debt(tom);
+    expect(await runStep(r, tom, collection)).toBeNull();
+    const sent = await compose(await claim((await stepJob(r, tom)).id));
+    expect(sent).toMatchObject({ kind: "template", template_name: "answers_utility" });
+    expect(await notSentLines(tom)).toEqual([]);
+    await finish((await stepJob(r, tom)).id);
   });
 
   it("(882) ב: a field of the closed list per variable, judged at save, kept on the send row and filled again at send time", async () => {
@@ -393,9 +452,17 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
     let seen: Answer | null = null;
     await asAdmin(async (q) => {
       const before = (await one<{ b: string }>(q, "select balance_agorot::text as b from app.whatsapp_balances where organization_id = $1", [org])).b;
+      const usage = () =>
+        one<{ u: string }>(
+          q,
+          "select coalesce(sum(messages), 0)::text || '/' || coalesce(sum(amount_agorot), 0)::text as u from app.whatsapp_usage_months where organization_id = $1",
+          [org],
+        );
+      const usageBefore = (await usage()).u;
       await q(`create or replace function public.meeting_reminder_link(p_job uuid, p_lease uuid) returns jsonb language sql as $f$ select '{"refused":"business"}'::jsonb $f$`);
       const r = (await one<{ r: Answer }>(q, "select public.whatsapp_job_compose($1, $2) as r", [job3.id, lease3.lease])).r;
       const after = (await one<{ b: string }>(q, "select balance_agorot::text as b from app.whatsapp_balances where organization_id = $1", [org])).b;
+      const usageAfter = (await usage()).u;
       const state = await one<Answer>(
         q,
         `select j.usage_counted, s.charged_at is not null as charged, s.refunded_at is not null as refunded
@@ -407,13 +474,16 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
         "select count(*)::int as n from app.whatsapp_balance_movements where organization_id = $1 and kind = 'refund' and ref_id = $2",
         [org, job3.id],
       );
-      seen = { r, before, after, ...state, refunds: refund.n };
+      seen = { r, before, after, usageBefore, usageAfter, ...state, refunds: refund.n };
       throw sentinel;
     }).catch((error) => {
       if (error !== sentinel) throw error;
     });
     expect(seen).toMatchObject({ r: { refused: "link_refused" }, usage_counted: false, charged: true, refunded: true, refunds: 1 });
-    expect((seen as unknown as { before: string; after: string }).after).toBe((seen as unknown as { before: string; after: string }).before);
+    const s3 = seen as unknown as { before: string; after: string; usageBefore: string; usageAfter: string };
+    expect(s3.after).toBe(s3.before);
+    // WA-06's monthly usage given back too (the charge's messages and amount)
+    expect(s3.usageAfter).toBe(s3.usageBefore);
     await finish(job3.id);
   });
 });

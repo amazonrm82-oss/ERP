@@ -311,6 +311,8 @@ export const STEP_WARNINGS: Record<string, string> = {
   "a rule started by a payment rule sends a service template only": "לא נשלח: הכלל הופעל בשרשרת מכלל של תשלום שנכשל, ולכן שולח רק תבנית שירות",
   // (821) א: at most one WhatsApp per rule and record a business day; a button press counts in the presser's 60 an hour
   "a WhatsApp was already sent today by this rule": "לא נשלח: הכלל הזה כבר שלח היום WhatsApp לרשומה הזו",
+  // owner (896) ב: a collection WhatsApp step while the customer has no open debt
+  "the customer has no open debt": "לא נשלח: אין ללקוח חוב פתוח, ולכן הודעת הגבייה לא נשלחה",
   "too many WhatsApp messages this hour by the person who pressed": "לא נשלח: מי שלחץ על הכפתור כבר שלח 60 הודעות WhatsApp בשעה האחרונה",
   // DOC-18: an open task to issue the same document on the same record already waits
   "an open task to prepare this document already exists": "לא נוצרה משימה: כבר יש משימה פתוחה להפקת המסמך הזה ברשומה",
