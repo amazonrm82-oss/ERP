@@ -55,13 +55,13 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
         )
       ).id,
     );
-  const doc = (amount: number, due: string, on: { deal?: string; contact?: string }) =>
+  const doc = (amount: number, due: string, on: { deal?: string; contact?: string }, type = "tax_invoice") =>
     run(owner, async (q) =>
       (
         await one<{ id: string }>(
           q,
-          "insert into public.accounting_documents (organization_id, deal_id, contact_id, doc_type, number, doc_date, amount_agorot, due_date) values ($1, $2, $3, 'tax_invoice', $4, $5, $6, $7) returning id",
-          [org, on.deal ?? null, on.contact ?? null, `RM-${++n}`, day(-60), amount, due],
+          "insert into public.accounting_documents (organization_id, deal_id, contact_id, doc_type, number, doc_date, amount_agorot, due_date) values ($1, $2, $3, $8, $4, $5, $6, $7) returning id",
+          [org, on.deal ?? null, on.contact ?? null, `RM-${++n}`, day(-60), amount, due, type],
         )
       ).id,
     );
@@ -95,7 +95,7 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
   const num = (v: string | number | null) => (v === null ? null : Number(v));
 
   // fixture: a contact of team A with debt and credit, a contact of team B, a company of team A whose deal sits in team B
-  let cA: string, cB: string, coMix: string, cMix: string, coA: string, cCoA1: string, cCoA2: string;
+  let cE: string, cA: string, cB: string, coMix: string, cMix: string, coA: string, cCoA1: string, cCoA2: string;
 
   beforeAll(async () => {
     owner = await createUser("rm-owner");
@@ -156,6 +156,26 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
     cCoA2 = await contact("הדס", teamA, coA);
     await doc(4000, day(-3), { contact: cCoA1 });
     await pay(600, { contact: cCoA2 });
+    // the cards' finer rules: a proforma billed by a tax invoice counts once (on the invoice), a document of the history import
+    // is out of debt, a positive opening balance is debt, a refund lowers a payment's credit
+    cE = await contact("עדי", teamA);
+    const proforma = await doc(2000, day(-10), { contact: cE }, "proforma");
+    await run(owner, async (q) => {
+      await q(
+        "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot, due_date, proforma_id) values ($1, $2, 'tax_invoice', $3, $4, 2000, $5, $6)",
+        [org, cE, `RM-${++n}`, day(-5), day(-2), proforma],
+      );
+    });
+    const imported = await doc(3000, day(-20), { contact: cE });
+    // the pull writes imported_at when it inserts; here it is set afterwards, so the kept totals are refreshed as the server does
+    await asAdmin(async (q) => {
+      await q("update public.accounting_documents set imported_at = now() where id = $1", [imported]);
+      await q("select app.debt_document_family_sync($1, $2)", [org, imported]);
+    });
+    await run(owner, (q) => q("select public.opening_balance_set($1, $2, null, 700, $3, $4)", [org, cE, day(-200), day(-40)]));
+    const refunded = await pay(1000, { contact: cE });
+    await run(owner, (q) => q("insert into public.payment_refunds (organization_id, payment_id, amount_agorot, method) values ($1, $2, 400, 'transfer')", [org, refunded]));
+
     // GAP-12: the company's opening credit counts in its credit
     await run(owner, (q) => q("select public.opening_balance_set($1, null, $2, -800, $3, null)", [org, coA, day(-200)]));
 
@@ -164,7 +184,7 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
 
   it("a recorder (manager by role, PRM-01 key holder) sees exactly the cards' figures for readable customers", async () => {
     for (const u of [manager, keyHolder]) {
-      const a = await columns(u, "contact", [cA, cB, cMix, cCoA1, cCoA2]);
+      const a = await columns(u, "contact", [cA, cB, cMix, cCoA1, cCoA2, cE]);
       expect(a.allowed).toBe(true);
       const rows = byId(a);
       // team A's own contact: 5000 - 2000 + 1200 open, 3000 overdue, 1500 credit
@@ -176,6 +196,8 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
       // two contacts of one fully readable company carry the company's figures
       expect(rows.get(cCoA1)).toEqual({ id: cCoA1, partial: false, debt: 4000, overdue_debt: 4000, credit: 1400 });
       expect(rows.get(cCoA2)).toEqual({ ...rows.get(cCoA1), id: cCoA2 });
+      // the billed proforma once (2000), not the imported invoice, the opening balance (700); 1000 paid less 400 refunded
+      expect(rows.get(cE)).toEqual({ id: cE, partial: false, debt: 2700, overdue_debt: 2700, credit: 600 });
 
       const c = byId(await columns(u, "company", [coMix, coA]));
       expect(c.get(coMix)).toMatchObject({ partial: true, debt: null, credit: null });
@@ -186,7 +208,7 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
   it("every figure equals the person's own card answers, called one by one", async () => {
     for (const u of [owner, admin, manager, keyHolder]) {
       for (const [kind, ids] of [
-        ["contact", [cA, cB, cMix, cCoA1, cCoA2]],
+        ["contact", [cA, cB, cMix, cCoA1, cCoA2, cE]],
         ["company", [coMix, coA]],
       ] as const) {
         const rows = byId(await columns(u, kind, [...ids]));
@@ -218,6 +240,7 @@ describe("recorder money columns (PAY-03 / BAL-02)", () => {
         ["contacts", "contact", cA],
         ["contacts", "contact", cB],
         ["contacts", "contact", cMix],
+        ["contacts", "contact", cE],
         ["companies", "company", coMix],
         ["companies", "company", coA],
       ] as const) {

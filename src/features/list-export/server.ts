@@ -50,6 +50,10 @@ import { RECORD_TYPES } from "@/lib/record-types";
 // past this, the full export (settings) is the tool
 const MAX_ROWS = 50000;
 const MAX_PICKED = 100;
+// PAY-03 / BAL-02: a payment recorder who is not an owner or admin gets the money columns worked out for each row
+// (public.customer_money_columns, about 0.5 s per 200 rows on a large business), so such an export stops at 5,000 rows
+export const MAX_ROWS_PAGE_MONEY = 5000;
+export const PAGE_MONEY_TOO_MANY = `בייצוא עם עמודות יתרת זכות או חוב אפשר עד ${MAX_ROWS_PAGE_MONEY.toLocaleString("he-IL")} שורות. צמצמו בסינון, או הסירו את העמודות האלה מהתצוגה.`;
 
 const TASK_STATUS_LABELS = { open: "פתוחה", done: "הושלמה", cancelled: "בוטלה" } as const;
 const PRIORITY_LABELS: Record<number, string> = { 1: "גבוהה", 2: "רגילה", 3: "נמוכה" };
@@ -81,6 +85,8 @@ type ReaderContext = {
   leadStatusId: string | null;
   taskOwnerId: string | null;
   taskSort: Sort<TaskSortKey>;
+  // PAY-03 / BAL-02: rows from this index on are past the export's cap and are thrown away, so their money is not read
+  moneyRowCap?: number;
 };
 
 /** A reader of export rows, one page at a time (`readAllPages`), with the user's session. */
@@ -96,6 +102,7 @@ function makeExportReader(orgId: string, object: ExportObject, ctx: ReaderContex
   const percent = (score: number | undefined) => (score === undefined ? null : `${score}%`);
   // PAY-03: the credit column is read only when it is exported (in the catalog only for people who see money)
   const withCredit = ctx.columns.some((column) => column.key === "credit");
+  const moneyCap = ctx.moneyRowCap ?? Infinity;
   // BAL-02: the debt columns are read only when one is exported (in the catalog only for people who see balances)
   const withDebt = ctx.columns.some((column) => DEBT_COLUMNS.includes(column.key));
   const money = (value: number | "partial" | undefined) => (value === undefined ? null : value === "partial" ? PARTIAL_MONEY_TEXT : formatMoney(value));
@@ -149,8 +156,8 @@ function makeExportReader(orgId: string, object: ExportObject, ctx: ReaderContex
     } else if (object === "contact") {
       const page = await listContacts(orgId, { ...options, chunk });
       const scores = withScores ? await getScoreNumbers(orgId, "contact", page.contacts.map((contact) => contact.id)) : null;
-      const credits = withCredit ? await getCreditNumbers(orgId, "contacts", page.contacts.map((contact) => contact.id)) : null;
-      const debts = withDebt ? await getDebtNumbers(orgId, "contacts", page.contacts.map((contact) => contact.id)) : null;
+      const credits = withCredit && from < moneyCap ? await getCreditNumbers(orgId, "contacts", page.contacts.map((contact) => contact.id)) : null;
+      const debts = withDebt && from < moneyCap ? await getDebtNumbers(orgId, "contacts", page.contacts.map((contact) => contact.id)) : null;
       const customers = withCustomer ? await getCustomerNumbers(orgId, "contacts", page.contacts.map((contact) => contact.id)) : null;
       for (const contact of page.contacts) {
         rows.push({
@@ -226,8 +233,8 @@ function makeExportReader(orgId: string, object: ExportObject, ctx: ReaderContex
       }
     } else {
       const page = await listCompanies(orgId, { ...options, chunk });
-      const credits = withCredit ? await getCreditNumbers(orgId, "companies", page.companies.map((company) => company.id)) : null;
-      const debts = withDebt ? await getDebtNumbers(orgId, "companies", page.companies.map((company) => company.id)) : null;
+      const credits = withCredit && from < moneyCap ? await getCreditNumbers(orgId, "companies", page.companies.map((company) => company.id)) : null;
+      const debts = withDebt && from < moneyCap ? await getDebtNumbers(orgId, "companies", page.companies.map((company) => company.id)) : null;
       const customers = withCustomer ? await getCustomerNumbers(orgId, "companies", page.companies.map((company) => company.id)) : null;
       for (const company of page.companies) {
         rows.push({
@@ -374,7 +381,11 @@ export async function exportList(request: Request, orgId: string, object: Export
 
   // picked rows ignore the list's filters: they were picked on screen
   const options = scope === "selected" ? { search: "", page: 1, sort, computedSort, ids: picked } : { search, tagId, page: 1, sort, computedSort, filter: filter.logic };
+  // PAY-03 / BAL-02: money columns a recorder sees per row cap the export (MAX_ROWS_PAGE_MONEY)
+  const pageMoney = columns.some((column) => listColumns.unsortable.includes(column.key));
+  const rowLimit = pageMoney ? MAX_ROWS_PAGE_MONEY : MAX_ROWS;
   const readPage = makeExportReader(orgId, object, {
+    moneyRowCap: pageMoney ? MAX_ROWS_PAGE_MONEY : undefined,
     columns,
     pipelineId: pipeline?.id ?? null,
     stages: pipeline?.stages ?? [],
@@ -383,7 +394,10 @@ export async function exportList(request: Request, orgId: string, object: Export
     taskOwnerId: scope === "selected" ? null : taskOwner,
     taskSort: sort as unknown as Sort<TaskSortKey>,
   });
-  const { rows, complete } = await readAllPages(readPage, { limit: MAX_ROWS });
+  const { rows, complete } = await readAllPages(readPage, { limit: rowLimit });
+  if (!complete && pageMoney) {
+    return text(PAGE_MONEY_TOO_MANY, 413);
+  }
   if (!complete) {
     return text(`ברשימה יותר מ-${MAX_ROWS.toLocaleString("he-IL")} שורות. צמצמו בסינון, או השתמשו בייצוא המלא בהגדרות.`, 413);
   }
