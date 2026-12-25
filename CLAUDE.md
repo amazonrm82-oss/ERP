@@ -153,6 +153,35 @@ and build this CRM here instead. The old code is preserved on the branch
    Accepted (review): a meeting WhatsApp that waits on an empty loaded wallet is cancelled at its event_at with no SMS fallback; a
    definer restore of a rule (version restore, copy) skips the save trigger, and the run and the composer still judge it; the chain rule
    reads each earlier rule's trigger as it is now. The advisor's findings on the new helpers, if any, are expected.
+   Owner answers (881) ב, (882) ב, (883) ב, (884) ב, (896) ב, (895) א, (897) א (25 December 2026; migrations 021644 and 021645
+   (validates the button constraint), applied and md5 checked APPLY_DATE; an independent review and three delta reviews; test 553;
+   test 479's pins): (881) a utility `send_whatsapp` step carries `message_type` requested_document (default) or `collection`, saved
+   only by `app.can_record_payments` with the keys collection, documents and payments (hints `automation:whatsapp_collection`,
+   `feature:*`), judged again at run time (a button press: the presser) and by the composer. (896) a collection step is sent only while
+   the customer (BAL-02's rule, `app.whatsapp_collection_has_debt` over `app.customer_open_documents`, read as the server) has an open
+   debt document: at queue time nothing is queued (step warning) and one `system` line kind `whatsapp_not_sent` is written, at most
+   once per rule, record and business day (`app.whatsapp_no_debt_note`, a transaction lock; no author, guard
+   `activities_whatsapp_not_sent_guard`, hint `activity:whatsapp_not_sent`; neither contact nor activity:
+   `app.scheduled_no_activity`, `app.automation_run_facts`, `app.automation_event_still_holds` last redefined in 021644, keep the
+   `merge_old_primary` and `whatsapp_not_sent` lines); at send time the composer refuses `no_open_debt` (count and charge given back;
+   the failed message row is the only entry); a NEW or changed collection step on a lead rule is refused (hint
+   `automation:whatsapp_collection_lead`). (882) a step's `fields` name one key per template variable from the closed list
+   `app.whatsapp_automation_field_keys()` = `WHATSAPP_AUTOMATION_FIELDS` (first_name, full_name, business_name, business_phone,
+   owner_name, deal_name on deal rules, today; hint `automation:whatsapp_fields`), kept server-only on
+   `app.whatsapp_sends.variable_fields` and filled again by the composer (`app.whatsapp_automation_field_values`); (897) owner_name
+   without an active owner = the business's display name. (883) the service-only rule is decided when the run starts and kept on
+   `public.automation_runs.service_only` (none|payment_link|recurring_charge|chain, server only; BEFORE INSERT trigger
+   `automation_runs_service_only`, `app.automation_service_only_of`); `app.automation_service_only_reason` reads it through
+   `app.automation_run_id`. (884)/(895) a utility Cloud template may carry one URL button (`meeting_link_button`, `button_text`
+   1..25; content, draft or rejected only) to our `/f/book/manage/{{1}}`; never with the punch-card or collection mark (hint
+   `whatsapp_template:button`), refused by the step and the card send (hints `automation:whatsapp_template`,
+   `whatsapp_send:template_button`); for a meeting message the composer mints the CAL-10b link last through
+   `public.meeting_reminder_link` and answers `button_url_suffix` (a refusal gives back count and charge, `link_refused`). THE REAL
+   CLOUD ADAPTER sends one URL button with that suffix and never sends such a template without it. `public.whatsapp_job_compose`,
+   `app.whatsapp_cloud_templates_guard`, `app.whatsapp_send_enqueue`, `app.automation_send_whatsapp`,
+   `app.automations_whatsapp_step_check`, `app.automation_service_only_reason`, `app.whatsapp_automation_values`,
+   `app.run_automation_actions` and `public.meeting_reminder_link` were last redefined in 021644. Tests 64 and 88 end with
+   `_whatsapp_automatic_answers.sql`, `_whatsapp_automatic_answers_validate.sql`.
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
