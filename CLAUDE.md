@@ -4156,11 +4156,25 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.my_record_edit_ok` / `app.my_record_scope_ok` (021443: SPD-01's unowned leads and `take_lead`, `intake_unowned_recipients` via
   `app.user_role_scope_covers`, quotes/orders editable, manual automations, WhatsApp import, merge, convert, signature documents and the
   fill's linked contact (`app.document_caller_reads`), prefill links, card email/SMS, library links, import notes/consents, meetings'
-  records, sub-task parents). Follow-ups (not narrowed yet): `app.response_managers`, `custom_unique_clashes`, `consent_record_blocks`,
-  `email_compose_core`, contact relations, consents, notes and files when edit is none (the role screen says so), mention and follower
-  notices, the stored formula and roll-up readers, shares on merge/sample removal. Test 260's old-body comparison runs with a 90 s timeout
+  records, sub-task parents). Follow-ups: built in 021636 (below). Test 260's old-body comparison runs with a 90 s timeout
   (the restrictive policies' initplans; real reads measured unchanged). Applied by the courier and md5 checked 2 December 2026 (78
   functions with 021444). The advisor's findings on `set_member_custom_role`, `pipeline_access_open` and the other new definers are expected.
+  Since 021636 (backlog 16; owner question 880 built as (א); applied by the courier and md5 checked (17 functions, 6 policies) 25 December 2026; an independent review and two delta
+  reviews) the follow-ups narrow too, except converting a lead (copies followers) and merging (moves followers), still under the old
+  rule: `app.response_managers`, `public.custom_unique_clashes`, `public.consent_record_blocks`, the card email's files
+  (`app.email_compose_core`, test 367's pin), `app.mention_subject` / `public.mention_candidates` (so `mention:forbidden`),
+  `app.notify_followers_of_change|_of_entry` (`app.user_role_scope_covers` + `app.user_pipeline_hidden` for a named person,
+  `app.my_record_scope_ok` for the caller). RESTRICTIVE `activities_role_limit_insert` (a person's types only) and
+  `files_role_limit_insert` refuse only when the caller's custom role sets edit "none" on the type of a named record
+  (`app.my_subjects_edit_none`; edit own/team does not stop a note, as the base read rule allows it; editing or deleting one's own
+  earlier notes is unchanged); `consents_role_limit_insert` and `contact_relations_role_limit_insert|_delete` ask the full edit scope
+  (`app.my_subjects_edit_ok`). `app.stored_record_readable` adds the role scope; `app.stored_rollup_of` and `stored_rollup_values_select`
+  answer only when the role and pipeline rules hide no record of the holder's type nor of any type its roll-ups count
+  (`app.my_role_reads_rollups` over `app.my_rollup_source_types`, kept in step with `app.computed_rollups`; test 424's pins). REC-12
+  shares follow a merge (`activities_merge_record_shares`, `app.merge_record_shares`: the key, an active non-owner/admin member who is not
+  the kept owner, has no share of it, and whose role and pipeline rule see it, 50 per record; quiet; others go with the duplicate) and
+  count as work in `app.sample_untouched` (last redefined there). `app.email_compose_core`, `app.notify_followers_of_entry` and
+  `app.sample_untouched` were last redefined in 021636. Test 546. Tests 64 and 88 end with `_custom_role_narrowing.sql`.
 - API keys (API-01, migration 021445; owner (522) ב, (527) ב, (639) א, (640) ב, (641) ב; an independent review and a delta
   review; applied by the courier and md5 checked 2 December 2026): plan key `api_access` (pro and business; `app.plan_key_defaults` off;
   built since 021450, which redefined `plans_public`). `public.api_keys` (one member's key: name, shown prefix
