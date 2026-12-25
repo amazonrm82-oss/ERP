@@ -181,7 +181,9 @@ and build this CRM here instead. The old code is preserved on the branch
    `app.whatsapp_cloud_templates_guard`, `app.whatsapp_send_enqueue`, `app.automation_send_whatsapp`,
    `app.automations_whatsapp_step_check`, `app.automation_service_only_reason`, `app.whatsapp_automation_values`,
    `app.run_automation_actions` and `public.meeting_reminder_link` were last redefined in 021644. Tests 64 and 88 end with
-   `_whatsapp_automatic_answers.sql`, `_whatsapp_automatic_answers_validate.sql`.
+   `_whatsapp_automatic_answers.sql`, `_whatsapp_automatic_answers_validate.sql`. Accepted (review): an exact copy of a
+   collection step a lead rule already stores passes the save check (it can never send: a lead holds no documents, and the line is
+   written once a day); a definer restore of a rule skips the save trigger, as before.
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
