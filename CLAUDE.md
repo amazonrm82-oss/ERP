@@ -4487,7 +4487,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   screen. Test 538. Tests 64 and 88 end with `_ai_credit_packs_validate.sql`. The advisor's findings on the new owner/platform definers and
   the four app tables are expected.
 - Storage add-ons (BIL-13 20א, owner's prices of 24 December 2026 and answers (862) ג, (863) א, (864) א, (865) ב, (870) א, (871) ג,
-  (872) א, (877) ב; migrations 021632 and 021633 (021633 validates three checks), applied and md5 checked APPLY_DATE; an independent
+  (872) א, (877) ב; migrations 021632 and 021633 (021633 validates three checks), applied by the courier and md5 checked (37 functions) 25 December 2026; an independent
   review and nine delta reviews): one storage add-on size at a time on `/settings/plan` (owner only, `app.billing_owner_check`), against the
   FAKE clearing provider only. Prices in `app.storage_addon_prices` (START EMPTY; `public.platform_set_storage_addon_price`, platform owner,
   aal2, logged; history in `app.storage_addon_price_history`, renewals pay `app.storage_addon_price_at(gb, billing_day_start(period
