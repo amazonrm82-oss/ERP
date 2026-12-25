@@ -11,6 +11,8 @@ import { createClient } from "@/lib/supabase/server";
 
 import { parseDebtSummary, type DebtNumbers, type DebtSummary } from "./debt";
 import { parseLedger, type Ledger } from "./ledger";
+import { debtCell } from "./money-columns";
+import { getMoneyColumnRows, type MoneyColumnsMode } from "./money-columns-server";
 
 /** BAL-01: the ledger needs the `balances` key and the money it shows (`documents`, `payments`). */
 export const ledgerInPlan = cache(async (orgId: string): Promise<boolean> => {
@@ -48,19 +50,37 @@ export const seesBalances = cache(async (orgId: string): Promise<boolean> => {
 });
 
 /**
- * BAL-02: whether the contacts' and companies' lists offer the debt columns, their sort and their filters: owners and
- * admins (the database's app.customer_debt_of answers null to anyone else, since the kept totals count every document) of
- * a business with the ledger's three keys.
+ * BAL-02: how the contacts' and companies' lists offer the debt columns: owners and admins of a business with the ledger's
+ * three keys read the server-kept totals ("kept": shown, sortable and filterable); any other payment recorder (managers by
+ * role, the record_payments permission) reads the rows on screen through public.customer_money_columns ("page": shown,
+ * never sorted or filtered, since a sort or filter reads every row); anyone else is offered nothing.
  */
-export const debtColumnsEnabled = cache(async (orgId: string): Promise<boolean> => {
-  const [inPlan, context] = await Promise.all([ledgerInPlan(orgId), getOrgContext(orgId)]);
-  return inPlan && (context.role === "owner" || context.role === "admin");
+export const debtColumnsMode = cache(async (orgId: string): Promise<MoneyColumnsMode> => {
+  const [inPlan, context, granted] = await Promise.all([ledgerInPlan(orgId), getOrgContext(orgId), getMyPermissions(orgId)]);
+  if (!inPlan) return false;
+  if (context.role === "owner" || context.role === "admin") return "kept";
+  return canRecordPayments(context.role, granted) ? "page" : false;
 });
 
-/** BAL-02: the debt columns' values for one page of contacts or companies (the server-kept totals). */
-export async function getDebtNumbers(orgId: string, table: "contacts" | "companies", ids: string[]): Promise<Map<string, DebtNumbers>> {
-  const result = new Map<string, DebtNumbers>();
+/** BAL-02: whether the debt columns may be sorted and filtered (the kept totals: owners and admins). */
+export const debtColumnsEnabled = cache(async (orgId: string): Promise<boolean> => (await debtColumnsMode(orgId)) === "kept");
+
+/**
+ * BAL-02: the debt columns' values for one page of contacts or companies: the server-kept totals for owners and admins,
+ * else each customer's own card answer ("partial" when the person does not read every row of the customer).
+ */
+export async function getDebtNumbers(orgId: string, table: "contacts" | "companies", ids: string[]): Promise<Map<string, DebtNumbers | "partial">> {
+  const result = new Map<string, DebtNumbers | "partial">();
   if (ids.length === 0) return result;
+  const mode = await debtColumnsMode(orgId);
+  if (mode === false) return result;
+  if (mode === "page") {
+    for (const [id, row] of await getMoneyColumnRows(orgId, table, ids)) {
+      const cell = debtCell(row);
+      if (cell !== undefined) result.set(id, cell);
+    }
+    return result;
+  }
   const supabase = await createClient();
   for (let i = 0; i < ids.length; i += 200) {
     const rows = must(

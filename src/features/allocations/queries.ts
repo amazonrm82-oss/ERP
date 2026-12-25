@@ -8,7 +8,11 @@ import { getPaymentsAccess } from "@/features/payments/queries";
 import { isPaymentMethod, type PaymentMethod } from "@/features/payments/schema";
 import { moneyRowParents } from "@/features/payments/deal-contact";
 import type { MoneySubject } from "@/features/payments/money-subject";
+import { canRecordPayments } from "@/features/permissions/keys";
+import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
+import { creditCell, type MoneyCell } from "@/features/balances/money-columns";
+import { getMoneyColumnRows, type MoneyColumnsMode } from "@/features/balances/money-columns-server";
 import { DbReadError, must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
@@ -33,19 +37,39 @@ export const getAllocationAccess = cache(async (orgId: string): Promise<Allocati
 });
 
 /**
- * PAY-03: whether the contacts' and companies' lists offer the credit column, its sort and its filter: owners and admins
- * (the database's app.customer_credit_of answers null to anyone else, since the kept totals count every payment) of a
- * business with both money keys (payments and documents), the rule of the cards. Nobody else is offered them at all.
+ * PAY-03: how the contacts' and companies' lists offer the credit column, in a business with both money keys (payments
+ * and documents), the rule of the cards: owners and admins read the server-kept totals ("kept": shown, sortable and
+ * filterable); any other payment recorder reads the rows on screen through public.customer_money_columns ("page": shown,
+ * never sorted or filtered); anyone else is offered nothing.
  */
+export const moneyColumnsMode = cache(async (orgId: string): Promise<MoneyColumnsMode> => {
+  const [access, context, granted] = await Promise.all([getAllocationAccess(orgId), getOrgContext(orgId), getMyPermissions(orgId)]);
+  if (!access.inPlan) return false;
+  if (context.role === "owner" || context.role === "admin") return "kept";
+  return canRecordPayments(context.role, granted) ? "page" : false;
+});
+
+/** PAY-03: whether the credit column may be sorted and filtered (the kept totals: owners and admins). */
 export async function moneyColumnsEnabled(orgId: string): Promise<boolean> {
-  const [access, context] = await Promise.all([getAllocationAccess(orgId), getOrgContext(orgId)]);
-  return access.inPlan && (context.role === "owner" || context.role === "admin");
+  return (await moneyColumnsMode(orgId)) === "kept";
 }
 
-/** PAY-03: the credit column's values for one page of contacts or companies (public.credit_balance, the cards' rule). */
-export async function getCreditNumbers(orgId: string, table: "contacts" | "companies", ids: string[]): Promise<Map<string, number>> {
-  const result = new Map<string, number>();
+/**
+ * PAY-03: the credit column's values for one page of contacts or companies: public.credit_balance (the kept totals) for
+ * owners and admins, else each customer's own card answer ("partial" when the person does not read every row of it).
+ */
+export async function getCreditNumbers(orgId: string, table: "contacts" | "companies", ids: string[]): Promise<Map<string, MoneyCell>> {
+  const result = new Map<string, MoneyCell>();
   if (ids.length === 0) return result;
+  const mode = await moneyColumnsMode(orgId);
+  if (mode === false) return result;
+  if (mode === "page") {
+    for (const [id, row] of await getMoneyColumnRows(orgId, table, ids)) {
+      const cell = creditCell(row);
+      if (cell !== undefined) result.set(id, cell);
+    }
+    return result;
+  }
   const supabase = await createClient();
   for (let i = 0; i < ids.length; i += 200) {
     const rows = must(await supabase.from(table).select("id, credit_balance").eq("organization_id", orgId).in("id", ids.slice(i, i + 200)), "credit balance");

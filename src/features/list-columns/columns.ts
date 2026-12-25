@@ -226,9 +226,10 @@ export function catalogFor(
 }
 
 /** PAY-03, BAL-02: a list's sort keys without the money columns the list does not offer (people who do not see money). */
-export function offeredSortKeys(keys: string[], catalog: CatalogColumn[]): string[] {
+// `unsortable`: money columns shown to a payment recorder who is not an owner or admin, worked out for the rows on screen only
+export function offeredSortKeys(keys: string[], catalog: CatalogColumn[], unsortable: readonly string[] = []): string[] {
   const gated = [CREDIT_COLUMN, ...DEBT_COLUMNS, ...CUSTOMER_COLUMNS];
-  return keys.filter((key) => !gated.includes(key) || catalog.some((column) => column.key === key));
+  return keys.filter((key) => !unsortable.includes(key) && (!gated.includes(key) || catalog.some((column) => column.key === key)));
 }
 
 export const columnChoicesSchema = z
