@@ -31,7 +31,14 @@
     "UNSUBSCRIBE!",
     "remove",
     "הסר 🙏",
-    "הסר1"
+    "הסר1",
+    "Stop promotions",
+    "STOP PROMOTIONS",
+    "stop all",
+    "STOPALL",
+    "Opt out",
+    "opt-out",
+    "OPTOUT"
   ],
   "not": [
     "",
@@ -52,6 +59,10 @@
     "הסר הסר",
     "סר",
     "הסר מהרשימה",
-    "הסר מרשימת התפוצה, תודה"
+    "הסר מרשימת התפוצה, תודה",
+    "stop promotions please",
+    "stop all messages but this",
+    "opt in",
+    "promotions"
   ]
 }

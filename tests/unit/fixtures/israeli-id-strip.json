@@ -1,0 +1,85 @@
+{
+  "_comment": "owner (892) ב: an Israeli number is read without space, tab, CR, LF, U+00A0, U+2010..U+2014, U+2212, maqaf U+05BE and '-'; il = the stored 9 digits, or null when refused (the check digit, 5..9 digits, never all zeros). Read by tests/unit/israeli-id.test.ts (israeliIdNumber) and tests/db/548-api-whatsapp-completions.test.ts (app.check_company_tax_id / app.company_tax_id_norm).",
+  "cases": [
+    {
+      "input": "123456782",
+      "il": "123456782"
+    },
+    {
+      "input": " 123 456 782 ",
+      "il": "123456782"
+    },
+    {
+      "input": "\t123\t456\r\n782",
+      "il": "123456782"
+    },
+    {
+      "input": "123-45678-2",
+      "il": "123456782"
+    },
+    {
+      "input": "123־456–782",
+      "il": "123456782"
+    },
+    {
+      "input": "123‐456‑782",
+      "il": "123456782"
+    },
+    {
+      "input": "123‒456—782",
+      "il": "123456782"
+    },
+    {
+      "input": "123−456−782",
+      "il": "123456782"
+    },
+    {
+      "input": "123 456 782",
+      "il": "123456782"
+    },
+    {
+      "input": "51-428562-6",
+      "il": "514285626"
+    },
+    {
+      "input": "12345674",
+      "il": "012345674"
+    },
+    {
+      "input": "51-428562-7",
+      "il": null
+    },
+    {
+      "input": "123_456_782",
+      "il": null
+    },
+    {
+      "input": "123.456.782",
+      "il": null
+    },
+    {
+      "input": "123/456/782",
+      "il": null
+    },
+    {
+      "input": "123 456 782",
+      "il": null
+    },
+    {
+      "input": "123―456782",
+      "il": null
+    },
+    {
+      "input": "1234",
+      "il": null
+    },
+    {
+      "input": "000-00-0000",
+      "il": null
+    },
+    {
+      "input": "abc",
+      "il": null
+    }
+  ]
+}

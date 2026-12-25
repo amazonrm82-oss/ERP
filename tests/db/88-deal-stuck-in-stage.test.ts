@@ -615,6 +615,10 @@ const RERUN = [
   // owner (881)-(884) ב: the engine, the WhatsApp composer, guard, card send and meeting_reminder_link last, then the validation
   migrationFile("_whatsapp_automatic_answers.sql"),
   migrationFile("_whatsapp_automatic_answers_validate.sql"),
+  // BACKLOG 17: the company number norm and check, the opt-out words, public.whatsapp_inbound and app.flush_whatsapp_drops
+  // last; then the hand-pasted app.api_as_write / app.api_inner_ok / app.api_call
+  migrationFile("_api_whatsapp_completions.sql"),
+  migrationFile("_api_note_delete_paste.sql"),
   // weekly review of 25 December 2026: the accountant's answers, external_calendar_busy, app.run_old_rows_purge and the
   // Google/TikTok lead functions last, then the validation of the grants' revoke check
   migrationFile("_review_1225.sql"),

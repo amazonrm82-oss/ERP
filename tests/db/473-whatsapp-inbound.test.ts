@@ -640,7 +640,10 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
 const REVIEWED_MD5: Record<string, string> = {
   "app.activities_whatsapp_previous_guard": "bd1ab8d64942c04bf229f74a19bc4e87",
   "app.convert_lead_messages": "48845d7b1f462f7b9ba4000cabbfb240",
-  "app.flush_whatsapp_drops": "9f7c3ea6f2ac78827e4d0e8c45082f4f",
+  // BACKLOG 17 (_api_whatsapp_completions.sql, was 9f7c3ea6…): the 'whatsapp.dropped' line only when something was dropped,
+  // and one 'whatsapp.optout_failed' line {day, count, sqlstate, whatsapp_message_id} per business and day with failed
+  // opt-outs; no other line changed
+  "app.flush_whatsapp_drops": "d0b8f9a9b64e58c5c6a17cc904c9b6db",
   "app.integrations_whatsapp_check": "8f64f8611eed4a19ed9392d37e0832ce",
   // RVW-196 (_review_1215.sql): a kept lead that is converted sends the duplicate's texts to its contact (the branch of
   // app.merge_library_links); nothing else changed
@@ -667,6 +670,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // button or list; "Stop promotions" folded) is judged by app.whatsapp_inbound_optout and nothing else is stored (no lead,
   // no message row, no intake); its failures as the extras'; counted in the new answer key 'optouts'. No other line
   // changed. Reviewed 16 December 2026 (021508's independent review).
-  "public.whatsapp_inbound": "27dc196302bc136d186d23cff8b43bd7",
+  // BACKLOG 17 (_api_whatsapp_completions.sql, was 27dc1963…): the optout_failed branch no longer writes app.platform_log per
+  // try; it counts (last SQLSTATE and message id) and app.whatsapp_optout_failed_note adds them to the day row right after
+  // app.whatsapp_drop_note; no other line changed
+  "public.whatsapp_inbound": "f1ad40d7876366182b8824a1c0885137",
   "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };
