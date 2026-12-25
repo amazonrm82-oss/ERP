@@ -367,8 +367,8 @@ and build this CRM here instead. The old code is preserved on the branch
   a company while the companies module is off answers 403 `module_off`; a statement timeout answers 503 like a lock timeout).
   `external_id` on companies, deals and products. The inner functions, `api_inner_ok`, `api_call` and the field lists were last
   redefined in 021452 (test 449 pins). Lead's choices recorded in DECISIONS.md.
-  Since 021646/021647 (backlog 17, owner (890) א, (891) א, (892) ב; an independent review and a delta review; 021646 applied and md5
-  checked APPLY_DATE; 021647 pasted by hand by the owner, md5 checked PASTE_DATE): `DELETE /api/v1/notes/{id}` deletes the note for
+  Since 021646/021647 (backlog 17, owner (890) א, (891) א, (892) ב; an independent review and a delta review; 021646 applied by the lead and md5
+  checked (7 functions) 25 December 2026; 021647 to be pasted by hand by the owner): `DELETE /api/v1/notes/{id}` deletes the note for
   real, as the app does (no recycle bin), as the key's member under `activities_delete` (403 when not allowed); until 021647 is pasted
   it answers 405 as before. An Israeli company number (country IL) is read without spaces, tabs, U+00A0 and dashes (ASCII hyphen,
   maqaf, U+2010..U+2014, U+2212), inside it too, by `app.company_tax_id_norm` / `app.check_company_tax_id` (= `ISRAELI_ID_STRIP`,
