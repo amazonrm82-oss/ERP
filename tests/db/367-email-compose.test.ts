@@ -88,10 +88,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // FLD-04 / DSN-17 (_email_brand.sql, was ab091009…): 021553's body with one change in the final answer: `logo_path`
   // (organizations.logo_path only when it is "<the job's org id>/<uuid>", else null) and `brand_color` (only "#rrggbb", else
   // null) added after `attachments`. Rechecked by a diff of the bodies (that one place, nothing else); test case above.
-  // CAP-07 double opt-in (_double_opt_in.sql, was 0250c500…): 021608's body plus one requested_document branch (payload
+  // CAP-07 double opt-in (_double_opt_in.sql, was 0250c500…): 021608's body plus one consent_confirm branch (owner (888) ב; payload
   // consent_confirmation_id: app.consent_confirmation_refusal, the link {קישור לאישור} to /f/prefs/) and one link block that mints
   // it last through app.consent_confirmation_link_issue and lists it in `links`; rechecked by a diff of the bodies; test 547.
-  "app.email_compose_core(uuid,uuid,text)": "379a58a0f32c38e39e9f72f884159fd4",
+  "app.email_compose_core(uuid,uuid,text)": "f8548f862796d9466c783e923bfeee37",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

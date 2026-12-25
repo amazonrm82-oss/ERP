@@ -12,9 +12,10 @@ type Page = { channel: string; full: boolean; confirm: boolean; channels: { chan
 
 /**
  * CAP-07 double opt-in (owner's answer (3) א): a public-form tick on a locked address (awaiting_confirmation, 020975) sends ONE
- * service confirmation message (requested_document, notice_kind consent_confirmation) whose CNS-10 link turns the channel on
- * by the 'granted' copy of the awaiting entry. Lifted: opt-outs in the register and the person's own unsubscribe-link entries;
- * never: any other blocklist entry or an erasure block.
+ * service confirmation message (its own type consent_confirm, owner (888) ב, notice_kind consent_confirmation) whose CNS-10
+ * link turns the channel on by the 'granted' copy of the awaiting entry. Lifted (owner (889) ב): only the person's own
+ * opt-outs (the unsubscribe link and the preferences page) and their own unsubscribe-link entries; never: an opt-out staff
+ * typed, an import's denial, a "הסר" reply, any other blocklist entry or an erasure block.
  */
 describe("double opt-in of an awaiting consent (CAP-07)", () => {
   let owner: U, outsider: U;
@@ -26,7 +27,9 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
   const lead = (fields: Record<string, unknown>) => insertLead(owner.id, org, { full_name: `דנה ${++n}`, ...fields });
-  const optOut = (o: string, leadId: string, channel: string, source = "manual", method = "ביקשה בטלפון") =>
+  // the person's own opt-out by default (the unsubscribe link: source 'unsubscribe', method 'קישור הסרה'), the only kind a
+  // confirmation lifts (owner (889) ב)
+  const optOut = (o: string, leadId: string, channel: string, source = "unsubscribe", method = "קישור הסרה") =>
     asAdmin((q) =>
       q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, $3, 'withdrawn', $4, $5)", [o, leadId, channel, source, method]),
     );
@@ -107,7 +110,7 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     });
   });
 
-  it("the new tables and functions have no grants; the payload key goes only with requested_document and no other subject", async () => {
+  it("the new tables and functions have no grants; the payload key goes only with consent_confirm (and it with the key)", async () => {
     for (const table of ["app.consent_confirmations", "app.consent_confirmation_template_seeds"]) {
       for (const role of ["anon", "authenticated", "service_role"]) {
         expect(await asAdmin(async (q) => (await one<{ p: boolean }>(q, "select has_table_privilege($1, $2, 'select') as p", [role, table])).p), `${role} ${table}`).toBe(false);
@@ -119,6 +122,7 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
       "app.consent_confirmation_confirm(uuid, uuid, uuid, uuid, text)",
       "app.consent_confirmation_link_issue(uuid, uuid)",
       "app.consent_confirmation_refusal(uuid, app.jobs, uuid, uuid, public.message_templates)",
+      "app.consent_confirmation_requeue_no_key(integer)",
     ]) {
       for (const role of ["anon", "authenticated", "service_role"]) {
         expect(await asAdmin(async (q) => (await one<{ p: boolean }>(q, "select has_function_privilege($1, $2::regprocedure, 'execute') as p", [role, fn])).p), `${role} ${fn}`).toBe(false);
@@ -126,12 +130,36 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     }
     const ok = (payload: unknown) => asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.job_payload_ok('message.send', $1) as ok", [JSON.stringify(payload)])).ok);
     const id = "00000000-0000-4000-8000-000000000001";
-    expect(await ok({ channel: "email", message_type: "requested_document", lead_id: id, consent_confirmation_id: id })).toBe(true);
-    expect(await ok({ channel: "sms", message_type: "requested_document", contact_id: id, consent_confirmation_id: id })).toBe(true);
+    expect(await ok({ channel: "email", message_type: "consent_confirm", lead_id: id, consent_confirmation_id: id })).toBe(true);
+    expect(await ok({ channel: "sms", message_type: "consent_confirm", contact_id: id, consent_confirmation_id: id })).toBe(true);
     expect(await ok({ channel: "email", message_type: "marketing", lead_id: id, consent_confirmation_id: id })).toBe(false);
-    expect(await ok({ channel: "whatsapp", message_type: "requested_document", lead_id: id, consent_confirmation_id: id })).toBe(false);
-    expect(await ok({ channel: "email", message_type: "requested_document", contact_id: id, consent_confirmation_id: id, document_id: id })).toBe(false);
-    expect(await ok({ channel: "email", message_type: "requested_document", lead_id: id, consent_confirmation_id: "x" })).toBe(false);
+    expect(await ok({ channel: "email", message_type: "requested_document", lead_id: id, consent_confirmation_id: id })).toBe(false);
+    expect(await ok({ channel: "email", message_type: "consent_confirm", lead_id: id })).toBe(false);
+    expect(await ok({ channel: "whatsapp", message_type: "consent_confirm", lead_id: id, consent_confirmation_id: id })).toBe(false);
+    expect(await ok({ channel: "email", message_type: "consent_confirm", contact_id: id, consent_confirmation_id: id, document_id: id })).toBe(false);
+    expect(await ok({ channel: "email", message_type: "consent_confirm", lead_id: id, consent_confirmation_id: "x" })).toBe(false);
+    // a service type of its own (owner (888) ב), and the service-first index rebuilt for it
+    expect(await asAdmin(async (q) => (await one<{ s: boolean; a: boolean }>(q, "select 'consent_confirm' = any (app.service_message_types()) as s, 'consent_confirm' = any (app.message_types()) as a")).s)).toBe(true);
+  });
+
+  it("a business never creates a template of the type, never converts one to it or away from it", async () => {
+    const attempt = (sql: string, params: unknown[]) =>
+      asUser(owner.id, (q) => q(sql, params)).then(
+        () => null,
+        (e: { code?: string; constraint?: string }) => e.constraint ?? e.code ?? "error",
+      );
+    expect(
+      await attempt("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'שלי', 'sms', 'consent_confirm', 'לאישור: {קישור לאישור}')", [org]),
+    ).not.toBeNull();
+    const mine = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'רגילה', 'sms', 'requested_document', 'שלום {שם פרטי}') returning id", [org])).id,
+    );
+    expect(await attempt("update public.message_templates set message_type = 'consent_confirm' where id = $1", [mine])).not.toBeNull();
+    // the system's own template keeps its type
+    await asAdmin((q) => q("select app.seed_consent_confirmation_templates($1)", [org]));
+    const seeded = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.message_templates where organization_id = $1 and notice_kind = 'consent_confirmation' and channel = 'sms'", [org])).id);
+    expect(await attempt("update public.message_templates set message_type = 'requested_document' where id = $1", [seeded])).not.toBeNull();
+    expect(await asAdmin(async (q) => (await one<{ t: string }>(q, "select message_type as t from public.message_templates where id = $1", [seeded])).t)).toBe("consent_confirm");
   });
 
   it("an opted-out email ticked on a form gets ONE confirmation email; confirming writes the 'granted' copy and lifts the opt-out", async () => {
@@ -143,7 +171,7 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     expect(row).toMatchObject({ outcome: "queued", job_channel: "email", channel: "email" });
     const job = await jobOf(row.job_id!);
     expect(Object.keys(job.payload).sort()).toEqual(["channel", "consent_confirmation_id", "event_at", "lead_id", "message_type", "template_id"]);
-    expect(job.payload).toMatchObject({ channel: "email", message_type: "requested_document", lead_id: id, consent_confirmation_id: row.id });
+    expect(job.payload).toMatchObject({ channel: "email", message_type: "consent_confirm", lead_id: id, consent_confirmation_id: row.id });
     // valid 30 days from the tick
     const days = await asAdmin(async (q) =>
       (await one<{ d: number }>(q, "select extract(epoch from ($1::timestamptz - c.created_at)) / 86400 as d from public.consents c where c.id = $2", [job.payload.event_at, consent])).d,
@@ -208,7 +236,7 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.consents where copied_from = $1", [consent]))).toBe(1);
   });
 
-  it("the person's own unsubscribe-link entry is lifted (marked resubscribed); an owner's blocklist entry never", async () => {
+  it("the person's own opt-outs are lifted (a link entry marked resubscribed); staff's, an import's and an owner's blocklist entry never", async () => {
     const id = await lead({ email: "dana2@example.test" });
     // the person's own unsubscribe through a link (the blocklist's unsubscribe_link entry and a withdrawn entry)
     const link = await asAdmin(async (q) => (await one<{ id: string }>(q, "insert into app.consent_preference_links (organization_id, lead_id, channel, token_hash) values ($1, $2, 'email', repeat('a', 64)) returning id", [org, id])).id);
@@ -227,6 +255,22 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
         (await one<{ r: string }>(q, "select removed_reason as r from public.consent_blocklist where organization_id = $1 and reason = 'unsubscribe_link' order by created_at desc limit 1", [org])).r,
       ),
     ).toBe("resubscribed");
+
+    // owner (889) ב: an opt-out staff typed, or an import's denial, is never lifted by a confirmation
+    for (const [email, source, method] of [["staff@example.test", "manual", "ביקשה בטלפון"], ["imported@example.test", "import", "ייבוא"]] as const) {
+      const r = await lead({ email });
+      await asAdmin((q) =>
+        q(
+          `insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'email', $3, $4, $5)`,
+          [org, r, source === "import" ? "denied" : "withdrawn", source, method],
+        ),
+      );
+      expect(await decision(await awaiting(org, r, "email")), source).toMatchObject({ outcome: "not_liftable", job_id: null });
+    }
+    // the person's own opt-out on the preferences page is lifted like the link's
+    const prefs = await lead({ email: "prefs@example.test" });
+    await optOut(org, prefs, "email", "preferences", "דף ההעדפות");
+    expect((await decision(await awaiting(org, prefs, "email"))).outcome).toBe("queued");
 
     const listed = await lead({ email: "dana3@example.test" });
     await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'email', array['dana3@example.test'], 'person_request')", [org]));
@@ -269,10 +313,11 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
       await q("set local session_replication_role = replica");
       await q("update public.consents set created_at = created_at - interval '31 days' where id = $1", [consent]);
     });
-    const page = await read(token);
-    expect(page.confirm).toBe(false);
-    expect(page.channels[0].can_turn_on).toBe(false);
-    expect(await turnOn(token, "email")).toBe("refused");
+    // no longer a confirmation: the page says nothing of it and pressing writes no copy of the form's consent (the person's own
+    // unsubscribe may still be turned back on by CNS-10's own rule, as a 'preferences' grant)
+    expect((await read(token)).confirm).toBe(false);
+    await turnOn(token, "email");
+    expect(await asAdmin((q) => count(q, "select 1 from public.consents where copied_from = $1", [consent]))).toBe(0);
   });
 
   it("a WhatsApp or SMS consent is confirmed by SMS, with a token of the consent's own channel; no SMS room = nothing sent", async () => {
@@ -371,12 +416,11 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     expect(await read(token)).toMatchObject({ full: false, confirm: false });
     expect(await turnOn(token, "email")).toBe("refused");
     expect((await read(staff)).confirm).toBe(false);
-    expect(await turnOn(staff, "email")).toBe("refused");
     // another channel's token of the same record, and another record's token
     const sms = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.consent_preference_link_create($1, 'lead', $2, 'sms') as t", [org, id])).t);
     expect((await read(sms)).confirm).toBe(false);
     const stranger = await lead({ email: "stranger@example.test" });
-    await optOut(org, stranger, "email");
+    await optOut(org, stranger, "email", "manual", "ביקשה בטלפון");
     const theirs = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.consent_preference_link_create($1, 'lead', $2, 'email') as t", [org, stranger])).t);
     expect(await turnOn(theirs, "email")).toBe("refused");
     expect(await suppressed(org, "email", "newer@example.test")).toBe(true);
@@ -415,8 +459,73 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     expect(active).toBe(true);
   });
 
-  it("an entry written without the key ends no_key and is decided again when the backfill fills its hash", async () => {
-    const id = await lead({ email: "nokey@example.test" });
+  it("the backfill's last step decides no_key entries again: a copy and a decided row stay, past 30 days = not_liftable, a pending blocklist entry is hashed first", async () => {
+    const insertAwaiting = (q: Query, leadId: string, copiedFrom: string | null = null) =>
+      one<{ id: string }>(
+        q,
+        `insert into public.consents (organization_id, lead_id, channel, state, source, method, wording, wording_version, copied_from)
+         values ($1, $2, 'email', 'awaiting_confirmation', 'form', 'טופס: צור קשר', $3, 'form-draft-1', $4) returning id`,
+        [org, leadId, WORDING, copiedFrom],
+      ).then((r) => r.id);
+    const outcome = (q: Query, consent: string) =>
+      one<{ o: string; job: boolean; at: string }>(q, "select outcome as o, job_id is not null as job, updated_at::text as at from app.consent_confirmations where consent_id = $1", [consent]);
+    const fresh = await lead({ email: "nokey@example.test" });
+    const old = await lead({ email: "nokey-old@example.test" });
+    const decided = await lead({ email: "nokey-decided@example.test" });
+    const english = await lead({ email: "nokey-en@example.test", preferred_locale: "en" });
+    for (const id of [fresh, old, english]) await optOut(org, id, "email");
+    await optOut(org, decided, "email", "manual", "ביקשה בטלפון");
+    // decided while the key is there: not_liftable (a staff opt-out); the backfill never touches it
+    const decidedConsent = await awaiting(org, decided, "email");
+    const before = await asAdmin((q) => outcome(q, decidedConsent));
+    expect(before.o).toBe("not_liftable");
+    // no English template of the kind: an English customer's entry decided again becomes no_template and tells the owners
+    await asAdmin((q) => q("delete from public.message_templates where organization_id = $1 and notice_kind = 'consent_confirmation' and locale = 'en'", [org]));
+    const seen = await asAdmin(async (q) => {
+      await q("update app.settings set value = '' where key = 'consent_hash_key'");
+      const a = await insertAwaiting(q, fresh);
+      const b = await insertAwaiting(q, old);
+      const e = await insertAwaiting(q, english);
+      // a copy (a conversion's or a merge's) decides nothing, now or after the backfill
+      const copy = await insertAwaiting(q, fresh, a);
+      // an unrelated address added to the blocklist while the key is missing waits for its hash
+      await q(
+        `with b as (insert into public.consent_blocklist (organization_id, kind, channel, address_hash, reason)
+                    values ($1, 'email', 'email', null, 'person_request') returning id)
+         insert into app.consent_blocklist_pending (entry_id, organization_id, kind, value) select b.id, $1, 'email', 'someone-else@example.test' from b`,
+        [org],
+      );
+      const first = [(await outcome(q, a)).o, (await outcome(q, b)).o, (await outcome(q, e)).o];
+      // the tick of b moved back 31 days (the register is append-only for every writer; the test steps around its triggers)
+      await q("set local session_replication_role = replica");
+      await q("update public.consents set created_at = created_at - interval '31 days' where id = $1", [b]);
+      await q("set local session_replication_role = origin");
+      await q("update app.settings set value = 'doi-key' where key = 'consent_hash_key'");
+      await q("select app.consent_backfill_hashes()");
+      const pendingLeft = await count(q, "select 1 from public.consent_blocklist where organization_id = $1 and address_hash is null and removed_at is null", [org]);
+      return {
+        first,
+        a: await outcome(q, a),
+        b: (await outcome(q, b)).o,
+        e: (await outcome(q, e)).o,
+        copyRows: await count(q, "select 1 from app.consent_confirmations where consent_id = $1", [copy]),
+        decided: await outcome(q, decidedConsent),
+        pendingLeft,
+        told: await count(q, "select 1 from app.message_refusal_notices where organization_id = $1 and reason = 'english_missing:consent_confirmation'", [org]),
+      };
+    });
+    expect(seen.first).toEqual(["no_key", "no_key", "no_key"]);
+    expect(seen.pendingLeft).toBe(0);
+    expect(seen.a).toMatchObject({ o: "queued", job: true });
+    expect(seen.b).toBe("not_liftable");
+    expect(seen.e).toBe("no_template");
+    expect(seen.copyRows).toBe(0);
+    expect(seen.decided).toEqual(before);
+    expect(seen.told).toBeGreaterThan(0);
+  });
+
+  it("the requeue never fails the backfill: a business whose entry fails is a warning, the others go on", async () => {
+    const id = await lead({ email: "nokey-fail@example.test" });
     await optOut(org, id, "email");
     const seen = await asAdmin(async (q) => {
       await q("update app.settings set value = '' where key = 'consent_hash_key'");
@@ -428,13 +537,17 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
           [org, id, WORDING],
         )
       ).id;
-      const first = (await one<{ o: string }>(q, "select outcome as o from app.consent_confirmations where consent_id = $1", [consent])).o;
       await q("update app.settings set value = 'doi-key' where key = 'consent_hash_key'");
+      // the queue function made to fail for this run only (rolled back with the test's transaction)
+      await q("alter function app.consent_confirmation_queue(uuid) rename to consent_confirmation_queue_away");
       await q("select app.consent_backfill_hashes()");
-      const after = await one<{ o: string; job: boolean }>(q, "select outcome as o, job_id is not null as job from app.consent_confirmations where consent_id = $1", [consent]);
-      return { first, after };
+      await q("alter function app.consent_confirmation_queue_away(uuid) rename to consent_confirmation_queue");
+      return {
+        hashed: (await one<{ h: boolean }>(q, "select address_hash is not null as h from public.consents where id = $1", [consent])).h,
+        still: (await one<{ o: string }>(q, "select outcome as o from app.consent_confirmations where consent_id = $1", [consent])).o,
+      };
     });
-    expect(seen).toEqual({ first: "no_key", after: { o: "queued", job: true } });
+    expect(seen).toEqual({ hashed: true, still: "no_key" });
   });
 
   it("a copy of an awaiting entry (conversion, merge) and another business's entries decide nothing here", async () => {

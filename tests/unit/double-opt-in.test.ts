@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { MERGE_FIELD_NAMES } from "@/features/message-templates/fields";
-import { NOTICE_KIND_FIELDS, messageTemplateProblem } from "@/features/message-templates/service-rule";
-import { CONSENT_CONFIRMATION_WORDING_VERSION, DEFAULT_CONSENT_CONFIRMATION_TEMPLATES } from "@/features/message-templates/templates";
+import { SERVICE_TYPE_FIELDS, messageTemplateProblem } from "@/features/message-templates/service-rule";
+import { CONSENT_CONFIRMATION_WORDING_VERSION, DEFAULT_CONSENT_CONFIRMATION_TEMPLATES, isSystemOnlyType } from "@/features/message-templates/templates";
 import { REFUSED } from "@/features/messaging/timeline-entry";
 import { preferencesPageFrom } from "@/features/preferences/model";
 
@@ -22,7 +22,7 @@ describe("the double opt-in's templates and rules (CAP-07)", () => {
     const email = [...emailSql.matchAll(/'([^']*)'|chr\(10\)/g)].map((m) => (m[1] === undefined ? "\n" : m[1])).join("");
     for (const t of DEFAULT_CONSENT_CONFIRMATION_TEMPLATES) {
       expect(t.body).toBe(t.channel === "sms" ? sms : email);
-      expect(t.messageType).toBe("requested_document");
+      expect(t.messageType).toBe("consent_confirm");
       expect(migration).toContain(`'${t.name}'`);
       if (t.subject) expect(migration).toContain(`'${t.subject}'`);
     }
@@ -30,12 +30,14 @@ describe("the double opt-in's templates and rules (CAP-07)", () => {
     expect(DEFAULT_CONSENT_CONFIRMATION_TEMPLATES.map((t) => t.channel).sort()).toEqual(["email", "sms"]);
   });
 
-  it("the link field is a merge field and allowed only on the system's mark; the texts pass the service rule", () => {
+  it("the link field is a field of the type only (owner (888) ב); the texts pass the service rule; the type is never picked", () => {
     expect(MERGE_FIELD_NAMES).toContain("קישור לאישור");
-    expect(NOTICE_KIND_FIELDS.requested_document?.consent_confirmation).toEqual(["confirmLink"]);
+    expect(SERVICE_TYPE_FIELDS.consent_confirm).toContain("confirmLink");
+    expect(isSystemOnlyType("consent_confirm")).toBe(true);
     for (const t of DEFAULT_CONSENT_CONFIRMATION_TEMPLATES) {
       expect(messageTemplateProblem({ channel: t.channel, messageType: t.messageType, subject: t.subject, body: t.body, noticeKind: t.noticeKind })).toBeNull();
-      expect(messageTemplateProblem({ channel: t.channel, messageType: t.messageType, subject: t.subject, body: t.body, noticeKind: null })).toBe("field_not_allowed");
+      // another service type never holds the confirmation link
+      expect(messageTemplateProblem({ channel: t.channel, messageType: "requested_document", subject: t.subject, body: t.body, noticeKind: null })).toBe("field_not_allowed");
     }
   });
 

@@ -31,6 +31,8 @@ export const SERVICE_TYPE_FIELDS: Record<ServiceMessageType, readonly MergeField
   punch_card_notice: ["firstName", "businessName", "businessPhone", "cardName", "entriesLeft", "date"],
   // SPD-04 (owner (80) א, (261) א): the business signs it; the return time
   instant_reply: ["firstName", "businessName", "businessPhone", "time"],
+  // CAP-07 double opt-in (owner (888) ב): the business signs it; the confirmation link comes only through its field
+  consent_confirm: ["firstName", "businessName", "businessPhone", "confirmLink"],
 };
 
 /**
@@ -54,11 +56,9 @@ export const JUDGED_TYPE_FIELDS: Record<JudgedMessageType, readonly MergeFieldKe
  */
 export const NOTICE_KIND_FIELDS: Partial<Record<JudgedMessageType, Record<string, readonly MergeFieldKey[]>>> = {
   // DOC-15 part 3: the system's document email carries the document's link
-  // CAP-07 double opt-in: the system's confirmation of an awaiting public-form consent carries its confirmation link
   requested_document: {
     signature_reminder: ["date", "manageLink", "documentName"],
     document_link: ["documentLink"],
-    consent_confirmation: ["confirmLink"],
   },
   // SUB-08, owner (789) ב: the card-update notice after a failed automatic charge carries the provider's stored page
   collection: { recurring_card_update: ["cardUpdateLink"] },

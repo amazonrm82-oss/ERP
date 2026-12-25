@@ -7,17 +7,21 @@
 -- exist, such an entry sends ONE confirmation message to the address, and the person confirms it on the existing CNS-10
 -- preferences page. No new service-key function, no new public page, no new job kind:
 --
--- * The message is an OPS-04 `message.send` job of the existing SERVICE type 'requested_document' (the person asked for the
---   messages by ticking the box; the message only asks to confirm and offers nothing), from a DRAFT template marked with the
---   server-only notice_kind 'consent_confirmation' (wording 'confirm-draft-1', = DEFAULT_CONSENT_CONFIRMATION_TEMPLATES), seeded
+-- * The message is an OPS-04 `message.send` job of a NEW SERVICE type 'consent_confirm' (owner's answer (888) ב: the person
+--   asked for the messages by ticking the box; the message only asks to confirm and offers nothing; app.message_types and
+--   app.service_message_types gain it, so app.jobs_service_due_idx is rebuilt here), from a DRAFT template of that type,
+--   marked with the server-only notice_kind 'consent_confirmation' (wording 'confirm-draft-1', = DEFAULT_CONSENT_CONFIRMATION_
+--   TEMPLATES). Only the mechanism sends it: constraint message_templates_consent_confirm_mark ties the type to the mark, and a
+--   person never writes the mark, so a business can neither create a template of the type nor convert one to it; every
+--   person's and rule's send path already refuses a marked template (record_message:notice_template). Seeded
 --   once per business and channel when first needed (app.consent_confirmation_template_seeds; a deleted one is not brought back;
 --   never past the 50 cap). A service type because the address is opted out of marketing by definition: the queue's check
 --   (job_message_may_send, unchanged) then refuses it only when app.consent_service_blocked holds. The payload is ids only:
 --   {channel, message_type, template_id, lead_id | contact_id, consent_confirmation_id, event_at} (condition (55); app.job_payload_ok
 --   is 021630's body plus the key). The channel: email for an email consent, SMS for an SMS or WhatsApp consent (proof that the
 --   person holds the phone; WhatsApp Cloud sends only approved templates), only while app.sms_channel_open; never another
---   channel. The merge field {קישור לאישור} joins app.message_merge_fields() and is allowed only on that mark
---   (app.message_notice_fields). English counterparts are rows 27 and 28 of app.english_notice_texts (HEB-07 strict rule).
+--   channel. The merge field {קישור לאישור} joins app.message_merge_fields() and is a field of the type only
+--   (app.message_type_fields: first name, business name and phone, the link). English counterparts are rows 27 and 28 of app.english_notice_texts (HEB-07 strict rule).
 -- * Where it starts: an AFTER INSERT trigger on public.consents (consents_confirmation_queue) for an ORIGINAL awaiting entry
 --   (copied_from null: a conversion's or merge's copy never sends), in its own exception block (40P01, 40001, 55P03 raised
 --   again), so intake_submit never fails because of it. One decision per awaiting entry in app.consent_confirmations (ids,
@@ -28,16 +32,21 @@
 -- * Caps (app.consent_confirmation_limits, a transaction may only lower them), judged under one advisory lock per business: one
 --   confirmation per address (its hash, so an SMS and a WhatsApp tick of one phone share it) per business day, three per address
 --   in 30 days, 200 per business a business day. The awaiting entry itself is already one per record, channel and day (020975).
--- * An entry that ended 'no_key' is decided again when the consent backfill fills its hash (trigger
---   consents_confirmation_requeue, after update of address_hash), under the same rule, the 30 days and the caps.
+-- * An entry that ended 'no_key' is decided again by the last step of the consent backfill (app.consent_backfill_hashes:
+--   020970's body plus app.consent_confirmation_requeue_no_key, after the blocklist and erasure steps, so a pending entry
+--   written meanwhile is judged hashed), under the same rule, the 30 days and the caps; each business in its own exception
+--   block (a failure is a warning, never the backfill's), businesses in id order and a busy one (try-lock) left to the next run.
+--   An entry that becomes 'no_template' then tells the owners as on insert.
 -- * Expiry: an awaiting entry is confirmed only within app.consent_confirmation_days() (30) of the tick; the job carries
 --   event_at = tick + 30 days, so the queue cancels a message still waiting then.
 -- * THE LIFT RULE (app.consent_confirmation_ok; the composers, the page and the write all ask it):
---   - lifted: every opt-out of the address in the register (withdrawn or denied, from any source: the person's own unsubscribe,
---     an opt-out staff typed or an import's denial; CNS-01's original rule, under which a form consent of the person lifts an
---     opt-out), and the person's own unsubscribe-link entries of that channel on the blocklist (marked removed 'resubscribed',
---     as the CNS-10 re-subscribe does). The person proves it is theirs by opening a link that only the address received.
---   - never lifted: any other blocklist entry (an owner's, on 'all', an SMS or WhatsApp "הסר" reply, an entry still waiting for
+--   - lifted (owner's answer (889) ב): ONLY the person's own opt-outs: register entries the walk counts as the person's own
+--     (app.consent_register_walk's o_own: source 'preferences' or 'preferences_staff_link', or source 'unsubscribe' with method
+--     'קישור הסרה', the unsubscribe link and the preferences page), and the person's own unsubscribe-link entries of that
+--     channel on the blocklist (marked removed 'resubscribed', as the CNS-10 re-subscribe does). The person proves it is theirs
+--     by opening a link that only the address received. An opt-out staff typed (manual), an import's denial, an SMS or
+--     WhatsApp "הסר" reply and an erasure at the person's request ((886) א, (887) א) are never lifted: 'not_liftable'.
+--   - never lifted either: any other blocklist entry (an owner's, on 'all', an SMS or WhatsApp "הסר" reply, an entry still waiting for
 --     its hash): CNS-06, the blocklist is never opened by a consent, and (231) ב left SMS-reply entries out of the page's
 --     re-subscribe too. An erasure block ('blocked' in the register's walk): not in this build, because the queue's service rule
 --     (app.consent_service_blocked, part of the pinned send path) already refuses every message to an erased address, so no
@@ -55,7 +64,8 @@
 --   app.consent_prepare keeps a copy's time and takes no write-time lock for it), method 'אישור כפול: <the form's method>'; the
 --   register's walk reads a form grant as ending a run of opt-outs. A newer token of the link (a staff link, a marketing
 --   message's) replaces it as for any link; the older confirmation token then only unsubscribes.
--- * message_templates_notice_kind_check gets the new mark, added NOT VALID here and validated in the next migration file.
+-- * message_templates_notice_kind_check gets the new mark, message_templates_message_type_check the new type, and
+--   message_templates_consent_confirm_mark ties them; all three added NOT VALID here and validated in the next migration file.
 -- No row is deleted; no statement starts with drop; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -69,6 +79,39 @@ alter table public.message_templates
                                                   'signature_reminder', 'instant_reply_open', 'instant_reply_closed',
                                                   'collection_reminder', 'review_request', 'quote_reminder',
                                                   'document_link', 'recurring_card_update', 'consent_confirmation')) not valid;
+alter table public.message_templates
+  drop constraint if exists message_templates_message_type_check,
+  add constraint message_templates_message_type_check
+    check (message_type in ('meeting_reminder', 'requested_document', 'collection', 'verification_code', 'punch_card_notice', 'instant_reply', 'consent_confirm', 'review_request', 'marketing')) not valid;
+-- owner (888) ב: a confirmation template is the system's own, and the mark belongs to that type only (a person never writes
+-- notice_kind, so a business can neither create a template of the type nor convert one to it or away from it)
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'message_templates_consent_confirm_mark'
+                    and conrelid = 'public.message_templates'::regclass) then
+    alter table public.message_templates add constraint message_templates_consent_confirm_mark
+      check ((message_type = 'consent_confirm') = (notice_kind is not distinct from 'consent_confirmation')) not valid;
+  end if;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- The type (owner (888) ב): 021235's lists plus consent_confirm, a service type, and its closed field list
+-- ----------------------------------------------------------------------------
+create or replace function app.message_types() returns text[]
+language sql immutable
+set search_path = ''
+as $$ select array['meeting_reminder', 'requested_document', 'collection', 'verification_code', 'punch_card_notice', 'instant_reply', 'consent_confirm', 'review_request', 'marketing']::text[] $$;
+revoke all on function app.message_types() from public, anon, authenticated;
+
+create or replace function app.service_message_types() returns text[]
+language sql immutable
+set search_path = ''
+as $$ select array['meeting_reminder', 'requested_document', 'collection', 'verification_code', 'punch_card_notice', 'instant_reply', 'consent_confirm']::text[] $$;
+revoke all on function app.service_message_types() from public, anon, authenticated;
+-- RVW-76: the partial index folds the service list into its predicate when it is built
+reindex index app.jobs_service_due_idx;
+
 
 -- 021531's list, plus {קישור לאישור}, mirrored by MESSAGE_MERGE_FIELDS
 create or replace function app.message_merge_fields() returns text[]
@@ -81,20 +124,26 @@ as $$
 $$;
 revoke all on function app.message_merge_fields() from public, anon;
 
--- 021531's rule, plus the confirmation's mark (mirrored by NOTICE_KIND_FIELDS)
-create or replace function app.message_notice_fields(p_type text, p_notice_kind text) returns text[]
+-- 021235's lists plus the confirmation's (mirrored by SERVICE_TYPE_FIELDS)
+create or replace function app.message_type_fields(p_type text) returns text[]
 language sql immutable
 set search_path = ''
-as $$
-  select case
-    when p_type = 'requested_document' and p_notice_kind = 'signature_reminder' then array['תאריך', 'קישור', 'שם המסמך']::text[]
-    when p_type = 'requested_document' and p_notice_kind = 'document_link' then array['קישור למסמך']::text[]
-    when p_type = 'requested_document' and p_notice_kind = 'consent_confirmation' then array['קישור לאישור']::text[]
-    when p_type = 'collection' and p_notice_kind = 'recurring_card_update' then array['קישור לעדכון כרטיס']::text[]
-    else '{}'::text[]
+as $function$
+  select case p_type
+    when 'meeting_reminder' then array['שם פרטי', 'שם מלא', 'שם הנציג', 'שם העסק', 'טלפון העסק', 'כתובת העסק', 'תאריך', 'שעה', 'מיקום', 'קישור']::text[]
+    when 'requested_document' then array['שם פרטי', 'שם מלא', 'שם הנציג', 'שם העסק', 'טלפון העסק', 'כתובת העסק', 'מסמך', 'קישור להצעה', 'תוקף']::text[]
+    when 'collection' then array['שם פרטי', 'שם מלא', 'שם הנציג', 'שם העסק', 'טלפון העסק', 'כתובת העסק', 'מסמך', 'סכום', 'מועד תשלום']::text[]
+    when 'verification_code' then array['שם העסק', 'קוד אימות']::text[]
+    when 'punch_card_notice' then array['שם פרטי', 'שם העסק', 'טלפון העסק', 'שם הכרטיסייה', 'כניסות', 'תאריך']::text[]
+    -- SPD-04 (owner (80) א, (261) א): the business's name and phone sign it; the return time
+    when 'instant_reply' then array['שם פרטי', 'שם העסק', 'טלפון העסק', 'שעה']::text[]
+    -- RET-02: a review request (a marketing type with its own closed list): the business signs it, the review link
+    when 'review_request' then array['שם פרטי', 'שם העסק', 'טלפון העסק', 'קישור לביקורת']::text[]
+    -- CAP-07 double opt-in (owner (888) ב): the business signs it; the confirmation link comes only through its field
+    when 'consent_confirm' then array['שם פרטי', 'שם העסק', 'טלפון העסק', 'קישור לאישור']::text[]
   end
-$$;
-revoke all on function app.message_notice_fields(text, text) from public, anon;
+$function$;
+revoke all on function app.message_type_fields(text) from public, anon;
 
 -- ----------------------------------------------------------------------------
 -- The token of a confirmation (server only; null on every other token)
@@ -222,7 +271,7 @@ begin
     continue when exists (select 1 from public.message_templates t where t.organization_id = p_org and lower(t.name) = lower(v_name));
     begin
       insert into public.message_templates (organization_id, name, channel, message_type, subject, body, notice_kind, wording_version)
-      values (p_org, v_name, v_channel, 'requested_document',
+      values (p_org, v_name, v_channel, 'consent_confirm',
               case when v_channel = 'email' then 'אישור קבלת עדכונים מ-{שם העסק}' end,
               case when v_channel = 'email' then v_email_body else v_sms_body end, 'consent_confirmation', 'confirm-draft-1');
       insert into app.consent_confirmation_template_seeds (organization_id, channel) values (p_org, v_channel)
@@ -249,6 +298,7 @@ declare
   v_kind text;
   v_current text;
   v_state text;
+  v_own boolean;
 begin
   if p_org is null or p_consent is null or p_hash is null or num_nonnulls(p_lead, p_contact) <> 1
      or not app.consent_key_present() then
@@ -296,9 +346,11 @@ begin
                      or (b.address_hash = p_hash and (b.reason <> 'unsubscribe_link' or b.channel <> v_c.channel)))) then
     return false;
   end if;
-  -- an erasure block is not lifted in this build (header)
-  select w.o_state into v_state from app.consent_register_walk(p_org, v_c.channel, p_hash, null, null) w;
-  if v_state = 'blocked' then
+  -- owner (889) ב: only the person's own opt-outs are lifted. The register's one walk (app.consent_register_walk, the rule
+  -- of app.consent_preference_relist_ok): 'out' only through the person's own unsubscribes (the link or the preferences
+  -- page) may be lifted; an opt-out staff typed, an import's denial, a "הסר" reply or an erasure ('blocked') never
+  select w.o_state, w.o_own into v_state, v_own from app.consent_register_walk(p_org, v_c.channel, p_hash, null, null) w;
+  if v_state = 'blocked' or (v_state = 'out' and not coalesce(v_own, false)) then
     return false;
   end if;
   return true;
@@ -327,7 +379,7 @@ begin
   if v_row.lead_id is distinct from p_lead or v_row.contact_id is distinct from p_contact then
     return 'customer_changed';
   end if;
-  if p_template.notice_kind is distinct from 'consent_confirmation'
+  if p_template.notice_kind is distinct from 'consent_confirmation' or p_template.message_type is distinct from 'consent_confirm'
      or strpos(coalesce(p_template.body, '') || coalesce(p_template.subject, ''), '{קישור לאישור}') = 0 then
     return 'template_changed';
   end if;
@@ -462,8 +514,8 @@ begin
     return null;
   end if;
   v_org := v_c.organization_id;
-  -- decided once; review: an entry that ended 'no_key' (written while consent_hash_key was missing) is decided again once
-  -- the backfill fills its hash (trigger consents_confirmation_requeue), under the same rule, 30 days and caps, keeping its id
+  -- decided once; review: an entry that ended 'no_key' (written while consent_hash_key was missing) is decided again by the
+  -- backfill's last step (app.consent_confirmation_requeue_no_key), under the same rule, 30 days and caps, keeping its id
   select * into v_prior from app.consent_confirmations r where r.organization_id = v_org and r.consent_id = v_c.id for update;
   if v_prior.id is not null and v_prior.outcome <> 'no_key' then
     return null;
@@ -517,7 +569,7 @@ begin
       select t.id into v_template
         from public.message_templates t
        where t.organization_id = v_org and t.channel = v_job_channel and t.is_active
-         and t.message_type = 'requested_document' and t.notice_kind = 'consent_confirmation'
+         and t.message_type = 'consent_confirm' and t.notice_kind = 'consent_confirmation'
          and app.template_locale_ok(t.locale, v_locale)
        order by t.created_at, t.id
        limit 1;
@@ -534,7 +586,7 @@ begin
     if v_outcome is null then
       v_job := app.enqueue_job(
         v_org, 'message.send',
-        jsonb_build_object('channel', v_job_channel, 'message_type', 'requested_document', 'template_id', v_template,
+        jsonb_build_object('channel', v_job_channel, 'message_type', 'consent_confirm', 'template_id', v_template,
                            'consent_confirmation_id', v_id,
                            'event_at', to_char((v_c.created_at + make_interval(days => app.consent_confirmation_days())) at time zone 'UTC',
                                                'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
@@ -586,19 +638,16 @@ create or replace trigger consents_confirmation_queue after insert on public.con
   for each row when (new.state = 'awaiting_confirmation' and new.copied_from is null)
   execute function app.consents_confirmation_queue();
 
--- review: the backfill (app.consent_backfill_hashes, the only writer allowed to fill a missing hash, consents_guard) gives a
--- waiting entry its hash: an entry that ended 'no_key' is decided again (the same function, so the same exception block)
-create or replace trigger consents_confirmation_requeue after update of address_hash on public.consents
-  for each row when (old.address_hash is null and new.address_hash is not null
-                     and new.state = 'awaiting_confirmation' and new.copied_from is null)
-  execute function app.consents_confirmation_queue();
-
 -- HEB-07 (678) ב: no English template for an English customer: the owners are told once a day (021467's rule)
 create or replace function app.consent_confirmations_english() returns trigger
 language plpgsql security definer
 set search_path = ''
 as $$
 begin
+  -- a 'no_key' entry decided again by the backfill (an update) tells the owners as a new one does
+  if tg_op = 'UPDATE' and old.outcome = 'no_template' then
+    return null;
+  end if;
   perform app.english_template_tell(new.organization_id, array['consent_confirmation'], 'consent_confirmation',
                                     array[case when new.channel = 'email' then 'email' else 'sms' end],
                                     app.sms_channel_open(new.organization_id), new.contact_id, new.lead_id, null, false);
@@ -612,8 +661,106 @@ exception
 end;
 $$;
 revoke all on function app.consent_confirmations_english() from public, anon, authenticated, service_role;
-create or replace trigger consent_confirmations_english after insert on app.consent_confirmations
+create or replace trigger consent_confirmations_english after insert or update of outcome on app.consent_confirmations
   for each row when (new.outcome = 'no_template') execute function app.consent_confirmations_english();
+
+-- ----------------------------------------------------------------------------
+-- Review: the backfill's last step decides again every entry that ended 'no_key' and holds its hash now. Never fails the
+-- backfill: each business in its own exception block (any error a warning), businesses in id order, each taken by a try-lock
+-- (a business another run holds waits for the next run), at most p_limit entries a run.
+-- ----------------------------------------------------------------------------
+create or replace function app.consent_confirmation_requeue_no_key(p_limit integer default 2000) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+  v_consent uuid;
+  v_count integer := 0;
+  v_left integer := greatest(coalesce(p_limit, 2000), 0);
+begin
+  if not app.consent_key_present() then
+    return 0;
+  end if;
+  for v_org in
+    select distinct r.organization_id from app.consent_confirmations r
+      join public.consents c on c.organization_id = r.organization_id and c.id = r.consent_id
+     where r.outcome = 'no_key' and c.address_hash is not null
+     order by r.organization_id
+  loop
+    exit when v_left <= 0;
+    begin
+      if pg_try_advisory_xact_lock(hashtextextended('consent_confirmation_requeue:' || v_org::text, 0)) then
+        for v_consent in
+          select r.consent_id from app.consent_confirmations r
+            join public.consents c on c.organization_id = r.organization_id and c.id = r.consent_id
+           where r.organization_id = v_org and r.outcome = 'no_key' and c.address_hash is not null
+           order by r.created_at, r.id
+           limit v_left
+        loop
+          perform app.consent_confirmation_queue(v_consent);
+          v_count := v_count + 1;
+          v_left := v_left - 1;
+        end loop;
+      end if;
+    exception when others then
+      raise warning 'consent confirmation requeue for business % failed (SQLSTATE %)', v_org, sqlstate;
+    end;
+  end loop;
+  return v_count;
+end;
+$$;
+revoke all on function app.consent_confirmation_requeue_no_key(integer) from public, anon, authenticated, service_role;
+
+-- 020970's body plus the requeue, last (after the erasures and the blocklist entries written while the key was missing);
+-- the count it answers is unchanged
+CREATE OR REPLACE FUNCTION app.consent_backfill_hashes()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_count integer;
+  v_more integer;
+begin
+  if not app.consent_key_present() then
+    return 0;
+  end if;
+  update public.consents c
+     set address_hash = app.consent_address_hash(p.organization_id, p.kind, p.value, 1::smallint)
+    from app.consent_pending_address p
+   where p.consent_id = c.id and p.value is not null
+     and c.address_hash is null and c.hash_version = 1;
+  get diagnostics v_count = row_count;
+  -- a copy whose source has its hash by now takes it (a copy can be left without a value)
+  update public.consents c
+     set address_hash = s.address_hash
+    from public.consents s
+   where s.id = c.copied_from and s.organization_id = c.organization_id
+     and c.address_hash is null and c.hash_version = 1
+     and s.address_hash is not null and s.hash_version = 1;
+  get diagnostics v_more = row_count;
+  v_count := v_count + v_more;
+  update app.consent_pending_address p
+     set value = null
+    from public.consents c
+   where c.id = p.consent_id and c.address_hash is not null and p.value is not null;
+  -- privacy erasures paused while the key was missing (app.complete_pending_erasures)
+  perform app.complete_pending_erasures();
+  -- CNS-06: blocklist entries written while the key was missing (after the erasures: a bad entry never holds them up)
+  v_count := v_count + app.consent_blocklist_backfill();
+  -- CAP-07 double opt-in: an awaiting entry that ended 'no_key' is decided again now that its hash is there (never fails)
+  begin
+    perform app.consent_confirmation_requeue_no_key();
+  exception when others then
+    raise warning 'consent confirmation requeue failed (SQLSTATE %)', sqlstate;
+  end;
+  return v_count;
+end;
+$function$;
+revoke all on function app.consent_backfill_hashes() from public, anon, authenticated;
+grant execute on function app.consent_backfill_hashes() to service_role;
 
 -- ----------------------------------------------------------------------------
 -- The queue payload: 021630's body plus an optional consent_confirmation_id
@@ -742,17 +889,18 @@ AS $function$
                                            'collection_document_id', 'form_submission_id', 'review_request_id', 'punch_card_id',
                                            'meeting_id', 'quote_id', 'document_id'])))
       -- CAP-07 double opt-in: the confirmation an awaiting consent's message is (the composers re-read it and mint the CNS-10
-      -- link); requested_document only, to the record that ticked the box, by email or SMS, with no files, rule, button, person,
-      -- deal, sender check or other subject
+      -- link); type consent_confirm only and always with it (owner (888) ב), to the record that ticked the box, by email or SMS,
+      -- with no files, rule, button, person, deal, sender check or other subject
       and (not (p_payload ? 'consent_confirmation_id')
            or (jsonb_typeof(p_payload -> 'consent_confirmation_id') = 'string'
                and (p_payload ->> 'consent_confirmation_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-               and (p_payload ->> 'message_type') is not distinct from 'requested_document'
+               and (p_payload ->> 'message_type') is not distinct from 'consent_confirm'
                and (p_payload ->> 'channel') in ('email', 'sms')
                and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'reply_to_user_id', 'sent_by_user_id',
                                            'automation_id', 'pressed_by_user_id', 'sender_check_id', 'signature_document_id',
                                            'collection_document_id', 'form_submission_id', 'review_request_id', 'punch_card_id',
                                            'meeting_id', 'quote_id', 'document_id', 'recurring_charge_id'])))
+      and ((p_payload ->> 'message_type') is distinct from 'consent_confirm' or p_payload ? 'consent_confirmation_id')
       and (not (p_payload ? 'event_at')
            or (jsonb_typeof(p_payload -> 'event_at') = 'string'
                and (p_payload ->> 'event_at')
@@ -1467,7 +1615,7 @@ begin
       'מסמך', btrim('הצעת מחיר ' || coalesce(v_quote.number_display, '')),
       'תוקף', app.sms_hebrew_date(v_quote.valid_until, false));
     v_links := jsonb_build_object('קישור להצעה', '/f/quote/');
-  elsif v_type = 'requested_document' and v_job.payload ? 'consent_confirmation_id' then
+  elsif v_type = 'consent_confirm' then
     -- CAP-07 double opt-in: the confirmation of an awaiting public-form consent; the one rule decides
     -- (app.consent_confirmation_refusal over app.consent_confirmation_ok), the link is a CNS-10 token minted last
     v_problem := app.consent_confirmation_refusal(v_org.id, v_job, v_lead, v_contact, v_template);
@@ -2035,7 +2183,7 @@ begin
       'מסמך', btrim('הצעת מחיר ' || coalesce(v_quote.number_display, '')),
       'תוקף', app.sms_hebrew_date(v_quote.valid_until, false));
     v_links := jsonb_build_object('קישור להצעה', '/f/quote/');
-  elsif v_type = 'requested_document' and v_job.payload ? 'consent_confirmation_id' then
+  elsif v_type = 'consent_confirm' then
     -- CAP-07 double opt-in: the confirmation of an awaiting public-form consent; the one rule decides
     -- (app.consent_confirmation_refusal over app.consent_confirmation_ok), the link is a CNS-10 token minted last
     v_problem := app.consent_confirmation_refusal(v_org.id, v_job, v_lead, v_contact, v_template);
@@ -2396,6 +2544,7 @@ declare
   v_row record;
   v_link app.consent_preference_links;
   v_confirm boolean := false;
+  v_confirm_hash text;
 begin
   v_token := app.consent_preference_find(p_token);
   if not app.consent_preference_count(v_token.link_id, p_ip_hash) then
@@ -2405,8 +2554,10 @@ begin
   -- review 1: the token's own channel only; the page never tells which other channels hold an address
   for v_row in select * from app.consent_preference_channels(v_token) c where c.own loop
     v_full := v_row.full_page;
-    -- CAP-07 double opt-in: the page says it is a confirmation while the confirmation token may still turn the channel on
-    v_confirm := v_token.confirm_consent_id is not null and v_row.can_turn_on and v_row.state <> 'in';
+    -- CAP-07 double opt-in: the confirmation token's own channel, judged below once the link is read
+    if v_token.confirm_consent_id is not null and v_row.channel = v_token.channel and v_row.can_turn_on and v_row.state <> 'in' then
+      v_confirm_hash := v_row.address_hash;
+    end if;
     -- the channel and its state only: never the address or its hash
     v_channels := v_channels || jsonb_build_array(jsonb_build_object(
       'channel', v_row.channel, 'state', v_row.state, 'can_turn_on', v_row.can_turn_on));
@@ -2420,6 +2571,11 @@ begin
   -- HEB-07: the link's record (by the link's own business) and the language it kept; only the language leaves
   select * into v_link from app.consent_preference_links l
    where l.id = v_token.link_id and l.organization_id = v_token.organization_id;
+  -- CAP-07 double opt-in: the page says it is a confirmation only while the awaiting entry itself may be confirmed (an expired
+  -- one may still be turned on by CNS-10's own rule, but not as a confirmation)
+  v_confirm := v_confirm_hash is not null
+               and coalesce(app.consent_confirmation_ok(v_token.organization_id, v_token.confirm_consent_id, v_link.lead_id,
+                                                        v_link.contact_id, v_confirm_hash), false);
   -- the business's display name and brand, and the channels: nothing about the person or the record
   return jsonb_build_object(
     'business', v_org.name,
@@ -2714,9 +2870,9 @@ AS $function$
         'Hello {שם פרטי}, your payment to {שם העסק} did not go through. Update your card: {קישור לעדכון כרטיס}'),
     (26, 'recurring_card_update', 'email', 'collection', 'עדכון כרטיס אחרי חיוב שנכשל (אימייל, אנגלית)', 'Update your payment method for {שם העסק}',
         'Hello {שם פרטי}, the charge of {סכום} for {שם העסק} did not go through on your saved card. Details: {טלפון העסק}. To update your payment method on the clearing provider''s secure page: {קישור לעדכון כרטיס}'),
-    (27, 'consent_confirmation', 'sms', 'requested_document', 'אישור הרשמה לדיוור (SMS, אנגלית)', null::text,
+    (27, 'consent_confirmation', 'sms', 'consent_confirm', 'אישור הרשמה לדיוור (SMS, אנגלית)', null::text,
         '{שם העסק}: you asked to get updates from us. To confirm: {קישור לאישור}'),
-    (28, 'consent_confirmation', 'email', 'requested_document', 'אישור הרשמה לדיוור (אימייל, אנגלית)', 'Confirm getting updates from {שם העסק}',
+    (28, 'consent_confirmation', 'email', 'consent_confirm', 'אישור הרשמה לדיוור (אימייל, אנגלית)', 'Confirm getting updates from {שם העסק}',
         'Hello {שם פרטי},' || chr(10) || chr(10) || 'You ticked a box on a form of {שם העסק} to get updates and offers from us. To confirm, open the link and tick the confirmation: {קישור לאישור}' || chr(10) || chr(10)
           || 'If you did not ask, you can ignore this message: we will not send you marketing messages.' || chr(10) || chr(10) || '{שם העסק}')
   ) as d(n, notice_kind, channel, message_type, name, subject, body)

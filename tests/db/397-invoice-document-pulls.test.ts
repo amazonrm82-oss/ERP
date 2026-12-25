@@ -92,9 +92,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
   // GAP-07, owner (825) א (_external_calendars.sql, was 8dc0387e…): 021622's body plus one branch, exactly {calendar_id}
   // for calendar.pull; rechecked by a diff of the bodies
-  // CAP-07 double opt-in (_double_opt_in.sql, was dc67dec6…): 021630's body plus the optional consent_confirmation_id (requested_document,
+  // CAP-07 double opt-in (_double_opt_in.sql, was dc67dec6…): 021630's body plus the optional consent_confirmation_id (type consent_confirm only and always with it, owner (888) ב,
   // email or SMS, no other subject or person); rechecked by a diff of the bodies
-  "app.job_payload_ok": "10dd6769f208a70e5d3cf582d90e0950",
+  "app.job_payload_ok": "f25e9e027b0d4422c9cb19987a3aa6bd",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",
