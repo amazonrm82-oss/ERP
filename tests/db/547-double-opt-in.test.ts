@@ -150,15 +150,15 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
       );
     expect(
       await attempt("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'שלי', 'sms', 'consent_confirm', 'לאישור: {קישור לאישור}')", [org]),
-    ).not.toBeNull();
+    ).toBe("message_templates_consent_confirm_mark");
     const mine = await asUser(owner.id, async (q) =>
       (await one<{ id: string }>(q, "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'רגילה', 'sms', 'requested_document', 'שלום {שם פרטי}') returning id", [org])).id,
     );
-    expect(await attempt("update public.message_templates set message_type = 'consent_confirm' where id = $1", [mine])).not.toBeNull();
+    expect(await attempt("update public.message_templates set message_type = 'consent_confirm' where id = $1", [mine])).toBe("message_templates_consent_confirm_mark");
     // the system's own template keeps its type
     await asAdmin((q) => q("select app.seed_consent_confirmation_templates($1)", [org]));
     const seeded = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.message_templates where organization_id = $1 and notice_kind = 'consent_confirmation' and channel = 'sms'", [org])).id);
-    expect(await attempt("update public.message_templates set message_type = 'requested_document' where id = $1", [seeded])).not.toBeNull();
+    expect(await attempt("update public.message_templates set message_type = 'requested_document' where id = $1", [seeded])).toBe("message_templates_consent_confirm_mark");
     expect(await asAdmin(async (q) => (await one<{ t: string }>(q, "select message_type as t from public.message_templates where id = $1", [seeded])).t)).toBe("consent_confirm");
   });
 
@@ -266,6 +266,12 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
         ),
       );
       expect(await decision(await awaiting(org, r, "email")), source).toMatchObject({ outcome: "not_liftable", job_id: null });
+    }
+    // a "הסר" reply the person typed (SMS or WhatsApp) is source 'unsubscribe' too, but never the person's own link: not lifted
+    for (const [phone, channel, method] of [["0527770031", "sms", 'תשובת "הסר" ב-SMS'], ["0527770032", "whatsapp", 'תשובת "הסר" ב-WhatsApp']] as const) {
+      const r = await lead({ phone });
+      await optOut(org, r, channel, "unsubscribe", method);
+      expect(await decision(await awaiting(org, r, channel)), method).toMatchObject({ outcome: "not_liftable", job_id: null });
     }
     // the person's own opt-out on the preferences page is lifted like the link's
     const prefs = await lead({ email: "prefs@example.test" });

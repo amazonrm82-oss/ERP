@@ -143,7 +143,7 @@ as $function$
     when 'consent_confirm' then array['שם פרטי', 'שם העסק', 'טלפון העסק', 'קישור לאישור']::text[]
   end
 $function$;
-revoke all on function app.message_type_fields(text) from public, anon;
+revoke all on function app.message_type_fields(text) from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- The token of a confirmation (server only; null on every other token)
