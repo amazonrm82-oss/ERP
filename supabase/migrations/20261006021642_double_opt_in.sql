@@ -18,7 +18,7 @@
 --   never past the 50 cap). A service type because the address is opted out of marketing by definition: the queue's check
 --   (job_message_may_send, unchanged) then refuses it only when app.consent_service_blocked holds. The payload is ids only:
 --   {channel, message_type, template_id, lead_id | contact_id, consent_confirmation_id, event_at} (condition (55); app.job_payload_ok
---   is 021630's body plus the key). The channel: email for an email consent, SMS for an SMS or WhatsApp consent (proof that the
+--   is 021637's body plus the key). The channel: email for an email consent, SMS for an SMS or WhatsApp consent (proof that the
 --   person holds the phone; WhatsApp Cloud sends only approved templates), only while app.sms_channel_open; never another
 --   channel. The merge field {קישור לאישור} joins app.message_merge_fields() and is a field of the type only
 --   (app.message_type_fields: first name, business name and phone, the link). English counterparts are rows 27 and 28 of app.english_notice_texts (HEB-07 strict rule).
@@ -763,7 +763,7 @@ revoke all on function app.consent_backfill_hashes() from public, anon, authenti
 grant execute on function app.consent_backfill_hashes() to service_role;
 
 -- ----------------------------------------------------------------------------
--- The queue payload: 021630's body plus an optional consent_confirmation_id
+-- The queue payload: 021637's body plus an optional consent_confirmation_id
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.job_payload_ok(p_kind text, p_payload jsonb)
  RETURNS boolean
@@ -831,7 +831,8 @@ AS $function$
                and (p_payload ->> 'collection_document_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                and (p_payload ->> 'message_type') is not distinct from 'collection'
                and p_payload ? 'contact_id'
-               and (p_payload ->> 'channel') in ('email', 'sms')))
+               -- (821) א: by WhatsApp too, through the business's approved collection template
+               and (p_payload ->> 'channel') in ('email', 'sms', 'whatsapp')))
       -- SPD-04 (owner (80) א): the form submission an instant reply answers (the sender re-reads the address typed there)
       and (not (p_payload ? 'form_submission_id')
            or (jsonb_typeof(p_payload -> 'form_submission_id') = 'string'
@@ -953,7 +954,8 @@ AS $function$
       -- AUT-08: sent_by_user_id stays sms only; automation_id (and so pressed_by_user_id) on sms and email
       -- WA-03 outbound (owner (761) א): sent_by_user_id also names the person who sent a WhatsApp from a card
       and (not (p_payload ? 'sent_by_user_id') or (p_payload ->> 'channel') in ('sms', 'whatsapp'))
-      and (not (p_payload ? 'automation_id') or (p_payload ->> 'channel') in ('sms', 'email'))
+      -- (821) א: an automation's WhatsApp step too
+      and (not (p_payload ? 'automation_id') or (p_payload ->> 'channel') in ('sms', 'email', 'whatsapp'))
       -- AUT-08: an automation's email has no reply-to person and no attachments
       and not ((p_payload ? 'automation_id') and (p_payload ?| array['reply_to_user_id', 'file_ids', 'library_file_ids']))
     -- IMP-04 (owner (155) א): the order and the person who made it, nothing else
@@ -1255,6 +1257,8 @@ declare
   v_sender_active boolean := false;
   v_file_owner uuid;
   v_file_team uuid;
+  -- PRM-03 (follow-up): the deal's sales process, for its pipeline rule
+  v_file_pipeline uuid;
   v_files uuid[] := '{}';
   v_library uuid[] := '{}';
   v_found integer;
@@ -1481,7 +1485,7 @@ begin
   -- app.user_can_read_record, or an HEB-08 deputy's reading), e.g. not after a team change took it out of their sight
   if cardinality(v_files) + cardinality(v_library) > 0 then
     if v_deal is not null then
-      select dl.owner_id, dl.team_id into v_file_owner, v_file_team from public.deals dl
+      select dl.owner_id, dl.team_id, dl.pipeline_id into v_file_owner, v_file_team, v_file_pipeline from public.deals dl
        where dl.organization_id = v_org.id and dl.id = v_deal;
     elsif v_lead is not null then
       select l.owner_id, l.team_id into v_file_owner, v_file_team from public.leads l
@@ -1494,6 +1498,13 @@ begin
             or coalesce(app.user_deputy_reads(v_org.id, v_sender,
                                               case when v_deal is not null then 'deal' when v_lead is not null then 'lead' else 'contact' end,
                                               coalesce(v_deal, v_lead, v_contact)), false)) then
+      return jsonb_build_object('refused', 'attachment_changed');
+    end if;
+    -- PRM-03 (follow-up): nor past the person's custom role (view) or a sales process rule that hides the deal
+    if not app.user_role_scope_covers(v_org.id, v_sender,
+                                      case when v_deal is not null then 'deal' when v_lead is not null then 'lead' else 'contact' end,
+                                      'view', v_file_owner, v_file_team, null)
+       or (v_deal is not null and app.user_pipeline_hidden(v_org.id, v_sender, v_file_pipeline)) then
       return jsonb_build_object('refused', 'attachment_changed');
     end if;
   end if;

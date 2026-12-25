@@ -35,14 +35,20 @@ type PageOptions = {
   referrer?: Metadata["referrer"];
   /** generic previews keep the root title template ("… | Mexuz"); a business's page does not */
   absoluteTitle?: boolean;
+  /** HEB-07: the customer's language ("en" for a customer who prefers English); Hebrew when not given */
+  locale?: PreviewLocale;
 };
+
+export type PreviewLocale = "he" | "en";
 
 /** Next metadata for a customer page: title, description, Open Graph and Twitter card, never indexed. */
 export function linkPreviewMetadata(preview: LinkPreview, options: PageOptions = {}): Metadata {
   const title = previewText(preview.title, PREVIEW_TITLE_MAX);
   const description = previewText(preview.description, PREVIEW_DESCRIPTION_MAX);
   const business = preview.business ? previewText(preview.business, PREVIEW_TITLE_MAX) : null;
-  const images = preview.logoUrl ? [{ url: preview.logoUrl, alt: business ? `הלוגו של ${business}` : "לוגו העסק" }] : [];
+  const en = options.locale === "en";
+  const alt = en ? (business ? `${business} logo` : "Business logo") : business ? `הלוגו של ${business}` : "לוגו העסק";
+  const images = preview.logoUrl ? [{ url: preview.logoUrl, alt }] : [];
   return {
     title: options.absoluteTitle ? { absolute: title } : title,
     description,
@@ -50,7 +56,7 @@ export function linkPreviewMetadata(preview: LinkPreview, options: PageOptions =
     ...(options.referrer ? { referrer: options.referrer } : {}),
     openGraph: {
       type: "website",
-      locale: "he_IL",
+      locale: en ? "en_US" : "he_IL",
       title,
       description,
       ...(business ? { siteName: business } : {}),
@@ -62,8 +68,8 @@ export function linkPreviewMetadata(preview: LinkPreview, options: PageOptions =
 }
 
 /** The preview of a page whose business is not known (not found, closed, too many views): what the page is, no more. */
-export function genericPreview(what: string, description: string): Metadata {
-  return linkPreviewMetadata({ title: what, description, business: null, logoUrl: null });
+export function genericPreview(what: string, description: string, locale: PreviewLocale = "he"): Metadata {
+  return linkPreviewMetadata({ title: what, description, business: null, logoUrl: null }, { locale });
 }
 
 /** A business's page: "<what> <joiner> <business>", e.g. "הצעת מחיר מאת <עסק>". */
@@ -102,3 +108,19 @@ export const PREVIEW_TEXTS = {
   ads: { what: "דוח איכות לידים", joiner: "של", description: "תמונה שמורה של מספרי הפרסום, לקריאה בלבד, בקישור אישי." },
   library: { what: "חומר מהעסק", joiner: "מאת", description: "קטלוג, מחירון או מסמך שנשלח אליכם בקישור אישי." },
 } as const;
+
+// HEB-07 (backlog 17): the texts of the pages whose customer may prefer English (a quote, an order, a booked meeting's
+// personal link), by the language the page functions answer (app.customer_locale_kept). DRAFT wording, like the pages'
+// English texts.
+export const PREVIEW_TEXTS_EN = {
+  quote: { what: "Quote", joiner: "from", description: "View the quote at this link, no sign-up and no app." },
+  order: { what: "Order confirmation", joiner: "from", description: "View the order details at this link, no sign-up and no app." },
+  manage: { what: "Your meeting", joiner: "with", description: "The details of the meeting you booked, at a personal link." },
+} as const;
+
+export type LocalizedPreviewPage = keyof typeof PREVIEW_TEXTS_EN;
+
+/** A page's preview texts in the customer's language (Hebrew for anyone who does not prefer English). */
+export function previewTexts(page: LocalizedPreviewPage, locale: PreviewLocale | null | undefined) {
+  return locale === "en" ? PREVIEW_TEXTS_EN[page] : PREVIEW_TEXTS[page];
+}

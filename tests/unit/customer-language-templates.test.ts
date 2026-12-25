@@ -122,7 +122,7 @@ describe("the customer's template language", () => {
 
 describe("HEB-07 review 1: adding an English system template back", () => {
   it("the kinds and channels equal app.english_notice_texts", () => {
-    // the latest migration that defines app.english_notice_texts (021465's rows, plus 25 and 26 since 021531, owner (789) ב, and 27 and 28 since 021640, CAP-07 double opt-in)
+    // the latest migration that defines app.english_notice_texts (021465's rows, plus 25 and 26 since 021531, owner (789) ב, and 27 and 28 since 021642, CAP-07 double opt-in)
     const dir = join(process.cwd(), "supabase/migrations");
     const latest = readdirSync(dir)
       .filter((f) => f.endsWith(".sql") && readFileSync(join(dir, f), "utf8").includes("function app.english_notice_texts()"))

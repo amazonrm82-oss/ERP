@@ -11,6 +11,7 @@ import { pick } from "@/lib/validation";
 
 import { whatsappSettingsPath } from "./paths";
 import {
+  AUTOMATIC_KINDS,
   CLOUD_TEMPLATE_CATEGORIES,
   CLOUD_TEMPLATE_LANGUAGES,
   MARKETING_OPTOUT_EXAMPLE,
@@ -113,4 +114,26 @@ export async function setCloudTemplatePunchCardAction(orgId: string, templateId:
   if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidatePath(whatsappSettingsPath(orgId));
   return { ok: true, message: kind === "" ? "הסימון הוסר." : "התבנית סומנה להודעות הכרטיסייה." };
+}
+
+/**
+ * (821) א: owners and admins mark a utility template with 3 variables as the business's automatic WhatsApp of a kind (meeting
+ * confirmation and reminders, collection reminder), or clear the mark, with their own session (the update policy, the column
+ * grant and the guard decide; one per kind and language). The automatic message goes on WhatsApp only once the template is
+ * approved, and only to a customer who prefers WhatsApp.
+ */
+export async function setCloudTemplateAutomaticAction(orgId: string, templateId: string, kind: string): Promise<ActionResult> {
+  if (!validArg(z.string(), templateId) || !validArg(z.enum(["", ...AUTOMATIC_KINDS]), kind)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, templateId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase
+    .from("whatsapp_cloud_templates")
+    .update({ automatic_kind: kind === "" ? null : kind })
+    .eq("organization_id", orgId)
+    .eq("id", templateId)
+    .select("id");
+  if (error) return fail(error.code === "23505" ? "כבר יש תבנית להודעה האוטומטית הזו ובשפה הזו. הסירו את הסימון ממנה קודם." : dbErrorMessage(error));
+  if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidatePath(whatsappSettingsPath(orgId));
+  return { ok: true, message: kind === "" ? "הסימון הוסר." : "התבנית סומנה להודעה האוטומטית." };
 }

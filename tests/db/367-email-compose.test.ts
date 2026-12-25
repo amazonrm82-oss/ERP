@@ -88,10 +88,13 @@ const REVIEWED_MD5: Record<string, string> = {
   // FLD-04 / DSN-17 (_email_brand.sql, was ab091009…): 021553's body with one change in the final answer: `logo_path`
   // (organizations.logo_path only when it is "<the job's org id>/<uuid>", else null) and `brand_color` (only "#rrggbb", else
   // null) added after `attachments`. Rechecked by a diff of the bodies (that one place, nothing else); test case above.
-  // CAP-07 double opt-in (_double_opt_in.sql, was 0250c500…): 021608's body plus one consent_confirm branch (owner (888) ב; payload
+  // PRM-03 follow-up (_custom_role_narrowing.sql, was 0250c500…): 021608's body plus one declaration (v_file_pipeline), the
+  // deal's pipeline_id in the files' record read, and one refusal (attachment_changed) when the sender's custom role (view) or
+  // the deal's pipeline rule hides the record; rechecked by a diff of the bodies; test case above. Needs the lead's review.
+  // CAP-07 double opt-in (_double_opt_in.sql, was 02508ef4…): 021636's body plus one consent_confirm branch (owner (888) ב; payload
   // consent_confirmation_id: app.consent_confirmation_refusal, the link {קישור לאישור} to /f/prefs/) and one link block that mints
   // it last through app.consent_confirmation_link_issue and lists it in `links`; rechecked by a diff of the bodies; test 547.
-  "app.email_compose_core(uuid,uuid,text)": "f8548f862796d9466c783e923bfeee37",
+  "app.email_compose_core(uuid,uuid,text)": "be365ffbe9e8744599d6ec7ed8567ef2",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };
@@ -445,6 +448,25 @@ describe("the email composer (EML-01, Resend)", () => {
     } finally {
       await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     }
+  });
+
+  // PRM-03 follow-up (_custom_role_narrowing.sql): nor past the sender's custom role (view)
+  it("sends no file once the sender's custom role hides the record", async () => {
+    const rep = await addMember(org, owner.id, "member", "ecompose-role-files");
+    const lead = await insertLead(owner.id, org, { full_name: "תמר", email: "tamar@example.test", owner_id: owner.id });
+    const t = await template(org, { type: "requested_document", body: "שלום {שם פרטי}" });
+    const file = await recordFile(org, "lead_id", lead);
+    const send = () => prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, reply_to_user_id: rep.id, file_ids: [file] });
+    await allow(org, { custom_roles: true });
+    expect(((await compose(await send())).attachments as unknown[]).length).toBe(1);
+    const job = await send();
+    const role = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'לידים שלו', 'member', $2) returning id", [org, JSON.stringify({ lead: { view: "own" } })])).rows[0].id);
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, rep.id, role]));
+    expect(await compose(job)).toEqual({ refused: "attachment_changed" });
+    // the owner is never narrowed
+    const mine = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, reply_to_user_id: owner.id, file_ids: [file] });
+    expect(((await compose(mine)).attachments as unknown[]).length).toBe(1);
   });
 
   it("judges every file again on the send day", async () => {

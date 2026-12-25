@@ -170,7 +170,9 @@ describe("the automation step send_email (AUT-08)", () => {
     for (const extra of [{ reply_to_user_id: owner.id }, { file_ids: [service] }, { library_file_ids: [service] }, { sent_by_user_id: owner.id }]) {
       expect((await pgError(enqueue({ ...base, ...extra }))).hint, JSON.stringify(extra)).toBe("job:payload");
     }
-    expect((await pgError(enqueue({ ...base, channel: "whatsapp" }))).hint).toBe("job:payload");
+    // (821) א: an automation's WhatsApp step names its rule too (the send row carries the template; never a reply-to or files)
+    await enqueue({ ...base, channel: "whatsapp" });
+    expect((await pgError(enqueue({ ...base, channel: "whatsapp", reply_to_user_id: owner.id }))).hint).toBe("job:payload");
   });
 
   it("names each refusal as a step error and queues nothing", async () => {

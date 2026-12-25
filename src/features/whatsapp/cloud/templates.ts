@@ -120,6 +120,25 @@ export const PUNCH_CARD_VARIABLES = 3;
 export function isPunchCardKind(value: unknown): value is PunchCardKind {
   return typeof value === "string" && (PUNCH_CARD_KINDS as readonly string[]).includes(value);
 }
+// (821) א: a utility template with exactly 3 variables can be the business's automatic message of a kind
+// (whatsapp_cloud_templates.automatic_kind; the guard judges it again, hint whatsapp_template:automatic). Meetings: {{1}} the
+// customer's first name, {{2}} the date, {{3}} the time; collection: {{1}} first name, {{2}} the document, {{3}} the amount owed.
+export const AUTOMATIC_KINDS = ["meeting_confirm", "meeting_moved", "meeting_day", "meeting_hour", "collection_reminder"] as const;
+export type AutomaticKind = (typeof AUTOMATIC_KINDS)[number];
+export const AUTOMATIC_KIND_LABELS: Record<AutomaticKind, string> = {
+  meeting_confirm: "פגישה: אישור (שם פרטי, תאריך, שעה)",
+  meeting_moved: "פגישה: מועד חדש (שם פרטי, תאריך, שעה)",
+  meeting_day: "פגישה: תזכורת יום לפני (שם פרטי, תאריך, שעה)",
+  meeting_hour: "פגישה: תזכורת שעה לפני (שם פרטי, תאריך, שעה)",
+  collection_reminder: "תזכורת לתשלום (שם פרטי, מסמך, סכום)",
+};
+export function isAutomaticKind(value: unknown): value is AutomaticKind {
+  return typeof value === "string" && (AUTOMATIC_KINDS as readonly string[]).includes(value);
+}
+/** Whether a template may carry the automatic mark (= the guard's rule: utility, 3 variables, no punch card mark). */
+export function automaticMarkable(template: { category: CloudTemplateCategory; variables: number; punchCardKind: string | null }): boolean {
+  return template.category === "utility" && template.variables === PUNCH_CARD_VARIABLES && template.punchCardKind === null;
+}
 /** Whether a template may carry the punch card mark (= the guard's rule). */
 export function punchCardMarkable(template: { category: CloudTemplateCategory; variables: number }): boolean {
   return template.category === "utility" && template.variables === PUNCH_CARD_VARIABLES;
