@@ -367,6 +367,14 @@ and build this CRM here instead. The old code is preserved on the branch
   a company while the companies module is off answers 403 `module_off`; a statement timeout answers 503 like a lock timeout).
   `external_id` on companies, deals and products. The inner functions, `api_inner_ok`, `api_call` and the field lists were last
   redefined in 021452 (test 449 pins). Lead's choices recorded in DECISIONS.md.
+  Since 021646/021647 (backlog 17, owner (890) א, (891) א, (892) ב; an independent review and a delta review; 021646 applied and md5
+  checked APPLY_DATE; 021647 pasted by hand by the owner, md5 checked PASTE_DATE): `DELETE /api/v1/notes/{id}` deletes the note for
+  real, as the app does (no recycle bin), as the key's member under `activities_delete` (403 when not allowed); until 021647 is pasted
+  it answers 405 as before. An Israeli company number (country IL) is read without spaces, tabs, U+00A0 and dashes (ASCII hyphen,
+  maqaf, U+2010..U+2014, U+2212), inside it too, by `app.company_tax_id_norm` / `app.check_company_tax_id` (= `ISRAELI_ID_STRIP`,
+  shared fixture `israeli-id-strip.json`) and the API's upsert lock key; stored rows are not rewritten. `app.api_inner_ok` compares
+  md5 with carriage returns left out. `app.api_as_write`, `app.api_inner_ok` and `app.api_call` were last redefined in 021647 (test
+  449's pins); `app.company_tax_id_norm` and `app.check_company_tax_id` in 021646. Test 548.
   In use (API-04 outgoing webhooks, owner (636) א; migrations 021456 (applied by the courier in eight statement-boundary parts, md5 of its 34 functions checked 9 December 2026) and 021457 (pasted by hand by the owner, md5 checked 9 December 2026); an independent review and
   three delta reviews): the OPS-04 worker (same route and secret) claims `webhook.deliver` (payload `{delivery_id}` only) in its LAST
   pass, after every other pass with their old budgets, starting batches of 20 (sent side by side, each send at most 10 s) for 12 s, so
@@ -988,7 +996,11 @@ and build this CRM here instead. The old code is preserved on the branch
    get the withdrawn `whatsapp` consent (source `unsubscribe`, method 'תשובת "הסר" ב-WhatsApp'); idempotent; 600 a minute per
    business (`app.whatsapp_optout_counts`), over it the entry fails so Meta retries. An opt-out that fails for another reason raises a
    warning and fails the entry with hint `whatsapp:optout_failed`, which `public.whatsapp_inbound` counts as a retry and logs once in
-   `app.platform_log` as `whatsapp.optout_failed` {sqlstate}. Label "בקשת הסרה ב-WhatsApp" (`BLOCKLIST_REASONS`). Pinned in test 483.
+   `app.platform_log` as `whatsapp.optout_failed` {sqlstate}. Label "בקשת הסרה ב-WhatsApp" (`BLOCKLIST_REASONS`). Pinned in test 483. Since 021646 (backlog 17) such failures are
+   counted per business and UTC day on `app.whatsapp_drop_days` (with the last SQLSTATE and Meta message id, `app.whatsapp_optout_failed_note`)
+   and `app.flush_whatsapp_drops` writes ONE `whatsapp.optout_failed` line per business and ended day; `public.whatsapp_inbound` and
+   `app.flush_whatsapp_drops` were last redefined in 021646 (test 473's pin). The opt-out word list (`app.sms_optout_words` =
+   `sms-optout-words.json`, SMS and WhatsApp) also holds "stop promotions", "stop all" and "opt out".
    The advisor's finding on `app.whatsapp_optout_counts` is expected. Tests 64 and 88 end with `_whatsapp_media_review.sql`.
    Accepted (review): an upload cut at 30 s keeps running, and an object landing after the nightly cleanup handled its path stays
    unreferenced (as quote PDFs); an opt-out that keeps failing makes Meta retry the entry until it gives up, so the message is lost with it
