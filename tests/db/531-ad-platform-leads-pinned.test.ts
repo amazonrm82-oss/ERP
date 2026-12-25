@@ -15,7 +15,7 @@ afterAll(closePool);
 // M1 google_lead_sender counts wrong keys per connection and sender (unknown hooks never), L1 an expired Google arrival is
 // taken again (google_lead_submit), L2 the cap counts live connections (app.ad_lead_connection_live), L3 the routing needs
 // the plan key.
-// Weekly review of 25 December 2026 (RVW-235, _review_1225.sql; reviewed 25 December 2026): google_lead_submit takes again an
+// Weekly review of 25 December 2026 (RVW-235, _review_1225.sql; reviewed 25 December 2026): google_lead_submit takes again (counted in the hour and minute buckets) an
 // arrival refused for the plan key (feature_off) when Google delivers it again, as an expired one; tiktok_lead_receive's insert
 // takes such an arrival again (on conflict, only while the key is back); google_lead_submit, tiktok_lead_claim and
 // tiktok_lead_finish call app.ad_lead_feature_off_notice on a feature_off refusal (one system notice a business and day);
@@ -23,7 +23,7 @@ afterAll(closePool);
 const REVIEWED_MD5: Record<string, string> = {
   "public.google_lead_key": "f9f868efea707db670577bd361b84c85",
   "public.google_lead_sender": "00beb9d342a94e8c9d9194cf1d4f5b96",
-  "public.google_lead_submit": "7a8ef33752b8142af6483e19594952d0",
+  "public.google_lead_submit": "b610c06e00bfa517ba70b36f4ed1a62f",
   "public.tiktok_lead_claim": "99b37f48913adb40332f0ff8ebdcbea5",
   "public.tiktok_lead_finish": "dbf02d218ec81019c27961943cbfe89c",
   "public.tiktok_lead_receive": "284523dda1dc5fdad52e0e156af6cb4f",

@@ -203,7 +203,14 @@ describe("accountant's account (CHN-03)", () => {
       const { found, customer, ...ledger } = theirs;
       expect(found).toBe(true);
       expect(customer).toBeTruthy();
-      expect(ledger).toEqual(owners);
+      // RVW-231: a payment line's label (its reference, text a rep typed) is left out; everything else equals the owner's
+      const lines = (ledger.lines ?? []) as Json[];
+      if (where.contact !== soloContactId) expect(lines.some((l) => l.kind === "payment")).toBe(true);
+      for (const l of lines) if (l.kind === "payment") expect(l.label).toBeNull();
+      const ownerLines = ((owners.lines ?? []) as Json[]).map((l) => (l.kind === "payment" ? { ...l, label: null } : l));
+      if (where.contact !== soloContactId) expect((owners.lines as Json[]).some((l) => l.kind === "payment" && l.label === "REF-1")).toBe(true);
+      expect(ledger).toEqual({ ...owners, lines: ownerLines });
+      expect(JSON.stringify(ledger)).not.toContain("REF-1");
     }
     // app.accountant_ledger_full holds public.customer_ledger's full branch, verbatim
     const src = await asAdmin((q) =>
@@ -441,6 +448,34 @@ describe("accountant's account (CHN-03)", () => {
     await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id3]));
   });
 
+  it("RVW-232: a member who already held a live grant reads nothing through it; a member cannot accept an invitation", async () => {
+    const join = async (u: U) => {
+      const token = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.create_invitation($1, $2, 'viewer') as t", [org, u.email])).t);
+      // as a pair made before the trigger existed (no grant is ended)
+      await asAdmin((q) => q("alter table public.memberships disable trigger memberships_accountant_access_off"));
+      try {
+        await asUser(u.id, (q) => q("select public.accept_invitation($1)", [token]));
+      } finally {
+        await asAdmin((q) => q("alter table public.memberships enable trigger memberships_accountant_access_off"));
+      }
+    };
+    const both = await createUser("ac-both");
+    const id = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, both.email])).id);
+    await asMfaUser(both.id, (q) => q("select public.accountant_access_answer($1, true)", [id]));
+    await join(both);
+    expect(await asAdmin((q) => one<{ revoked: boolean }>(q, "select revoked_at is not null as revoked from public.accountant_access where id = $1", [id]))).toEqual({ revoked: false });
+    expect(await docs(both)).toEqual({ allowed: false, reason: "none" });
+    expect(await pays(both)).toEqual({ allowed: false, reason: "none" });
+    expect(await call(both, "select public.accountant_customers($1) as r", [org])).toEqual({ allowed: false, reason: "none" });
+    await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id]));
+    // a pending invitation to someone who became a member meanwhile cannot be accepted
+    const later = await createUser("ac-later-member");
+    const id2 = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, later.email])).id);
+    await join(later);
+    expect((await pgError(asMfaUser(later.id, (q) => q("select public.accountant_access_answer($1, true)", [id2])))).hint).toBe("accountant:is_member");
+    await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id2]));
+  });
+
   // RVW-234: ended grants are removed 13 months after they ended by the hand-pasted delete, with their audit entries erased
   it("RVW-234: the old-rows purge removes ended grants after 13 months and erases their audit entries; a live one stays", async () => {
     const old = await createUser("ac-old");
@@ -451,8 +486,25 @@ describe("accountant's account (CHN-03)", () => {
     await asAdmin((q) => q("alter table public.accountant_access disable trigger accountant_access_guard"));
     await asAdmin((q) => q("update public.accountant_access set revoked_at = now() - interval '14 months' where id = $1", [id]));
     await asAdmin((q) => q("alter table public.accountant_access enable trigger accountant_access_guard"));
+    // (review) the other branches: an invitation nobody answered, its last day 14 months ago (removed, here in another business);
+    // a grant that ended 12 months ago (kept), and another business's grant that ended 12 months ago (kept, its audit entries
+    // untouched)
+    const ins = (o: string, email: string, expires: string) =>
+      asAdmin(async (q) => (await one<{ id: string }>(q, `insert into public.accountant_access (organization_id, email, invite_expires_at) values ($1, $2, now() + interval '${expires}') returning id`, [o, email])).id);
+    const unanswered = await ins(otherOrg, "ac-unanswered@example.test", "-14 months");
+    const recent = await asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.accountant_access (organization_id, email, revoked_at, revoked_reason) values ($1, 'ac-recent@example.test', now() - interval '12 months', 'declined') returning id", [org])).id);
+    const otherLive = await asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.accountant_access (organization_id, email, revoked_at, revoked_reason) values ($1, 'ac-other-recent@example.test', now() - interval '12 months', 'expired') returning id", [otherOrg])).id);
+    const viewsBefore = await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'accountant_access' and action in ('accountant_view', 'accountant_export') and changes <> '{\"erased\": true}'::jsonb"));
+    const otherBefore = await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and entity_type = 'accountant_access' and entity_id = $2 and changes <> '{\"erased\": true}'::jsonb", [otherOrg, otherLive]));
     await asAdmin((q) => q("select app.run_old_rows_purge()"));
     expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [id]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [unanswered]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [recent]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [otherLive]))).toBe(1);
+    // the accountant's read entries stay as they were; the other business's entries are untouched
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'accountant_access' and action in ('accountant_view', 'accountant_export') and changes <> '{\"erased\": true}'::jsonb"))).toBe(viewsBefore);
+    expect(otherBefore).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and entity_type = 'accountant_access' and entity_id = $2 and changes <> '{\"erased\": true}'::jsonb", [otherOrg, otherLive]))).toBe(otherBefore);
     expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [liveId]))).toBe(1);
     // nothing of the outside person is left in the audit log (the delete's own snapshot included)
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'accountant_access' and entity_id = $1 and changes::text like $2", [id, `%${old.email}%`]))).toBe(0);

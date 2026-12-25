@@ -1,10 +1,12 @@
 -- =============================================================================
 -- Weekly review of 25 December 2026 (docs/reviews/2026-12-25.md): RVW-231 to RVW-238
 -- =============================================================================
--- * RVW-231: the accountant's answers (accountant_documents, accountant_document, accountant_payments) leave out the free
+-- * RVW-231: the accountant's answers (accountant_documents, accountant_document, accountant_payments, and a payment line's
+--   label in accountant_ledger) leave out the free
 --   text a rep typed: cancel and credit reasons, and the reference of a payment, a refund or an allocation's payment.
 -- * RVW-232: a person who becomes an active member of a business loses their live accountant grant there (and a pending
---   invitation to their sign-in email ends): revoked_reason 'became_member', one `system` notice to the active owners.
+--   invitation to their sign-in email ends): revoked_reason 'became_member', one `system` notice to the active owners;
+--   app.accountant_gate refuses an active member and public.accountant_access_answer refuses accepting while one.
 --   The revoke-shape check gains the value; added not valid here, validated by _review_1225_validate.sql.
 -- * RVW-233: public.external_calendar_busy answers other people's busy time only to a person who can write
 --   (app.can_write, as meeting_busy); the caller's own events are unchanged.
@@ -184,6 +186,48 @@ $$;
 revoke all on function public.accountant_payments(uuid, date, date, integer, boolean) from public, anon;
 grant execute on function public.accountant_payments(uuid, date, date, integer, boolean) to authenticated;
 
+-- 021616's body; RVW-231: a payment line's label (its reference) is left out. (021616's header says the accountant gets
+-- accounting facts only; until this migration the documents, payments and ledger answers also carried free text a rep typed.
+-- The verbatim copy app.accountant_ledger_full is unchanged, so test 554 still compares it with public.customer_ledger.)
+create or replace function public.accountant_ledger(p_org uuid, p_contact uuid, p_company uuid, p_from date, p_to date, p_export boolean default false)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+set jit = off
+as $$
+declare
+  v_gate     jsonb := app.accountant_gate(p_org, array['balances', 'documents', 'payments']);
+  v_customer jsonb;
+  v_out      jsonb;
+begin
+  if v_gate ? 'reason' then
+    return jsonb_build_object('allowed', false, 'reason', v_gate ->> 'reason');
+  end if;
+  if not app.accountant_period_ok(p_from, p_to) then
+    raise exception 'a ledger needs a period of at most ten years' using errcode = '22023', hint = 'accountant:period';
+  end if;
+  -- exactly one customer of this business: a company, or a contact (whose ledger holds its company's rows, as BAL-01)
+  if (p_contact is null) = (p_company is null) then
+    raise exception 'one customer' using errcode = '22023', hint = 'accountant:customer';
+  end if;
+  v_customer := app.accountant_customer(p_org, p_contact, null, p_company);
+  if v_customer is null then
+    return jsonb_build_object('allowed', true, 'found', false);
+  end if;
+  v_out := app.accountant_ledger_full(p_org, p_contact, p_company, p_from, p_to);
+  -- RVW-231: a payment line's label is the payment's reference, text a rep typed: never to the accountant
+  v_out := jsonb_set(v_out, '{lines}', coalesce((
+    select jsonb_agg(case when x.l ->> 'kind' = 'payment' then x.l || jsonb_build_object('label', null) else x.l end order by x.n)
+      from jsonb_array_elements(coalesce(v_out -> 'lines', '[]'::jsonb)) with ordinality x(l, n)), '[]'::jsonb));
+  perform app.accountant_log(p_org, (v_gate ->> 'grant_id')::uuid, p_export,
+    jsonb_build_object('list', 'ledger', 'customer_kind', v_customer ->> 'kind', 'customer_id', v_customer ->> 'id',
+                       'from', p_from, 'to', p_to, 'rows', jsonb_array_length(coalesce(v_out -> 'lines', '[]'::jsonb))));
+  return v_out || jsonb_build_object('found', true, 'customer', v_customer);
+end;
+$$;
+revoke all on function public.accountant_ledger(uuid, uuid, uuid, date, date, boolean) from public, anon;
+grant execute on function public.accountant_ledger(uuid, uuid, uuid, date, date, boolean) to authenticated;
+
 -- =============================================================================
 -- RVW-232: an accountant who becomes a member of the business loses the grant
 -- =============================================================================
@@ -237,6 +281,104 @@ $$;
 revoke all on function app.memberships_accountant_access_off() from public, anon, authenticated, service_role;
 create or replace trigger memberships_accountant_access_off after insert or update of status on public.memberships
   for each row execute function app.memberships_accountant_access_off();
+
+-- 021616's bodies; RVW-232: the gate answers 'none' to an active member of the business (so a pair that existed before this
+-- migration reads nothing either; no row is rewritten), and accepting is refused while the person is an active member.
+create or replace function app.accountant_gate(p_org uuid, p_keys text[]) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_id  uuid;
+  v_org public.organizations;
+  v_key text;
+begin
+  if v_uid is null or p_org is null then
+    return jsonb_build_object('reason', 'none');
+  end if;
+  select a.id into v_id from public.accountant_access a
+   where a.organization_id = p_org and a.user_id = v_uid and a.accepted_at is not null and a.revoked_at is null;
+  if v_id is null then
+    return jsonb_build_object('reason', 'none');
+  end if;
+  -- RVW-232: an active member reads the business by their role's rules, never also through the accountant's definers
+  if exists (select 1 from public.memberships m where m.organization_id = p_org and m.user_id = v_uid and m.status = 'active') then
+    return jsonb_build_object('reason', 'none');
+  end if;
+  if app.session_aal() is distinct from 'aal2' then
+    return jsonb_build_object('reason', 'mfa');
+  end if;
+  -- owner (831) א: only a deleted business ends the read; a business waiting for deletion, suspended or cancelled stays
+  -- readable (as its owner keeps the role there); nothing here writes the business's data
+  select * into v_org from public.organizations o where o.id = p_org;
+  if v_org.id is null or v_org.deleted_at is not null then
+    return jsonb_build_object('reason', 'closed');
+  end if;
+  if not coalesce(app.org_has_feature(p_org, 'accountant_access'), false) then
+    return jsonb_build_object('reason', 'plan');
+  end if;
+  foreach v_key in array coalesce(p_keys, '{}'::text[]) loop
+    if not coalesce(app.org_has_feature(p_org, v_key), false) then
+      return jsonb_build_object('reason', 'plan');
+    end if;
+  end loop;
+  update public.accountant_access a set last_used_at = now()
+   where a.id = v_id and (a.last_used_at is null or a.last_used_at < now() - interval '1 minute');
+  return jsonb_build_object('grant_id', v_id);
+end;
+$$;
+revoke all on function app.accountant_gate(uuid, text[]) from public, anon, authenticated, service_role;
+
+create or replace function public.accountant_access_answer(p_id uuid, p_accept boolean) returns uuid
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_email text;
+  v_row   public.accountant_access;
+  v_org   public.organizations;
+begin
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '28000';
+  end if;
+  -- review: only a confirmed sign-in address answers an invitation to it
+  select lower(u.email) into v_email from auth.users u where u.id = v_uid and u.email_confirmed_at is not null;
+  select * into v_row from public.accountant_access a where a.id = p_id for update;
+  if not found or v_email is null or v_row.email is distinct from v_email or v_row.revoked_at is not null
+     or v_row.accepted_at is not null or v_row.invite_expires_at <= now() then
+    raise exception 'the invitation is invalid or has expired' using errcode = 'P0002', hint = 'accountant:invitation';
+  end if;
+  if not coalesce(p_accept, false) then
+    update public.accountant_access a set revoked_at = now(), revoked_by = v_uid, revoked_reason = 'declined' where a.id = p_id;
+    return v_row.organization_id;
+  end if;
+  if app.session_aal() is distinct from 'aal2' then
+    raise exception 'two-step verification first' using errcode = 'P0001', hint = 'accountant:mfa';
+  end if;
+  -- RVW-232: an active member of the business is not its accountant (as the invitation refuses one)
+  if exists (select 1 from public.memberships m where m.organization_id = v_row.organization_id and m.user_id = v_uid and m.status = 'active') then
+    raise exception 'an active member is not the accountant' using errcode = 'P0001', hint = 'accountant:is_member';
+  end if;
+  -- owner (831) א: only a deleted business refuses (reading is all the grant gives)
+  select * into v_org from public.organizations o where o.id = v_row.organization_id;
+  if v_org.id is null or v_org.deleted_at is not null then
+    raise exception 'the business is closed' using errcode = 'P0001', hint = 'accountant:closed';
+  end if;
+  if not coalesce(app.org_has_feature(v_row.organization_id, 'accountant_access'), false) then
+    raise exception 'the accountant''s account is not in the plan' using errcode = 'P0001', hint = 'feature:accountant_access';
+  end if;
+  update public.accountant_access a
+     set user_id = v_uid, accepted_at = now(), accepted_email = v_email,
+         accepted_name = (select left(coalesce(nullif(btrim(pr.full_name), ''), nullif(btrim(u.raw_user_meta_data ->> 'full_name'), '')), 120)
+                            from auth.users u left join public.profiles pr on pr.id = u.id where u.id = v_uid)
+   where a.id = p_id;
+  return v_row.organization_id;
+end;
+$$;
+revoke all on function public.accountant_access_answer(uuid, boolean) from public, anon;
+grant execute on function public.accountant_access_answer(uuid, boolean) to authenticated;
 
 -- =============================================================================
 -- RVW-233: other people's busy time from their external calendars only for a person who can write (as CAL-05's
@@ -471,9 +613,18 @@ begin
     elsif v_arr.status = 'refused' and v_arr.last_error_code = 'feature_off' then
       -- RVW-235: refused while the plan lacked the key, delivered again: taken like a pending one (refused again, and told,
       -- while the key is still off)
+      -- (review) it counts in the connection's hour and the provider's minute, as a new one and as tiktok_lead_receive
+      if app.ad_lead_rate_room('conn:' || v_int.id::text, interval '1 hour', app.ad_lead_receive_limit()) = 0 then
+        return 'rate_limited';
+      end if;
+      if app.ad_lead_rate_room('total:google_ads_leads', interval '1 minute', app.ad_lead_total_limit()) = 0 then
+        return 'rate_limited';
+      end if;
       update app.ad_lead_arrivals a
          set status = 'pending', done_at = null, last_error_code = null, integration_id = v_int.id, attempts = a.attempts + 1
        where a.id = v_arr.id;
+      perform app.ad_lead_rate_add('conn:' || v_int.id::text, 1);
+      perform app.ad_lead_rate_add('total:google_ads_leads', 1);
     elsif v_arr.status <> 'pending' then
       return 'refused';
     else

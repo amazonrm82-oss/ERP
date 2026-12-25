@@ -6,7 +6,7 @@
 -- 03:33 UTC) calls it once it exists. It removes at most min(p_limit, 20,000) rows a run, oldest first, skip locked: a grant
 -- revoked, declined or expired (revoked_at set) more than 13 months ago, or an invitation nobody answered whose last day
 -- passed more than 13 months ago, with the outside person's email and name it kept. An accepted live grant and a pending
--- invitation still in its 14 days are never removed. The grant's own audit entries (which copied the email and name, the
+-- invitation still in its 14 days are never removed. The grant's own row audit entries (insert, update, delete) (which copied the email and name, the
 -- delete's snapshot included) are erased the same way a privacy erasure does ({"erased": true}). Nothing refers to a grant
 -- row. Safe to run twice.
 create or replace function app.accountant_access_purge_rows(p_limit integer) returns integer
@@ -14,10 +14,11 @@ language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_ids uuid[];
+  v_ids  uuid[];
+  v_orgs uuid[];
 begin
   with gone as (
-    select a.id from public.accountant_access a
+    select a.id, a.organization_id from public.accountant_access a
      where (a.revoked_at is not null and a.revoked_at < now() - interval '13 months')
         or (a.revoked_at is null and a.accepted_at is null and a.invite_expires_at < now() - interval '13 months')
      order by coalesce(a.revoked_at, a.invite_expires_at)
@@ -25,12 +26,14 @@ begin
      for update of a skip locked
   ),
   removed as (
-    delete from public.accountant_access a using gone g where a.id = g.id returning a.id
+    delete from public.accountant_access a using gone g where a.id = g.id returning a.id, a.organization_id
   )
-  select coalesce(array_agg(r.id), '{}') into v_ids from removed r;
+  select coalesce(array_agg(r.id), '{}'), coalesce(array_agg(r.organization_id), '{}') into v_ids, v_orgs from removed r;
   if cardinality(v_ids) > 0 then
+    -- only the grant's own row entries (insert, update, delete); the accountant's read entries (accountant_view, _export) stay
     update public.audit_log l set changes = '{"erased": true}'::jsonb
-     where l.entity_type = 'accountant_access' and l.entity_id = any (v_ids) and l.changes is distinct from '{"erased": true}'::jsonb;
+     where l.organization_id = any (v_orgs) and l.entity_type = 'accountant_access' and l.entity_id = any (v_ids)
+       and l.action in ('insert', 'update', 'delete') and l.changes is distinct from '{"erased": true}'::jsonb;
   end if;
   return cardinality(v_ids);
 end;
