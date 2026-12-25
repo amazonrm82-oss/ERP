@@ -1397,6 +1397,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_external_calendar_answers.sql",
       // BIZ-06 completion redefines app.ai_action_credits() of _ai_card_scan.sql last (document_scan)
       "_ai_document_scan.sql",
+      // BIL-13 storage add-ons redefine app.billing_description() of _ai_credit_packs.sql last (the add-on on a renewal),
+      // and validate their check
+      "_storage_addons.sql",
+      "_storage_addons_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

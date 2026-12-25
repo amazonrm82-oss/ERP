@@ -594,6 +594,9 @@ const RERUN = [
   migrationFile("_external_calendar_answers.sql"),
   // BIZ-06 completion: app.ai_action_credits() last (document_scan)
   migrationFile("_ai_document_scan.sql"),
+  // BIL-13 storage add-ons: app.billing_description() last (the add-on on a renewal), then its validation
+  migrationFile("_storage_addons.sql"),
+  migrationFile("_storage_addons_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

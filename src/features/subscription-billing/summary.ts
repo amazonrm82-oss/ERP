@@ -88,6 +88,8 @@ export const quoteSchema = z.union([
     days_left: z.number().optional(),
     total_days: z.number().optional(),
     next_period_net: z.number().nullable(),
+    // BIL-13 storage add-ons, delta review 4: a purchase never carries an add-on over
+    storage_addon_dropped_gb: z.number().nullable().optional(),
   }),
 ]);
 export type BillingQuote = z.infer<typeof quoteSchema>;
@@ -103,6 +105,7 @@ export const PURPOSE_LABELS: Record<string, string> = {
   whatsapp_pack: "טעינת ארנק WhatsApp",
   // BIL-13 (owner (822) א)
   ai_pack: "חבילת קרדיטי AI",
+  storage_addon: "תוספת אחסון",
 };
 
 export const STATUS_LABELS: Record<string, string> = {

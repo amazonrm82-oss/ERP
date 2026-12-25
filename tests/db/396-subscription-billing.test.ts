@@ -25,8 +25,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // refused 'billing:closed' when app.billing_whatsapp_pack_refusal no longer holds; rechecked: nothing else changed;
   // reviewed before merge (an independent review and two delta reviews, 15 December 2026). BIL-13 (021627, owner (822) א):
   // one more line, an AI pack's charge refused 'billing:closed' when app.billing_ai_pack_refusal no longer
-  // holds; rechecked: nothing else changed; needs its independent review before merge
-  "public.billing_claim": "9df5de82408ac8f5f47cccdc8730a351",
+  // holds; rechecked: nothing else changed; needs its independent review before merge. BIL-13 storage add-ons (021632, owner
+  // (862) ג): two more lines, a storage add-on charge refused 'billing:closed' when app.storage_addon_refusal no longer
+  // holds and 'changed' when the period end or the size in force moved; rechecked: nothing else changed; needs its review
+  "public.billing_claim": "be8ee1b20b2a6c9c16ae173015087030",
   "public.billing_record": "9f25f1d7f01d0f336f7737092e4ebbe2",
   // RVW-141 (021395): token.saved for a setup request is refused (the request ends failed) when the request is more than
   // an hour old or its requester is no longer an active owner; rechecked: nothing else in the body changed, the token is
@@ -42,7 +44,19 @@ const REVIEWED_MD5: Record<string, string> = {
   // BIL-13 (021627): a paid AI pack loads its credits once (app.billing_ai_grants, app.ai_credit_move 'purchase') and never
   // reopens the business; rechecked: the subscription, SMS and WhatsApp branches and the invoice are unchanged; needs its
   // independent review before merge
-  "app.billing_apply_paid": "c3ac528d5191729ad3b4f0ba54f68b84",
+  // BIL-13 storage add-ons (021632, owner (862) ג, (864) א): a paid storage add-on charge sets the size once
+  // (app.billing_storage_grants) and drops a scheduled smaller size; a paid renewal folds a smaller size or removal scheduled
+  // for its period's start; a storage add-on never reopens the business; rechecked: the other branches and the invoice are
+  // unchanged; needs its review before merge. Review of f28ff2a0 (medium): a paid purchase clears a held add-on (it lapsed
+  // unpaid and must be chosen again); rechecked: only that block added. Delta review of 1b111afe: the add-on's monthly price
+  // paid is kept (storage_addons.paid_monthly_agorot) from the add-on charge and the paid renewal; rechecked: only those lines.
+  // Review of f720ff13: the add-on's paid-through day (storage_addons.paid_through) is set by a paid add-on charge and by a
+  // paid renewal that billed it; a paid renewal or purchase that did not bill it clears it; rechecked: only the add-on lines.
+  // Review of be4ae4af: before clearing, the owners are told once that it stopped counting (app.storage_addon_tell_stopped);
+  // rechecked: only those two calls added. Review of 706a4cc3: those calls pass p_ended = true, so the notice goes even while
+  // the add-on still counts (a purchase inside the grace); rechecked: only that argument changed
+  // merged as 021632 (24 December 2026): the four storage add-on pins below changed only by the renumbered comment lines (021629 -> 021632)
+  "app.billing_apply_paid": "9e01c973a51ba8af8ca1aa7c3c207139",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
   // pack's own words (three new branches before the subscription ones, which are unchanged); reviewed before merge (an
   // independent review and two delta reviews; md5 checked on hosted 25 November 2026)
@@ -50,7 +64,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // unchanged; reviewed before merge (an independent review and two delta reviews, 15 December 2026)
   // BIL-13 (021627): three more branches in an AI pack's own words beside the wallet's; the other branches are
   // unchanged; needs its independent review before merge
-  "app.billing_charge_end": "4392d6c9efb0d64a37cd1d5bbc421676",
+  // BIL-13 storage add-ons (021632): three more branches in the add-on's own words; the other branches are unchanged; needs its
+  // review before merge
+  "app.billing_charge_end": "38057cd9a7f69b20dd7474880f7d328d",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
   // BIL-10 (021371, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
   // (its BIL-11 row is left to BIL-11's own run); reviewed before merge (an independent review and two delta reviews;
@@ -84,7 +100,18 @@ const REVIEWED_MD5: Record<string, string> = {
   // delta review M1: staff's resume of a stopped cycle
   "public.platform_billing_resume": "7ea36cbfe461db57ef9a16f1477101d5",
   "public.platform_billing": "d7941c2c7c70f87aa2e5cb94c270a6f9",
-  "app.queue_billing_renewals": "82e350a05bf596e41caa6434c86630c4",
+  // BIL-13 storage add-ons (021632): the held add-on's monthly price times the cycle's months joins the renewal's net, read
+  // after the subscription row is taken FOR SHARE, and its GB and amount are kept on the request; rechecked: the selection,
+  // the seats, the plan price, the VAT and the job are unchanged; reviewed (an independent review of 91b2f9f4). Its low
+  // finding: the add-on is not read (nothing billed) while the plan has no storage cap (app.storage_base_gb null); rechecked:
+  // only that condition changed; needs a delta review before merge
+  // Owner (862)-(865) (021632 rebuilt): the renewal bills the size in force in the renewed period (the scheduled one when its
+  // day came, app.storage_addon_renewal_gb) at the price holders pay now (app.storage_addon_price_at); rechecked: only the
+  // add-on lines changed; needs its review before merge. Review of f28ff2a0: the subscription row is taken FOR UPDATE (the
+  // lock app.billing_apply_paid takes on the zero-total path, so no share-to-update upgrade) and the add-on is priced at the
+  // renewed period's start (app.billing_day_start); rechecked: only those two lines changed. Delta review of 1b111afe: the
+  // request also keeps that monthly price (storage_addon_monthly_agorot); rechecked: only that variable and column added
+  "app.queue_billing_renewals": "1fa8108b675e9594923584e21f3952d6",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];

@@ -6764,6 +6764,12 @@ export type Database = {
       billing_ai_packs: { Args: { p_org: string }; Returns: Json };
       billing_ai_pack_quote: { Args: { p_org: string; p_credits: number }; Returns: Json };
       billing_ai_pack_begin: { Args: { p_org: string; p_key: string; p_credits: number; p_shown_total: number }; Returns: Json };
+      // BIL-13 storage add-ons (021632)
+      platform_set_storage_addon_price: { Args: { p_gb: number; p_price: number | null }; Returns: undefined };
+      platform_storage_addon_prices: { Args: Record<string, never>; Returns: Json };
+      billing_storage_addons: { Args: { p_org: string }; Returns: Json };
+      billing_storage_addon_quote: { Args: { p_org: string; p_gb: number | null }; Returns: Json };
+      billing_storage_addon_set: { Args: { p_org: string; p_key: string; p_gb: number | null; p_shown_total: number | null }; Returns: Json };
       platform_unit_prices: { Args: Record<string, never>; Returns: Json };
       // OPS-11: product usage counts per period and capability, totals and a page of businesses (ids only); logged
       platform_product_usage: {

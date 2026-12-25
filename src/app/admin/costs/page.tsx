@@ -5,18 +5,19 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select, TextField } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
-import { setAiPackPriceAction, setUnitPriceAction, setWhatsAppPacksAction, setWhatsAppPriceAction } from "@/features/platform/actions";
+import { setAiPackPriceAction, setStorageAddonPriceAction, setUnitPriceAction, setWhatsAppPacksAction, setWhatsAppPriceAction } from "@/features/platform/actions";
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, rowCostText, UNIT_LABELS } from "@/features/platform/costs";
 import { canDo } from "@/features/platform/labels";
 import { COSTS_PAGE_SIZE, getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
-import { formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { firstParam } from "@/lib/search";
 import { marginText } from "@/features/whatsapp-wallet/platform";
 import { getPlatformWhatsAppPrices } from "@/features/whatsapp-wallet/queries";
 import { WHATSAPP_CATEGORY_LABELS } from "@/features/whatsapp-wallet/wallet";
 import { getPlatformAiPacks } from "@/features/ai-packs/queries";
+import { getPlatformStorageAddons } from "@/features/storage-addons/queries";
 
 export const metadata: Metadata = { title: "עלויות" };
 
@@ -39,11 +40,12 @@ export default async function AdminCostsPage({ searchParams }: Props) {
   const params = await searchParams;
   const month = monthParam(firstParam(params.month), current);
   const page = Math.max(1, Math.min(10_000, Number(firstParam(params.page)) || 1));
-  const [prices, costs, waPrices, aiPacks] = await Promise.all([
+  const [prices, costs, waPrices, aiPacks, storageAddons] = await Promise.all([
     getUnitPrices(),
     getOrgCosts(month, { offset: (page - 1) * COSTS_PAGE_SIZE }),
     getPlatformWhatsAppPrices(),
     getPlatformAiPacks(),
+    getPlatformStorageAddons(),
   ]);
   const pages = costs ? Math.max(1, Math.ceil(costs.total / COSTS_PAGE_SIZE)) : 1;
   const pageHref = (p: number) => `${paths.adminCosts}?month=${month}&page=${p}`;
@@ -255,6 +257,41 @@ export default async function AdminCostsPage({ searchParams }: Props) {
                     <PlatformForm action={setAiPackPriceAction} submitLabel="שמירה">
                       <TextField label="מספר קרדיטים" name="credits" inputMode="numeric" dir="ltr" required />
                       <TextField label="מחיר בשקלים, לפני מע״מ" name="price" inputMode="numeric" dir="ltr" hint="ריק: החבילה לא נמכרת" />
+                    </PlatformForm>
+                  ) : (
+                    <p className="text-sm text-ink-soft">רק בעל הפלטפורמה קובע מחירים.</p>
+                  )}
+                </>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* BIL-13 storage add-ons (backlog 20א): monthly prices; the table starts empty and a size without a price is not on sale */}
+          <Card aria-labelledby="storage-addons">
+            <CardHeader id="storage-addons" title="תוספות אחסון" />
+            <CardBody className="space-y-4">
+              {storageAddons === null ? (
+                <p className="text-md">לא הצלחנו לקרוא את התוספות.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-ink-soft">מחיר לחודש, לפני מע״מ. ריק מוריד את התוספת מהמכירה, ועסקים שמחזיקים בה ממשיכים במחיר האחרון. עד 5 תוספות למכירה. העלאת מחיר מגיעה לעסקים שמחזיקים בתוספת רק 30 יום אחרי השינוי, והבעלים מקבלים הודעה עכשיו; הורדת מחיר חלה מיד.</p>
+                  {storageAddons.length === 0 ? (
+                    <p className="text-sm text-ink-soft">לא נקבעו תוספות.</p>
+                  ) : (
+                    <ul className="text-sm">
+                      {storageAddons.map((a) => (
+                        <li key={a.gb}>
+                          {`${formatNumber(a.gb)} GB: ${a.priceAgorot === null ? "בלי מחיר" : formatMoney(a.priceAgorot)}${a.onSale ? "" : " (לא נמכרת)"} · עסקים: ${formatNumber(a.holders)}`}
+                          {a.holderPriceAgorot !== null && a.holderPriceAgorot !== a.priceAgorot ? ` · המחזיקים משלמים ${formatMoney(a.holderPriceAgorot)}` : null}
+                          {a.pending ? ` · ${formatMoney(a.pending.priceAgorot)} מ-${formatDate(a.pending.effectiveFrom)}` : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {canEdit ? (
+                    <PlatformForm action={setStorageAddonPriceAction} submitLabel="שמירה">
+                      <TextField label="גודל ב-GB" name="gb" inputMode="numeric" dir="ltr" required />
+                      <TextField label="מחיר חודשי בשקלים, לפני מע״מ" name="price" inputMode="numeric" dir="ltr" hint="ריק: התוספת לא נמכרת" />
                     </PlatformForm>
                   ) : (
                     <p className="text-sm text-ink-soft">רק בעל הפלטפורמה קובע מחירים.</p>
