@@ -1408,6 +1408,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.job_payload_ok last, and validates its two checks
       "_whatsapp_automatic.sql",
       "_whatsapp_automatic_validate.sql",
+      // backlog 15 redefines public.merge_records() of _access_review_fixes.sql last (the kept contact's old primary)
+      "_merge_keep_old_primary.sql",
       // backlog 17 redefines app.run_email_inbound_nightly() of _inbound_email.sql last (the forward drop log)
       "_branches_forward_drops.sql",
     ].map((suffix) => {
