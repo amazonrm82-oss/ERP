@@ -11,9 +11,18 @@ import { SelectField, TextareaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
-import { deleteCloudTemplateAction, saveCloudTemplateAction, setCloudTemplatePunchCardAction, submitCloudTemplateAction } from "../template-actions";
+import {
+  deleteCloudTemplateAction,
+  saveCloudTemplateAction,
+  setCloudTemplateAutomaticAction,
+  setCloudTemplatePunchCardAction,
+  submitCloudTemplateAction,
+} from "../template-actions";
 import type { CloudTemplate } from "../template-queries";
 import {
+  AUTOMATIC_KIND_LABELS,
+  AUTOMATIC_KINDS,
+  automaticMarkable,
   MARKETING_OPTOUT_EXAMPLE,
   CATEGORY_LABELS,
   CLOUD_TEMPLATE_CATEGORIES,
@@ -79,6 +88,13 @@ export function CloudTemplatesCard({ orgId, templates, editable }: Props) {
                 </p>
               ) : null}
               {editable && editing !== t.id && (punchCardMarkable(t) || t.punchCardKind) ? <PunchCardMark orgId={orgId} template={t} /> : null}
+              {t.automaticKind ? (
+                <p className="text-sm text-ink-soft">
+                  משמשת להודעה האוטומטית &quot;{AUTOMATIC_KIND_LABELS[t.automaticKind]}&quot; ללקוחות שבחרו WhatsApp
+                  {t.status === "approved" ? "." : ", אחרי שתאושר."}
+                </p>
+              ) : null}
+              {editable && editing !== t.id && (automaticMarkable(t) || t.automaticKind) ? <AutomaticMark orgId={orgId} template={t} /> : null}
               {t.status === "rejected" ? <p className="text-sm text-danger">WhatsApp דחתה את התבנית. אפשר לתקן אותה ולשלוח שוב לאישור.</p> : null}
               {editable && editing === t.id ? (
                 <TemplateForm orgId={orgId} template={t} onDone={() => setEditing(null)} />
@@ -197,6 +213,31 @@ function PunchCardMark({ orgId, template }: { orgId: string; template: CloudTemp
         pendingText="שומרים…"
         srLabel={template.name}
         disabled={kind === (template.punchCardKind ?? "")}
+      >
+        שמירת הסימון
+      </ActionButton>
+    </div>
+  );
+}
+
+/** (821) א: mark the template as the business's automatic WhatsApp of a kind (meetings, collection), or clear the mark. */
+function AutomaticMark({ orgId, template }: { orgId: string; template: CloudTemplate }) {
+  const [kind, setKind] = useState<string>(template.automaticKind ?? "");
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <SelectField label="הודעה אוטומטית ללקוח" name={`automatic_kind_${template.id}`} value={kind} onChange={(e) => setKind(e.target.value)}>
+        <option value="">לא בשימוש</option>
+        {AUTOMATIC_KINDS.map((k) => (
+          <option key={k} value={k}>
+            {AUTOMATIC_KIND_LABELS[k]}
+          </option>
+        ))}
+      </SelectField>
+      <ActionButton
+        action={setCloudTemplateAutomaticAction.bind(null, orgId, template.id, kind)}
+        pendingText="שומרים…"
+        srLabel={template.name}
+        disabled={kind === (template.automaticKind ?? "")}
       >
         שמירת הסימון
       </ActionButton>

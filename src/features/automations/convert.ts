@@ -14,6 +14,7 @@ import { fieldTriggerConfig } from "./field-trigger";
 import { scheduleTriggerConfig, scheduleTriggerDraft } from "./schedule-trigger";
 import { sendEmailAction, sendEmailDraft } from "./send-email";
 import { sendSmsAction, sendSmsDraft } from "./send-sms";
+import { sendWhatsappAction, sendWhatsappDraft } from "./send-whatsapp";
 import { customDefinition, setFieldDraft, setFieldRelativeDraft, setFieldValue } from "./set-field";
 
 export const REASON_REQUIRED = "יש לבחור סיבה לסטטוס \"לא רלוונטי\".";
@@ -225,6 +226,11 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       const serviceOnly = paymentLinkServiceOnly(trigger.type, lookups.emailTemplates?.find((t) => t.id === built.template_id)?.messageType);
       if (serviceOnly) return serviceOnly;
       actions.push(built);
+    } else if (action.type === "send_whatsapp") {
+      // (821) א: an approved Cloud template; a payment rule names a utility template only (the database judges it again)
+      const built = sendWhatsappAction(entity, trigger.type, action, lookups);
+      if (typeof built === "string") return built;
+      actions.push(built);
     } else if (action.type === "prepare_document") {
       // DOC-18: a task to issue the document, on a deal or a contact, with the documents key (app.automation_prepare_document)
       if (entity !== "deal" && entity !== "contact") return "הכנת מסמך מתאימה רק לעסקאות ולאנשי קשר.";
@@ -395,6 +401,8 @@ export function fromDbRule(
         return [sendSmsDraft(a)];
       case "send_email":
         return [sendEmailDraft(a)];
+      case "send_whatsapp":
+        return [sendWhatsappDraft(a)];
       case "prepare_document":
         return [{ type: "prepare_document", document_type: isPrepareDocumentType(a.document_type) ? a.document_type : "" }];
       case "run_automation":

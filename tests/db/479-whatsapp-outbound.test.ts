@@ -24,12 +24,17 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-212 (c) (_review_1217.sql, was 2207debd…): 021500's body; charged_at is stamped now when the charge is taken
   // again after a give-back (refunded_at set), else kept; no other line changed. Reviewed 17 December 2026: an independent
   // review of 021525 (the charged_at line only; applied and md5 checked 17 December 2026).
-  "whatsapp_job_compose(uuid,uuid)": "3a80f073fb833ec3589a422bc85ea837",
+  // (821) א (_whatsapp_automatic.sql, was 3a80f073…): 021525's body plus the meeting, collection and automation branches of the
+  // template path (each judged as its own sender, values filled again) and the sender-check comment; NEEDS a fresh review
+  "whatsapp_job_compose(uuid,uuid)": "10e173543a09875fa3b3ccf94df12c6d",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
   // review (6): every new function of the migration
-  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "19a4a4760ca22cdde5a69f944f0cacae",
+  // (821) א review (1) (_whatsapp_automatic.sql, was 19a4a476…): 021498's body; only the hourly count line reads
+  // app.whatsapp_sent_last_hour (the card's sends and the person's button-pressed automation sends, every business); NEEDS a
+  // fresh review
+  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "8fcaee1ce8f234047bb79942e9fcbe2c",
   "whatsapp_send(uuid,text,uuid,text,uuid,text[])": "0bcd1df18c6a7081e9893ec40b170671",
   "whatsapp_template_submit(uuid,uuid)": "e0d33f78cf91c4d728fe7f471fb575bc",
   "app.whatsapp_template_decide(uuid,uuid,text,text,text)": "b76adf7d03fb11196c66631a348193ce",
@@ -39,7 +44,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.messages_whatsapp_failed_refund()": "688c0a1704bf3c73226d6659177752a7",
   "app.messages_whatsapp_failed_refund_batch()": "e961b67643e255588a9dd0351f0cd8dd",
   // (773) ג: the punch card mark's rule added; reviewed 15 December 2026 (021500's reviews)
-  "app.whatsapp_cloud_templates_guard()": "446d5b5ea2f899338632b360794bf5cc",
+  // (821) א (_whatsapp_automatic.sql, was 446d5b5e…): plus the automatic mark's rule (utility, 3 variables, never with the
+  // punch card mark); NEEDS a fresh review
+  "app.whatsapp_cloud_templates_guard()": "846d3fdecf72733a01dc283b2842d05d",
   "app.whatsapp_marketing_envelope_problem(text)": "f395fe7224a33a957ca66aba14eb32f1",
   // owner (768) ב, (770) ב
   "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",

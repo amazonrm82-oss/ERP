@@ -67,6 +67,9 @@ export const REFUSED: Record<string, string> = {
   not_found: "לא נשלחה: התבנית נמחקה.",
   inactive: "לא נשלחה: התבנית כבויה.",
   template_changed: "לא נשלחה: התבנית השתנתה.",
+  // (821) א: an automation's WhatsApp: the rule was removed, or a payment rule's template is not a service one
+  automation_gone: "לא נשלחה: האוטומציה נמחקה.",
+  service_only: "לא נשלחה: כלל של תשלום שנכשל שולח רק תבנית שירות.",
   field_not_allowed: "לא נשלחה: בתבנית שדה שלא מתאים לסוג ההודעה.",
   external_link: "לא נשלחה: בתבנית קישור חיצוני.",
   glued_address: "לא נשלחה: בתבנית כתובת צמודה לטקסט.",

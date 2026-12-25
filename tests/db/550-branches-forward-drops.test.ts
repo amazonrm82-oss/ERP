@@ -7,10 +7,10 @@ afterAll(closePool);
 type U = { id: string };
 
 /**
- * Backlog item 17 (migration 021645): (a) EML-04 / RVW-226 the forward drop counters flushed to app.platform_log nightly,
+ * Backlog item 17 (migration 021639): (a) EML-04 / RVW-226 the forward drop counters flushed to app.platform_log nightly,
  * (b) RVW-154 א a branch holding more than 500 records is refused on delete, (c) BRN-02 three more reports take p_branch.
  */
-describe("forward drop log, bounded branch delete, more branch report filters (021645)", () => {
+describe("forward drop log, bounded branch delete, more branch report filters (021639)", () => {
   let owner: U, rep: U;
   let org: string, north: string, south: string;
   let pipeline: { pipelineId: string; stages: { id: string; kind: string }[] };
@@ -157,14 +157,14 @@ describe("forward drop log, bounded branch delete, more branch report filters (0
         (
           await q<{ name: string; auth: boolean }>(
             `select p.proname as name, has_function_privilege('authenticated', p.oid, 'execute') as auth
-               from pg_proc p where p.pronamespace = 'app'::regnamespace and p.proname like 'report_%_021645_retired' order by 1`,
+               from pg_proc p where p.pronamespace = 'app'::regnamespace and p.proname like 'report_%_021639_retired' order by 1`,
           )
         ).rows,
       );
       expect(retired.map((r) => r.name)).toEqual([
-        "report_cycle_length_021645_retired",
-        "report_funnel_021645_retired",
-        "report_rep_performance_021645_retired",
+        "report_cycle_length_021639_retired",
+        "report_funnel_021639_retired",
+        "report_rep_performance_021639_retired",
       ]);
       expect(retired.every((r) => !r.auth)).toBe(true);
     });

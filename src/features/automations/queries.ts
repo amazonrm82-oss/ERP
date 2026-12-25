@@ -57,6 +57,10 @@ export type Lookups = {
   smsTemplates?: Array<{ id: string; name: string; messageType: string; isActive: boolean; missing?: string[] }>;
   // AUT-08: the business's email templates of a type an automation may send, for a "send email" step (inactive ones too)
   emailTemplates?: Array<{ id: string; name: string; messageType: string; isActive: boolean; missing?: string[] }>;
+  // (821) א: whether the plan has whatsapp_inbox (the "send WhatsApp" step is offered and saved only then)
+  whatsapp?: boolean;
+  // (821) א: the business's Cloud templates, for a "send WhatsApp" step (every status, so a saved rule still names its template)
+  whatsappTemplates?: Array<{ id: string; name: string; category: string; status: string; variables: number; system: boolean }>;
   // AUT-12 (owner (583) ב): whether the plan has automation_flows (run another automation, waits and branches)
   automationFlows?: boolean;
   // AUT-14 (owner (701) ב): whether the plan leaves the automations AI credits (the "AI step" is offered and saved only then)
@@ -98,6 +102,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let recurringBilling: boolean;
   let recurringAutoCharge: boolean;
   let sms: boolean;
+  let whatsapp: boolean;
   let recordsPayments: boolean;
   let automationFlows: boolean;
   let aiAutomation: boolean;
@@ -105,7 +110,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let callWebhook: boolean;
   let callWebhookAdmin: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -118,6 +123,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       getAiAutomationStatus(orgId),
       orgHasFeature(orgId, "recurring_billing"),
       orgHasFeature(orgId, "recurring_auto_charge"),
+      orgHasFeature(orgId, "whatsapp_inbox"),
     ]);
     // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
     callWebhookAdmin = context.role === "owner" || context.role === "admin";
@@ -130,6 +136,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     quotes = hasQuotes;
     documents = hasDocuments;
     sms = hasSms;
+    whatsapp = hasWhatsapp;
     automationFlows = hasFlows;
     aiAutomation = aiStatus.available;
     aiSensitive = aiStatus.sensitive;
@@ -137,7 +144,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   } catch (error) {
     return { data: null, error: { message: error instanceof Error ? error.message : "field definitions query failed" } };
   }
-  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules, webhooks] = await Promise.all([
+  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules, webhooks, waTemplates] = await Promise.all([
     supabase.from("lead_statuses").select("id, name, kind").eq("organization_id", orgId).order("position"),
     supabase.from("lead_sources").select("id, name").eq("organization_id", orgId).eq("is_active", true).order("name"),
     supabase.from("pipelines").select("id, name").eq("organization_id", orgId).is("deleted_at", null).order("position"),
@@ -182,6 +189,16 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     supabase.from("automations").select("id, name, entity_type, is_active, trigger_type").eq("organization_id", orgId).order("name").order("id").limit(1000),
     // AUT-09: the destinations a "call webhook" step may name (at most 20 a business)
     supabase.from("webhooks").select("id, name, is_active").eq("organization_id", orgId).order("name").order("id").limit(100),
+    // (821) א: the Cloud templates a "send WhatsApp" step may name (at most 100 a business)
+    whatsapp
+      ? supabase
+          .from("whatsapp_cloud_templates")
+          .select("id, name, category, status, variables, punch_card_kind, automatic_kind")
+          .eq("organization_id", orgId)
+          .order("name")
+          .order("id")
+          .limit(200)
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string; category: string; status: string; variables: number; punch_card_kind: string | null; automatic_kind: string | null }>, error: null }),
   ]);
   if (reasons.error) {
     return { data: null, error: reasons.error };
@@ -203,6 +220,9 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   }
   if (webhooks.error) {
     return { data: null, error: webhooks.error };
+  }
+  if (waTemplates.error) {
+    return { data: null, error: waTemplates.error };
   }
   return {
     data: {
@@ -242,6 +262,15 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
         messageType: t.message_type,
         isActive: t.is_active,
         missing: cardUnfillableFields({ messageType: t.message_type, subject: t.subject, body: t.body }),
+      })),
+      whatsapp,
+      whatsappTemplates: (waTemplates.data ?? []).map((t) => ({
+        id: t.id,
+        name: t.name,
+        category: t.category,
+        status: t.status,
+        variables: t.variables,
+        system: t.punch_card_kind !== null || t.automatic_kind !== null,
       })),
       automationFlows,
       aiAutomation,

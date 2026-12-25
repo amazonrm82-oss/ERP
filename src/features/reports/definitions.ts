@@ -2,7 +2,7 @@ import { byGender, DEFAULT_TERMS, type OrgTerms } from "@/features/terminology/t
 
 // The built-in reports (SPEC 11.1; source_revenue: SEG-02; campaign_roi: SEG-03; meetings: CAL-11; referrals: CON-06; products, recurring: RPT-01; categories, profit: DLI-06; quotes: QUO-17; debt_aging: BAL-03; collection: COL-06; punch_cards: PKG-07; recurring_billing: SUB-05). Shared by the index, the report page and the export.
 
-// BRN-02 (owner (544) א): "branch" on the revenue, leads-by-source and response-time reports, and since 021645 on the
+// BRN-02 (owner (544) א): "branch" on the revenue, leads-by-source and response-time reports, and since 021639 on the
 // funnel, team performance and cycle length reports
 export type ReportFilter = "period" | "owner" | "pipeline" | "branch";
 
