@@ -588,6 +588,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "branch:inactive": "הסניף שנבחר כבוי או נמחק. בחרו סניף אחר, או השאירו בלי סניף.",
   // BRN-02 (owner (545) ב): the delete action names the rule; this is the message without it
   "branch:in_rule": "אי אפשר למחוק את הסניף: כלל חלוקת לידים משתמש בו. שנו או מחקו את הכלל בהגדרות חלוקת הלידים, ואז מחקו את הסניף, או כבו את הסניף במקום זה.",
+  // RVW-154 א (migration branches_forward_drops): a branch with more than 500 records is switched off, not removed
+  "branch:many_records": "בסניף הזה יש יותר מ-500 רשומות, ולכן אי אפשר למחוק אותו. כבו את הסניף במקום זה: הוא לא יוצע יותר, והרשומות ישמרו אותו.",
   // PRM-03: custom roles
   "feature:custom_roles": "תפקידים מותאמים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "custom_roles:max": "אפשר להגדיר עד 30 תפקידים מותאמים בעסק.",

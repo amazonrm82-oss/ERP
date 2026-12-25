@@ -1401,6 +1401,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validate their check
       "_storage_addons.sql",
       "_storage_addons_validate.sql",
+      // backlog 17 redefines app.run_email_inbound_nightly() of _inbound_email.sql last (the forward drop log)
+      "_branches_forward_drops.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

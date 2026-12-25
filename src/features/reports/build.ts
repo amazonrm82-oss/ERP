@@ -168,6 +168,7 @@ async function ownerNames(ids: unknown[]): Promise<(id: unknown) => string> {
  */
 async function repGoalSections(orgId: string, filters: ReportFilters): Promise<{ sections: ReportSection[]; note: string | null }> {
   const { period, pipelineId } = filters;
+  const branchId = filters.branchId ?? null;
   const goalPeriod = reportGoalPeriod(period.key, period.fromDate, period.toDate);
   if (!goalPeriod) {
     return { sections: [], note: "עמידה ביעד מוצגת כשהתקופה היא חודש, רבעון או שנה שלמים." };
@@ -184,6 +185,8 @@ async function repGoalSections(orgId: string, filters: ReportFilters): Promise<{
       definition.description,
       today < paceFrom ? `${paceFromText(paceFrom)}.` : null,
       pipelineId ? "היעדים נמדדים בכל תהליכי המכירה, בלי קשר לסינון." : null,
+      // BRN-02: goals have no branch; say so when the table above is one branch's
+      branchId ? "היעדים נמדדים בכל הסניפים, בלי קשר לסינון." : null,
     ];
     // GOL-01, owner's answer (91) ב (3 November 2026): the collection table shows the refunds counted in each actual
     // (report_goal_progress's `refunds`), and leaves the column out when it is zero for every row
@@ -298,7 +301,7 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
     }
 
     case "funnel": {
-      const data = obj(await rpc("report_funnel", { ...range, p_owner: ownerId, p_pipeline: pipelineId }));
+      const data = obj(await rpc("report_funnel", { ...range, p_owner: ownerId, p_pipeline: pipelineId, p_branch: branchId }));
       const leads = obj(data.leads as Json);
       const created = num(leads.created);
       const steps = [
@@ -416,7 +419,7 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
 
     case "reps": {
       const [rows, goals] = await Promise.all([
-        rpc("report_rep_performance", { ...range, p_pipeline: pipelineId }).then(list),
+        rpc("report_rep_performance", { ...range, p_pipeline: pipelineId, p_branch: branchId }).then(list),
         options.goals === false ? Promise.resolve({ sections: [], note: null }) : repGoalSections(orgId, filters),
       ]);
       const name = await ownerNames(rows.map((r) => r.owner_id));
@@ -752,7 +755,7 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
     }
 
     case "cycle": {
-      const data = obj(await rpc("report_cycle_length", { ...range, p_pipeline: pipelineId, p_owner: ownerId }));
+      const data = obj(await rpc("report_cycle_length", { ...range, p_pipeline: pipelineId, p_owner: ownerId, p_branch: branchId }));
       const stages = list(data.stages as Json);
       return {
         kpis: [
