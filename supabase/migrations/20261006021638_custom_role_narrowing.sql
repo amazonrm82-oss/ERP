@@ -17,19 +17,24 @@
 -- * Contact relations (CON-06): RESTRICTIVE insert and delete policies: the side the caller may edit by role must also be
 --   within their edit scope (reading already follows the record tables' restrictive policies).
 -- * Consents (CNS-01): a RESTRICTIVE insert policy: the record's edit scope.
--- * Notes and files: when the caller's edit scope does not cover a record (edit "none", or "own"/"team" and not theirs),
+-- * Notes and files: when the caller's custom role sets edit "none" on the type of any record the entry or file names,
 --   they no longer log a person's entry on it (RESTRICTIVE activities_role_limit_insert, only for the types a person logs:
 --   app.contact_types(), share_note, ai_summary; server entries pass) or upload a file to it (files_role_limit_insert,
---   only for a file on a lead, contact, company or deal). Helper app.my_subjects_edit_ok. Editing and deleting one's own
---   earlier notes are unchanged.
+--   only for a file on a lead, contact, company or deal). Edit "own" or "team" does not stop it: like the base rule
+--   (activities_insert asks only that every named record is read), anyone who reads a record may note on it; only "none"
+--   does (the role screen's wording). Helper app.my_subjects_edit_none (the role's edit scope by type only; no record
+--   read). Editing and deleting one's own earlier notes are unchanged. Consents and contact relations keep the full edit
+--   scope (app.my_subjects_edit_ok), as their base rules ask app.can_edit_record.
 -- * Mentions and followers (REC-02, REC-03): app.mention_subject (018730's body; app.notify_mentions refuses
 --   mention:forbidden and skips the notice through it) and public.mention_candidates (018730's body) leave out a person
 --   whose custom role or a pipeline rule hides the record; app.notify_followers_of_change (019900's body) and
 --   app.notify_followers_of_entry (021479's body) tell no such follower.
 -- * FLD-12 readers: app.stored_record_readable (021410's body, test 424's pin) adds the record's view scope and pipeline
 --   rule (= its select policy's restrictive limits); app.stored_rollup_of (021410's body, test 424's pin) and the policy
---   stored_rollup_values_select answer only to a caller whose custom role and pipeline rules hide no record of the type
---   (app.my_role_reads_all).
+--   stored_rollup_values_select answer only to a caller whose custom role and pipeline rules hide no record of the holder's
+--   type nor of any type its roll-ups count (app.computed_rollups: a lead's count tasks; a contact's deals and tasks; a
+--   company's contacts, deals and tasks; a deal's tasks and contacts; app.my_rollup_source_types, keep in step) -
+--   app.my_role_reads_rollups. A roll-up is a business-wide total, so a role that hides any counted row must not see it.
 -- * REC-12 shares: a merge moves the duplicate's live shares to the kept record (trigger activities_merge_record_shares on
 --   the `merged` entry, app.merge_record_shares): only while the business holds record_sharing, for an active member who
 --   is not an owner, admin or the kept record's owner, who has no share of the kept record already, whose custom role and
@@ -75,8 +80,44 @@ $$;
 revoke all on function app.my_subjects_edit_ok(uuid, uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function app.my_subjects_edit_ok(uuid, uuid, uuid, uuid, uuid) to authenticated;
 
--- The caller's custom role and the pipeline rules hide no record of the type (a roll-up over the whole business is
--- shown only then, owner (543) ב)
+-- The caller's custom role sets edit "none" on none of the types the entry or file names (notes and files: only "none"
+-- stops them; edit "own" or "team" does not, as the base rule lets whoever reads a record note on it). The scope by type
+-- only: no record is read.
+create or replace function app.my_subjects_edit_none(p_org uuid, p_lead uuid, p_contact uuid, p_company uuid, p_deal uuid)
+returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  if not app.my_role_limited() then
+    return false;
+  end if;
+  return exists (select 1
+                   from (values ('lead', p_lead), ('contact', p_contact), ('company', p_company), ('deal', p_deal)) v(obj, id)
+                   join lateral app.my_role_scopes(v.obj, 'edit') s on s.organization_id = p_org and s.scope = 'none'
+                  where v.id is not null);
+end;
+$$;
+revoke all on function app.my_subjects_edit_none(uuid, uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function app.my_subjects_edit_none(uuid, uuid, uuid, uuid, uuid) to authenticated;
+
+-- The types a roll-up of a holder type counts (= app.computed_rollups' sources in app.computed_rollup_values; keep in step)
+create or replace function app.my_rollup_source_types(p_type text) returns text[]
+language sql immutable
+set search_path = ''
+as $$
+  select case p_type
+    when 'lead' then array['task']
+    when 'contact' then array['deal', 'task']
+    when 'company' then array['contact', 'deal', 'task']
+    when 'deal' then array['task', 'contact']
+    else array[]::text[]
+  end
+$$;
+revoke all on function app.my_rollup_source_types(text) from public, anon;
+grant execute on function app.my_rollup_source_types(text) to authenticated;
+
+-- The caller's custom role and the pipeline rules hide no record of the type (one type)
 create or replace function app.my_role_reads_all(p_org uuid, p_type text) returns boolean
 language plpgsql stable security definer
 set search_path = ''
@@ -96,6 +137,29 @@ $$;
 revoke all on function app.my_role_reads_all(uuid, text) from public, anon;
 grant execute on function app.my_role_reads_all(uuid, text) to authenticated;
 
+-- A roll-up over the whole business is shown only to a caller whose limits hide no record of the holder's type nor of
+-- any type its roll-ups count (owner (543) ב: only who sees every counted row)
+create or replace function app.my_role_reads_rollups(p_org uuid, p_type text) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_type text;
+begin
+  if not app.my_edit_limited() then
+    return true;
+  end if;
+  foreach v_type in array array[p_type] || app.my_rollup_source_types(p_type) loop
+    if not app.my_role_reads_all(p_org, v_type) then
+      return false;
+    end if;
+  end loop;
+  return true;
+end;
+$$;
+revoke all on function app.my_role_reads_rollups(uuid, text) from public, anon;
+grant execute on function app.my_role_reads_rollups(uuid, text) to authenticated;
+
 -- ----------------------------------------------------------------------------
 -- Restrictive limits: notes, files, contact relations, consents
 -- ----------------------------------------------------------------------------
@@ -105,12 +169,12 @@ begin
     create policy activities_role_limit_insert on public.activities as restrictive for insert to authenticated
       with check (not (select app.my_edit_limited())
                   or not (type = any (app.contact_types()) or type in ('share_note', 'ai_summary'))
-                  or app.my_subjects_edit_ok(organization_id, lead_id, contact_id, company_id, deal_id));
+                  or not app.my_subjects_edit_none(organization_id, lead_id, contact_id, company_id, deal_id));
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'files' and policyname = 'files_role_limit_insert') then
     create policy files_role_limit_insert on public.files as restrictive for insert to authenticated
       with check (not (select app.my_edit_limited())
-                  or app.my_subjects_edit_ok(organization_id, lead_id, contact_id, company_id, deal_id));
+                  or not app.my_subjects_edit_none(organization_id, lead_id, contact_id, company_id, deal_id));
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'consents' and policyname = 'consents_role_limit_insert') then
     create policy consents_role_limit_insert on public.consents as restrictive for insert to authenticated
@@ -150,7 +214,7 @@ $$;
 -- FLD-12 roll-ups (021410's policy plus the custom role's and pipeline rules' limit)
 alter policy stored_rollup_values_select on public.stored_rollup_values
   using (organization_id in (select r.organization_id from app.my_record_orgs() r where r.reads_all)
-         and (not (select app.my_edit_limited()) or app.my_role_reads_all(organization_id, object_type)));
+         and (not (select app.my_edit_limited()) or app.my_role_reads_rollups(organization_id, object_type)));
 
 -- ----------------------------------------------------------------------------
 -- app.response_managers: 016700's body plus the marked lines
@@ -1362,8 +1426,8 @@ declare
   v_fields jsonb;
 begin
   if p_org is null or p_id is null or not app.can_read_record(p_org, null, null)
-     -- PRM-03 (follow-up): a custom role or a sales process rule that hides any record of the type
-     or not app.my_role_reads_all(p_org, p_type) then
+     -- PRM-03 (follow-up): a custom role or a sales process rule that hides any record the roll-ups count
+     or not app.my_role_reads_rollups(p_org, p_type) then
     return null;
   end if;
   select s.fields into v_fields

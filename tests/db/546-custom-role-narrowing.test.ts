@@ -62,16 +62,22 @@ describe("custom roles narrow the remaining paths (PRM-03 follow-ups)", () => {
     // a contact is another type: still open
     const contact = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'א', $2) returning id", [org, m1.id])).rows[0].id);
     await asUser(m1.id, (q) => q("insert into public.activities (organization_id, contact_id, type, body) values ($1, $2, 'note', 'הערה')", [org, contact]));
-    // edit = own: the member's own lead yes, a colleague's lead (which they read under org visibility) no
+    // edit = own does not stop a note: like the base rule, whoever reads a colleague's lead may note on it; only "none" does
     const own = await makeRole("עריכת שלו", "member", { lead: { edit: "own" } });
     await assign(m1, own);
     await note(m1, mine);
     const theirs = await lead(m2.id);
-    expect((await pgError(note(m1, theirs))).code).toBe("42501");
-    await assign(m1, null);
     await note(m1, theirs);
-    // the server's own entries are not a person's types and pass the limit (the permissive rule refuses them for people anyway)
-    expect((await asAdmin((q) => q<{ ok: boolean }>("select app.my_subjects_edit_ok($1, $2, null, null, null) as ok", [org, mine]))).rows[0].ok).toBe(true);
+    await file(m1, theirs);
+    // an entry naming two records is refused when ANY named record's type has edit "none" (the read rule asks every one)
+    const noContact = await makeRole("בלי עריכת אנשי קשר", "member", { contact: { edit: "none" } });
+    await assign(m1, noContact);
+    await note(m1, mine);
+    expect((await pgError(asUser(m1.id, (q) => q("insert into public.activities (organization_id, lead_id, contact_id, type, body) values ($1, $2, $3, 'note', 'שתיים')", [org, mine, contact])))).code).toBe("42501");
+    await assign(m1, null);
+    await asUser(m1.id, (q) => q("insert into public.activities (organization_id, lead_id, contact_id, type, body) values ($1, $2, $3, 'note', 'שתיים')", [org, mine, contact]));
+    // no named record, or a caller with no custom role: nothing to stop
+    expect((await asUser(m1.id, (q) => q<{ n: boolean }>("select app.my_subjects_edit_none($1, $2, $3, null, null) as n", [org, mine, contact]))).rows[0].n).toBe(false);
     // owners and admins are never narrowed: an admin-based role only takes keys away
     const adminRole = await makeRole("מנהל בלי ייצוא", "admin", {}, ["export"]);
     await assign(admin, adminRole);
@@ -187,34 +193,51 @@ describe("custom roles narrow the remaining paths (PRM-03 follow-ups)", () => {
     await assign(manager, null);
   });
 
-  it("the stored formula and roll-up readers follow the role", async () => {
+  it("the stored formula and roll-up readers follow the role (a roll-up needs every counted type in full)", async () => {
     const theirs = await lead(m2.id);
+    const person = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id, team_id) values ($1, 'רול', $2, $3) returning id", [org, m2.id, teamT])).rows[0].id);
     const readable = (user: U) => asUser(user.id, async (q) => (await q<{ r: boolean }>("select app.stored_record_readable($1, 'lead', $2) as r", [org, theirs])).rows[0].r);
     await asAdmin(async (q) => {
-      await q("insert into public.computed_field_states (organization_id, object_type) values ($1, 'lead') on conflict (organization_id, object_type) do nothing", [org]);
-      await q(
-        `insert into public.stored_rollup_values (organization_id, object_type, lead_id, fields, generation)
-         select $1, 'lead', $2, '{"n": 3}'::jsonb, s.generation from public.computed_field_states s where s.organization_id = $1 and s.object_type = 'lead'`,
-        [org, theirs],
-      );
+      for (const [type, col, id, n] of [["lead", "lead_id", theirs, 3], ["contact", "contact_id", person, 5]] as const) {
+        await q("insert into public.computed_field_states (organization_id, object_type) values ($1, $2) on conflict (organization_id, object_type) do nothing", [org, type]);
+        await q(
+          `insert into public.stored_rollup_values (organization_id, object_type, ${col}, fields, generation)
+           select $1, $2, $3, $4::jsonb, s.generation from public.computed_field_states s where s.organization_id = $1 and s.object_type = $2`,
+          [org, type, id, JSON.stringify({ n })],
+        );
+      }
     });
     const rollup = (user: U) =>
       asUser(user.id, async (q) => ({
-        rows: (await q("select 1 from public.stored_rollup_values where organization_id = $1", [org])).rowCount,
-        value: (await q<{ v: unknown }>("select app.stored_rollup_of($1, 'lead', $2) as v", [org, theirs])).rows[0].v,
+        lead: (await q("select 1 from public.stored_rollup_values where organization_id = $1 and object_type = 'lead'", [org])).rowCount,
+        contact: (await q("select 1 from public.stored_rollup_values where organization_id = $1 and object_type = 'contact'", [org])).rowCount,
+        leadValue: (await q<{ v: unknown }>("select app.stored_rollup_of($1, 'lead', $2) as v", [org, theirs])).rows[0].v,
+        contactValue: (await q<{ v: unknown }>("select app.stored_rollup_of($1, 'contact', $2) as v", [org, person])).rows[0].v,
       }));
+    const all = { lead: 1, contact: 1, leadValue: { n: 3 }, contactValue: { n: 5 } };
     expect(await readable(m1)).toBe(true);
-    expect(await rollup(m1)).toEqual({ rows: 1, value: { n: 3 } });
-    const own = await makeRole("רואה שלו", "member", { lead: { view: "own" } });
-    await assign(m1, own);
+    expect(await rollup(m1)).toEqual(all);
+    const as = async (scopes: unknown) => {
+      await assign(m1, await makeRole("גלגול", "member", scopes));
+      return rollup(m1);
+    };
+    // the holder's own type hidden in part: its roll-ups (and the record, for the formula reader) hidden
+    expect(await as({ lead: { view: "own" } })).toEqual({ ...all, lead: 0, leadValue: null });
     expect(await readable(m1)).toBe(false);
-    expect(await rollup(m1)).toEqual({ rows: 0, value: null });
-    // a role that narrows another type only keeps the leads' roll-up
-    const deals = await makeRole("עסקאות שלו", "member", { deal: { view: "own" } });
-    await assign(m1, deals);
-    expect(await rollup(m1)).toEqual({ rows: 1, value: { n: 3 } });
+    // tasks limited: every holder counts open tasks, so none is shown
+    expect(await as({ task: { view: "own" } })).toEqual({ lead: 0, contact: 0, leadValue: null, contactValue: null });
+    // deals limited: a contact's roll-ups count deals (hidden), a lead's count only tasks (kept)
+    expect(await as({ deal: { view: "own" } })).toEqual({ ...all, contact: 0, contactValue: null });
+    // a company limit reaches neither
+    expect(await as({ company: { view: "own" } })).toEqual(all);
     await assign(m1, null);
-    expect(await rollup(admin)).toEqual({ rows: 1, value: { n: 3 } });
+    expect(await rollup(admin)).toEqual(all);
+    // the source list follows the roll-up catalogue (app.computed_rollups / app.computed_rollup_values)
+    const sources = await asAdmin(async (q) =>
+      (await q<{ t: string; s: string[] }>("select t, app.my_rollup_source_types(t) as s from unnest(array['lead', 'contact', 'company', 'deal']) t")).rows);
+    expect(Object.fromEntries(sources.map((r) => [r.t, [...r.s].sort()]))).toEqual({
+      lead: ["task"], contact: ["deal", "task"], company: ["contact", "deal", "task"], deal: ["contact", "task"],
+    });
   });
 
   it("REC-12: shares follow a merge to the kept record when allowed, and keep a sample record", async () => {
