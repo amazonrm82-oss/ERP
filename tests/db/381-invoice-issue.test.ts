@@ -157,7 +157,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
   // GAP-07, owner (825) א (_external_calendars.sql, was 8dc0387e…): 021622's body plus one branch, exactly {calendar_id}
   // for calendar.pull; rechecked by a diff of the bodies
-  "app.job_payload_ok": "dc67dec6207e2f4d67b4f6966dbd0cb9",
+  // (821) א (_whatsapp_automatic.sql, was dc67dec6…): 021630's body; collection_document_id and automation_id also on channel
+  // whatsapp (two channel lists only); rechecked by a diff of the bodies
+  "app.job_payload_ok": "8cff12ec0c40e1fe028542dbcc9ae906",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

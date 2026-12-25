@@ -1401,6 +1401,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validate their check
       "_storage_addons.sql",
       "_storage_addons_validate.sql",
+      // (821) א redefines the WhatsApp composer, the meeting and collection choosers, the SMS/email/run_automation steps and
+      // app.job_payload_ok last, and validates its two checks
+      "_whatsapp_automatic.sql",
+      "_whatsapp_automatic_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

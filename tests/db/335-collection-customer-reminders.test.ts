@@ -935,14 +935,15 @@ describe("collection reminders to the customer (COL-07)", () => {
     });
   });
 
-  it("the payload rule: collection_document_id only on a collection message to a contact, by SMS or email", async () => {
+  it("the payload rule: collection_document_id only on a collection message to a contact, by SMS, email or WhatsApp", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     const ok = (payload: Record<string, unknown>) =>
       asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.job_payload_ok('message.send', $1::jsonb) as ok", [JSON.stringify(payload)])).ok);
     const base = { channel: "email", message_type: "collection", template_id: id, contact_id: id, collection_document_id: id };
     expect(await ok(base)).toBe(true);
     expect(await ok({ ...base, channel: "sms" })).toBe(true);
-    expect(await ok({ ...base, channel: "whatsapp" })).toBe(false);
+    // (821) א: by WhatsApp too, through the business's approved collection template (the send row carries the template)
+    expect(await ok({ ...base, channel: "whatsapp" })).toBe(true);
     expect(await ok({ ...base, message_type: "requested_document" })).toBe(false);
     expect(await ok({ channel: "email", message_type: "collection", template_id: id, lead_id: id, collection_document_id: id })).toBe(false);
     expect(await ok({ ...base, collection_document_id: "x" })).toBe(false);

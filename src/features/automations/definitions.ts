@@ -279,6 +279,8 @@ export type ActionType =
   | "send_sms"
   // AUT-08: one email of the business's email template to the record (a deal: its contact)
   | "send_email"
+  // (821) א: one WhatsApp of the business's Meta-approved Cloud template to the record (a deal: its contact)
+  | "send_whatsapp"
   // DOC-18: a task to issue a document from the deal or the contact (never a document, never a request to the provider)
   | "prepare_document"
   // AUT-12: run another rule of the same business and record type (plan key automation_flows)
@@ -301,6 +303,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   create_quote: "יצירת הצעת מחיר מתבנית",
   send_sms: "שליחת SMS",
   send_email: "שליחת אימייל",
+  send_whatsapp: "שליחת WhatsApp",
   prepare_document: "הכנת מסמך להפקה",
   run_automation: "הפעלת אוטומציה אחרת",
   ai_step: "צעד AI",
@@ -315,6 +318,7 @@ export function actionsFor(entity: Entity): ActionType[] {
     "create_quote",
     "send_sms",
     "send_email",
+    "send_whatsapp",
     "prepare_document",
     "notify",
     "assign_owner",
@@ -338,6 +342,8 @@ export function actionsFor(entity: Entity): ActionType[] {
       (type !== "send_sms" || entity === "lead" || entity === "contact" || entity === "deal") &&
       // AUT-08: an email goes to a lead, a contact or a deal's contact
       (type !== "send_email" || entity === "lead" || entity === "contact" || entity === "deal") &&
+      // (821) א: a WhatsApp goes to a lead, a contact or a deal's contact
+      (type !== "send_whatsapp" || entity === "lead" || entity === "contact" || entity === "deal") &&
       // AUT-14: an AI step summarizes or classifies a lead, a contact or a deal
       (type !== "ai_step" || entity === "lead" || entity === "contact" || entity === "deal") &&
       (type !== "add_tag" || entity !== "task") &&
@@ -359,7 +365,7 @@ export type BuiltinSetField = "source_id" | "task_type" | "preferred_channel" | 
  */
 export function actionOffered(
   type: ActionType,
-  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean; callWebhook?: boolean },
+  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean; callWebhook?: boolean; whatsapp?: boolean },
   current?: string,
 ): boolean {
   if (type === current) return true;
@@ -369,6 +375,8 @@ export function actionOffered(
   // DOC-18: a document step only with the plan's documents key
   if (type === "prepare_document") return !!lookups.documents;
   if (type === "send_sms") return !!lookups.sms;
+  // (821) א: a WhatsApp step only with the plan's whatsapp_inbox key
+  if (type === "send_whatsapp") return !!lookups.whatsapp;
   // AUT-14 (owner (701) ב): an AI step only while the plan leaves the automations AI credits
   if (type === "ai_step") return !!lookups.aiAutomation;
   // AUT-09: a webhook step only with api_access and for owners and admins (the database refuses anyone else's new step)

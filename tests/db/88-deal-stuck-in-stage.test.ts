@@ -597,6 +597,9 @@ const RERUN = [
   // BIL-13 storage add-ons: app.billing_description() last (the add-on on a renewal), then its validation
   migrationFile("_storage_addons.sql"),
   migrationFile("_storage_addons_validate.sql"),
+  // (821) א: the automatic WhatsApp redefinitions last (composer, choosers, steps, app.job_payload_ok), then its validation
+  migrationFile("_whatsapp_automatic.sql"),
+  migrationFile("_whatsapp_automatic_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
