@@ -87,7 +87,8 @@ function blankFields(type: ActionType | BuilderFlowType): Draft {
     case "send_email":
       return { type, template_id: "" };
     case "send_whatsapp":
-      return { type, template_id: "" };
+      // owner (881) ב, (882) ב: a service message by default, the fixed order of the variables until the builder changes it
+      return { type, template_id: "", message_type: "requested_document", field_1: "first_name", field_2: "business_name", field_3: "owner_name" };
     case "prepare_document":
       return { type, document_type: "" };
     case "run_automation":

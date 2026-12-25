@@ -602,6 +602,9 @@ const RERUN = [
   // (821) א: the automatic WhatsApp redefinitions last (composer, choosers, steps, app.job_payload_ok), then its validation
   migrationFile("_whatsapp_automatic.sql"),
   migrationFile("_whatsapp_automatic_validate.sql"),
+  // owner (881)-(884) ב: the engine, the WhatsApp composer, guard, card send and meeting_reminder_link last, then the validation
+  migrationFile("_whatsapp_automatic_answers.sql"),
+  migrationFile("_whatsapp_automatic_answers_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

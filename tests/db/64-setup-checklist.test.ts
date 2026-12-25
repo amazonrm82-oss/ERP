@@ -1408,6 +1408,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.job_payload_ok last, and validates its two checks
       "_whatsapp_automatic.sql",
       "_whatsapp_automatic_validate.sql",
+      // owner (881)-(884) ב redefine the engine, the WhatsApp composer, guard and card send, and meeting_reminder_link last, and
+      // validate their three checks
+      "_whatsapp_automatic_answers.sql",
+      "_whatsapp_automatic_answers_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

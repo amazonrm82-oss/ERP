@@ -216,6 +216,9 @@ export const STEP_ERRORS: Record<string, string> = {
   "the WhatsApp template is not approved by Meta": "לא נשלח: תבנית ה-WhatsApp לא מאושרת כרגע ב-Meta",
   "the business cannot send WhatsApp now": "לא נשלח: WhatsApp לא זמין כרגע בעסק (אין מספר מחובר, ארנק טעון או ספק פעיל)",
   "the WhatsApp template's values cannot be filled": "לא נשלח: לא ניתן למלא את המשתנים של התבנית (למשל שם פרטי חסר)",
+  // owner (881) ב, (882) ב: the step's message type and fields (app.automation_send_whatsapp_step)
+  "the WhatsApp step's message type is not valid": "לא נשלח: סוג ההודעה שנבחר לא מתאים לתבנית ה-WhatsApp",
+  "the WhatsApp step's fields are not valid": "לא נשלח: השדות שנבחרו למשתנים לא מתאימים לתבנית ה-WhatsApp",
   // DOC-18: a prepare_document step (app.automation_prepare_document)
   "a document is prepared on a deal or a contact": "מסמך מוכן להפקה רק מעסקה או מאיש קשר",
   "the document type is invalid": "סוג המסמך שנבחר לא מוכר",

@@ -43,7 +43,8 @@ export type CloudMediaResult =
 
 export type CloudOutgoing =
   | { to: string; kind: "text"; text: string }
-  | { to: string; kind: "template"; templateName: string; language: string; variables: string[] };
+  // owner (884) ב: a meeting message's URL button: the dynamic suffix (the customer's change or cancel link token)
+  | { to: string; kind: "template"; templateName: string; language: string; variables: string[]; buttonUrlSuffix?: string };
 
 export type CloudSendResult =
   | { ok: true; messageId: string }

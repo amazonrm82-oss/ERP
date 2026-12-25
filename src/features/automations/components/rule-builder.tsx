@@ -25,7 +25,13 @@ import { watchChoices, watchValues } from "../field-trigger";
 import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
-import { offeredWhatsappTemplates } from "../send-whatsapp";
+import {
+  offeredWhatsappTemplates,
+  WHATSAPP_AUTOMATION_FIELD_LABELS,
+  WHATSAPP_DEFAULT_FIELDS,
+  WHATSAPP_STEP_TYPE_LABELS,
+  whatsappFieldsFor,
+} from "../send-whatsapp";
 import { fitConditions, type ConditionItem } from "../conditions";
 import {
   actionOffered,
@@ -735,10 +741,46 @@ function ActionFields({ manual, serviceOnly, orgId, entity, action, index, looku
     case "send_whatsapp": {
       // (821) א: one WhatsApp of an approved Cloud template to the record (a deal: its contact); a payment rule offers utility only
       const templates = offeredWhatsappTemplates(lookups.whatsappTemplates ?? [], action.template_id, serviceOnly);
+      const chosen = (lookups.whatsappTemplates ?? []).find((t) => t.id === action.template_id);
+      // owner (881) ב: collection only for a payment recorder with the keys collection needs (or a step that already has it)
+      const collectionOffered =
+        (!!lookups.canRecordPayments && !!lookups.collection && !!lookups.documents && !!lookups.payments) || action.message_type === "collection";
+      const fieldKeys = ["field_1", "field_2", "field_3"] as const;
       return (
         <div className="space-y-2">
           {templates.length > 0 ? (
-            <div className="grid gap-3 sm:grid-cols-2">{pick(`תבנית WhatsApp (פעולה ${n})`, "template_id", templates)}</div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {pick(`תבנית WhatsApp (פעולה ${n})`, "template_id", templates)}
+              {chosen?.category === "utility" ? (
+                <SelectField
+                  label={`סוג ההודעה (פעולה ${n})`}
+                  value={action.message_type || "requested_document"}
+                  onChange={(e) => onChange({ message_type: e.target.value })}
+                  controlSize="sm"
+                >
+                  <option value="requested_document">{WHATSAPP_STEP_TYPE_LABELS.requested_document}</option>
+                  {collectionOffered ? <option value="collection">{WHATSAPP_STEP_TYPE_LABELS.collection}</option> : null}
+                </SelectField>
+              ) : null}
+              {/* owner (882) ב: a field of the closed list for each variable of the template */}
+              {chosen
+                ? fieldKeys.slice(0, Math.min(chosen.variables, fieldKeys.length)).map((key, i) => (
+                    <SelectField
+                      key={key}
+                      label={`משתנה {{${i + 1}}} (פעולה ${n})`}
+                      value={action[key] || WHATSAPP_DEFAULT_FIELDS[i]}
+                      onChange={(e) => onChange({ [key]: e.target.value })}
+                      controlSize="sm"
+                    >
+                      {whatsappFieldsFor(entity).map((f) => (
+                        <option key={f} value={f}>
+                          {WHATSAPP_AUTOMATION_FIELD_LABELS[f]}
+                        </option>
+                      ))}
+                    </SelectField>
+                  ))
+                : null}
+            </div>
           ) : (
             <p className="text-sm text-ink-soft">
               אין עדיין תבניות WhatsApp שאושרו ב-Meta.{" "}
@@ -751,8 +793,8 @@ function ActionFields({ manual, serviceOnly, orgId, entity, action, index, looku
           )}
           <p className="text-sm text-ink-soft">
             {entity === "deal" ? "ההודעה נשלחת לאיש הקשר של העסקה, " : "ההודעה נשלחת "}
-            למספר הטלפון שברשומה, מהמספר המחובר של העסק, ומחויבת מארנק ה-WhatsApp. המשתנים בתבנית מתמלאים לפי הסדר: שם פרטי של הלקוח, שם העסק,
-            ושם האחראי על הרשומה. הודעת שיווק יוצאת רק ללקוח שהסכים לקבל WhatsApp. כשהשליחה ללקוחות עצורה או מחוץ לשעות השליחה, ההודעה מחכה.
+            למספר הטלפון שברשומה, מהמספר המחובר של העסק, ומחויבת מארנק ה-WhatsApp. כל משתנה בתבנית מתמלא מהשדה שנבחר לו, ברגע השליחה.
+            הודעת שיווק יוצאת רק ללקוח שהסכים לקבל WhatsApp. כשהשליחה ללקוחות עצורה או מחוץ לשעות השליחה, ההודעה מחכה.
           </p>
         </div>
       );

@@ -67,7 +67,10 @@ export function parseComposedWhatsApp(data: unknown): ComposeWhatsAppAnswer | nu
     if (typeof r.template_name !== "string" || !/^[a-z0-9_]{1,100}$/.test(r.template_name)) return null;
     if (r.language !== "he" && r.language !== "en") return null;
     if (!Array.isArray(r.variables) || r.variables.length > 20 || !r.variables.every((v) => typeof v === "string" && v.length <= 1000)) return null;
-    return { ok: true, content: { ...base, kind: "template", templateName: r.template_name, language: r.language, variables: r.variables as string[] } };
+    // owner (884) ב: a meeting message's link button: the customer's CAL-10b token (64 hex), else nothing
+    if (r.button_url_suffix !== undefined && (typeof r.button_url_suffix !== "string" || !/^[0-9a-f]{64}$/.test(r.button_url_suffix))) return null;
+    const button = typeof r.button_url_suffix === "string" ? { buttonUrlSuffix: r.button_url_suffix } : {};
+    return { ok: true, content: { ...base, kind: "template", templateName: r.template_name, language: r.language, variables: r.variables as string[], ...button } };
   }
   return null;
 }
@@ -347,7 +350,16 @@ export function createSendHandler(deps: {
       whatsappContent =
         c.kind === "text"
           ? { kind: "text", to: c.to, phoneNumberId: c.phoneNumberId, token, text: c.text }
-          : { kind: "template", to: c.to, phoneNumberId: c.phoneNumberId, token, templateName: c.templateName, language: c.language, variables: c.variables };
+          : {
+              kind: "template",
+              to: c.to,
+              phoneNumberId: c.phoneNumberId,
+              token,
+              templateName: c.templateName,
+              language: c.language,
+              variables: c.variables,
+              ...(c.buttonUrlSuffix ? { buttonUrlSuffix: c.buttonUrlSuffix } : {}),
+            };
     } else if (provider.composes && to.channel === "email") {
       // EML-01: the address, the subject, the text, the reply-to and the files come from the database, for this lease only;
       // a refusal ends the job as the SMS composer's does
