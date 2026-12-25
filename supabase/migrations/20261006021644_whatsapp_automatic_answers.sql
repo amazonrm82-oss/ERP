@@ -26,7 +26,7 @@
 --   app.customer_open_documents, read as the server) has an active debt document with a balance: judged when the step
 --   queues (nothing queued, a step warning) and again by the composer (refused no_open_debt); each time one system line
 --   on the record (kind whatsapp_not_sent, no author, guarded, neither contact nor activity: app.scheduled_no_activity,
---   app.automation_run_facts and app.automation_event_still_holds redefined with the kind), no notice. (895) א and
+--   app.automation_run_facts and app.automation_event_still_holds redefined with the kind, as 021639 last wrote them), no notice. (895) א and
 --   (897) א are as built: the button leads only to our page; "owner name" falls back to the business's display name.
 -- * (884) ב: a WhatsApp Cloud template may carry ONE URL button (whatsapp_cloud_templates.meeting_link_button, button_text
 --   1..25 characters; content, so changed only while draft or rejected; owners/admins through column grants) whose address is
@@ -369,8 +369,8 @@ create or replace trigger activities_zz_whatsapp_not_sent_author before insert o
   execute function app.activities_money_entry_author();
 
 -- ----------------------------------------------------------------------------
--- The line is neither activity nor contact: app.scheduled_no_activity (021490), app.automation_run_facts and
--- app.automation_event_still_holds (021614), their latest bodies with 'whatsapp_not_sent' beside 'whatsapp_previous_lead'
+-- The line is neither activity nor contact: app.scheduled_no_activity (021490's body), app.automation_run_facts and
+-- app.automation_event_still_holds (021614's bodies), as 021639 last wrote them, plus 'whatsapp_not_sent' beside 'merge_old_primary'
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.scheduled_no_activity(p_auto automations)
  RETURNS integer
@@ -402,7 +402,7 @@ begin
     for v_row in execute format(
       'select x.id, x.last_at from (
          select t.id, greatest(coalesce((select max(a.occurred_at) from public.activities a where a.%I = t.id and a.type not in (''automation_note'', ''import_note'', ''share_note'', ''ai_summary'')
-                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''whatsapp_not_sent''))), t.created_at)%s) as last_at
+                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''merge_old_primary'', ''whatsapp_not_sent''))), t.created_at)%s) as last_at
            from public.%I t
           where t.organization_id = $1 and t.deleted_at is null %s
        ) x
@@ -435,8 +435,9 @@ begin
   return v_count;
 end;
 $function$
-
 ;
+
+revoke all on function app.scheduled_no_activity(public.automations) from public, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION app.automation_run_facts(p_trigger text, p_config jsonb, p_entity text, p_org uuid, p_id uuid, p_run_key text)
  RETURNS jsonb
@@ -470,7 +471,7 @@ begin
       execute format(
         'select greatest(coalesce((select max(a.occurred_at) from public.activities a
                            where a.organization_id = $1 and a.%I = $2 and a.type not in (''automation_note'', ''import_note'', ''share_note'', ''ai_summary'')
-                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''whatsapp_not_sent''))),
+                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''merge_old_primary'', ''whatsapp_not_sent''))),
                          (select t.created_at from public.%I t where t.organization_id = $1 and t.id = $2))%s)',
         p_entity || '_id', app.automation_table(p_entity),
         -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
@@ -576,9 +577,8 @@ begin
 exception when others then
   return null;
 end;
-$function$
-
-;
+$function$;
+revoke all on function app.automation_run_facts(text, jsonb, text, uuid, uuid, text) from public, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION app.automation_event_still_holds(p_trigger text, p_config jsonb, p_entity text, p_org uuid, p_id uuid, p_record jsonb, p_facts jsonb)
  RETURNS boolean
@@ -623,7 +623,7 @@ begin
       execute format(
         'select greatest(coalesce((select max(a.occurred_at) from public.activities a
                            where a.organization_id = $1 and a.%I = $2 and a.type not in (''automation_note'', ''import_note'', ''share_note'', ''ai_summary'')
-                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''whatsapp_not_sent''))),
+                             and not (a.type = ''system'' and coalesce(a.metadata ->> ''kind'', '''') in (''record_link_removed'', ''library_viewed'', ''prefill_submitted'', ''payment_link_failed'', ''payment_link_expired'', ''payment_link_abandoned'', ''whatsapp_previous_lead'', ''merge_old_primary'', ''whatsapp_not_sent''))),
                          (select t.created_at from public.%I t where t.organization_id = $1 and t.id = $2))%s)',
         p_entity || '_id', app.automation_table(p_entity),
         -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
@@ -745,9 +745,8 @@ begin
       return false;
   end case;
 end;
-$function$
-
-;
+$function$;
+revoke all on function app.automation_event_still_holds(text, jsonb, text, uuid, uuid, jsonb, jsonb) from public, anon, authenticated, service_role;
 
 
 -- ----------------------------------------------------------------------------

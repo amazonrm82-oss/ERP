@@ -11,6 +11,7 @@ import { customerTemplateLanguage, envelopeLanguage, systemTemplateFor } from ".
 import { marketingEnvelope, MARKETING_UNSUBSCRIBE_TOKEN } from "../envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "../fields";
 import type { MessageTemplate } from "../queries";
+import { previewValues } from "../values-english";
 import { smsLengthWarning, TEMPLATE_CHANNEL_LABELS } from "../templates";
 
 type Props = {
@@ -57,7 +58,7 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
     });
   }
 
-  const values: MergeValues = {
+  const plainValues: MergeValues = {
     userName,
     businessName,
     businessPhone,
@@ -70,6 +71,8 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
         }
       : {}),
   };
+  // HEB-07: an English template is filled with the values in English, as the composers do (app.message_values_english)
+  const values = previewValues(plainValues, template?.locale);
   // MSG-02 (owner (88)): a marketing message is shown as it would go out, with the parts the system adds
   // HEB-07 (684) ב: the envelope in the picked customer's language; with no customer picked, Hebrew (the composer's rule)
   const envelope = template ? marketingEnvelope({ ...template, locale: envelopeLanguage(language) }) : null;

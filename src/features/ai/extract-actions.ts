@@ -16,7 +16,6 @@ import { dbErrorMessage, NOT_FOUND, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors"
 import { parseMoneyToAgorot } from "@/lib/format";
 import { recordPage } from "@/lib/record-types";
 import { logRecordView } from "@/features/record-views/log-server";
-import { canEditRecordHint, getOrgContextAllowClosed } from "@/features/shell/queries";
 
 import {
   AI_EXTRACT_KINDS,
@@ -33,6 +32,7 @@ import {
   type AiExtractKind,
   type ExtractProposal,
 } from "./extract-ai";
+import { recordEditAllowed } from "./edit-right-server";
 import { readExtractState, type ExtractState } from "./extract-server";
 import { runAiAction } from "./run-server";
 
@@ -46,14 +46,16 @@ const valuesArg = z.record(z.string().max(80), z.string().max(2000));
 export type ExtractAnswer = { proposals: ExtractProposal[]; trimmed: boolean };
 
 /**
- * The record read for an extraction, only for someone the server judges may edit it (canEditRecordHint, the rule the
- * record pages show the panel by; owner (737) ב for deals). The update itself is judged by RLS again.
+ * The record read for an extraction, only for someone the database says may edit it now (public.record_edit_allowed,
+ * migration _heb_ai_completions.sql: the record's update policies with the PRM-03 custom role, the PRM-04 pipeline rule and
+ * REC-12 edit shares; owner (737) ב for deals), so no credit is spent on a record the update would refuse. The update itself
+ * is judged by RLS again.
  */
 async function editableState(orgId: string, kind: AiExtractKind, recordId: string): Promise<ExtractState | null> {
   const state = await readExtractState(orgId, kind, recordId);
   if (!state) return null;
-  const org = await getOrgContextAllowClosed(orgId);
-  return canEditRecordHint(org, state.ownerId) ? state : null;
+  // a failed read refuses (fail closed); nothing is spent
+  return (await recordEditAllowed(orgId, kind, recordId)) ? state : null;
 }
 
 /**

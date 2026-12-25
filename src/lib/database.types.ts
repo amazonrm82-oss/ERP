@@ -5523,15 +5523,15 @@ export type Database = {
       };
       // reports (migration 0011): security invoker, RLS decides what is counted; all return jsonb
       report_leads_by_source: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
-      report_funnel: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_pipeline?: string | null }; Returns: Json };
+      report_funnel: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_pipeline?: string | null; p_branch?: string | null }; Returns: Json };
       report_response_time: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
       report_response_breakdown: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
-      report_rep_performance: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null }; Returns: Json };
+      report_rep_performance: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_branch?: string | null }; Returns: Json };
       report_activity: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
       report_forecast: { Args: { p_org: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
       report_meetings: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
       report_lost_reasons: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
-      report_cycle_length: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
+      report_cycle_length: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
       report_stuck_deals: { Args: { p_org: string; p_pipeline?: string | null; p_owner?: string | null; p_days?: number }; Returns: Json };
       // DEAL-02: report_stuck_deals' rows for the listed deals, no cap
       deal_attention: { Args: { p_org: string; p_deals: string[] }; Returns: Json };
@@ -5850,6 +5850,8 @@ export type Database = {
       // CAL-09: a weekly series made in one transaction (security invoker); { series_id, ids }
       // CAL-09: of the given meetings, the ids the caller could delete now (mirrors meetings_delete)
       meetings_removable: { Args: { p_org: string; p_ids: string[] }; Returns: string[] };
+      // AI-05 (021641): may the caller edit this lead, contact, company or deal now (the update policies' rule, invoker)
+      record_edit_allowed: { Args: { p_org: string; p_kind: string; p_id: string }; Returns: boolean };
       // CAL-13: a held meeting's draft order (the button) and what each meeting's card shows
       meeting_order_draft_create: { Args: { p_org: string; p_meeting: string }; Returns: Json };
       meeting_order_draft_states: { Args: { p_org: string; p_meetings: string[] }; Returns: Json };

@@ -7,6 +7,7 @@
 import type { TemplateLanguage } from "@/features/message-templates/customer-language";
 import { marketingEnvelope } from "@/features/message-templates/envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "@/features/message-templates/fields";
+import { previewValues } from "@/features/message-templates/values-english";
 import type { MessageType } from "@/features/messaging/providers/types";
 
 import { bodyWithSignatureMark, SIGNATURE_MARK } from "./signature";
@@ -84,12 +85,14 @@ export type EmailPreview = { subject: string | null; body: string; unfilled: str
  * then the record's values. A field the dialog has no value for stays as it is (the sender fills it).
  */
 export function emailPreview(
-  template: Pick<CardTemplate, "messageType" | "subject" | "body">,
+  template: Pick<CardTemplate, "messageType" | "subject" | "body" | "locale">,
   values: MergeValues,
   customerLanguage: TemplateLanguage = "he",
   // EML-06: the sending person's own signature (emailSignatureText), after the template's text and before the envelope
   signature: string | null = null,
 ): EmailPreview {
+  // HEB-07: an English template is filled with the values in English, as the composer does (app.message_values_english)
+  values = previewValues(values, template.locale);
   // HEB-07 (679) א, (684) ב: shown inside the envelope in the CUSTOMER's language, as it goes out (the composer's rule)
   const envelope = marketingEnvelope({
     channel: "email",
