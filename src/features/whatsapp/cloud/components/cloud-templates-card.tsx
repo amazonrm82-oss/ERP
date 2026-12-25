@@ -7,7 +7,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { FormError, FormNotice } from "@/components/ui/feedback";
-import { SelectField, TextareaField, TextField } from "@/components/ui/field";
+import { Checkbox, SelectField, TextareaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
@@ -21,8 +21,9 @@ import {
 import type { CloudTemplate } from "../template-queries";
 import {
   AUTOMATIC_KIND_LABELS,
-  AUTOMATIC_KINDS,
+  automaticKindsFor,
   automaticMarkable,
+  BUTTON_TEXT_MAX,
   MARKETING_OPTOUT_EXAMPLE,
   CATEGORY_LABELS,
   CLOUD_TEMPLATE_CATEGORIES,
@@ -81,6 +82,11 @@ export function CloudTemplatesCard({ orgId, templates, editable }: Props) {
               <p dir={t.language === "en" ? "ltr" : undefined} className="break-words whitespace-pre-wrap text-md text-ink">
                 {t.body}
               </p>
+              {t.meetingLinkButton ? (
+                <p className="text-sm text-ink-soft">
+                  כפתור: &quot;{t.buttonText}&quot;, עם קישור לשינוי או ביטול של הפגישה. התבנית נשלחת רק כהודעה אוטומטית על פגישה.
+                </p>
+              ) : null}
               {t.punchCardKind ? (
                 <p className="text-sm text-ink-soft">
                   משמשת להודעה האוטומטית &quot;{PUNCH_CARD_KIND_LABELS[t.punchCardKind]}&quot;
@@ -184,6 +190,21 @@ function TemplateForm({ orgId, template, onDone }: { orgId: string; template: Cl
         error={errors.body}
         hint={`לדוגמה: שלום {{1}}, התור שלך נקבע ל-{{2}}. תבנית שיווקית מתחילה במילה "פרסומת" ויש בה שורת הסרה, למשל: ${MARKETING_OPTOUT_EXAMPLE}`}
       />
+      {/* owner (884) ב: one URL button with the customer's change or cancel link (meeting messages only) */}
+      <Checkbox
+        label="כפתור עם קישור לשינוי או ביטול הפגישה"
+        name="meeting_link_button"
+        defaultChecked={values ? values.meeting_link_button === "on" : (template?.meetingLinkButton ?? false)}
+        hint="לתבנית שירות של הודעת פגישה בלבד. הקישור האישי של הלקוח נוסף לכפתור ברגע השליחה."
+      />
+      <TextField
+        label="הטקסט של הכפתור"
+        name="button_text"
+        maxLength={BUTTON_TEXT_MAX}
+        defaultValue={values?.button_text ?? template?.buttonText ?? ""}
+        error={errors.button_text ?? errors.meeting_link_button}
+        hint={`עד ${BUTTON_TEXT_MAX} תווים, למשל: שינוי או ביטול`}
+      />
       <div className="flex flex-wrap gap-2">
         <SubmitButton>{template ? "שמירה" : "הוספת טיוטה"}</SubmitButton>
         <Button variant="secondary" onClick={onDone}>
@@ -227,7 +248,7 @@ function AutomaticMark({ orgId, template }: { orgId: string; template: CloudTemp
     <div className="flex flex-wrap items-end gap-2">
       <SelectField label="הודעה אוטומטית ללקוח" name={`automatic_kind_${template.id}`} value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="">לא בשימוש</option>
-        {AUTOMATIC_KINDS.map((k) => (
+        {automaticKindsFor(template).map((k) => (
           <option key={k} value={k}>
             {AUTOMATIC_KIND_LABELS[k]}
           </option>

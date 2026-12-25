@@ -139,7 +139,23 @@ export function isAutomaticKind(value: unknown): value is AutomaticKind {
 export function automaticMarkable(template: { category: CloudTemplateCategory; variables: number; punchCardKind: string | null }): boolean {
   return template.category === "utility" && template.variables === PUNCH_CARD_VARIABLES && template.punchCardKind === null;
 }
+/** Owner (884) ב: the automatic kinds a template may be marked with (a meeting link button: meeting messages only). */
+export function automaticKindsFor(template: { meetingLinkButton: boolean }): AutomaticKind[] {
+  return AUTOMATIC_KINDS.filter((k) => !template.meetingLinkButton || k !== "collection_reminder");
+}
+
+// Owner (884) ב: a utility template may carry ONE URL button whose address ends in the customer's CAL-10b change or cancel
+// link: Meta's dynamic suffix {{1}} is the link's token, which the composer mints at send time (button_url_suffix). Only on
+// a meeting message; the guard judges it again (hint whatsapp_template:button). The text: 1..25 characters (Meta's limit).
+export const BUTTON_TEXT_MAX = 25;
+/** = app.signup_invisible_class(): control, bidi, zero-width, variation selectors, tags (the guard refuses them). */
+// eslint-disable-next-line no-control-regex
+export const BUTTON_TEXT_INVISIBLE = /[\u0001-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
+/** The button's address as the template is submitted to Meta (the base is NEXT_PUBLIC_SITE_URL). */
+export function meetingLinkButtonUrl(siteUrl: string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/f/book/manage/{{1}}`;
+}
 /** Whether a template may carry the punch card mark (= the guard's rule). */
-export function punchCardMarkable(template: { category: CloudTemplateCategory; variables: number }): boolean {
-  return template.category === "utility" && template.variables === PUNCH_CARD_VARIABLES;
+export function punchCardMarkable(template: { category: CloudTemplateCategory; variables: number; meetingLinkButton?: boolean }): boolean {
+  return template.category === "utility" && template.variables === PUNCH_CARD_VARIABLES && !template.meetingLinkButton;
 }

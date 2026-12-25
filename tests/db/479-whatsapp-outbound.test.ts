@@ -26,7 +26,14 @@ const REVIEWED_MD5: Record<string, string> = {
   // review of 021525 (the charged_at line only; applied and md5 checked 17 December 2026).
   // (821) א (_whatsapp_automatic.sql, was 3a80f073…): 021525's body plus the meeting, collection and automation branches of the
   // template path (each judged as its own sender, values filled again) and the sender-check comment; NEEDS a fresh review
-  "whatsapp_job_compose(uuid,uuid)": "10e173543a09875fa3b3ccf94df12c6d",
+  // owner (881)-(884) ב (_whatsapp_automatic_answers.sql, was 10e17354…): 021637's body plus the automation branch's type
+  // ('requested_document' or 'collection' on a utility template, collection's keys), its values through the step's fields
+  // (app.whatsapp_automation_field_values), a button template refused on any send but a meeting message, and the meeting
+  // link minted last through public.meeting_reminder_link (button_url_suffix; link_refused gives the count and charge back);
+  // NEEDS a fresh review. Owner (896) ב (was 28a24d9e…): a collection message is refused no_open_debt, with one system line,
+  // while app.whatsapp_collection_has_debt is false at send time. Review of (896) (was 2894544c…): no system line at send time,
+  // the failed message row is the one timeline entry; NEEDS a fresh review
+  "whatsapp_job_compose(uuid,uuid)": "03f23c7042507fd44415b06771cf20ab",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
@@ -34,7 +41,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // (821) א review (1) (_whatsapp_automatic.sql, was 19a4a476…): 021498's body; only the hourly count line reads
   // app.whatsapp_sent_last_hour (the card's sends and the person's button-pressed automation sends, every business); NEEDS a
   // fresh review
-  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "8fcaee1ce8f234047bb79942e9fcbe2c",
+  // owner (884) ב (_whatsapp_automatic_answers.sql, was 8fcaee1c…): 021637's body plus the refusal of a template with the
+  // meeting link button (hint whatsapp_send:template_button); NEEDS a fresh review
+  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "fd39cf38f9bf4bf302bc3a79846c985b",
   "whatsapp_send(uuid,text,uuid,text,uuid,text[])": "0bcd1df18c6a7081e9893ec40b170671",
   "whatsapp_template_submit(uuid,uuid)": "e0d33f78cf91c4d728fe7f471fb575bc",
   "app.whatsapp_template_decide(uuid,uuid,text,text,text)": "b76adf7d03fb11196c66631a348193ce",
@@ -46,7 +55,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // (773) ג: the punch card mark's rule added; reviewed 15 December 2026 (021500's reviews)
   // (821) א (_whatsapp_automatic.sql, was 446d5b5e…): plus the automatic mark's rule (utility, 3 variables, never with the
   // punch card mark); NEEDS a fresh review
-  "app.whatsapp_cloud_templates_guard()": "846d3fdecf72733a01dc283b2842d05d",
+  // owner (884) ב (_whatsapp_automatic_answers.sql, was 846d3fde…): the button columns are content, button_text trimmed or
+  // cleared, and the button's rule (utility, 1..25 characters, never with the punch card or collection mark); NEEDS a fresh
+  // review; the independent review of f9e5d109: the button's text refuses app.signup_invisible_class() (was 7b234af1…)
+  "app.whatsapp_cloud_templates_guard()": "239572f831fdaa05b6c8f2d72ed3bbf7",
   "app.whatsapp_marketing_envelope_problem(text)": "f395fe7224a33a957ca66aba14eb32f1",
   // owner (768) ב, (770) ב
   "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",

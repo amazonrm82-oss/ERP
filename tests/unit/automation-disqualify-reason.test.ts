@@ -217,6 +217,8 @@ describe("run log warnings", () => {
       "the automation to run stopped at a wait",
       "the business cannot write",
       "the business-day offset is invalid",
+      // owner (896) ב: a collection WhatsApp step while the customer has no open debt (nothing queued)
+      "the customer has no open debt",
       "the customer is on hold",
       "the customer's company is on hold",
       // SEG-02 / DQL-04: an automation fills only an empty first source

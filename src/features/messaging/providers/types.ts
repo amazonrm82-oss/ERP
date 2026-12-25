@@ -87,7 +87,7 @@ export type ComposedWhatsApp = {
   to: string;
   phoneNumberId: string;
   token: string;
-} & ({ kind: "text"; text: string } | { kind: "template"; templateName: string; language: string; variables: string[] });
+} & ({ kind: "text"; text: string } | { kind: "template"; templateName: string; language: string; variables: string[]; buttonUrlSuffix?: string });
 
 /** WA-03 outbound: the composer's answer before the token is opened (the token's ciphertext, bound to the connection). */
 export type ComposedWhatsAppSealed = {
@@ -95,7 +95,7 @@ export type ComposedWhatsAppSealed = {
   phoneNumberId: string;
   integrationId: string;
   secret: string;
-} & ({ kind: "text"; text: string } | { kind: "template"; templateName: string; language: string; variables: string[] });
+} & ({ kind: "text"; text: string } | { kind: "template"; templateName: string; language: string; variables: string[]; buttonUrlSuffix?: string });
 
 export type ComposedSms = { to: string; sender: string | null; text: string };
 

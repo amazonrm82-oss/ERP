@@ -544,6 +544,9 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // LNK-05, owner (416) א: a payment link reminder is a service message
   "automation:payment_link_service": "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   // (821) א: a send_whatsapp step (trigger automations_whatsapp_step)
+  "automation:whatsapp_collection": "שלב WhatsApp מסוג גבייה נשמר רק על ידי מי שמורשה לרשום תשלומים. בחרו סוג הודעה אחר או בקשו ממי שרושם תשלומים לשמור את הכלל.",
+  "automation:whatsapp_collection_lead": "לליד אין מסמכי חוב, ולכן הודעת WhatsApp מסוג גבייה לא נשלחת מכלל של לידים. בחרו סוג הודעה אחר או שמרו את השלב בכלל של אנשי קשר או עסקאות.",
+  "automation:whatsapp_fields": "לכל משתנה בתבנית צריך לבחור שדה אחד מהרשימה, בדיוק כמספר המשתנים בתבנית. שם העסקה מתאים רק לכלל של עסקאות. בחרו שדה לכל משתנה.",
   "automation:whatsapp_template": "התבנית שנבחרה לא נשלחת מאוטומציה: רק תבנית שירות או שיווק עם עד 3 משתנים, שאינה משמשת להודעה אוטומטית של המערכת. בחרו תבנית אחרת.",
   "automation:whatsapp_service": "הודעת WhatsApp מכלל של קישור תשלום או של חיוב חוזר שנכשל נשלחת רק מתבנית שירות (Utility), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   "automation:recurring_charge_service": "הודעה על חיוב חוזר שנכשל נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
@@ -732,6 +735,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // ORD-05b
   "activity:order_entry": "תשובת הלקוח להזמנה בציר הזמן נכתבת על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותה.",
   "activity:money_entry": "רישום של מסמך או תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
+  // owner (896) ב: a collection WhatsApp an automation did not send (no open debt) on the timeline
+  "activity:whatsapp_not_sent": "רישום של הודעת WhatsApp שלא נשלחה נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   // LNK-05: a failed, expired or abandoned payment link on the timeline
   "activity:payment_link_entry": "רישום של קישור תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:record_link_entry": "רישום על קישור שהוסר בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
@@ -958,6 +963,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "whatsapp_template:not_found": "התבנית לא נמצאה. רעננו את הדף ונסו שוב.",
   // PKG-03 (773) ג: the punch card mark
   // (821) א: the automatic mark (meetings, collection)
+  "whatsapp_template:button": "כפתור הקישור לשינוי או ביטול פגישה מתאים רק לתבנית שירות של הודעת פגישה, עם טקסט של עד 25 תווים. הוא לא מתאים לתבנית של כרטיסייה או של תזכורת תשלום. הסירו את הכפתור או בחרו סימון אחר.",
   "whatsapp_template:automatic": "תבנית להודעה אוטומטית היא תבנית שירות עם שלושה משתנים בדיוק, שאינה משמשת לכרטיסייה. לפגישה: {{1}} שם פרטי, {{2}} תאריך, {{3}} שעה. לתזכורת תשלום: {{1}} שם פרטי, {{2}} מסמך, {{3}} סכום. בחרו תבנית כזו או הסירו את הסימון.",
   "whatsapp_template:punch_card": "תבנית לכרטיסייה היא תבנית שירות עם שלושה משתנים בדיוק. בחרו תבנית כזו: {{1}} שם פרטי, {{2}} שם הכרטיסייה, {{3}} הכניסות שנשארו או תאריך התוקף.",
   // WA-03 outbound (021498): a person's send from a record's card
@@ -970,6 +976,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "whatsapp_send:content": "כתבו הודעה או בחרו תבנית.",
   "whatsapp_send:text": "ההודעה ריקה או ארוכה מדי. כתבו הודעה של עד 4,096 תווים.",
   "whatsapp_send:window_closed": "עברו 24 שעות מההודעה האחרונה של הלקוח, ומחוץ לחלון הזה WhatsApp מרשה רק תבנית מאושרת. בחרו תבנית מאושרת ושלחו אותה.",
+  "whatsapp_send:template_button": "התבנית הזו נשלחת רק כהודעה אוטומטית על פגישה, כי יש בה כפתור קישור לפגישה. בחרו תבנית אחרת.",
   "whatsapp_send:template": "התבנית לא מאושרת לשליחה. בחרו תבנית מאושרת.",
   "whatsapp_send:variables": "מלאו את כל הערכים של התבנית, בלי ירידת שורה ובלי רווחים כפולים.",
   "whatsapp_send:rate": "שלחתם הרבה הודעות WhatsApp בשעה האחרונה. נסו שוב מאוחר יותר.",

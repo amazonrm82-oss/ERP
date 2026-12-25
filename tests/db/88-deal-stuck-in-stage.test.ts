@@ -612,6 +612,9 @@ const RERUN = [
   // last, then the validation of the template mark
   migrationFile("_double_opt_in.sql"),
   migrationFile("_double_opt_in_validate.sql"),
+  // owner (881)-(884) ב: the engine, the WhatsApp composer, guard, card send and meeting_reminder_link last, then the validation
+  migrationFile("_whatsapp_automatic_answers.sql"),
+  migrationFile("_whatsapp_automatic_answers_validate.sql"),
   // BACKLOG 17: the company number norm and check, the opt-out words, public.whatsapp_inbound and app.flush_whatsapp_drops
   // last; then the hand-pasted app.api_as_write / app.api_inner_ok / app.api_call
   migrationFile("_api_whatsapp_completions.sql"),

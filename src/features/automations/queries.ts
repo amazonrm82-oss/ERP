@@ -60,7 +60,9 @@ export type Lookups = {
   // (821) א: whether the plan has whatsapp_inbox (the "send WhatsApp" step is offered and saved only then)
   whatsapp?: boolean;
   // (821) א: the business's Cloud templates, for a "send WhatsApp" step (every status, so a saved rule still names its template)
-  whatsappTemplates?: Array<{ id: string; name: string; category: string; status: string; variables: number; system: boolean }>;
+  whatsappTemplates?: Array<{ id: string; name: string; category: string; status: string; variables: number; system: boolean; language?: string }>;
+  // owner (881) ב: whether the plan has collection (a collection WhatsApp step needs collection, documents and payments)
+  collection?: boolean;
   // AUT-12 (owner (583) ב): whether the plan has automation_flows (run another automation, waits and branches)
   automationFlows?: boolean;
   // AUT-14 (owner (701) ב): whether the plan leaves the automations AI credits (the "AI step" is offered and saved only then)
@@ -103,6 +105,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let recurringAutoCharge: boolean;
   let sms: boolean;
   let whatsapp: boolean;
+  let collection: boolean;
   let recordsPayments: boolean;
   let automationFlows: boolean;
   let aiAutomation: boolean;
@@ -110,7 +113,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let callWebhook: boolean;
   let callWebhookAdmin: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp, hasCollection] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -124,6 +127,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       orgHasFeature(orgId, "recurring_billing"),
       orgHasFeature(orgId, "recurring_auto_charge"),
       orgHasFeature(orgId, "whatsapp_inbox"),
+      orgHasFeature(orgId, "collection"),
     ]);
     // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
     callWebhookAdmin = context.role === "owner" || context.role === "admin";
@@ -137,6 +141,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     documents = hasDocuments;
     sms = hasSms;
     whatsapp = hasWhatsapp;
+    collection = hasCollection;
     automationFlows = hasFlows;
     aiAutomation = aiStatus.available;
     aiSensitive = aiStatus.sensitive;
@@ -193,12 +198,24 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     whatsapp
       ? supabase
           .from("whatsapp_cloud_templates")
-          .select("id, name, category, status, variables, punch_card_kind, automatic_kind")
+          .select("id, name, language, category, status, variables, punch_card_kind, automatic_kind, meeting_link_button")
           .eq("organization_id", orgId)
           .order("name")
           .order("id")
           .limit(200)
-      : Promise.resolve({ data: [] as Array<{ id: string; name: string; category: string; status: string; variables: number; punch_card_kind: string | null; automatic_kind: string | null }>, error: null }),
+      : Promise.resolve({ data: [] as Array<{
+            id: string;
+            name: string;
+            language: string;
+            category: string;
+            status: string;
+            variables: number;
+            punch_card_kind: string | null;
+            automatic_kind: string | null;
+            meeting_link_button: boolean;
+          }>,
+          error: null,
+        }),
   ]);
   if (reasons.error) {
     return { data: null, error: reasons.error };
@@ -270,8 +287,11 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
         category: t.category,
         status: t.status,
         variables: t.variables,
-        system: t.punch_card_kind !== null || t.automatic_kind !== null,
+        // (884) ב: a template with the meeting link button is a meeting message the system sends, never an automation's
+        system: t.punch_card_kind !== null || t.automatic_kind !== null || t.meeting_link_button,
+        language: t.language,
       })),
+      collection,
       automationFlows,
       aiAutomation,
       aiSensitive,

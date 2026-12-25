@@ -12,6 +12,8 @@ import { pick } from "@/lib/validation";
 import { whatsappSettingsPath } from "./paths";
 import {
   AUTOMATIC_KINDS,
+  BUTTON_TEXT_INVISIBLE,
+  BUTTON_TEXT_MAX,
   CLOUD_TEMPLATE_CATEGORIES,
   CLOUD_TEMPLATE_LANGUAGES,
   MARKETING_OPTOUT_EXAMPLE,
@@ -33,6 +35,18 @@ const templateSchema = z
     .min(1, "כתבו את גוף ההודעה.")
     .max(TEMPLATE_BODY_MAX, `עד ${TEMPLATE_BODY_MAX} תווים.`)
     .refine((body) => templateVariables(body) >= 0, "המשתנים צריכים להיות ממוספרים ברצף: {{1}}, {{2}} וכן הלאה, עד 20."),
+  // owner (884) ב: one URL button with the customer's change or cancel link (meeting messages; the guard judges it again)
+  meeting_link_button: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+  button_text: z.preprocess((v) => (typeof v === "string" ? v.trim() : ""), z.string().max(BUTTON_TEXT_MAX, `עד ${BUTTON_TEXT_MAX} תווים.`)),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.meeting_link_button) return;
+    if (value.category !== "utility") ctx.addIssue({ code: "custom", path: ["meeting_link_button"], message: "כפתור הקישור לפגישה מתאים רק לתבנית שירות." });
+    if (value.button_text === "") ctx.addIssue({ code: "custom", path: ["button_text"], message: "כתבו את הטקסט של הכפתור." });
+    // = the guard's app.signup_invisible_class(): no control, bidi, zero-width or other invisible character
+    if (BUTTON_TEXT_INVISIBLE.test(value.button_text)) {
+      ctx.addIssue({ code: "custom", path: ["button_text"], message: "הסירו מהטקסט של הכפתור תווים נסתרים או תווי כיוון." });
+    }
   })
   // Israel's spam law: a marketing template begins with "פרסומת" and carries an opt-out line (the database judges it again)
   .superRefine((value, ctx) => {
@@ -52,20 +66,21 @@ const templateSchema = z
 export async function saveCloudTemplateAction(orgId: string, templateId: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
   const context = templateId ? await actionContext(orgId, templateId) : await actionContext(orgId);
   if (!context.ok) return context;
-  const parsed = templateSchema.safeParse(pick(formData, ["name", "language", "category", "body"]));
+  const parsed = templateSchema.safeParse(pick(formData, ["name", "language", "category", "body", "meeting_link_button", "button_text"]));
   if (!parsed.success) return invalid(parsed.error, formData);
   const { supabase } = context;
+  const row = { ...parsed.data, button_text: parsed.data.meeting_link_button ? parsed.data.button_text : null };
   if (templateId) {
     const { data, error } = await supabase
       .from("whatsapp_cloud_templates")
-      .update(parsed.data)
+      .update(row)
       .eq("organization_id", orgId)
       .eq("id", templateId)
       .select("id");
     if (error) return fail(dbErrorMessage(error));
     if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   } else {
-    const { error } = await supabase.from("whatsapp_cloud_templates").insert({ organization_id: orgId, ...parsed.data });
+    const { error } = await supabase.from("whatsapp_cloud_templates").insert({ organization_id: orgId, ...row });
     if (error) return fail(error.code === "23505" ? "כבר יש תבנית בשם הזה ובשפה הזו." : dbErrorMessage(error));
   }
   revalidatePath(whatsappSettingsPath(orgId));

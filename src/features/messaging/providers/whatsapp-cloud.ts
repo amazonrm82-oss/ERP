@@ -29,7 +29,14 @@ export function createWhatsAppCloudMessagingProvider(env: Env, cloud: WhatsAppCl
       const outgoing =
         content.kind === "text"
           ? { to, kind: "text" as const, text: content.text }
-          : { to, kind: "template" as const, templateName: content.templateName, language: content.language, variables: content.variables };
+          : {
+              to,
+              kind: "template" as const,
+              templateName: content.templateName,
+              language: content.language,
+              variables: content.variables,
+              ...(content.buttonUrlSuffix ? { buttonUrlSuffix: content.buttonUrlSuffix } : {}),
+            };
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), WHATSAPP_SEND_TIMEOUT_MS);

@@ -2089,6 +2089,8 @@ export type AutomationRunRow = {
   chain: Json | null;
   // AUT-11: the version of the rule the run ran (server-written)
   version_no: number | null;
+  // (883) ב: none | payment_link | recurring_charge | chain, the service-only rule decided when the run started (server-written)
+  service_only: string | null;
 };
 
 export type NotificationRow = {
@@ -3896,6 +3898,9 @@ export type WhatsAppCloudTemplateRow = {
   punch_card_kind: string | null;
   // (821) א: null | meeting_confirm | meeting_moved | meeting_day | meeting_hour | collection_reminder (owners/admins)
   automatic_kind: string | null;
+  // (884) ב: one URL button ending in the customer's CAL-10b change or cancel link, and its text (content; utility only)
+  meeting_link_button: boolean;
+  button_text: string | null;
 };
 
 // MSG-07: the inbox state of a lead's or contact's conversation (migration conversation_inbox). Made and kept by the
@@ -5284,8 +5289,17 @@ export type Database = {
       // WA-04: owners and admins write the content of a draft or a rejected template (column grants)
       whatsapp_cloud_templates: Table<
         WhatsAppCloudTemplateRow,
-        { organization_id: string; name: string; language: string; category: string; body: string },
-        { name?: string; language?: string; category?: string; body?: string; punch_card_kind?: string | null; automatic_kind?: string | null }
+        { organization_id: string; name: string; language: string; category: string; body: string; meeting_link_button?: boolean; button_text?: string | null },
+        {
+          name?: string;
+          language?: string;
+          category?: string;
+          body?: string;
+          punch_card_kind?: string | null;
+          automatic_kind?: string | null;
+          meeting_link_button?: boolean;
+          button_text?: string | null;
+        }
       >;
       // PKG-01, PKG-02: written only by the punch_card_* functions and the meetings trigger
       punch_cards: ReadOnlyTable<PunchCardRow>;
