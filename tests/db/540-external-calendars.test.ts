@@ -207,7 +207,7 @@ describe("GAP-07: external calendars", () => {
     await asAdmin((q) =>
       q("update app.external_calendar_busy set busy = tstzmultirange(tstzrange($2::timestamptz, $3::timestamptz)) where calendar_id = $1", [cal, `${day}T10:00:00Z`, `${day}T11:30:00Z`]),
     );
-    // owner (874) ב (021632): busy time counts only after a good read within 7 days
+    // owner (874) ב (021634): busy time counts only after a good read within 7 days
     expect(await slots()).toContain(`${day}T10:00:00.000Z`);
     await asAdmin((q) => q("update public.external_calendars set last_ok_at = now() where id = $1", [cal]));
     const after = await slots();
@@ -264,23 +264,23 @@ describe("GAP-07: external calendars", () => {
 // live lease, the envelope only, names only to the owner, busy time only to everyone else).
 const PINNED: Record<string, string> = {
   "app.booking_rep_slots": "884cc4204883cbfedb9a5d4156eec4b9",
-  // 021632 (owner (873) ב, (874) ב): a viewer's calendars and a calendar not read for 7 days no longer count
+  // 021634 (owner (873) ב, (874) ב): a viewer's calendars and a calendar not read for 7 days no longer count
   "app.external_busy_of": "ba35d7ac69d25e99780d9f30201870e1",
   "app.external_calendar_codes": "986a879e15c4f56aa1750f5ba97c3788",
   "app.external_calendar_events_ok": "51190c2830f98a5a59ebde2ef53e6a7c",
   "app.external_calendar_job": "81b93d0912da23ef495b8bdce04118b0",
-  // 021632 (873) ב: refuses a viewer's calendar
+  // 021634 (873) ב: refuses a viewer's calendar
   "app.external_calendar_refusal": "7470e84a3d5073f95cf4415d07609f43",
-  // 021632 (874) ב: the 7 days
+  // 021634 (874) ב: the 7 days
   "app.external_calendar_stale_days": "8fb7ddca8a296e9fbf4b5f5e92613b8a",
-  // 021632: no viewer's calendar queued; the one stale notice per episode
+  // 021634: no viewer's calendar queued; the one stale notice per episode
   "app.queue_external_calendar_pulls": "b555420b8e65cbdd33b5b602e04ddb8f",
-  // 021632 (873) ב: a viewer refused (hint external_calendar:viewer)
+  // 021634 (873) ב: a viewer refused (hint external_calendar:viewer)
   "public.external_calendar_add": "992aec91baf493b8604807d72cfe7864",
-  // 021632: the caller's own events only while not a viewer and read within 7 days
+  // 021634: the caller's own events only while not a viewer and read within 7 days
   "public.external_calendar_busy": "89e2a1dae65ca355c6f061c842a6cea5",
   "public.external_calendar_claim": "361b0dbefa89fefa00b259995f0a9dc2",
-  // 021632 (876) ב: {events, unread}; a good read clears the stale mark; no 3-failure notice once stale
+  // 021634 (876) ב: {events, unread}; a good read clears the stale mark; no 3-failure notice once stale
   "public.external_calendar_record": "c7c2fea536b2e7e376e36376c2a2def2",
 };
 

@@ -6,7 +6,7 @@ import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, cre
 
 afterAll(closePool);
 
-// GAP-07 owner answers of 24 December 2026 (migration 021632):
+// GAP-07 owner answers of 24 December 2026 (migration 021634):
 // (873) ב only a person who can write adds a calendar (never a viewer or a support session); a viewer's calendars are not
 //       read and do not count.
 // (874) ב after 7 days without a good read the busy time stops counting, the person is told once, and it counts again

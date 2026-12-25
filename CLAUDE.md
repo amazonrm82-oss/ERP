@@ -167,6 +167,22 @@ and build this CRM here instead. The old code is preserved on the branch
    shows an isolated event's start and end; 51 people, 45 days), in the CAL-05 conflict warning and the calendar screen ("תפוס"); never
    in the CAL-07 feed. Pinned by md5 in test 540. The advisor's findings on `external_calendar_add`, `external_calendar_busy` and the two
    app tables are expected.
+   Since 021634 (owner (873) ב, (874) ב, (875) א, (876) ב, 24 December 2026; applied and md5 checked APPLY_DATE; an independent
+   review and two delta reviews): `public.external_calendar_add` refuses a viewer (hint `external_calendar:viewer`; a support session and
+   a non-member as before); a viewer's calendars are kept and may be removed but are not queued, refused by the claim (`viewer`) and do not
+   count. A calendar counts only while its last good read is within `app.external_calendar_stale_days()` (7) (a never-read one from the day
+   it was added), in `app.external_busy_of` and `public.external_calendar_busy`; `app.queue_external_calendar_pulls`, while a worker asked
+   for the kind, tells the person once per stale episode (`system`, the label and the day last read; server-only `stale_notified_at`,
+   cleared by the next good read and by switching the calendar on again, trigger `external_calendars_reactivated`); the 3-failure daily
+   notice is not sent for a stale calendar. The reader resolves a TZID that is neither IANA nor a known Windows name from the file's own
+   VTIMEZONE (STANDARD/DAYLIGHT, one onset a year: at most one BYMONTH (none = DTSTART's month) with the DTSTART day, one BYMONTHDAY, one
+   ordinal BYDAY, or one weekday narrowed by up to 7 consecutive month days; RDATE; at most 50 blocks, 20 observances, 100 RDATEs each,
+   every lookup charged to the file's budget), else the business zone; an event whose zone the file defines but cannot be worked out
+   (also past the 50th block or a TZID over 200 characters), or whose EXDATE or RECURRENCE-ID lookup fails, is skipped and counted once
+   (at most 100,000) in server-only `unread_events`, shown "אירועים שלא נקראו: N"; the worker sends `{events, unread}` (a bare array still
+   reads as 0). BYMONTHDAY with BYDAY narrows the weekday (RFC 5545). `app.external_busy_of`, `app.external_calendar_refusal`,
+   `app.queue_external_calendar_pulls`, `public.external_calendar_add`, `public.external_calendar_busy` and `public.external_calendar_record`
+   were last redefined in 021634 (test 540's pins). Test 542. Tests 64 and 88 end with `_external_calendar_answers.sql`.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;

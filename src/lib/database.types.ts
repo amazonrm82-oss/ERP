@@ -1602,7 +1602,7 @@ export type ExternalCalendarRow = {
   events: Json;
   event_count: number;
   truncated: boolean;
-  // 021632 (876) ב: events skipped because their time zone could not be worked out; (874) ב: the stale notice
+  // 021634 (876) ב: events skipped because their time zone could not be worked out; (874) ב: the stale notice
   unread_events: number;
   stale_notified_at: string | null;
 };
