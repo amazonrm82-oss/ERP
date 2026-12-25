@@ -60,7 +60,7 @@ export default async function CompaniesPage({ params, searchParams }: Props) {
   const filter = await prepareListFilter(orgId, "company", firstParam(query.f), context.user.id, listColumns.fields);
   const filterParam = filter.tree ? JSON.stringify(filter.tree) : null;
   // any column the list can show sorts, custom fields included (LST-02, LST-03)
-  const sortKeys = [...offeredSortKeys(Object.keys(COMPANY_SORT_COLUMNS), listColumns.catalog), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<
+  const sortKeys = [...offeredSortKeys(Object.keys(COMPANY_SORT_COLUMNS), listColumns.catalog, listColumns.unsortable), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<
     keyof typeof COMPANY_SORT_COLUMNS | CustomSortKey
   >;
   const requestedSort = parseSort(firstParam(query.sort), sortKeys, COMPANY_DEFAULT_SORT as Sort<(typeof sortKeys)[number]>);
@@ -194,6 +194,7 @@ export default async function CompaniesPage({ params, searchParams }: Props) {
               tags={tags}
               credit={credit}
               debt={debt}
+              moneyUnsortable={listColumns.unsortable}
               customer={customer}
             />
           </div>

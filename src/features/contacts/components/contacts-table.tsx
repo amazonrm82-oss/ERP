@@ -1,5 +1,6 @@
-import { cn } from "@/lib/cn";
 import type { DebtNumbers } from "@/features/balances/debt";
+import { MoneyCellView } from "@/features/balances/components/money-cell";
+import { MONEY_SORT_TEXT } from "@/features/balances/money-columns";
 import { CustomerCell } from "@/features/customer-status/components/customer-cells";
 import type { CustomerNumbers } from "@/features/customer-status/queries";
 import { IntentLink } from "@/components/ui/intent-link";
@@ -14,7 +15,7 @@ import { SourceCell } from "@/features/attribution/components/source-cell";
 import type { TagOption } from "@/features/tags/queries";
 import { PhoneCell } from "@/features/whatsapp/components/phone-cell";
 import { listWhatsappLog, type WhatsappListContext } from "@/features/whatsapp/templates";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import type { Sort } from "@/lib/sort";
 
@@ -42,9 +43,11 @@ type Props = {
   // DQL-01: the score of each row, read only when the column is shown
   completeness?: Map<string, number>;
   // PAY-03: the credit of each row, read only when the column is shown
-  credit?: Map<string, number>;
+  credit?: Map<string, number | "partial">;
   // BAL-02: the open and overdue debt of each row, read only when a debt column is shown
-  debt?: Map<string, DebtNumbers>;
+  debt?: Map<string, DebtNumbers | "partial">;
+  // PAY-03 / BAL-02: money columns shown but not sorted (a payment recorder who is not an owner or admin)
+  moneyUnsortable?: readonly string[];
   // CON-11: the customer status and value of each row, read only when one of the two columns is shown
   customer?: Map<string, CustomerNumbers>;
   // WA-01 follow-up: the WhatsApp templates in the phone cell; null for someone who cannot write
@@ -54,7 +57,7 @@ type Props = {
 };
 
 /** Contacts as a table, with the columns the user chose. */
-export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort, sortHref, ownerSortBlocked = false, editing, tags, completeness, credit, debt, customer, whatsapp = null, segments = null }: Props) {
+export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort, sortHref, ownerSortBlocked = false, editing, tags, completeness, credit, debt, moneyUnsortable = [], customer, whatsapp = null, segments = null }: Props) {
   return (
     <BulkSelection
       orgId={orgId}
@@ -77,7 +80,7 @@ export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort,
         fields={fields}
         sort={sort}
         sortHref={sortHref}
-        unsortable={ownerSortBlocked ? { owner: OWNER_SORT_LIMIT_TEXT } : undefined}
+        unsortable={{ ...Object.fromEntries(moneyUnsortable.map((key) => [key, MONEY_SORT_TEXT])), ...(ownerSortBlocked ? { owner: OWNER_SORT_LIMIT_TEXT } : {}) }}
         customValues={(contact) => asCustomValues(contact.customFields)}
         nameCell={(contact) => (
           <div className="flex items-start gap-2">
@@ -172,8 +175,7 @@ export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort,
             }
             case "credit": {
               // PAY-03: the customer's credit (a contact with a company shows the company's)
-              const value = credit?.get(contact.id);
-              return value === undefined ? null : <span className="tabular-nums">{formatMoney(value)}</span>;
+              return <MoneyCellView value={credit?.get(contact.id)} />;
             }
             case "customer_status":
             case "customer_value":
@@ -182,9 +184,7 @@ export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort,
             case "overdue_debt": {
               // BAL-02: the customer's open or overdue debt (a contact with a company shows the company's)
               const value = debt?.get(contact.id);
-              if (value === undefined) return null;
-              const amount = key === "debt" ? value.open : value.overdue;
-              return <span className={cn("tabular-nums", key === "overdue_debt" && amount > 0 && "text-danger")}>{formatMoney(amount)}</span>;
+              return <MoneyCellView value={value === undefined || value === "partial" ? value : key === "debt" ? value.open : value.overdue} danger={key === "overdue_debt"} />;
             }
             case "original_created":
               return contact.originalCreatedOn ? (

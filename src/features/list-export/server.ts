@@ -3,6 +3,8 @@ import "server-only";
 import { computedSortColumns } from "@/features/computed-fields/config";
 import { sourceLine } from "@/features/attribution/source";
 import { getCreditNumbers } from "@/features/allocations/queries";
+import type { DebtNumbers } from "@/features/balances/debt";
+import { PARTIAL_MONEY_TEXT } from "@/features/balances/money-columns";
 import { getDebtNumbers } from "@/features/balances/queries";
 import { getCustomerNumbers, type CustomerNumbers } from "@/features/customer-status/queries";
 import { CUSTOMER_STATUS_LABELS } from "@/features/customer-status/status";
@@ -96,7 +98,9 @@ function makeExportReader(orgId: string, object: ExportObject, ctx: ReaderContex
   const withCredit = ctx.columns.some((column) => column.key === "credit");
   // BAL-02: the debt columns are read only when one is exported (in the catalog only for people who see balances)
   const withDebt = ctx.columns.some((column) => DEBT_COLUMNS.includes(column.key));
-  const money = (value: number | undefined) => (value === undefined ? null : formatMoney(value));
+  const money = (value: number | "partial" | undefined) => (value === undefined ? null : value === "partial" ? PARTIAL_MONEY_TEXT : formatMoney(value));
+  // PAY-03 / BAL-02: a payment recorder's row whose customer has a row they do not read is "partial" (no figure)
+  const debtPart = (value: DebtNumbers | "partial" | undefined, part: "open" | "overdue") => money(value === undefined || value === "partial" ? value : value[part]);
   // CON-11: the customer status and value are read only when one of them is exported
   const withCustomer = ctx.columns.some((column) => CUSTOMER_COLUMNS.includes(column.key));
   const customerCells = (value: CustomerNumbers | undefined) => ({
@@ -170,8 +174,8 @@ function makeExportReader(orgId: string, object: ExportObject, ctx: ReaderContex
             original_created: contact.originalCreatedOn ? formatDate(contact.originalCreatedOn) : null,
             completeness: percent(scores?.get(contact.id)),
             credit: money(credits?.get(contact.id)),
-            debt: money(debts?.get(contact.id)?.open),
-            overdue_debt: money(debts?.get(contact.id)?.overdue),
+            debt: debtPart(debts?.get(contact.id), "open"),
+            overdue_debt: debtPart(debts?.get(contact.id), "overdue"),
             ...customerCells(customers?.get(contact.id)),
           },
         });
@@ -239,8 +243,8 @@ function makeExportReader(orgId: string, object: ExportObject, ctx: ReaderContex
             created: created(company.createdAt),
             original_created: company.originalCreatedOn ? formatDate(company.originalCreatedOn) : null,
             credit: money(credits?.get(company.id)),
-            debt: money(debts?.get(company.id)?.open),
-            overdue_debt: money(debts?.get(company.id)?.overdue),
+            debt: debtPart(debts?.get(company.id), "open"),
+            overdue_debt: debtPart(debts?.get(company.id), "overdue"),
             ...customerCells(customers?.get(company.id)),
           },
         });
@@ -344,7 +348,7 @@ export async function exportList(request: Request, orgId: string, object: Export
   const computedSort = computedSortColumns(listColumns.fields);
   const sortColumns = { lead: LEAD_SORT_COLUMNS, contact: CONTACT_SORT_COLUMNS, company: COMPANY_SORT_COLUMNS, deal: DEAL_SORT_COLUMNS, task: TASK_SORT_COLUMNS }[object];
   const defaultSort = { lead: LEAD_DEFAULT_SORT, contact: CONTACT_DEFAULT_SORT, company: COMPANY_DEFAULT_SORT, deal: DEAL_DEFAULT_SORT, task: TASK_DEFAULT_SORT }[object];
-  const sortKeys = [...offeredSortKeys(Object.keys(sortColumns), listColumns.catalog), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<CustomSortKey>;
+  const sortKeys = [...offeredSortKeys(Object.keys(sortColumns), listColumns.catalog, listColumns.unsortable), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<CustomSortKey>;
   const requestedSort = parseSort(params.get("sort") ?? "", sortKeys, defaultSort as unknown as Sort<CustomSortKey>);
   // OPS-09: a list too large to sort by owner is not exported by owner either; its first page judges that once
   const judgedSort = async (): Promise<Sort<CustomSortKey>> => {
