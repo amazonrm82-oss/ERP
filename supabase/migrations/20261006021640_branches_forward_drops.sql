@@ -30,7 +30,7 @@
 --       public.report_rep_performance (001100's body): deals of the branch;
 --       public.report_cycle_length (001100's body): won deals and stage moves of deals of the branch.
 --     A signature change without drop (RPT-02, 0180; as 021408): while the old signature exists it is renamed
---     `<name>_021639_retired`, moved into schema app and stripped of every grant; then the one new function (with the
+--     `<name>_021640_retired`, moved into schema app and stripped of every grant; then the one new function (with the
 --     default) is made, so every caller that names fewer arguments resolves to it unchanged. Left for later: a report whose
 --     older defining migration a test re-runs (directly or through rerunClosure) cannot change its signature this way, since
 --     the re-run brings the old signature back and the retire step then meets its own retired copy in schema app (seen for
@@ -166,19 +166,19 @@ create or replace trigger branches_records_bound before delete on public.branche
 do $$
 begin
   if to_regprocedure('public.report_funnel(uuid, timestamptz, timestamptz, uuid, uuid)') is not null then
-    alter function public.report_funnel(uuid, timestamptz, timestamptz, uuid, uuid) rename to report_funnel_021639_retired;
-    alter function public.report_funnel_021639_retired(uuid, timestamptz, timestamptz, uuid, uuid) set schema app;
-    revoke all on function app.report_funnel_021639_retired(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon, authenticated, service_role;
+    alter function public.report_funnel(uuid, timestamptz, timestamptz, uuid, uuid) rename to report_funnel_021640_retired;
+    alter function public.report_funnel_021640_retired(uuid, timestamptz, timestamptz, uuid, uuid) set schema app;
+    revoke all on function app.report_funnel_021640_retired(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon, authenticated, service_role;
   end if;
   if to_regprocedure('public.report_rep_performance(uuid, timestamptz, timestamptz, uuid)') is not null then
-    alter function public.report_rep_performance(uuid, timestamptz, timestamptz, uuid) rename to report_rep_performance_021639_retired;
-    alter function public.report_rep_performance_021639_retired(uuid, timestamptz, timestamptz, uuid) set schema app;
-    revoke all on function app.report_rep_performance_021639_retired(uuid, timestamptz, timestamptz, uuid) from public, anon, authenticated, service_role;
+    alter function public.report_rep_performance(uuid, timestamptz, timestamptz, uuid) rename to report_rep_performance_021640_retired;
+    alter function public.report_rep_performance_021640_retired(uuid, timestamptz, timestamptz, uuid) set schema app;
+    revoke all on function app.report_rep_performance_021640_retired(uuid, timestamptz, timestamptz, uuid) from public, anon, authenticated, service_role;
   end if;
   if to_regprocedure('public.report_cycle_length(uuid, timestamptz, timestamptz, uuid, uuid)') is not null then
-    alter function public.report_cycle_length(uuid, timestamptz, timestamptz, uuid, uuid) rename to report_cycle_length_021639_retired;
-    alter function public.report_cycle_length_021639_retired(uuid, timestamptz, timestamptz, uuid, uuid) set schema app;
-    revoke all on function app.report_cycle_length_021639_retired(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon, authenticated, service_role;
+    alter function public.report_cycle_length(uuid, timestamptz, timestamptz, uuid, uuid) rename to report_cycle_length_021640_retired;
+    alter function public.report_cycle_length_021640_retired(uuid, timestamptz, timestamptz, uuid, uuid) set schema app;
+    revoke all on function app.report_cycle_length_021640_retired(uuid, timestamptz, timestamptz, uuid, uuid) from public, anon, authenticated, service_role;
   end if;
 end;
 $$;

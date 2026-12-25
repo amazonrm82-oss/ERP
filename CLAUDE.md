@@ -1031,7 +1031,7 @@ and build this CRM here instead. The old code is preserved on the branch
    still live and the person still an active member who reads it, a plain address; answers `{to, business_name, record_kind,
    record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
    business name `<RESEND_FROM>`; since 021559 `forward-draft-2`, below). `app.job_kinds` was last redefined in 021548
-   (pins in tests 284, 381, 387, 397); test 497. Since 021639 (RVW-226; applied and md5 checked APPLY_DATE) the forward drop counters (`app.email_reply_forward_days`, `logged_at` server only) are flushed nightly by `app.flush_email_reply_forward_drops` (definer, no grants; days that have ended, 5,000 a run, each business and day in its own block) to `app.platform_log` as `email_reply.forward_dropped` (counts only), from `app.run_email_inbound_nightly` (last redefined in 021639); the two forward tables are purged by the pasted 021576; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב; applied by the courier and md5 checked 22 December 2026) in sensitive mode
+   (pins in tests 284, 381, 387, 397); test 497. Since 021640 (RVW-226; applied and md5 checked APPLY_DATE) the forward drop counters (`app.email_reply_forward_days`, `logged_at` server only) are flushed nightly by `app.flush_email_reply_forward_drops` (definer, no grants; days that have ended, 5,000 a run, each business and day in its own block) to `app.platform_log` as `email_reply.forward_dropped` (counts only), from `app.run_email_inbound_nightly` (last redefined in 021640); the two forward tables are purged by the pasted 021576; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב; applied by the courier and md5 checked 22 December 2026) in sensitive mode
    a successful forward compose writes one `record_views` row of kind `email_forward` as the recipient. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
    In use (inbound email attachments, owner (784) א; migrations 021557 and 021558 (validates the two `email_messages` checks), applied by
@@ -5491,12 +5491,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   answers `branch {name, address, working_hours}` only while the key holds and the branch is active (test 253's pin and test 125's list).
   `app.plan_key_defaults` and `public.plans_public` (test 344's pin), `app.card_layout_builtin_keys`, `public.accounting_document_record`,
   `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א; applied by the courier and md5 checked 22 December 2026) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
-  redefined there: key `branches` and an active branch). Since 021639 (RVW-154 א, owner
+  redefined there: key `branches` and an active branch). Since 021640 (RVW-154 א, owner
   (893) א; applied and md5 checked APPLY_DATE; an independent review) a branch holding more than `app.branch_delete_records_max()` (500)
   leads, deals, meetings, documents, forms or booking pages (binned included) is not removed (trigger `branches_records_bound`, definer,
   after `branches_in_rule`; hint `branch:many_records`, DETAIL the count found, at most 501); the app says to switch it off; the business's
-  own deletion passes. `report_funnel`, `report_rep_performance` and `report_cycle_length` take `p_branch` too (021639; old signatures
-  retired as `*_021639_retired`; the reps report's goal tables say they count every branch); the other reports by demand (owner (894) א).
+  own deletion passes. `report_funnel`, `report_rep_performance` and `report_cycle_length` take `p_branch` too (021640; old signatures
+  retired as `*_021640_retired`; the reps report's goal tables say they count every branch); the other reports by demand (owner (894) א).
   A report whose older defining migration a test re-runs (directly or through `rerunClosure`) cannot get the retire-and-replace signature
   change: the re-run brings the old signature back and the retire step meets its own retired copy in schema app (`report_meetings`
   through test 102). Test 550. Tests 64 and 88 end with `_branches_forward_drops.sql`. Follow-up: a booking writes the branch in an
