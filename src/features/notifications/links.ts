@@ -1,4 +1,5 @@
 import { apiKeysPath } from "@/features/api-keys/paths";
+import { accountantSettingsPath } from "@/features/accountant/paths";
 import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
 import { conversationPath } from "@/features/inbox/paths";
@@ -119,6 +120,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // customer did not get for want of an approved English template marked for it (the id is the business)
     case "whatsapp_cloud_templates":
       return whatsappSettingsPath(orgId);
+    // RVW-232: the accountant joined the business as a member and the grant ended (the id is the business)
+    case "accountant_access":
+      return accountantSettingsPath(orgId);
     // GAP-07: the person's external calendar keeps failing (its id); the person's account page lists it
     case "external_calendar":
       return paths.settingsAccount(orgId);

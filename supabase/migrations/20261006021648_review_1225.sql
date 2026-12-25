@@ -183,3 +183,57 @@ end;
 $$;
 revoke all on function public.accountant_payments(uuid, date, date, integer, boolean) from public, anon;
 grant execute on function public.accountant_payments(uuid, date, date, integer, boolean) to authenticated;
+
+-- =============================================================================
+-- RVW-232: an accountant who becomes a member of the business loses the grant
+-- =============================================================================
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'public.accountant_access'::regclass and conname = 'accountant_access_revoke_shape'
+                    and pg_get_constraintdef(oid) like '%became_member%') then
+    alter table public.accountant_access drop constraint if exists accountant_access_revoke_shape;
+    alter table public.accountant_access add constraint accountant_access_revoke_shape check (
+      (revoked_at is null and revoked_by is null and revoked_reason is null)
+      or (revoked_at is not null and revoked_reason in ('manual', 'left', 'declined', 'expired', 'became_member'))) not valid;
+  end if;
+end;
+$$;
+
+-- When a membership becomes active (a new one, or one reactivated), the business's live grant held by that person, or a
+-- pending invitation to their sign-in email, ends with reason 'became_member' (a member reads the business by their role's
+-- rules, never also through the accountant's definers). The active owners get one `system` notice (no name, no email).
+-- Definer, no grants.
+create or replace function app.memberships_accountant_access_off() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_email text;
+  v_n     integer;
+begin
+  if new.status <> 'active' or (tg_op = 'UPDATE' and old.status = 'active') then
+    return new;
+  end if;
+  if not exists (select 1 from public.accountant_access a where a.organization_id = new.organization_id and a.revoked_at is null) then
+    return new;
+  end if;
+  select lower(u.email) into v_email from auth.users u where u.id = new.user_id;
+  update public.accountant_access a
+     set revoked_at = now(), revoked_by = null, revoked_reason = 'became_member'
+   where a.organization_id = new.organization_id and a.revoked_at is null
+     and (a.user_id = new.user_id or (a.accepted_at is null and v_email is not null and a.email = v_email));
+  get diagnostics v_n = row_count;
+  if v_n > 0 then
+    insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+    select new.organization_id, m.user_id, 'system', 'הגישה של רואה החשבון הסתיימה',
+           'רואה החשבון הצטרף לעסק כמשתמש, ולכן הגישה הנפרדת שלו כרואה חשבון בוטלה.', 'accountant_access', new.organization_id
+      from public.memberships m
+     where m.organization_id = new.organization_id and m.status = 'active' and m.role = 'owner' and m.user_id <> new.user_id;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.memberships_accountant_access_off() from public, anon, authenticated, service_role;
+create or replace trigger memberships_accountant_access_off after insert or update of status on public.memberships
+  for each row execute function app.memberships_accountant_access_off();

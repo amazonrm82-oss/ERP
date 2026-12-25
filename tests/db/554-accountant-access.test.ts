@@ -411,6 +411,36 @@ describe("accountant's account (CHN-03)", () => {
     expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [id2]))).toEqual({ revoked_reason: "declined" });
   });
 
+  it("RVW-232: an accountant who joins the business as a member loses the grant; a pending invitation to them ends too", async () => {
+    const join = async (u: U, role = "viewer") => {
+      const token = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.create_invitation($1, $2, $3) as t", [org, u.email, role])).t);
+      await asUser(u.id, (q) => q("select public.accept_invitation($1)", [token]));
+    };
+    const notices = () => asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and type = 'system' and entity_type = 'accountant_access'", [org, owner.id]));
+    const before = await notices();
+    // an accepted grant
+    const acc = await createUser("ac-joins");
+    const id = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, acc.email])).id);
+    await asMfaUser(acc.id, (q) => q("select public.accountant_access_answer($1, true)", [id]));
+    expect((await docs(acc)).allowed).toBe(true);
+    await join(acc);
+    expect(await asAdmin((q) => one<{ revoked_reason: string; revoked_by: string | null }>(q, "select revoked_reason, revoked_by from public.accountant_access where id = $1", [id]))).toEqual({ revoked_reason: "became_member", revoked_by: null });
+    expect(await docs(acc)).toEqual({ allowed: false, reason: "none" });
+    expect(await notices()).toBe(before + 1);
+    // a pending invitation to the joining person's email
+    const pending = await createUser("ac-pending-joins");
+    const id2 = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, pending.email])).id);
+    await join(pending, "member");
+    expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [id2]))).toEqual({ revoked_reason: "became_member" });
+    expect((await pgError(asMfaUser(pending.id, (q) => q("select public.accountant_access_answer($1, true)", [id2])))).hint).toBe("accountant:invitation");
+    // another person joining leaves a live grant alone
+    const third = await createUser("ac-stays");
+    const id3 = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, third.email])).id);
+    await addMember(org, owner.id, "viewer", "ac-other-joins");
+    expect(await asAdmin((q) => one<{ revoked: boolean }>(q, "select revoked_at is not null as revoked from public.accountant_access where id = $1", [id3]))).toEqual({ revoked: false });
+    await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id3]));
+  });
+
   // owner (828) ב, (829) ב, under answer (55)'s conditions: the service-key path and the job's functions are pinned (body,
   // security definer, settings, arguments, as test 284); a change of any of them needs a fresh independent review
   it("the file download's and the invitation email's functions are the reviewed ones", async () => {

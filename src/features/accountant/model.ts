@@ -212,6 +212,8 @@ export const GRANT_REASON_LABELS: Record<string, string> = {
   left: "רואה החשבון עזב",
   declined: "ההזמנה נדחתה",
   expired: "ההזמנה פגה",
+  // RVW-232: the accountant joined the business as a member
+  became_member: "רואה החשבון הצטרף לעסק כמשתמש",
 };
 
 /** Review: an export never goes out cut short; the list hit its cap (`more`) or the ledger its 500 lines (`truncated`). */
