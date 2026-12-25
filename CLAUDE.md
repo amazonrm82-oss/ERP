@@ -4125,7 +4125,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   records, sub-task parents). Follow-ups: built in 021636 (below). Test 260's old-body comparison runs with a 90 s timeout
   (the restrictive policies' initplans; real reads measured unchanged). Applied by the courier and md5 checked 2 December 2026 (78
   functions with 021444). The advisor's findings on `set_member_custom_role`, `pipeline_access_open` and the other new definers are expected.
-  Since 021636 (backlog 16; owner question 880 built as (א); applied and md5 checked APPLY_DATE; an independent review and two delta
+  Since 021636 (backlog 16; owner question 880 built as (א); applied by the courier and md5 checked (17 functions, 6 policies) 25 December 2026; an independent review and two delta
   reviews) the follow-ups narrow too, except converting a lead (copies followers) and merging (moves followers), still under the old
   rule: `app.response_managers`, `public.custom_unique_clashes`, `public.consent_record_blocks`, the card email's files
   (`app.email_compose_core`, test 367's pin), `app.mention_subject` / `public.mention_candidates` (so `mention:forbidden`),
