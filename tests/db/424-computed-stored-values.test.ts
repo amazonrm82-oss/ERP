@@ -26,9 +26,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // third delta review: the stale marking that also heals a record's missing rows on any edit
   "app.computed_records_updated": "1dcea5675031b105418aaf906064b6a4",
   // review HIGH 1 and 3: the readers behind the sort columns, and the numbering write keeping updated_at
-  "app.stored_record_readable": "863bc73d6b54b197c8ec757ac1f57352",
+  // PRM-03 follow-up (_custom_role_narrowing.sql, were 863bc73d… / 5ca72620…): the record's custom-role view scope and pipeline
+  // rule (app.my_record_scope_ok), and a roll-up only for a caller whose role hides no record of the type (app.my_role_reads_all)
+  "app.stored_record_readable": "c8bf7716186101eb588cca4ec0635854",
   "app.stored_formula_of": "783ea4933b62504f5421939be5c9e237",
-  "app.stored_rollup_of": "5ca72620bd5628a09d8e37f2747844da",
+  "app.stored_rollup_of": "741f2d04be851a5ae4b3e60bd58e9427",
   "app.computed_number_keep_touch": "6158a3ee6c16589fc79eb9a938697fe5",
 };
 
