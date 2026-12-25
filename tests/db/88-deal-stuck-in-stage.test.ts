@@ -615,6 +615,10 @@ const RERUN = [
   // owner (881)-(884) ב: the engine, the WhatsApp composer, guard, card send and meeting_reminder_link last, then the validation
   migrationFile("_whatsapp_automatic_answers.sql"),
   migrationFile("_whatsapp_automatic_answers_validate.sql"),
+  // weekly review of 25 December 2026: the accountant's answers, external_calendar_busy, app.run_old_rows_purge and the
+  // Google/TikTok lead functions last, then the validation of the grants' revoke check
+  migrationFile("_review_1225.sql"),
+  migrationFile("_review_1225_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -820,3 +820,9 @@ $$;
 revoke all on function public.tiktok_lead_finish(uuid, uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function public.tiktok_lead_finish(uuid, uuid, jsonb, text) to service_role;
 alter function public.tiktok_lead_finish(uuid, uuid, jsonb, text) set statement_timeout = '60s';
+
+-- =============================================================================
+-- RVW-238 (d): public.external_calendars has no audit trigger on purpose
+-- =============================================================================
+comment on table public.external_calendars is
+  'GAP-07: a person''s external ICS calendars (busy time only for others). Not audited on purpose: the row holds the person''s private event names (events), which an audit snapshot would copy into audit_log, readable by owners and admins; the address is only in app.external_calendar_secrets.';

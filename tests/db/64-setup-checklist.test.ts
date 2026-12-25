@@ -1422,6 +1422,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // validate their three checks
       "_whatsapp_automatic_answers.sql",
       "_whatsapp_automatic_answers_validate.sql",
+      // the weekly review of 25 December 2026 redefines the accountant's answers, external_calendar_busy,
+      // app.run_old_rows_purge and the Google/TikTok lead functions last, and validates the grants' revoke check
+      "_review_1225.sql",
+      "_review_1225_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
