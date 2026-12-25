@@ -45,7 +45,11 @@ describe("Israeli ID and company numbers (CON-04)", () => {
     const error = await pgError(insert("514285627"));
     expect(error.code).toBe("P0001");
     expect(error.hint).toBe("tax_id:invalid");
-    expect((await pgError(insert("51-428562-6"))).hint).toBe("tax_id:invalid");
+    // owner (892) ב (BACKLOG 17, _api_whatsapp_completions.sql): dashes and spaces are removed before the check digit, and
+    // the number is stored without them; a wrong check digit is still refused with dashes
+    expect((await pgError(insert("51-428562-7"))).hint).toBe("tax_id:invalid");
+    expect(await insert("51-428562-6")).toBe("514285626");
+    await asAdmin((q) => q("update public.companies set tax_id = null where organization_id = $1 and tax_id = '514285626'", [org]));
     expect(await insert("514285626")).toBe("514285626");
     expect((await pgError(insert("1234"))).hint).toBe("tax_id:invalid");
     expect(await insert("12345674")).toBe("012345674");

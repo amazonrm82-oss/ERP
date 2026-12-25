@@ -9,7 +9,7 @@
 --   an owner or admin always; someone else's private note is not even seen, 404). A note the member may not delete answers
 --   403 forbidden. The answer is {data: {id, in_recycle_bin: false}, result: 'deleted'}. Files on the note go with it by
 --   their cascade (their objects to the nightly cleanup), as in the app; the audit entry carries the key
---   (app.audit_log_api). The company tax_id upsert lock key drops every space and tab (with app.company_tax_id_norm of
+--   (app.audit_log_api). The company tax_id upsert lock key drops every space, tab and dash (owner (892) ב) (with app.company_tax_id_norm of
 --   _api_whatsapp_completions.sql).
 -- * app.api_inner_ok (021458's body): only api_as_write's pinned md5 changed.
 -- * app.api_call (021459's body plus the marked lines): the 405 for a note's DELETE is gone, and an idempotent replay of a
@@ -89,10 +89,10 @@ begin
         -- business, so two racing calls never both create (the lock holds to the end of the call's transaction)
         -- RVW-180: the lock key does not depend on the body's country (the match is by each row's country), so two forms
         -- of one number, with and without a country, take the same lock: trimmed, leading zeros dropped
-        -- BACKLOG 17: the key drops every space and tab (app.company_tax_id_norm reads an Israeli number without them), so
-        -- "514 123 456" and "514123456" take the same lock
+        -- BACKLOG 17, owner (892) ב: the key drops every space, tab and dash (app.company_tax_id_norm reads an Israeli
+        -- number without them), so "123-456 782" and "123456782" take the same lock
         perform pg_advisory_xact_lock(hashtextextended('api_company_tax_id:' || p_org::text || ':'
-          || ltrim(regexp_replace(coalesce(v_body ->> 'tax_id', ''), E'[ \t\r\n]', '', 'g'), '0'), 0));
+          || ltrim(regexp_replace(coalesce(v_body ->> 'tax_id', ''), E'[ \t\r\n‐‑‒–—־-]', '', 'g'), '0'), 0));
         select array_agg(s.id) into v_ids from (
           select c.id from public.companies c
            where c.organization_id = p_org and c.deleted_at is null
@@ -266,7 +266,7 @@ as $$
        and md5(replace(p.prosrc, chr(13), '')) = case p.proname
              when 'api_as_list' then '1a6ca0ba489ec583aac0bff9743a82ce'
              when 'api_as_get' then '3a058daeb0ec28af70d0b222721e3d8f'
-             when 'api_as_write' then '493aa9b94abc0908f18bac7cfdef2200'
+             when 'api_as_write' then '36a54dad24061a4d339d234a3467faa6'
            end)
 $$;
 revoke all on function app.api_inner_ok(regprocedure) from public, anon, authenticated;

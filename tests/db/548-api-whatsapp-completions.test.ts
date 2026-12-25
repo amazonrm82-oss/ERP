@@ -221,7 +221,12 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
         asAdmin(async (q) => (await q<{ n: string | null }>("select app.company_tax_id_norm($1, $2) as n", [v, c])).rows[0].n);
       expect(await norm(IL_SPACED, "IL")).toBe(IL_NUMBER);
       expect(await norm(" 51 412 ", "IL")).toBe("000051412");
-      expect(await norm("12-345", "IL")).toBe("12-345");
+      // owner (892) ב: dashes (ASCII hyphen, maqaf, en dash) are removed too, as copied from the registrar
+      expect(await norm("12-345", "IL")).toBe("000012345");
+      expect(await norm("123-45678-2", "IL")).toBe(IL_NUMBER);
+      expect(await norm("123־456–782", "IL")).toBe(IL_NUMBER);
+      expect(await norm("12-34a", "IL")).toBe("12-34a");
+      expect(await norm("AB-12", "DE")).toBe("AB-12");
       expect(await norm(" AB 12 ", "DE")).toBe("AB 12");
       expect(await norm(null, "IL")).toBeNull();
     });
@@ -231,6 +236,18 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
         (await q<{ id: string }>("insert into public.companies (organization_id, name, country, tax_id) values ($1, 'רווחים', 'IL', $2) returning id", [org, IL_SPACED])).rows[0].id,
       );
       expect(await asAdmin(async (q) => (await q<{ t: string }>("select tax_id as t from public.companies where id = $1", [id])).rows[0].t)).toBe(IL_NUMBER);
+      const dashed = await asUser(owner.id, async (q) =>
+        (await q<{ t: string }>("insert into public.companies (organization_id, name, country, tax_id) values ($1, 'מקפים', 'IL', '12-345678-2') returning tax_id as t", [org])).rows[0].t,
+      );
+      expect(dashed).toBe(IL_NUMBER);
+      // a foreign number keeps its dashes (its own rule allows them)
+      const foreign = await asUser(owner.id, async (q) =>
+        (await q<{ t: string }>("insert into public.companies (organization_id, name, country, tax_id) values ($1, 'זרה', 'DE', ' HRB-123 ') returning tax_id as t", [org])).rows[0].t,
+      );
+      expect(foreign).toBe("HRB-123");
+      // 51-412345-6 fails its check digit: refused, dashes or not
+      expect((await pgError(asUser(owner.id, (q) => q("insert into public.companies (organization_id, name, country, tax_id) values ($1, 'ביקורת', 'IL', '51-412345-6')", [org])))).hint).toBe("tax_id:invalid");
+      await asAdmin((q) => q("update public.companies set deleted_at = now() where organization_id = $1 and name in ('מקפים', 'זרה')", [org]));
       const bad = await pgError(asUser(owner.id, (q) => q("insert into public.companies (organization_id, name, country, tax_id) values ($1, 'שגוי', 'IL', '123 456 789')", [org])));
       expect(bad.hint).toBe("tax_id:invalid");
       // an update that leaves the number alone is not judged again
@@ -238,7 +255,7 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
       await asAdmin((q) => q("update public.companies set deleted_at = now() where id = $1", [id]));
     });
 
-    it("the API stores, upserts and filters a spaced number as its stored form", async () => {
+    it("the API stores, upserts and filters a spaced or dashed number as its stored form", async () => {
       const key = await makeKey(owner, org);
       const made = await create(key.token, "company", { name: "חברת API", country: "IL", tax_id: IL_SPACED });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
@@ -252,6 +269,13 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
       expect(await asAdmin((q) => count(q, "select 1 from public.companies where organization_id = $1 and tax_id = $2 and deleted_at is null", [org, IL_NUMBER]))).toBe(1);
       const found = await list(key.token, "company", { tax_id: IL_NUMBER });
       expect((found.body.data as Row[]).map((r) => r.id)).toEqual([id]);
+      // owner (892) ב: with dashes too, in an upsert and in a list filter
+      const dashed = await upsert(key.token, "company", { tax_id: "123-45678-2", city: "עכו", match_on: "tax_id" });
+      expect([dashed.status, (dashed.body.data as Row).id, (dashed.body.data as Row).city]).toEqual([200, id, "עכו"]);
+      const byDashes = await list(key.token, "company", { tax_id: "12-3456782" });
+      expect(byDashes.status, JSON.stringify(byDashes.body)).toBe(200);
+      expect((byDashes.body.data as Row[]).map((r) => r.id)).toEqual([id]);
+      expect(await asAdmin((q) => count(q, "select 1 from public.companies where organization_id = $1 and tax_id = $2 and deleted_at is null", [org, IL_NUMBER]))).toBe(1);
     });
   });
 
