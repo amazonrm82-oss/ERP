@@ -735,6 +735,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // LNK-05: a failed, expired or abandoned payment link on the timeline
   "activity:payment_link_entry": "רישום של קישור תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:record_link_entry": "רישום על קישור שהוסר בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
+  "activity:merge_old_primary": "רישום על טלפון או אימייל קודם אחרי מיזוג נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   // LIB-02 (293)-(296): the customer opened a link from the library
   "activity:library_entry": "רישום על פתיחת קישור מהספרייה בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:whatsapp_previous_lead": "רישום על ליד קודם בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",

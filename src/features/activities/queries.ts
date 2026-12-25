@@ -244,6 +244,10 @@ export async function getTimeline(
       // in the business's words (the stored text keeps today's words)
       text = recordLinkRemovedText(metaString(activity.metadata, "target_type"), terms) ?? text;
       isUserContent = false;
+    } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "merge_old_primary") {
+      // owner (885) ב: written by the database when a lead merge replaced the kept lead's phone or email; the stored text
+      // names the old values ("טלפון קודם: … / אימייל קודם: …"), emptied by a privacy erasure
+      isUserContent = false;
     } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "whatsapp_previous_lead") {
       // WA-03 (753) ב: written by the database; drawn in the business's words, with a link to the earlier lead
       text = previousLeadText(terms);
