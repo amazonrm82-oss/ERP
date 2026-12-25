@@ -2498,8 +2498,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   duplicate checks) match on all of them. Since 0109 `app.merge_move_links()` moves the duplicate's further
   phones and emails (`app.merge_contact_channels_move`) and adds its valid primary ones as further ones, skipping values
   the kept contact has; a merge may exceed 10; `activities_merge_contact_channels` is a no-op. `merge_move_links()` holds no
-  DELETE since 0109 (clashing deal_contacts and followers stay on the duplicate and cascade). A pick of the duplicate's
-  primary still loses the kept contact's old one (follow-up: `merge_records()` must pass the pre-pick row).
+  DELETE since 0109 (clashing deal_contacts and followers stay on the duplicate and cascade). Since 021644 (backlog 15; applied and md5 checked APPLY_DATE;
+  an independent review) a pick of the duplicate's primary phone or email keeps the kept contact's old value as a further one:
+  `public.merge_records` (021443's body plus one call; last redefined there) hands the pre-pick row to `app.merge_keep_old_primary`
+  (definer, no grants; old type as label, a value already held skipped, insert only, audited as `extra_phone` / `extra_email`) before
+  `app.merge_move_links`. Leads have no further channels, so a lead merge still replaces the kept lead's value (owner question 885).
+  Tests 64 and 88 end with `_merge_keep_old_primary.sql`; test 549.
 - WhatsApp templates (WA-01, migration 0110): `public.whatsapp_templates` is a managed list (members read; owners/admins of
   a writable org write; 50 per org, hint `whatsapp_templates:max`; `kind = 'meeting_reminder'` is server-only, set by the
   seed). Defaults come from `app.seed_whatsapp_templates()`, run by the after insert trigger
