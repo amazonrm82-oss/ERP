@@ -58,7 +58,7 @@ describe("accountant's account (CHN-03)", () => {
       await q("insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot) values ($1, $2, 'tax_invoice', $3, '2026-04-01', 5000)", [o, solo, `AC-${tag}-${++n}`]);
       const payment = (await one<{ id: string }>(q, "insert into public.payments (organization_id, deal_id, contact_id, amount_agorot, paid_on, method, reference, note) values ($1, $2, $3, 7000, '2026-03-05', 'transfer', 'REF-1', 'הערה סודית') returning id", [o, deal, contact])).id;
       await q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, 6000)", [o, payment, invoice]);
-      await q("insert into public.payment_refunds (organization_id, payment_id, amount_agorot, refunded_on, method) values ($1, $2, 1000, '2026-03-06', 'transfer')", [o, payment]);
+      await q("insert into public.payment_refunds (organization_id, payment_id, amount_agorot, refunded_on, method, reference) values ($1, $2, 1000, '2026-03-06', 'transfer', 'RFND-1')", [o, payment]);
       return { company, contact, solo, deal, lead, pipe };
     });
   }
@@ -160,13 +160,16 @@ describe("accountant's account (CHN-03)", () => {
     expect(d.documents[1]).toMatchObject({ type: "tax_invoice", amount: 11700, state: "partial", balance: 5700, customer: { kind: "contact", name: "איש א", tax_id: "514123454" } });
     const p = (await pays(accountant)) as { payments: Json[] };
     expect(p.payments).toHaveLength(1);
-    expect(p.payments[0]).toMatchObject({ amount: 7000, refunded: 1000, reference: "REF-1", customer: { kind: "contact", name: "איש א" } });
+    expect(p.payments[0]).toMatchObject({ amount: 7000, refunded: 1000, customer: { kind: "contact", name: "איש א" } });
+    // RVW-231: no free text a rep typed: a payment's or refund's reference, a cancel or credit reason
+    for (const key of ["reference", "cancel_reason"]) expect(p.payments[0], key).not.toHaveProperty(key);
+    for (const key of ["cancel_reason", "credit_reason"]) expect(d.documents[0], key).not.toHaveProperty(key);
     expect((p.payments[0].allocations as Json[])[0]).toMatchObject({ document_type: "tax_invoice", amount: 6000 });
     // no lead, deal detail, task, note, phone or email in any answer
     const detail = await call(accountant, "select public.accountant_document($1, $2) as r", [org, (d.documents[1] as { id: string }).id]);
     const customers = await call(accountant, "select public.accountant_customers($1) as r", [org]);
     const all = JSON.stringify([d, p, detail, customers]);
-    for (const secret of ["עסקה סודית", "משימה סודית", "ליד א", "050-1234567", "052-7654321", "secret@example.test", "הערה סודית", dealId, leadId, pipelineId, stageId]) {
+    for (const secret of ["עסקה סודית", "משימה סודית", "ליד א", "050-1234567", "052-7654321", "secret@example.test", "הערה סודית", "REF-1", "RFND-1", dealId, leadId, pipelineId, stageId]) {
       expect(all, secret).not.toContain(secret);
     }
     expect(detail).toMatchObject({ allowed: true, found: true, allocations: [{ amount: 6000 }] });

@@ -38,8 +38,6 @@ const detailSchema = z.union([
       net: money.nullable(),
       vat: money.nullable(),
       status: z.string(),
-      cancel_reason: z.string().nullable(),
-      credit_reason: z.string().nullable(),
       allocation_number: z.string().nullable(),
       proforma_number: z.string().nullable(),
       original_number: z.string().nullable(),
@@ -48,7 +46,7 @@ const detailSchema = z.union([
     state: z.object({ state: z.string().nullable().optional(), balance: money.nullable().optional() }).nullable(),
     lines: z.array(z.object({ description: z.string(), quantity: z.coerce.number(), unit_price: money, discount: money, vat_exempt: z.boolean(), total: money })),
     files: z.array(z.object({ id: z.string(), name: z.string(), mime_type: z.string(), size_bytes: z.coerce.number(), created_at: z.string() })),
-    allocations: z.array(z.object({ paid_on: z.string(), method: z.string(), reference: z.string().nullable(), amount: money })),
+    allocations: z.array(z.object({ paid_on: z.string(), method: z.string(), amount: money })),
   }),
 ]);
 
@@ -145,8 +143,6 @@ export default async function AccountantDocumentPage({ params }: Props) {
                     </div>
                   ) : null}
                 </dl>
-                {answer.document.cancel_reason ? <p className="mt-3 text-md">{`סיבת ביטול: ${answer.document.cancel_reason}`}</p> : null}
-                {answer.document.credit_reason ? <p className="mt-3 text-md">{`סיבת הזיכוי: ${answer.document.credit_reason}`}</p> : null}
               </CardBody>
             </Card>
             {answer.lines.length > 0 ? (
@@ -180,7 +176,7 @@ export default async function AccountantDocumentPage({ params }: Props) {
                 <CardBody>
                   <ul className="space-y-1 text-md">
                     {answer.allocations.map((a, index) => (
-                      <li key={index}>{`${day(a.paid_on)} · ${paymentMethodLabel(a.method)}${a.reference ? ` · ${a.reference}` : ""} · ${formatMoney(a.amount)}`}</li>
+                      <li key={index}>{`${day(a.paid_on)} · ${paymentMethodLabel(a.method)} · ${formatMoney(a.amount)}`}</li>
                     ))}
                   </ul>
                 </CardBody>

@@ -213,7 +213,6 @@ async function PaymentsTab({ orgId, period }: { orgId: string; period: { from: s
                 <Td className="min-w-40">{pay.customer?.name ?? ""}</Td>
                 <Td className="whitespace-nowrap">
                   {paymentMethodLabel(pay.method)}
-                  {pay.reference ? <span className="block text-sm text-ink-soft" dir="ltr">{pay.reference}</span> : null}
                   {pay.cheque_number ? <span className="block text-sm text-ink-soft">{`צ'ק ${pay.cheque_number}${pay.cheque_due_date ? `, פירעון ${day(pay.cheque_due_date)}` : ""}`}</span> : null}
                 </Td>
                 <Td className="text-end tabular-nums whitespace-nowrap">

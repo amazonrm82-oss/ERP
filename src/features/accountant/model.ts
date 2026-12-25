@@ -39,7 +39,6 @@ const documentSchema = z.object({
   currency: z.string(),
   status: z.string(),
   cancelled_at: z.string().nullable(),
-  cancel_reason: z.string().nullable(),
   allocation_number: z.string().nullable(),
   provider: z.boolean(),
   imported: z.boolean(),
@@ -52,7 +51,8 @@ const documentSchema = z.object({
 });
 export type AccountantDocument = z.infer<typeof documentSchema>;
 
-const refundSchema = z.object({ refunded_on: z.string(), amount: money, method: z.string(), reference: z.string().nullable(), status: z.string() });
+// RVW-231: the accountant gets accounting facts only, never text a rep typed (a reference, a cancel or credit reason)
+const refundSchema = z.object({ refunded_on: z.string(), amount: money, method: z.string(), status: z.string() });
 const paymentSchema = z.object({
   id: z.string(),
   paid_on: z.string(),
@@ -60,10 +60,8 @@ const paymentSchema = z.object({
   currency: z.string(),
   method: z.string(),
   installments: z.number().nullable(),
-  reference: z.string().nullable(),
   status: z.string(),
   cancelled_at: z.string().nullable(),
-  cancel_reason: z.string().nullable(),
   is_advance: z.boolean(),
   cheque_number: z.string().nullable(),
   cheque_bank: z.string().nullable(),
@@ -145,7 +143,7 @@ export function amountCell(agorot: number | null | undefined): string {
 
 export const DOCUMENT_EXPORT_HEADER = [
   "סוג", "מספר", "תאריך", "תאריך לתשלום", "לקוח", "מספר עוסק / ת\"ז", "לפני מע\"מ", "מע\"מ", "סה\"כ", "מטבע", "מספר הקצאה",
-  "מצב תשלום", "יתרה", "סטטוס", "סיבת ביטול",
+  "מצב תשלום", "יתרה", "סטטוס",
 ];
 
 export function documentExportRow(doc: AccountantDocument): string[] {
@@ -164,13 +162,12 @@ export function documentExportRow(doc: AccountantDocument): string[] {
     doc.state ? (DOCUMENT_STATE_LABELS[doc.state] ?? "") : "",
     doc.state && DOCUMENT_STATE_LABELS[doc.state] && doc.balance !== null ? amountCell(doc.balance) : "",
     documentStatusLabel(doc.status) + (doc.imported ? " (מיובא)" : ""),
-    doc.cancel_reason ?? "",
   ];
 }
 
 export const PAYMENT_EXPORT_HEADER = [
-  "תאריך", "לקוח", "מספר עוסק / ת\"ז", "אמצעי", "תשלומים", "אסמכתא", "סכום", "הוחזר", "מטבע", "סטטוס", "מספר צ'ק", "בנק", "סניף",
-  "תאריך פירעון", "שויך למסמכים", "סיבת ביטול",
+  "תאריך", "לקוח", "מספר עוסק / ת\"ז", "אמצעי", "תשלומים", "סכום", "הוחזר", "מטבע", "סטטוס", "מספר צ'ק", "בנק", "סניף",
+  "תאריך פירעון", "שויך למסמכים",
 ];
 
 export function paymentExportRow(pay: AccountantPayment): string[] {
@@ -180,7 +177,6 @@ export function paymentExportRow(pay: AccountantPayment): string[] {
     pay.customer?.tax_id ?? "",
     paymentMethodLabel(pay.method),
     pay.installments === null ? "" : String(pay.installments),
-    pay.reference ?? "",
     amountCell(pay.amount),
     pay.refunded > 0 ? amountCell(pay.refunded) : "",
     pay.currency,
@@ -190,7 +186,6 @@ export function paymentExportRow(pay: AccountantPayment): string[] {
     pay.cheque_branch ?? "",
     pay.cheque_due_date ?? "",
     pay.allocations.map((a) => `${documentTypeLabel(a.document_type)} ${a.document_number ?? ""} (${amountCell(a.amount)})`.replace(/\s+\(/, " (")).join("; "),
-    pay.cancel_reason ?? "",
   ];
 }
 
