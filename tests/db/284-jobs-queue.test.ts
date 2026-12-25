@@ -820,7 +820,7 @@ describe("background job queue (OPS-04)", () => {
   // through a reply token, ids only; its composer public.email_forward_compose is pinned there)
   // USR-02: notify.email, owner's answer (823) ב, 23 December 2026 (test 532-notification-emails; queued by the AFTER INSERT
   // trigger on notifications for three kinds only, ids only)
-  // CHN-03: accountant.invite, owner's answer (829) ב, 23 December 2026 (test 521-accountant-access; queued when the owner
+  // CHN-03: accountant.invite, owner's answer (829) ב, 23 December 2026 (test 554-accountant-access; queued when the owner
   // invites the business's accountant, ids only; its composer public.accountant_invite_compose is pinned there)
   // GAP-07: calendar.pull, owner's answer (825) א, 23 December 2026 (test 540-external-calendars; queued by
   // app.queue_external_calendar_pulls every 30 minutes, ids only; its claim and record are pinned there)
