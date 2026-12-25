@@ -232,6 +232,29 @@ describe("custom roles narrow the remaining paths (PRM-03 follow-ups)", () => {
     expect(await as({ company: { view: "own" } })).toEqual(all);
     await assign(m1, null);
     expect(await rollup(admin)).toEqual(all);
+
+    // no custom role, only a PRM-04 pipeline rule at level none: deals are hidden in part, so the roll-ups that count deals
+    // (a contact's, a company's) are hidden and a lead's (tasks only) is kept
+    const company = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.companies (organization_id, name, owner_id) values ($1, 'חברת רול', $2) returning id", [org, m2.id])).rows[0].id);
+    await asAdmin(async (q) => {
+      await q("insert into public.computed_field_states (organization_id, object_type) values ($1, 'company') on conflict (organization_id, object_type) do nothing", [org]);
+      await q(
+        `insert into public.stored_rollup_values (organization_id, object_type, company_id, fields, generation)
+         select $1, 'company', $2, '{"n": 7}'::jsonb, s.generation from public.computed_field_states s where s.organization_id = $1 and s.object_type = 'company'`,
+        [org, company],
+      );
+    });
+    const companyValue = (user: U) =>
+      asUser(user.id, async (q) => (await q<{ v: unknown }>("select app.stored_rollup_of($1, 'company', $2) as v", [org, company])).rows[0].v);
+    expect(await companyValue(m1)).toEqual({ n: 7 });
+    const closed = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.pipelines (organization_id, name, position) values ($1, 'סגור לגלגול', 9) returning id", [org])).rows[0].id);
+    await asUser(owner.id, (q) => q("insert into public.pipeline_access (organization_id, pipeline_id, level, subject_kind, user_id) values ($1, $2, 'edit', 'user', $3)", [org, closed, m2.id]));
+    expect((await asUser(m1.id, (q) => q<{ n: boolean }>("select app.my_role_limited() as n"))).rows[0].n).toBe(false);
+    expect(await rollup(m1)).toEqual({ ...all, contact: 0, contactValue: null });
+    expect(await companyValue(m1)).toBeNull();
+    // the member the rule names sees the pipeline: nothing hidden
+    expect(await companyValue(m2)).toEqual({ n: 7 });
+    expect(await rollup(admin)).toEqual(all);
     // the source list follows the roll-up catalogue (app.computed_rollups / app.computed_rollup_values)
     const sources = await asAdmin(async (q) =>
       (await q<{ t: string; s: string[] }>("select t, app.my_rollup_source_types(t) as s from unnest(array['lead', 'contact', 'company', 'deal']) t")).rows);
