@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
@@ -160,6 +162,56 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
       const company = (await create(key.token, "company", { name: "חברה לסל" })).body.data as Row;
       const binned = await remove(key.token, "company", company.id);
       expect(binned.body.data).toEqual({ id: company.id, in_recycle_bin: true });
+    });
+  });
+
+  describe("(a2) a hand paste with Windows line endings (review of 069bdf76)", () => {
+    it("app.api_as_write stored with CRLF still passes app.api_inner_ok, and the API still answers", async () => {
+      const fn = "app.api_as_write(uuid, text, text, uuid, jsonb, text[], text)";
+      const original = await asAdmin(async (q) => (await q<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [fn])).rows[0].d);
+      expect(original).not.toContain("\r");
+      // CREATE OR REPLACE keeps the owner (authenticated) and the grants, as the owner's paste does
+      await asAdmin((q) => q(original.replace(/\n/g, "\r\n")));
+      try {
+        const facts = await asAdmin(
+          async (q) =>
+            (
+              await q<{ cr: boolean; ok: boolean; owner: string }>(
+                "select position(chr(13) in p.prosrc) > 0 as cr, app.api_inner_ok(p.oid::regprocedure) as ok, p.proowner::regrole::text as owner from pg_proc p where p.oid = $1::regprocedure",
+                [fn],
+              )
+            ).rows[0],
+        );
+        expect(facts).toEqual({ cr: true, ok: true, owner: "authenticated" });
+        const key = await makeKey(m1, org);
+        const made = await create(key.token, "note", { body: "אחרי הדבקה", lead_id: lead });
+        expect(made.status, JSON.stringify(made.body)).toBe(201);
+        const id = (made.body.data as Row).id;
+        const gone = await remove(key.token, "note", id);
+        expect([gone.status, gone.body.data]).toEqual([200, { id, in_recycle_bin: false }]);
+        // a real change of the body still fails the pin
+        await asAdmin((q) => q(original.replace("BACKLOG 17: a deleted note has no recycle bin", "BACKLOG 17: changed")));
+        expect(await asAdmin(async (q) => (await q<{ ok: boolean }>("select app.api_inner_ok($1::regprocedure) as ok", [fn])).rows[0].ok)).toBe(false);
+        expect((await create(key.token, "note", { body: "x", lead_id: lead })).status).toBe(500);
+      } finally {
+        await asAdmin((q) => q(original));
+      }
+      expect(await asAdmin(async (q) => (await q<{ ok: boolean }>("select app.api_inner_ok($1::regprocedure) as ok", [fn])).rows[0].ok)).toBe(true);
+    });
+
+    it("the paste's closing check raises unless every inner function passes the pin", async () => {
+      const file = readFileSync(path.join(__dirname, "../../supabase/migrations/20261006021642_api_note_delete_paste.sql"), "utf8");
+      const block = file.slice(file.lastIndexOf("do $$"));
+      expect(block).toContain("raise exception");
+      await asAdmin((q) => q(block));
+      const fn = "app.api_as_get(uuid, text, uuid, text[])";
+      const original = await asAdmin(async (q) => (await q<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [fn])).rows[0].d);
+      await asAdmin((q) => q(original.replace("begin", "begin\n  perform 1;")));
+      try {
+        expect((await pgError(asAdmin((q) => q(block)))).message).toContain("not the reviewed body");
+      } finally {
+        await asAdmin((q) => q(original));
+      }
     });
   });
 

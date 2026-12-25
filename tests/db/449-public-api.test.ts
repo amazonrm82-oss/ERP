@@ -741,8 +741,10 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",
   // RVW-176, RVW-180: only api_as_write's pinned md5 changed; rechecked against 021452's body
-  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was 31a44862…): only api_as_write's pinned md5 changed
-  "app.api_inner_ok": "08210e9f923527815ba7e522b366b337",
+  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was 31a44862…): api_as_write's pinned md5 changed, and (review of
+  // 069bdf76) the pinned bodies are compared with carriage returns left out (md5(replace(prosrc, chr(13), ''))), so a hand
+  // paste with Windows line endings still passes; the pins are CR-free md5s; rechecked against 021458's body
+  "app.api_inner_ok": "d4facc80185dc0064928e5911bc80475",
   "app.api_inner_stamp": "b37b7cd97fc64cd17b3e5120d7fcfd24",
   "app.api_match_fields": "1ae79ba4135fbe7f3343b897eab1adb8",
   "app.api_key_check": "c9f7107427018b48d23e8285ea72ca59",

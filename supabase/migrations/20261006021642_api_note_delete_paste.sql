@@ -14,9 +14,12 @@
 -- * app.api_inner_ok (021458's body): only api_as_write's pinned md5 changed.
 -- * app.api_call (021459's body plus the marked lines): the 405 for a note's DELETE is gone, and an idempotent replay of a
 --   note's DELETE answers in_recycle_bin false. Sensitive mode: a delete's answer is never logged (unchanged).
--- Pasted as one run (the SQL Editor's single transaction), so app.api_inner_ok never pins a body that is not there (an API
--- call between the statements would answer 500 inner_changed). No statement starts with drop; no escaped code points.
--- Every statement is safe to run twice.
+-- * app.api_inner_ok compares md5(prosrc) with carriage returns left out (review of 069bdf76: a paste may arrive with
+--   Windows line endings, and a raw md5 would then make every API call answer 500); the pins are CR-free md5s.
+-- The SQL Editor runs the whole paste as ONE transaction: app.api_inner_ok never pins a body that is not there (an API
+-- call between the statements would answer 500 inner_changed), and the closing do block raises unless every inner
+-- function passes app.api_inner_ok, so a damaged paste changes nothing. No statement starts with drop; no escaped code
+-- points. Every statement is safe to run twice.
 
 create or replace function app.api_as_write(
   p_org uuid, p_table text, p_op text, p_id uuid, p_body jsonb, p_read_cols text[], p_match text
@@ -259,7 +262,8 @@ as $$
        and p.proconfig = array['search_path=""']::text[]
        and p.proacl::text[] = array['postgres=X/authenticated']::text[]
        and not pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
-       and md5(p.prosrc) = case p.proname
+       -- review of 069bdf76: a body pasted with Windows line endings is the same body (carriage returns left out)
+       and md5(replace(p.prosrc, chr(13), '')) = case p.proname
              when 'api_as_list' then '1a6ca0ba489ec583aac0bff9743a82ce'
              when 'api_as_get' then '3a058daeb0ec28af70d0b222721e3d8f'
              when 'api_as_write' then '493aa9b94abc0908f18bac7cfdef2200'
@@ -542,3 +546,15 @@ begin
 end;
 $$;
 revoke all on function app.api_call(text, text, text, uuid, jsonb, text) from public, anon, authenticated;
+
+-- review of 069bdf76: the paste ends here only if every inner function is the pinned, reviewed body with its owner,
+-- settings and grants (app.api_inner_ok, carriage returns left out); otherwise it raises and the whole paste rolls back
+do $$
+begin
+  if not (app.api_inner_ok('app.api_as_list(uuid, text, jsonb, text[], text[])'::regprocedure)
+          and app.api_inner_ok('app.api_as_get(uuid, text, uuid, text[])'::regprocedure)
+          and app.api_inner_ok('app.api_as_write(uuid, text, text, uuid, jsonb, text[], text)'::regprocedure)) then
+    raise exception 'an inner API function is not the reviewed body; nothing was changed' using errcode = 'P0001';
+  end if;
+end;
+$$;
