@@ -76,7 +76,7 @@ export default async function ContactsPage({ params, searchParams }: Props) {
   const filter = await prepareListFilter(orgId, "contact", firstParam(query.f), context.user.id, listColumns.fields);
   const filterParam = filter.tree ? JSON.stringify(filter.tree) : null;
   // any column the list can show sorts, custom fields included (LST-02, LST-03)
-  const sortKeys = [...offeredSortKeys(Object.keys(CONTACT_SORT_COLUMNS), listColumns.catalog), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<
+  const sortKeys = [...offeredSortKeys(Object.keys(CONTACT_SORT_COLUMNS), listColumns.catalog, listColumns.unsortable), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<
     keyof typeof CONTACT_SORT_COLUMNS | CustomSortKey
   >;
   const requestedSort = parseSort(firstParam(query.sort), sortKeys, CONTACT_DEFAULT_SORT as Sort<(typeof sortKeys)[number]>);
@@ -242,6 +242,7 @@ export default async function ContactsPage({ params, searchParams }: Props) {
               completeness={completeness}
               credit={credit}
               debt={debt}
+              moneyUnsortable={listColumns.unsortable}
               customer={customer}
               whatsapp={whatsappListContext(context)}
               segments={segmentOptions}

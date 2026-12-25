@@ -3567,8 +3567,19 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   owner/admin AND the three keys). Report `public.report_debt_aging(org, owner)` (invoker; key `debt_aging`, report definition flag
   `balances`): partial for the whole business through `app.business_money_rows` (count only), the screen says "הדוח המלא זמין
   לבעלים ומנהלי מערכת"; each document under one customer (its company, else contact's, else deal's), while cards and lists count it
-  under each of its companies (accepted). `public.log_export` was last redefined in 021107 (RPT-01 `recurring`; 021103 COL-06 `collection`). Follow-up: debt columns for payment
-  recorders need a per-user kept amount (with PAY-03's).
+  under each of its companies (accepted). `public.log_export` was last redefined in 021107 (RPT-01 `recurring`; 021103 COL-06 `collection`).
+  Recorder money columns (backlog 14, migration 021635, applied by the courier and md5 checked 25 December 2026; an independent review and a delta review;
+  owner questions 878-879 built as (א)): owners and admins keep the kept totals (sortable, filterable). Any other payment recorder
+  (`app.can_record_payments`) sees the credit and debt columns for the rows on screen only, through `public.customer_money_columns(org,
+  kind, ids)` (invoker, `jit = off`, at most 200 ids, hints `money_columns:too_many|kind`). Each row equals the person's own cards:
+  `customer_debt_summary`'s open and overdue debt (scope and filters copied, one `money_allocation_state` call for the page) and
+  `money_customer_credit`'s total (021077's body copied); keep both in step. BAL-01's partial rule covers both: a customer with a money
+  row the person does not read answers `{partial:true}` with no figure ("חלקי"; the credit card itself has no partial rule). Every
+  document and payment read is an index probe per scope row (lateral, `offset 0`): a grouped hash join ran RLS over the whole table.
+  Test 545 compares every row with the card functions. Sort and the `has_*` filters stay owner/admin only (`moneyColumnsMode` /
+  `debtColumnsMode` = kept|page|false; `ListColumns.unsortable`); a recorder's list export with these columns stops at 5,000 rows
+  (`MAX_ROWS_PAGE_MONEY`, Hebrew 413). Perf `scripts/perf/recorder-money-columns-measure.sql`: 50 rows 0.17-0.2 s, 200 rows 0.39 s on
+  20,000 contacts.
 - Statement link (BAL-04, migration 021114; owner's answers pending, built (א) to (29)-(32)): `app.statement_links` (one per customer:
   a contact without a company, or a company; SHA-256 of the token only, no grants; cascade with the record) and
   `app.statement_link_view_counts`. `public.statement_link_create` (INVOKER: `customer_debt_summary` judges rights and the partial rule
