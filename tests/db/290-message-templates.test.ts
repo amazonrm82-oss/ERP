@@ -181,10 +181,12 @@ describe("message templates (MSG-02)", () => {
     ).toBe("23514");
     expect((await pgError(add(owner.id, { body: "x".repeat(2001) }))).code).toBe("23514");
     await add(owner.id, { body: "x".repeat(2000), type: "verification_code" });
-    // every type of app.message_types() is accepted, but RET-02's review_request: only the system's own (marked) template
+    // every type of app.message_types() is accepted, but RET-02's review_request and CAP-07's consent_confirm (owner (888) ב):
+    // only the system's own (marked) template
     const types = await asAdmin(async (q) => (await q<{ t: string[] }>("select app.message_types() as t")).rows[0].t);
-    for (const type of types.filter((t) => t !== "review_request")) await add(admin.id, { type, channel: "whatsapp" });
+    for (const type of types.filter((t) => t !== "review_request" && t !== "consent_confirm")) await add(admin.id, { type, channel: "whatsapp" });
     expect((await pgError(add(admin.id, { type: "review_request", channel: "sms" }))).code).toBe("23514");
+    expect((await pgError(add(admin.id, { type: "consent_confirm", channel: "sms" }))).code).toBe("23514");
   });
 
   it("names are unique per business, ignoring case", async () => {
@@ -226,7 +228,7 @@ describe("message templates (MSG-02)", () => {
     const { allowed, types } = await asAdmin(async (q) => {
       const def = (
         await q<{ d: string }>(
-          "select pg_get_constraintdef(c.oid) as d from pg_constraint c where c.conrelid = 'public.message_templates'::regclass and c.contype = 'c' and pg_get_constraintdef(c.oid) like '%message_type%'",
+          "select pg_get_constraintdef(c.oid) as d from pg_constraint c where c.conrelid = 'public.message_templates'::regclass and c.conname = 'message_templates_message_type_check'",
         )
       ).rows[0].d;
       const t = (await q<{ t: string[] }>("select app.message_types() as t")).rows[0].t;

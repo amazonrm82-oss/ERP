@@ -608,6 +608,10 @@ const RERUN = [
   migrationFile("_branches_forward_drops.sql"),
   // backlog 17: public.link_preview_public last (the customer's language)
   migrationFile("_heb_ai_completions.sql"),
+  // CAP-07 double opt-in: app.job_payload_ok, both composers, the preference page's functions and app.english_notice_texts
+  // last, then the validation of the template mark
+  migrationFile("_double_opt_in.sql"),
+  migrationFile("_double_opt_in_validate.sql"),
   // BACKLOG 17: the company number norm and check, the opt-out words, public.whatsapp_inbound and app.flush_whatsapp_drops
   // last; then the hand-pasted app.api_as_write / app.api_inner_ok / app.api_call
   migrationFile("_api_whatsapp_completions.sql"),

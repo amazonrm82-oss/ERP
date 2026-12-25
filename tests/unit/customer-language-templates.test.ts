@@ -122,7 +122,7 @@ describe("the customer's template language", () => {
 
 describe("HEB-07 review 1: adding an English system template back", () => {
   it("the kinds and channels equal app.english_notice_texts", () => {
-    // the latest migration that defines app.english_notice_texts (021465's rows, plus 25 and 26 since 021531, owner (789) ב)
+    // the latest migration that defines app.english_notice_texts (021465's rows, plus 25 and 26 since 021531, owner (789) ב, and 27 and 28 since 021642, CAP-07 double opt-in)
     const dir = join(process.cwd(), "supabase/migrations");
     const latest = readdirSync(dir)
       .filter((f) => f.endsWith(".sql") && readFileSync(join(dir, f), "utf8").includes("function app.english_notice_texts()"))
@@ -130,7 +130,7 @@ describe("HEB-07 review 1: adding an English system template back", () => {
       .at(-1)!;
     const sql = readFileSync(join(dir, latest), "utf8");
     const pairs = [...sql.matchAll(/^\s+\((\d+), '([a-z_]+)', '(sms|email|whatsapp)', '[a-z_]+', '/gm)].map((m) => `${m[2]}/${m[3]}`);
-    expect(pairs.length).toBe(26);
+    expect(pairs.length).toBe(28);
     expect(new Set(ENGLISH_SYSTEM_TEMPLATES.map((e) => `${e.noticeKind}/${e.channel}`))).toEqual(new Set(pairs));
   });
 

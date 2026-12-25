@@ -56,7 +56,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // for calendar.pull; rechecked by a diff of the bodies
   // (821) א (_whatsapp_automatic.sql, was dc67dec6…): 021630's body; collection_document_id and automation_id also on channel
   // whatsapp (two channel lists only); rechecked by a diff of the bodies
-  "app.job_payload_ok": "8cff12ec0c40e1fe028542dbcc9ae906",
+  // CAP-07 double opt-in (_double_opt_in.sql, was 8cff12ec…): 021637's body plus the optional consent_confirmation_id (type consent_confirm only and always with it, owner (888) ב,
+  // email or SMS, no other subject or person); rechecked by a diff of the bodies
+  "app.job_payload_ok": "e98fe30eae60fdbc9008cdb3fa742295",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

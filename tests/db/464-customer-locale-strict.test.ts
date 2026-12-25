@@ -180,6 +180,8 @@ describe("an English customer gets only English templates (HEB-07, (678) ב)", (
     );
     expect(rows.map((r) => r.t)).toEqual([
       "collection_reminders_sent",
+      // CAP-07 double opt-in: the confirmation of an awaiting consent
+      "consent_confirmations",
       "document_messages",
       "instant_replies",
       "meeting_customer_messages",

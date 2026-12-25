@@ -25,6 +25,7 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   verification_code: "קוד אימות",
   punch_card_notice: "כרטיסייה",
   instant_reply: "מענה מיידי לפנייה",
+  consent_confirm: "אישור הרשמה לדיוור",
   review_request: "בקשת ביקורת",
   marketing: "שיווק",
 };
@@ -341,6 +342,38 @@ export const DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// CAP-07 double opt-in (owner's answer (3) א, migration _double_opt_in.sql): a public-form tick on an address that had opted out
+// waits for the person's confirmation; one SERVICE message (its own type consent_confirm, owner (888) ב, server-only mark
+// notice_kind 'consent_confirmation'; constraint message_templates_consent_confirm_mark ties the two) carries the link to the preferences page where they confirm it. Seeded by
+// app.seed_consent_confirmation_templates with the wording version below the first time one is needed (unit test
+// double-opt-in and db test 547 keep them equal). DRAFT wording until the lawyer edits it. {קישור לאישור} is a field of that
+// type only and is filled only by the composer; a business never creates or converts a template to the type.
+export const CONSENT_CONFIRMATION_WORDING_VERSION = "confirm-draft-1";
+
+// review: no first name and few fixed words, so a 120-character business name plus the link stays under the 300 cap
+const CONSENT_CONFIRMATION_SMS_BODY = "{שם העסק}: ביקשתם לקבל מאיתנו עדכונים. לאישור: {קישור לאישור}";
+const CONSENT_CONFIRMATION_EMAIL_BODY =
+  "שלום {שם פרטי},\n\nסימנתם בטופס של {שם העסק} שתרצו לקבל מאיתנו עדכונים ופרסומות. כדי לאשר, פתחו את הקישור וסמנו את האישור: {קישור לאישור}\n\nאם לא ביקשתם, אפשר להתעלם מההודעה: לא נשלח אליכם הודעות שיווקיות.\n\n{שם העסק}";
+
+export const DEFAULT_CONSENT_CONFIRMATION_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: "consent_confirm";
+  subject: string | null;
+  body: string;
+  noticeKind: "consent_confirmation";
+}> = [
+  { name: "אישור הרשמה לדיוור (SMS)", channel: "sms", messageType: "consent_confirm", subject: null, body: CONSENT_CONFIRMATION_SMS_BODY, noticeKind: "consent_confirmation" },
+  {
+    name: "אישור הרשמה לדיוור (אימייל)",
+    channel: "email",
+    messageType: "consent_confirm",
+    subject: "אישור קבלת עדכונים מ-{שם העסק}",
+    body: CONSENT_CONFIRMATION_EMAIL_BODY,
+    noticeKind: "consent_confirmation",
+  },
+];
+
 // RET-02 (owner (273); the spec's note on Google's review policy): the request for a Google review after a won deal or a
 // held meeting, SMS and email (server-only mark notice_kind 'review_request'; a template of the type is always the system's),
 // seeded by app.seed_review_request_templates with the wording version below when requests are first switched on;
@@ -372,7 +405,10 @@ export const DEFAULT_REVIEW_REQUEST_TEMPLATES: ReadonlyArray<{
   },
 ];
 
-/** RET-02: a type only the system's own templates carry (constraint message_templates_review_request_mark); never offered to pick. */
+/**
+ * RET-02 / CAP-07: a type only the system's own templates carry (constraints message_templates_review_request_mark and
+ * message_templates_consent_confirm_mark); never offered to pick.
+ */
 export function isSystemOnlyType(type: MessageType): boolean {
-  return type === "review_request";
+  return type === "review_request" || type === "consent_confirm";
 }

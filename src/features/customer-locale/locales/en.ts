@@ -423,6 +423,8 @@ const texts: CustomerTexts = {
     morePreferences: "More preferences",
     draft: "The wording on this page is a draft.",
     channelLine: (channel) => `Marketing messages by ${EN_CHANNELS[channel]}`,
+    confirmIntro: (channel) =>
+      `You asked on a form to get updates and offers from us by ${EN_CHANNELS[channel]}. To confirm, tick the box and press "Save". If you did not ask, there is nothing to do.`,
     states: { in: "Getting messages", out: "Not getting messages", unknown: "Not chosen" },
     save: "Save",
     saving: "Saving…",

@@ -91,7 +91,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // PRM-03 follow-up (_custom_role_narrowing.sql, was 0250c500…): 021608's body plus one declaration (v_file_pipeline), the
   // deal's pipeline_id in the files' record read, and one refusal (attachment_changed) when the sender's custom role (view) or
   // the deal's pipeline rule hides the record; rechecked by a diff of the bodies; test case above. Needs the lead's review.
-  "app.email_compose_core(uuid,uuid,text)": "02508ef44d6c5734b0543b0603f635af",
+  // CAP-07 double opt-in (_double_opt_in.sql, was 02508ef4…): 021636's body plus one consent_confirm branch (owner (888) ב; payload
+  // consent_confirmation_id: app.consent_confirmation_refusal, the link {קישור לאישור} to /f/prefs/) and one link block that mints
+  // it last through app.consent_confirmation_link_issue and lists it in `links`; rechecked by a diff of the bodies; test 547.
+  "app.email_compose_core(uuid,uuid,text)": "be365ffbe9e8744599d6ec7ed8567ef2",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

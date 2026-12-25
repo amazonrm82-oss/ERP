@@ -159,7 +159,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // for calendar.pull; rechecked by a diff of the bodies
   // (821) א (_whatsapp_automatic.sql, was dc67dec6…): 021630's body; collection_document_id and automation_id also on channel
   // whatsapp (two channel lists only); rechecked by a diff of the bodies
-  "app.job_payload_ok": "8cff12ec0c40e1fe028542dbcc9ae906",
+  // CAP-07 double opt-in (_double_opt_in.sql, was 8cff12ec…): 021637's body plus the optional consent_confirmation_id (type consent_confirm only and always with it, owner (888) ב,
+  // email or SMS, no other subject or person); rechecked by a diff of the bodies
+  "app.job_payload_ok": "e98fe30eae60fdbc9008cdb3fa742295",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

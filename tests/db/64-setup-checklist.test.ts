@@ -1414,6 +1414,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_branches_forward_drops.sql",
       // backlog 17 redefines public.link_preview_public() of _team_page_no_reps.sql last (the customer's language)
       "_heb_ai_completions.sql",
+      // CAP-07 double opt-in redefines app.job_payload_ok, both composers, the preference page's functions and
+      // app.english_notice_texts last, and validates the template mark
+      "_double_opt_in.sql",
+      "_double_opt_in_validate.sql",
       // BACKLOG 17 redefines app.company_tax_id_norm / app.check_company_tax_id of _public_api_objects.sql,
       // app.sms_optout_words / app.sms_optout_reply of _sms_c_optout.sql, public.whatsapp_inbound of _whatsapp_unknown_optout.sql
       // and app.flush_whatsapp_drops last; its hand-pasted file redefines app.api_as_write / app.api_inner_ok of
