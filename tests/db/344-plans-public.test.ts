@@ -75,7 +75,7 @@ afterAll(closePool);
 // CHN-03 (migration 20261006021616_accountant_access.sql; 22e600069170aa6098fc1770bbbdb16a before, 021561's body):
 // 'accountant_access' added after 'record_sharing' (a built capability of PLAN_CAPABILITIES, basic and up); rechecked:
 // nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-// EXP-01 (migration 20261006021681_expenses.sql, owner (903) ג; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body):
+// EXP-01 (migration 20261006021651_expenses.sql, owner (903) ג; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body):
 // 'expenses' added after 'accountant_access' (a built capability of PLAN_CAPABILITIES, off in every plan until the owner
 // assigns it); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and
 // authenticated only).

@@ -89,6 +89,9 @@ describe("teams plan quota", () => {
     await setPlan("tq-nokey");
     expect((await teamsRow())?.limit).toBe(0);
     expect((await failure(addTeam(owner.id, "צוות בלי מפתח")))?.hint).toBe("limit:max_teams");
+    // the extra plan must not outlive this test: tests 89, 91 and 491 list or re-seed every plan
+    await setPlan("basic");
+    await asAdmin((q) => q("delete from public.plans where key = 'tq-nokey'"));
   });
 
   it("an override raises the limit", async () => {

@@ -40,3 +40,8 @@ export function modulesFromRow(row: ModulesRow | null): OrgModules {
 export function withOrdersPlan(modules: OrgModules, ordersInPlan: boolean): OrgModules {
   return { ...modules, orders: modules.orders && ordersInPlan };
 }
+
+/** EXP-01: like orders, the expenses entry shows only while the plan holds `expenses` AND the business switched it on. */
+export function withExpensesPlan(modules: OrgModules, expensesInPlan: boolean): OrgModules {
+  return { ...modules, expenses: modules.expenses && expensesInPlan };
+}

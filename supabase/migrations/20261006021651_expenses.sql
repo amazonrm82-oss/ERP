@@ -35,7 +35,7 @@
 -- app.files_before_insert (021155), public.confirm_file_upload (020955), app.reconcile_pending_files (021119),
 -- app.sample_untouched (021636), app.import_record_worked (021447); the files_select policy and the storage policy
 -- record_files_delete (021212), files_insert and files_delete (021155).
--- files_one_subject and files_expense_shape are added not valid (RVW-136) and validated in 20261006021684_expenses_files_validate.
+-- files_one_subject and files_expense_shape are added not valid (RVW-136) and validated in 20261006021654_expenses_files_validate.
 -- No statement starts with drop; no row removal; no escaped code point. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------

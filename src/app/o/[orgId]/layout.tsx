@@ -12,7 +12,7 @@ import { OrgDeletionBanner } from "@/features/org-deletion/components/org-deleti
 import { SendingPauseBanner } from "@/features/sending-pause/components/sending-pause-banner";
 import { MonitoringIdentity } from "@/features/monitoring/components/monitoring-identity";
 import { RememberOrg } from "@/features/shortcuts/components/remember-org";
-import { withOrdersPlan } from "@/features/modules/modules";
+import { withExpensesPlan, withOrdersPlan } from "@/features/modules/modules";
 import { countUnownedLeads } from "@/features/leads/waiting";
 import { countWaitingApprovals } from "@/features/approvals/queries";
 import { getOrgModules } from "@/features/modules/queries";
@@ -134,7 +134,9 @@ export default async function OrgLayout({ children, params }: Props) {
   // ORD-01: orders show only while the plan holds them too; asked only when the business switched them on, and a failed
   // read hides them (the menu never breaks the page)
   const ordersInPlan = storedModules.orders ? await orgHasFeature(org.id, "orders").catch(() => false) : false;
-  const modules = withOrdersPlan(storedModules, ordersInPlan);
+  // EXP-01: the same for expenses
+  const expensesInPlan = storedModules.expenses ? await orgHasFeature(org.id, "expenses").catch(() => false) : false;
+  const modules = withExpensesPlan(withOrdersPlan(storedModules, ordersInPlan), expensesInPlan);
   const { syncTheme, whatsNewUnread, tourSeenAt } = frame;
   const navCounts = { waiting: modules.leads ? unownedLeads : null, approvals: waitingApprovals };
   // BIL-08: while the business is in the trial-end transition its line says what comes next

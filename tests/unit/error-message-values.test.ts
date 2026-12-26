@@ -510,7 +510,7 @@ const KNOWN_SQL_VIOLATIONS: SqlFinding[] = [
   },
   {
     fn: "public.log_list_export",
-    migration: "20261006021683_accountant_month_export.sql",
+    migration: "20261006021653_accountant_month_export.sql",
     raise: "'this list is not in the plan' hint = 'feature:' || v_feature",
     problem: "hint",
   },

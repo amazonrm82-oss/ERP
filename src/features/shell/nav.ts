@@ -23,6 +23,7 @@ import {
 import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
 import { inboxPath } from "@/features/inbox/paths";
+import { expensesPath } from "@/features/expenses/paths";
 import { DEFAULT_MODULES, type OrgModules } from "@/features/modules/modules";
 import { ordersPath } from "@/features/orders/paths";
 import { productsPath } from "@/features/products/paths";
@@ -75,6 +76,9 @@ export function navItems(
     ...(options.approvals ? [{ key: "approvals", label: "אישורים", href: approvalsPath(orgId), icon: CheckIcon, mobile: false }] : []),
     // ORD-01: under "עוד" on a phone; only while the plan holds orders and the business switched them on (withOrdersPlan)
     { key: "orders", label: "הזמנות", href: ordersPath(orgId), icon: OrderIcon, mobile: false },
+    // EXP-01 (owner (903) ג): under "עוד" on a phone; only while the plan holds expenses and the business switched them on
+    // (withExpensesPlan); the page itself asks for cost rights
+    { key: "expenses", label: "הוצאות", href: expensesPath(orgId), icon: FormIcon, mobile: false },
     // CAL-02: under "עוד" on a phone; the four bottom-bar places stay as they are
     { key: "calendar", label: "יומן", href: calendarPath(orgId), icon: CalendarIcon, mobile: false },
     // PRD-01: under "עוד" on a phone
@@ -90,6 +94,7 @@ function moduleOn(key: string, modules: OrgModules): boolean {
   if (key === "leads" || key === "lead" || key === "waiting") return modules.leads;
   if (key === "companies" || key === "company") return modules.companies;
   if (key === "orders" || key === "order") return modules.orders;
+  if (key === "expenses") return modules.expenses;
   return true;
 }
 
