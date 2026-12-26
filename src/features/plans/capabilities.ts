@@ -30,6 +30,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "discounts", label: "הנחה בשורה", built: true },
   // PL-04 (wave 5): off in every plan until the owner assigns it (owner question 902)
   { feature: "customer_prices", label: "מחיר מיוחד ללקוח למוצר", built: true },
+  // PL-05 (wave 5): off in every plan until the owner assigns it (owner question 902)
+  { feature: "bulk_price_update", label: "עדכון מחירים גורף באחוז לקטגוריה או למחירון", built: true },
   // QUO-01..17
   { feature: "quotes", label: "הצעות מחיר וחתימה", built: true },
   // QUO-18 (owner, 16 November 2026, answer (384) ב): basic and up

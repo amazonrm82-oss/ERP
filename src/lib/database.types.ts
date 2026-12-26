@@ -5875,6 +5875,15 @@ export type Database = {
       money_customer_credit: { Args: { p_org: string; p_deal: string | null; p_contact: string | null; p_company: string | null }; Returns: Json };
       // PAY-03: allocates the same customer's credit to a document, oldest payment first (invoker)
       money_apply_credit: { Args: { p_org: string; p_document: string; p_max?: number | null }; Returns: Json };
+      // PL-05: a bulk price update by percent (invoker): the preview and the update
+      price_bulk_preview: {
+        Args: { p_org: string; p_target: string; p_target_id: string; p_percent_bp: number; p_rounding: string };
+        Returns: Json;
+      };
+      price_bulk_apply: {
+        Args: { p_org: string; p_target: string; p_target_id: string; p_percent_bp: number; p_rounding: string; p_fingerprint: string };
+        Returns: Json;
+      };
       // GAP-12: records or replaces a contact's or company's opening balance (owners and admins); answers the new id
       opening_balance_set: {
         Args: {

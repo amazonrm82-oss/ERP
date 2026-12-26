@@ -75,6 +75,8 @@ export default async function ProductsPage({ params, searchParams }: Props) {
   const sort = parseSort(firstParam(query.sort), Object.keys(PRODUCT_SORT_COLUMNS) as ProductSortKey[], PRODUCT_DEFAULT_SORT);
 
   // FXC-09: the columns and the filter's choices load side by side; prepareListFilter reuses the same reads
+  // PL-05: the bulk price update, for catalog editors with the plan key
+  const bulkPricesPromise = canEdit ? orgHasFeature(orgId, "bulk_price_update") : Promise.resolve(false);
   const [categories, units, hasPriceLists, listColumns] = await Promise.all([
     listProductCategories(orgId),
     listProductUnits(orgId),
@@ -98,6 +100,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
     viewChips(orgId, "product", context),
   ]);
   const views = viewData.chips;
+  const showBulkPrices = await bulkPricesPromise;
   const activeView = views.find((view) => view.id === firstParam(query.sv)) ?? null;
   const shownColumns = activeView?.config.columns ? resolveColumns("product", activeView.config.columns, listColumns.catalog) : listColumns.columns;
   const exportAllowed = canExport(context.role, granted);
@@ -149,6 +152,11 @@ export default async function ProductsPage({ params, searchParams }: Props) {
             {hasPriceLists ? (
               <ButtonLink href={priceListsPath(orgId)} variant="ghost">
                 מחירונים
+              </ButtonLink>
+            ) : null}
+            {showBulkPrices ? (
+              <ButtonLink href={`${productsPath(orgId)}/bulk-prices`} variant="ghost">
+                עדכון מחירים גורף
               </ButtonLink>
             ) : null}
             {newButton || exportAllowed ? (

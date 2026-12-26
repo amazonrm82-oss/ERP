@@ -1,0 +1,13 @@
+[
+  { "old": 10000, "bp": 1000, "rounding": "agora", "new": 11000 },
+  { "old": 999, "bp": 500, "rounding": "agora", "new": 1049 },
+  { "old": 1, "bp": 5000, "rounding": "agora", "new": 2 },
+  { "old": 3, "bp": -5000, "rounding": "agora", "new": 2 },
+  { "old": 0, "bp": 10000, "rounding": "agora", "new": 0 },
+  { "old": 12345, "bp": 350, "rounding": "agora", "new": 12777 },
+  { "old": 12345, "bp": 350, "rounding": "shekel", "new": 12800 },
+  { "old": 9949, "bp": 0, "rounding": "shekel", "new": 9900 },
+  { "old": 9950, "bp": 0, "rounding": "shekel", "new": 10000 },
+  { "old": 4999, "bp": -1000, "rounding": "shekel", "new": 4500 },
+  { "old": 100000000000, "bp": 10000, "rounding": "agora", "new": 200000000000 }
+]

@@ -629,6 +629,8 @@ const RERUN = [
   migrationFile("_expenses_files_validate.sql"),
   // PL-04: app.plan_key_defaults() and public.plans_public() last (customer_prices)
   migrationFile("_customer_prices.sql"),
+  // PL-05: app.plan_key_defaults() and public.plans_public() last (bulk_price_update)
+  migrationFile("_bulk_price_update.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

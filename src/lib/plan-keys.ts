@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses and customer_prices (the latest app.plan_key_defaults(): customer_prices): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices and bulk_price_update (the latest app.plan_key_defaults(): bulk_price_update): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -168,6 +168,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   daily_digest: ALL,
   // PL-04 (migration customer_prices): off in every plan until the owner assigns it (owner question 902)
   customer_prices: NONE,
+  // PL-05 (migration bulk_price_update): off in every plan until the owner assigns it (owner question 902)
+  bulk_price_update: NONE,
   // business only
   field_permissions: BUSINESS,
   sso: BUSINESS,
@@ -279,6 +281,8 @@ const WAVE2_FEATURE_LIST = [
   "expenses",
   // PL-04 (migration customer_prices)
   "customer_prices",
+  // PL-05 (migration bulk_price_update)
+  "bulk_price_update",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",
