@@ -154,6 +154,8 @@ export const statementSchema = z.object({
   adjustments_agorot: z.number().nullable(),
   total_agorot: z.number().nullable(),
   costs_pending: z.boolean(),
+  // the caller has cost rights but does not read every deal line of the month
+  costs_partial: z.boolean(),
   approved_at: z.string().nullable().optional(),
   approved_by: z.string().nullable().optional(),
   month_ended: z.boolean(),

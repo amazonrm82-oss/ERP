@@ -4170,8 +4170,12 @@ describe("Commissions by role (CMS-01 .. CMS-04, owner (908) א)", () => {
     await split("manager", people.admin.id, 1000);
     await split("admin", people.owner.id, 1000);
     await split("owner", people.manager.id, 1000);
-    // whoever reads the deal reads its splits (the member owns it; the viewer reads the business's deals)
-    expect(await asUser(people.member.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(3);
+    // a split is seen by its person, by whoever may see that person's commissions and by whoever writes the deal's splits;
+    // the deal's owner (a member) and a viewer see no colleague's share
+    expect(await asUser(people.member.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(0);
+    expect(await asUser(people.viewer.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(0);
+    expect(await asUser(people.manager.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(3);
+    expect(await asUser(people.admin.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(3);
     expect(await asUser(people.member.id, async (q) => (await q("update public.commission_splits set share_bp = 1 where deal_id = $1", [dealId])).rowCount)).toBe(0);
     expect(await asUser(people.manager.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1 and user_id = $2", [dealId, people.owner.id])).rowCount)).toBe(1);
   });

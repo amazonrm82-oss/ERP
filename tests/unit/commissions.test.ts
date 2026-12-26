@@ -69,6 +69,7 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
       may_approve: false,
       costs_shown: false,
       costs_pending: false,
+      costs_partial: false,
     };
     const rows = statementRows(statement);
     expect(rows[1]).toEqual(["שורה", "עסקה: עסקה", "2026-11-02", "250.00", "", "", "100%", "24.00"]);

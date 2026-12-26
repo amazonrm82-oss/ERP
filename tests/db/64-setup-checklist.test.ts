@@ -1478,6 +1478,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_order_deliveries_review.sql",
       // CMS-01 redefines app.plan_key_defaults() and public.plans_public() of _accountant_access.sql last (the commissions key)
       "_commissions.sql",
+      // CMS review fixes redefine app.commission_splits_writable() of _commissions.sql last
+      "_commission_review_fixes.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

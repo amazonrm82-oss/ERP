@@ -1978,6 +1978,8 @@ export type CommissionStatementRow = {
   month: string;
   // no client select grant on these three (the plan, lines and offsets); read through public.commission_statement
   plan_snapshot: Json;
+  // the shares each deal of the month had when approved (offsets of the month are judged with them)
+  deal_shares: Json;
   items: Json;
   adjustments: Json;
   items_agorot: number;

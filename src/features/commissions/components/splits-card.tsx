@@ -17,7 +17,8 @@ type Props = {
 
 /**
  * CMS-03: how the deal's commission is split. Whatever the shares leave goes to the deal's owner; without shares the owner
- * takes it all. Shown only while the business's plan holds `commissions`; read by whoever reads the deal.
+ * takes it all. Shown only while the business's plan holds `commissions`. A person sees their own share, the shares of people
+ * whose commissions they may see, and every share of a deal they may write splits on (RLS); the owner's remainder only then.
  */
 export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit }: Props) {
   if (!(await orgHasFeature(orgId, "commissions"))) return null;
@@ -46,10 +47,12 @@ export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit }: 
                 ) : null}
               </li>
             ))}
+            {mayEdit ? (
             <li className="text-ink-soft">
               {ownerId ? `${names.get(ownerId) ?? "האחראי"} (אחראי): ` : "בלי אחראי: "}
               <span dir="ltr">{bpText(10000 - total)}</span>
             </li>
+            ) : null}
           </ul>
         )}
         {mayEdit ? <SplitForm orgId={orgId} dealId={dealId} members={choices} /> : null}

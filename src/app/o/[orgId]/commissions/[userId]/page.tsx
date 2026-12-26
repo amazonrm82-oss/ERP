@@ -49,7 +49,7 @@ export default async function CommissionStatementPage({ params, searchParams }: 
     throw error;
   }
   const [members, granted] = await Promise.all([listMembers(orgId), getMyPermissions(orgId)]);
-  const person = members.find((m) => m.userId === userId)?.name ?? "משתמש";
+  const person = members.find((m) => m.userId === userId)?.name ?? "עובד שעזב";
   const exportable = userId === context.user.id || canExport(context.role, granted);
   const plan = statement.plan;
   const showBasis = statement.items.some((i) => i.basis_agorot !== undefined && i.basis_agorot !== null);
@@ -82,7 +82,11 @@ export default async function CommissionStatementPage({ params, searchParams }: 
             <Badge>פתוח: מחושב מחדש בכל פתיחה עד האישור</Badge>
           )}
           {statement.costs_pending ? (
-            <span className="text-ink-soft">הסכומים מחושבים לפי הרווח ויוצגו אחרי שמי שמורשה לראות עלויות יאשר את החודש.</span>
+            <span className="text-ink-soft">
+              {statement.costs_partial
+                ? "הסכומים מחושבים לפי הרווח, וחלק מהעסקאות בחודש לא פתוחות לכם. הם יוצגו אחרי שמי שרואה את כל העסקאות והעלויות יאשר את החודש."
+                : "הסכומים מחושבים לפי הרווח ויוצגו אחרי שמי שמורשה לראות עלויות יאשר את החודש."}
+            </span>
           ) : (
             <>
               <span className="text-ink-soft">
@@ -98,7 +102,7 @@ export default async function CommissionStatementPage({ params, searchParams }: 
               </span>
             </>
           )}
-          {statement.status === "open" && statement.may_approve && statement.month_ended && plan && !statement.costs_pending ? (
+          {statement.status === "open" && statement.may_approve && statement.month_ended && (plan || statement.adjustments.length > 0) && !statement.costs_pending ? (
             <ActionButton
               action={approveCommissionStatementAction.bind(null, orgId, userId, month)}
               pendingText="מאשרים…"
@@ -117,7 +121,11 @@ export default async function CommissionStatementPage({ params, searchParams }: 
       {!plan && statement.status === "open" ? (
         <Card className="mb-4">
           <CardBody>
-            <p className="text-md text-ink-soft">אין תוכנית עמלה פעילה, ולכן אין שורות לחודש הזה.</p>
+            <p className="text-md text-ink-soft">
+              {statement.adjustments.length > 0
+                ? "אין תוכנית עמלה פעילה, ולכן אין שורות לחודש הזה. הקיזוזים מחודשים שאושרו עדיין צריכים אישור."
+                : "אין תוכנית עמלה פעילה, ולכן אין שורות לחודש הזה."}
+            </p>
           </CardBody>
         </Card>
       ) : null}

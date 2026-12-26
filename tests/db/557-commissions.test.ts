@@ -26,6 +26,7 @@ type Statement = {
   adjustments_agorot: number;
   total_agorot: number | null;
   costs_pending: boolean;
+  costs_partial: boolean;
   may_approve: boolean;
   month_ended: boolean;
   costs_shown: boolean;
@@ -160,8 +161,10 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
     await asUser(manager.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]));
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 8000)", [org, d, admin.id])))).hint).toBe("commission_split:over");
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 100)", [org, d, viewer.id])))).hint).toBe("commission_split:member");
-    // the deal's owner reads its split
-    expect(await asUser(rep.id, async (q) => (await q("select id from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(1);
+    // the split's person and the team's manager read it; the deal's owner (a member) does not see a colleague's share
+    expect(await asUser(rep2.id, async (q) => (await q("select id from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(1);
+    expect(await asUser(manager.id, async (q) => (await q("select id from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(1);
+    expect(await asUser(rep.id, async (q) => (await q("select id from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(0);
 
     const mine = await statement(rep.id, rep.id, m1);
     expect(mine.status).toBe("open");
@@ -291,6 +294,116 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
     await asAdmin((q) => q("insert into public.payment_refunds (organization_id, payment_id, amount_agorot, method, refunded_on) values ($1, $2, 4000, 'cash', $3)", [org, payment, current]));
     expect((await statement(owner.id, payRep.id, m3)).items.map((i) => [i.kind, i.amount_agorot])).toEqual([["payment", 1000]]);
     expect((await statement(owner.id, payRep.id, current)).items.map((i) => [i.kind, i.amount_agorot])).toEqual([["refund", -200]]);
+  });
+
+  it("review probe: a profit month is never priced with only the costs the approver reads (team visibility, a split)", async () => {
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'team' where id = $1", [org]));
+    try {
+      const profit = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.commission_plans where organization_id = $1 and name = 'רווח'", [org])).rows[0].id);
+      // repA is in the manager's team; the deal belongs to repB, outside every team the manager manages
+      const repA = await addMember(org, owner.id, "member", "cms-probe-a");
+      const repB = await addMember(org, owner.id, "member", "cms-probe-b");
+      await asAdmin((q) => q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, false)", [org, team, repA.id]));
+      await assign(repA.id, profit);
+      const d = await deal(repB.id, 0, m2);
+      await asAdmin(async (q) => {
+        const line = (
+          await q<{ id: string }>(
+            "insert into public.deal_lines (organization_id, deal_id, description, quantity, unit_price_agorot, price_includes_vat) values ($1, $2, 'שירות', 1, 30000, false) returning id",
+            [org, d],
+          )
+        ).rows[0].id;
+        await q("insert into public.deal_line_costs (organization_id, deal_line_id, cost_agorot) values ($1, $2, 5000)", [org, line]);
+      });
+      await asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 5000)", [org, d, repA.id]));
+      // the manager may see repA's commissions and has cost rights, but does not read the deal
+      expect(await asUser(manager.id, async (q) => (await q("select id from public.deals where id = $1", [d])).rowCount)).toBe(0);
+      // profit 30,000 - 5,000 = 25,000; 20% = 5,000; repA's half = 2,500
+      const forOwner = await statement(owner.id, repA.id, m2);
+      expect(forOwner).toMatchObject({ costs_pending: false, total_agorot: 2500 });
+      const forManager = await statement(manager.id, repA.id, m2);
+      expect(forManager).toMatchObject({ costs_pending: true, costs_partial: true, total_agorot: null });
+      expect((await pgError(approve(manager.id, repA.id, m2))).hint).toBe("commission:costs_partial");
+      expect(await asAdmin(async (q) => (await q("select 1 from public.commission_statements where organization_id = $1 and user_id = $2", [org, repA.id])).rowCount)).toBe(0);
+      // who sees the split: repA (their own), the manager (repA's commissions), the owner; not repB, the deal's owner
+      const seen = (u: string) => asUser(u, async (q) => (await q("select id from public.commission_splits where deal_id = $1", [d])).rowCount);
+      expect(await seen(repA.id)).toBe(1);
+      expect(await seen(manager.id)).toBe(1);
+      expect(await seen(owner.id)).toBe(1);
+      expect(await seen(repB.id)).toBe(0);
+      // the owner approves the full amount
+      expect((await approve(owner.id, repA.id, m2)).ok).toBe(true);
+      expect((await statement(owner.id, repA.id, m2)).total_agorot).toBe(2500);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
+  });
+
+  it("a person who leaves: approved statements stay, and the split's cascade makes no offset on an approved month", async () => {
+    const ten = await plan(owner.id, { name: "עזיבה", basis: "won_deal", kind: "percent_revenue", rate_bp: 1000 });
+    const dealOwner = await addMember(org, owner.id, "member", "cms-leave-owner");
+    const leaver = await addMember(org, owner.id, "member", "cms-leaver");
+    await assign(dealOwner.id, ten);
+    await assign(leaver.id, ten);
+    const d = await deal(dealOwner.id, 100000, m2);
+    await asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 4000)", [org, d, leaver.id]));
+    expect((await approve(owner.id, dealOwner.id, m2)).ok).toBe(true);
+    expect((await approve(owner.id, leaver.id, m2)).ok).toBe(true);
+    expect((await statement(owner.id, dealOwner.id, m2)).total_agorot).toBe(6000);
+    await asAdmin((q) => q("delete from public.memberships where organization_id = $1 and user_id = $2", [org, leaver.id]));
+    // the split went with the membership; the locked statements and the approval's audit entry stay
+    expect(await asAdmin(async (q) => (await q("select 1 from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(0);
+    expect(await asAdmin(async (q) => (await q("select 1 from public.commission_statements where organization_id = $1 and user_id = $2", [org, leaver.id])).rowCount)).toBe(1);
+    expect((await statement(owner.id, leaver.id, m2))).toMatchObject({ status: "approved", total_agorot: 4000 });
+    // judged with the shares stored with m2: the deal's owner gets no offset for the removed split
+    expect((await statement(owner.id, dealOwner.id, m3)).adjustments).toEqual([]);
+    // listed as someone who left
+    const all = await asUser(owner.id, async (q) => (await q<{ o: { user_id: string; name: string }[] }>("select public.commission_overview($1, $2) as o", [org, m3])).rows[0].o);
+    expect(all.find((o) => o.user_id === leaver.id)?.name).toBe("עובד שעזב");
+  });
+
+  it("without a current plan, offsets are still approved; binned deals count on no basis", async () => {
+    const ten = await plan(owner.id, { name: "הוסרה", basis: "won_deal", kind: "percent_revenue", rate_bp: 1000 });
+    const person = await addMember(org, owner.id, "member", "cms-noplan");
+    await assign(person.id, ten);
+    const d = await deal(person.id, 50000, m1);
+    expect((await approve(owner.id, person.id, m1)).ok).toBe(true);
+    await asUser(owner.id, (q) => q("delete from public.commission_plan_members where organization_id = $1 and user_id = $2", [org, person.id]));
+    // nothing to approve without a plan and without offsets
+    expect((await approve(owner.id, person.id, m2)).reason).toBe("no_plan");
+    await asAdmin((q) => q("update public.deals set deleted_at = now() where organization_id = $1 and id = $2", [org, d]));
+    const open = await statement(owner.id, person.id, m2);
+    expect(open.plan).toBeNull();
+    expect(open.adjustments).toEqual([expect.objectContaining({ month: m1, reason: "removed", amount_agorot: -5000 })]);
+    expect((await approve(owner.id, person.id, m2)).ok).toBe(true);
+    expect((await statement(owner.id, person.id, m2))).toMatchObject({ status: "approved", plan: null, total_agorot: -5000 });
+    // m3 takes the offset again from nobody
+    expect((await statement(owner.id, person.id, m3)).adjustments).toEqual([]);
+
+    // a payment and a document on a deal in the bin count nowhere (as the deal itself)
+    const pay = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.commission_plans where organization_id = $1 and name = 'תשלומים'", [org])).rows[0].id);
+    const payer = await addMember(org, owner.id, "member", "cms-bin-pay");
+    await assign(payer.id, pay);
+    const binDeal = await deal(payer.id, 20000, m3);
+    await asAdmin((q) => q("insert into public.payments (organization_id, deal_id, amount_agorot, method, paid_on) values ($1, $2, 20000, 'cash', $3)", [org, binDeal, m3]));
+    expect((await statement(owner.id, payer.id, m3)).items.map((i) => i.amount_agorot)).toEqual([1000]);
+    await asAdmin((q) => q("update public.deals set deleted_at = now() where organization_id = $1 and id = $2", [org, binDeal]));
+    expect((await statement(owner.id, payer.id, m3)).items).toEqual([]);
+  });
+
+  it("nobody approves their own statement while someone else could (a lone owner may)", async () => {
+    const own = await plan(owner.id, { name: "של הבעלים", basis: "won_deal", kind: "percent_revenue", rate_bp: 1000 });
+    await assign(owner.id, own);
+    expect((await pgError(approve(owner.id, owner.id, m1))).hint).toBe("commission:approve");
+    expect((await approve(admin.id, owner.id, m1)).ok).toBe(true);
+    // a business with one owner and nobody else who approves
+    const lone = await createUser("cms-lone");
+    const loneOrg = await createOrg(lone.id);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [loneOrg, JSON.stringify({ commissions: true })]));
+    const lonePlan = await asUser(lone.id, async (q) => (await q<{ id: string }>("insert into public.commission_plans (organization_id, name, basis, kind, rate_bp) values ($1, 'שלי', 'won_deal', 'percent_revenue', 1000) returning id", [loneOrg])).rows[0].id);
+    await asUser(lone.id, (q) => q("insert into public.commission_plan_members (organization_id, plan_id, user_id) values ($1, $2, $3)", [loneOrg, lonePlan, lone.id]));
+    const ok = await asUser(lone.id, async (q) => (await q<{ r: { ok: boolean } }>("select public.commission_statement_approve($1, $2, $3) as r", [loneOrg, lone.id, m1])).rows[0].r);
+    expect(ok.ok).toBe(true);
   });
 
   it("the export is logged; a member exports their own statement only", async () => {
