@@ -664,6 +664,8 @@ const RERUN = [
   migrationFile("_commissions.sql"),
   // CMS review fixes: app.commission_splits_writable last
   migrationFile("_commission_review_fixes.sql"),
+  // the store's line set: app.commission_statement_store and public.commission_statement_approve last
+  migrationFile("_commission_store_lines.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

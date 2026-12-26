@@ -1480,6 +1480,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_commissions.sql",
       // CMS review fixes redefine app.commission_splits_writable() of _commissions.sql last
       "_commission_review_fixes.sql",
+      // the store's line set: app.commission_statement_store and public.commission_statement_approve last
+      "_commission_store_lines.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

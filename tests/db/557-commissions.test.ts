@@ -331,6 +331,11 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
       expect(await seen(manager.id)).toBe(1);
       expect(await seen(owner.id)).toBe(1);
       expect(await seen(repB.id)).toBe(0);
+      // the store judges the very lines whose costs were read: a stale set (a line added in between) is refused
+      const stale = await pgError(
+        asUser(owner.id, (q) => q("select app.commission_statement_store($1, $2, $3, '{}'::uuid[], '{}'::jsonb)", [org, repA.id, m2])),
+      );
+      expect(stale.hint).toBe("commission:changed");
       // the owner approves the full amount
       expect((await approve(owner.id, repA.id, m2)).ok).toBe(true);
       expect((await statement(owner.id, repA.id, m2)).total_agorot).toBe(2500);
