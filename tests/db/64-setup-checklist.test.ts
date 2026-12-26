@@ -1455,17 +1455,17 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_forecast_categories.sql",
       // PLB-01 / PLB-02 review redefines app.stage_checklist_items_check() and app.call_scripts_check() last
       "_sales_playbook_switch_off.sql",
-      // HEB-04 redefines app.plan_key_defaults() / public.plans_public() of _accountant_access.sql,
+      // HEB-04 redefines app.plan_key_defaults() of _forecast_categories.sql / public.plans_public() of _coupons.sql,
       // app.automation_date_fields() and app.scheduled_date_reached() of _automation_date_triggers.sql last (the hebrew_dates key)
       "_hebrew_dates.sql",
       // RET-03 redefines app.plan_key_defaults() / public.plans_public() of _hebrew_dates.sql and app.sample_untouched() of
-      // _custom_role_narrowing.sql last (the nps_surveys key; a score keeps a sample contact)
+      // _customer_prices_work.sql last (the nps_surveys key; a score keeps a sample contact)
       "_nps_surveys.sql",
       // RET-04 redefines app.plan_key_defaults() / public.plans_public() and app.sample_untouched() of _nps_surveys.sql last
       // (the referral_links key; a link keeps a sample contact), and validates its two foreign keys
       "_referral_links.sql",
       "_referral_links_validate.sql",
-      // the lane D review redefines app.import_record_worked() of _record_share_reach.sql, app.retry_automation_run() of
+      // the lane D review redefines app.import_record_worked() of _customer_prices_work.sql, app.retry_automation_run() of
       // _automation_chaining.sql and the HEB-04 / RET-03 / RET-04 functions last
       "_lane_d_review.sql",
     ].map((suffix) => {

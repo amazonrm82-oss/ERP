@@ -13,8 +13,8 @@
 -- HEB-04 (review 3): a retry of a Hebrew date rule's run ends 'feature_off' without the hebrew_dates key
 --   (app.retry_automation_run, 021417's body plus that check).
 -- HEB-04 (review 4): a rule on a contact's birth date runs only by the Hebrew calendar: refused at save otherwise (hint
---   automation:birth_date_hebrew, app.automations_hebrew_calendar 021691's body plus that check), and skipped by the scan
---   (app.scheduled_date_reached, 021691's body plus that branch). A Gregorian birthday stays the birthday trigger's.
+--   automation:birth_date_hebrew, app.automations_hebrew_calendar 021666's body plus that check), and skipped by the scan
+--   (app.scheduled_date_reached, 021666's body plus that branch). A Gregorian birthday stays the birthday trigger's.
 -- HEB-04 (perf): the Hebrew branch works out app.hebrew_anniversary once per record with a date of that rule, within
 --   app.scheduled_scan_limit() records a run (test 557 bounds 2,000 records).
 -- RET-03 (review 5): public.nps_report answers partial = true when the caller reads fewer scores than the business holds
@@ -25,7 +25,7 @@
 --   business is marked for the month and skipped; the notice reads "סקר המלצה: N אנשי קשר שהגיע זמנם לסקר", redrawn in
 --   the business's terms by notification-text.ts (pattern nps_due).
 -- RET-04 (review 8): app.referral_link_of needs a live (not binned) referrer; a referral link or a score is import work
---   (app.import_record_worked, 021447's body plus those lines).
+--   (app.import_record_worked, 021659's body, with EXP-01's and PL-04's lines, plus those lines).
 -- Notes (review 9, 10): a merge drops the duplicate's own referral_link_id (the kept contact keeps its own mark, accepted);
 --   public.referral_forms shows the active web forms' public tokens to every member (a web form's address is public anyway).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
@@ -48,7 +48,7 @@ as $$
 $$;
 revoke all on function app.referral_link_of(uuid, jsonb) from public, anon, authenticated;
 
--- 021693's body plus the comment: the insert mark reads the row's own utm
+-- 021668's body plus the comment: the insert mark reads the row's own utm
 create or replace function app.referral_link_mark() returns trigger
 language plpgsql security definer
 set search_path = ''
@@ -92,7 +92,7 @@ create or replace trigger contacts_referral_relation_update after update on publ
   execute function app.contacts_referral_relation();
 
 -- ----------------------------------------------------------------------------
--- RET-04: a referral link or a score is import work (021447's body plus those lines)
+-- RET-04: a referral link or a score is import work (021659's body plus those lines)
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.import_record_worked(p_org uuid, p_type text, p_id uuid, p_since timestamp with time zone, p_job uuid)
  RETURNS boolean
@@ -164,10 +164,14 @@ begin
                      and x.import_job_id is distinct from p_job)
         -- PAY-01: a payment is always recorded after the import
         or exists (select 1 from public.payments x where x.organization_id = p_org and x.contact_id = p_id)
+        -- EXP-01: an expense is always recorded after the import (it names the contact as its supplier)
+        or exists (select 1 from public.expenses x where x.organization_id = p_org and x.supplier_contact_id = p_id)
         -- LNK-02: a payment link is always made after the import
         or exists (select 1 from public.payment_links x where x.organization_id = p_org and x.contact_id = p_id)
         -- COL-05: a hold is always set after the import
         or exists (select 1 from public.customer_holds x where x.organization_id = p_org and x.contact_id = p_id)
+        -- PL-04 (lane w5-a): a special price is always set after the import
+        or exists (select 1 from public.customer_prices x where x.organization_id = p_org and x.contact_id = p_id)
         -- RVW-64 (COL-03): a payment promise is always recorded after the import: on the customer, or on one of its
         -- documents (the job's own opening balance included, which the document line above leaves out)
         or exists (select 1 from public.payment_promises x where x.organization_id = p_org and x.contact_id = p_id)
@@ -222,6 +226,8 @@ begin
     return exists (select 1 from public.quotes x where x.organization_id = p_org and x.company_id = p_id)
         or exists (select 1 from public.orders x where x.organization_id = p_org and x.company_id = p_id)
         or exists (select 1 from public.customer_holds x where x.organization_id = p_org and x.company_id = p_id)
+        -- PL-04 (lane w5-a): a special price is always set after the import
+        or exists (select 1 from public.customer_prices x where x.organization_id = p_org and x.company_id = p_id)
         -- RVW-64 (COL-03): a payment promise on the company, or on one of its documents (its opening balance included)
         or exists (select 1 from public.payment_promises x where x.organization_id = p_org and x.company_id = p_id)
         or exists (select 1 from public.payment_promises x
@@ -244,6 +250,8 @@ begin
                                       where k.organization_id = p_org and k.id = x.contact_id and k.import_job_id = p_job))
         -- SUB-01: a recurring billing of the company
         or exists (select 1 from public.recurring_billings x where x.organization_id = p_org and x.company_id = p_id)
+        -- EXP-01: an expense naming the company as its supplier
+        or exists (select 1 from public.expenses x where x.organization_id = p_org and x.supplier_company_id = p_id)
         -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
         or exists (select 1 from app.invoice_issue_requests x where x.organization_id = p_org
                      and x.status in ('pending', 'unrecorded')
@@ -256,6 +264,8 @@ begin
         or exists (select 1 from public.orders x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.accounting_documents x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.payments x where x.organization_id = p_org and x.deal_id = p_id)
+        -- EXP-01: an expense recorded on the deal
+        or exists (select 1 from public.expenses x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.deal_lines x where x.organization_id = p_org and x.deal_id = p_id and x.created_at > p_since)
         or exists (select 1 from public.deal_contacts x where x.organization_id = p_org and x.deal_id = p_id and x.created_at > p_since)
         -- a follow-up deal from outside this import points at it (DEAL-11)
@@ -275,8 +285,7 @@ begin
   end if;
   return false;
 end;
-$function$
-;
+$function$;
 
 -- ----------------------------------------------------------------------------
 -- HEB-04: retry, save and scan
@@ -446,7 +455,7 @@ end;
 $$;
 revoke all on function app.automations_hebrew_calendar() from public, anon, authenticated;
 
--- One 'date_reached' rule: the records whose date reaches today, once each (021691's body plus: a birth date runs only by the Hebrew calendar)
+-- One 'date_reached' rule: the records whose date reaches today, once each (021666's body plus: a birth date runs only by the Hebrew calendar)
 create or replace function app.scheduled_date_reached(p_auto public.automations) returns integer
 language plpgsql security definer
 set search_path = ''

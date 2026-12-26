@@ -89,16 +89,19 @@ afterAll(closePool);
 // after 'bulk_price_update' (built, off in every plan until the owner assigns it); rechecked: nothing else changed.
 // Wave 5 merge (lane A after the expenses lane, renumbered 021651-656 to 021655-660): each of the three bodies above is
 // the lane's own change on top of 021651's (EXP-01 'expenses' kept); rechecked by diff: only the lane's word added.
-// HEB-04 (migration 20261006021691_hebrew_dates.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body):
+// HEB-04 (migration 20261006021666_hebrew_dates.sql; c28d2bfc8fdf8e9bf3cd06c11f44b4ad before, 021657's body):
 // 'hebrew_dates' added after 'review_requests' (a built capability of PLAN_CAPABILITIES, off in every plan, owner (902) ב);
 // rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-// RET-03 (migration 20261006021692_nps_surveys.sql; 2b321cafb09ac55811f3e8f14e70c6cd before, hebrew_dates' body): 'nps_surveys'
+// RET-03 (migration 20261006021667_nps_surveys.sql; 41c57ae624074f461296539713c9f975 before, 021666's body): 'nps_surveys'
 // added after 'hebrew_dates' (built, off in every plan, owner (902) ב); rechecked: nothing else changed (no new field, table,
 // argument or grant; the grants re-asserted: anon and authenticated only).
-// RET-04 (migration 20261006021693_referral_links.sql; 622098714c04b6a866154e61b5f50e59 before, nps_surveys' body):
+// RET-04 (migration 20261006021668_referral_links.sql; 71a2d4c1141b24e1e1398b3cb2e7bec5 before, 021667's body):
 // 'referral_links' added after 'nps_surveys' (built, off in every plan, owner (902) ב); rechecked: nothing else changed (no
 // new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "f68ebe514f9250fcbea535e2fa02a81e";
+// Wave 5 merge (lane D after lanes A and C, renumbered 021691-695 to 021666-670; lane C does not redefine this function):
+// each of the three bodies above is the lane's own change on top of 021657's (EXP-01's and lane A's words kept);
+// rechecked by diff: only the lane's word added.
+const REVIEWED_BODY_MD5 = "133d862eb4a2101ecf0a80299078b508";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

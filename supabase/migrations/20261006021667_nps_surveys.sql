@@ -13,7 +13,7 @@
 --   reads the live contact, with the key; recorder and source set by the server; never updated; removed by its recorder or
 --   an owner/admin. Audited (score, day and ids only; no free text is kept). Cascades with the contact; a merge moves the
 --   duplicate's scores to the kept contact (trigger activities_merge_nps_responses on the `merged` entry); a score keeps a
---   sample contact (app.sample_untouched, 021636's body plus that line).
+--   sample contact (app.sample_untouched, 021659's body, with EXP-01's and PL-04's lines, plus that line).
 -- * public.nps_contact_summary(org, contact) (invoker): the latest score, its day and whether a new one is due.
 -- * public.nps_report(org, from, to) (invoker, RLS decides; {allowed:false} without the key or to a non-member): responses
 --   in the period by score group, NPS = %promoters (9-10) - %detractors (0-6) (null below 5 responses), by month.
@@ -52,10 +52,12 @@ update public.plans p
  where not (coalesce(p.features, '{}'::jsonb) ? 'nps_surveys');
 
 -- app.plan_key_defaults: hebrew_dates' body plus "nps_surveys": false
-create or replace function app.plan_key_defaults() returns jsonb
-language sql immutable
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION app.plan_key_defaults()
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
   select $json$
 {
   "features": {
@@ -113,6 +115,13 @@ as $$
     "recurring_auto_charge": false,
     "email_tracking": false,
     "accountant_access": false,
+    "expenses": false,
+    "customer_prices": false,
+    "bulk_price_update": false,
+    "coupons": false,
+    "stage_checklists": false,
+    "call_scripts": false,
+    "forecast_categories": false,
     "hebrew_dates": false,
     "nps_surveys": false
   },
@@ -145,17 +154,16 @@ as $$
   }
 }
 $json$::jsonb
-$$;
+$function$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
 -- public.plans_public: hebrew_dates' body plus 'nps_surveys' after 'hebrew_dates'
-create or replace function public.plans_public()
-returns jsonb
-language sql
-stable
-security definer
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION public.plans_public()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
   select coalesce(
     jsonb_agg(
       jsonb_build_object(
@@ -176,13 +184,13 @@ as $$
           select coalesce(jsonb_agg(c.key order by c.n), '[]'::jsonb)
             from unnest(array[
               -- landing-capabilities: built, non-core keys of PLAN_CAPABILITIES (unit test compares)
-              'products', 'discounts', 'quotes', 'quote_reminders', 'documents', 'payments', 'collection', 'balances',
+              'products', 'discounts', 'customer_prices', 'bulk_price_update', 'coupons', 'quotes', 'quote_reminders', 'documents', 'payments', 'collection', 'balances',
               'booking_page', 'booking_team_pages', 'business_card', 'public_page', 'prefill_links', 'qr_codes', 'site_widget', 'money_waiting',
               'daily_digest',
               'instant_reply', 'goals', 'campaign_costs', 'punch_cards', 'recurring_billing', 'recurring_auto_charge', 'segments', 'auto_reassign',
               'lead_distribution', 'meta_leads', 'email_inbound', 'email_tracking', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'hebrew_dates', 'nps_surveys', 'orders', 'webhook_intake', 'api_access',
               'custom_reports', 'dashboards',
-              'goals_per_rep', 'custom_roles', 'record_sharing', 'accountant_access', 'granular_permissions', 'validation_rules', 'computed_fields', 'approvals', 'branches', 'automation_flows', 'view_seats', 'remove_built_with'
+              'goals_per_rep', 'custom_roles', 'record_sharing', 'accountant_access', 'expenses', 'granular_permissions', 'validation_rules', 'computed_fields', 'approvals', 'branches', 'automation_flows', 'view_seats', 'remove_built_with'
               -- end landing-capabilities
             ]::text[]) with ordinality c(key, n)
            where jsonb_typeof(p.features) = 'object'
@@ -195,7 +203,7 @@ as $$
   )
   from public.plans p
   where p.availability in ('available', 'coming_soon')
-$$;
+$function$;
 revoke all on function public.plans_public() from public, anon, authenticated, service_role;
 grant execute on function public.plans_public() to anon, authenticated;
 
@@ -553,7 +561,7 @@ end;
 $$;
 
 -- ----------------------------------------------------------------------------
--- A score keeps a sample contact (021636's body plus the RET-03 line)
+-- A score keeps a sample contact (021659's body plus the RET-03 line)
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)
  RETURNS boolean
@@ -640,10 +648,14 @@ begin
        and not exists (select 1 from public.accounting_documents ad where ad.organization_id = p_org and ad.contact_id = p_id)
        -- PAY-01: sample data records no payments; one recorded is real work
        and not exists (select 1 from public.payments pm where pm.organization_id = p_org and pm.contact_id = p_id)
+       -- EXP-01: sample data records no expenses; one recorded with it as the supplier is real work
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_contact_id = p_id)
        -- LNK-02: sample data makes no payment links; one made is real work
        and not exists (select 1 from public.payment_links pl where pl.organization_id = p_org and pl.contact_id = p_id)
        -- COL-05: sample data holds nobody; a hold set is real work
        and not exists (select 1 from public.customer_holds ch where ch.organization_id = p_org and ch.contact_id = p_id)
+       -- PL-04 (lane w5-a): a special price set for the customer is real work
+       and not exists (select 1 from public.customer_prices cp where cp.organization_id = p_org and cp.contact_id = p_id)
        -- RVW-64 (COL-03): sample data makes no payment promises; one recorded on the customer is real work
        and not exists (select 1 from public.payment_promises pp where pp.organization_id = p_org and pp.contact_id = p_id)
        -- SEG-01: put in a list by a person
@@ -685,6 +697,8 @@ begin
        and not exists (select 1 from public.orders od where od.organization_id = p_org and od.company_id = p_id)
        -- COL-05
        and not exists (select 1 from public.customer_holds ch where ch.organization_id = p_org and ch.company_id = p_id)
+       -- PL-04 (lane w5-a): a special price set for the customer is real work
+       and not exists (select 1 from public.customer_prices cp where cp.organization_id = p_org and cp.company_id = p_id)
        -- RVW-64 (COL-03): a payment promise on the company, or on one of its own documents (an opening balance)
        and not exists (select 1 from public.payment_promises pp where pp.organization_id = p_org and pp.company_id = p_id)
        and not exists (select 1 from public.payment_promises pp
@@ -694,6 +708,8 @@ begin
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.payer_company_id = p_id)
        -- SUB-01: a recurring billing of the company
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id)
+       -- EXP-01: an expense recorded with the company as the supplier
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_company_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -714,6 +730,8 @@ begin
        and not exists (select 1 from public.accounting_documents ad where ad.organization_id = p_org and ad.deal_id = p_id)
        -- PAY-01
        and not exists (select 1 from public.payments pm where pm.organization_id = p_org and pm.deal_id = p_id)
+       -- EXP-01: an expense recorded on the deal
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.deal_id = p_id)
        -- SUB-03: a recurring billing made from the deal
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the deal

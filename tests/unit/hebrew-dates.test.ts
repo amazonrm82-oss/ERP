@@ -71,7 +71,7 @@ describe("Hebrew dates (HEB-04)", () => {
 
   it("the migration's date fields list equals DATE_TRIGGER_FIELDS (a contact's birth date joined both)", () => {
     const dir = join(__dirname, "../../supabase/migrations");
-    const sql = readFileSync(join(dir, "20261006021691_hebrew_dates.sql"), "utf8");
+    const sql = readFileSync(join(dir, "20261006021666_hebrew_dates.sql"), "utf8");
     expect(sql).toContain("when 'contact' then array['created_at', 'birth_date']");
   });
 });
