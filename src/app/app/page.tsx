@@ -7,6 +7,8 @@ import { Wordmark } from "@/components/wordmark";
 import { accountantHomePath } from "@/features/accountant/paths";
 import { getAccountantHome } from "@/features/accountant/queries";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
+import { overviewOffered } from "@/features/multi-business/model";
+import { businessesOverviewPath } from "@/features/multi-business/paths";
 import { listMfaBlockedOrganizations, listMyOrganizations } from "@/features/onboarding/queries";
 import { requireAgreement } from "@/features/legal/queries";
 import { getPlatformMe } from "@/features/platform/queries";
@@ -95,6 +97,14 @@ export default async function RootPage() {
             </li>
           ))}
         </ul>
+        {/* CHN-06: an owner of several businesses sees all of them on one screen */}
+        {overviewOffered(organizations, closed.map((c) => c.id)) ? (
+          <p className="mt-6 text-md">
+            <Link href={businessesOverviewPath} className="text-accent underline underline-offset-4 hover:text-accent-strong">
+              כל העסקים שלי במסך אחד: התראות, משימות וכסף שמחכה
+            </Link>
+          </p>
+        ) : null}
         {isAccountant ? (
           <p className="mt-6 text-md">
             <Link href={accountantHomePath} className="text-accent underline underline-offset-4 hover:text-accent-strong">
