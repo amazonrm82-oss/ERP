@@ -311,6 +311,18 @@ describe("report result shapes (FXC-12)", () => {
       );
     });
 
+    // TKT-06: two tickets of a category, one answered and resolved (report_tickets); the key is off in every plan, so the
+    // business gets it by an override
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"tickets\": true}' where organization_id = $1", [org]),
+    );
+    await asUser(owner.id, async (q) => {
+      const category = (await q<{ id: string }>("select id from public.ticket_categories where organization_id = $1 order by position limit 1", [org])).rows[0].id;
+      await q("insert into public.tickets (organization_id, subject, category_id, priority) values ($1, 'לא מצליח להיכנס', $2, 'urgent')", [org, category]);
+      const done = (await q<{ id: string }>("insert into public.tickets (organization_id, subject, category_id) values ($1, 'שאלה על חשבונית', $2) returning id", [org, category])).rows[0].id;
+      await q("update public.tickets set status = 'resolved' where id = $1", [done]);
+    });
+
     const range = [org, from(), to()];
     const calls: Record<ReportFunction, [string, unknown[]]> = {
       report_leads_by_source: ["public.report_leads_by_source($1, $2, $3)", range],
@@ -356,6 +368,7 @@ describe("report result shapes (FXC-12)", () => {
       ],
       report_monthly_summary: ["public.report_monthly_summary($1)", [org]],
       report_ad_performance: ["public.report_ad_performance($1, $2, $3)", range],
+      report_tickets: ["public.report_tickets($1, $2, $3)", range],
     };
     for (const name of REPORT_FUNCTIONS) {
       const [sql, params] = calls[name];

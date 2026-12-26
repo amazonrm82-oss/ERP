@@ -888,7 +888,9 @@ describe("background job queue (OPS-04)", () => {
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.queue_scheduled_reports": "2909ca88ef8cf2fd861799382824c25a",
       "app.scheduled_report_available": "3c4de6d83a722ce976bd2903dacf15ad",
-      "app.scheduled_report_catalog": "45e0e2fede66943a3a57edbe6f07d1a2",
+      // TKT-06 (report_tickets): the catalog gained the row 'tickets' (plan key tickets, not restricted); rechecked that
+      // scheduled_report_available judges its features generically and the email still holds only the name and a link
+      "app.scheduled_report_catalog": "6f0fc92fdbb41a4bc5391f3a06f358fb",
       "app.scheduled_report_period": "5c090efde9c5b52e9e5d0e41b78d5740",
       "app.scheduled_report_user_may": "32c6084be210c72237a10a56fdc2deaa",
       "public.scheduled_report_compose": "d13ac17d3c59a141dce844d2a96eea58",

@@ -1,6 +1,6 @@
 import { byGender, DEFAULT_TERMS, type OrgTerms } from "@/features/terminology/terms";
 
-// The built-in reports (SPEC 11.1; source_revenue: SEG-02; campaign_roi: SEG-03; meetings: CAL-11; referrals: CON-06; products, recurring: RPT-01; categories, profit: DLI-06; quotes: QUO-17; debt_aging: BAL-03; collection: COL-06; punch_cards: PKG-07; recurring_billing: SUB-05). Shared by the index, the report page and the export.
+// The built-in reports (SPEC 11.1; source_revenue: SEG-02; campaign_roi: SEG-03; meetings: CAL-11; referrals: CON-06; products, recurring: RPT-01; categories, profit: DLI-06; quotes: QUO-17; debt_aging: BAL-03; collection: COL-06; punch_cards: PKG-07; recurring_billing: SUB-05; tickets: TKT-06). Shared by the index, the report page and the export.
 
 // BRN-02 (owner (544) א): "branch" on the revenue, leads-by-source and response-time reports, and since 021640 on the
 // funnel, team performance and cycle length reports
@@ -17,7 +17,7 @@ export type ReportDefinition = {
   costs?: true;
   // QUO-17: a report of a plan capability, shown, opened and exported only while the business has it (SEG-03: campaign_costs;
   // PKG-07: punch_cards)
-  feature?: "quotes" | "campaign_costs" | "punch_cards" | "recurring_billing" | "ad_platforms";
+  feature?: "quotes" | "campaign_costs" | "punch_cards" | "recurring_billing" | "ad_platforms" | "tickets";
   // BAL-03: shown, opened and exported only by those who open a customer's ledger (BAL-01: owners, admins, managers and
   // holders of record_payments) with the balances, documents and payments keys; the SQL answers {allowed: false} to others
   balances?: true;
@@ -137,6 +137,15 @@ export const REPORTS: ReportDefinition[] = [
     feature: "recurring_billing",
     // owner (356) ב: owners, admins and managers by role
     managers: true,
+  },
+  // TKT-06: support tickets (owner (902) ב: the plans that hold tickets)
+  {
+    key: "tickets",
+    title: "פניות שירות",
+    description: "פניות פתוחות, זמן עד מענה ראשון ועד פתרון, ועמידה ביעדי הזמן, לפי אחראי ולפי קטגוריה.",
+    filters: ["period", "owner"],
+    ownerLabel: "אחראי",
+    feature: "tickets",
   },
 ];
 

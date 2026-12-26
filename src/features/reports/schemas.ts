@@ -724,6 +724,60 @@ export const REPORT_SCHEMAS = {
       .strict(),
     z.object({ allowed: z.literal(false) }).strict(),
   ]),
+  // TKT-06: tickets made in the period (times in wall-clock minutes, compliance against the stored due times) and the open
+  // tickets now; rows by owner and by category
+  report_tickets: z.object({
+    totals: z.object({
+      created: count,
+      responded: count,
+      resolved: count,
+      avg_response_minutes: decimal,
+      median_response_minutes: decimal,
+      avg_resolve_minutes: decimal,
+      median_resolve_minutes: decimal,
+      response_measured: count,
+      response_met: count,
+      resolve_measured: count,
+      resolve_met: count,
+      response_rate: decimal,
+      resolve_rate: decimal,
+    }),
+    open: z.object({
+      total: count,
+      new: count,
+      open: count,
+      waiting: count,
+      urgent: count,
+      high: count,
+      normal: count,
+      low: count,
+      response_overdue: count,
+      resolve_overdue: count,
+    }),
+    by_owner: z.array(
+      z.object({
+        owner_id: id,
+        created: count,
+        open_now: count,
+        avg_response_minutes: decimal,
+        avg_resolve_minutes: decimal,
+        response_rate: decimal,
+        resolve_rate: decimal,
+      }),
+    ),
+    by_category: z.array(
+      z.object({
+        category_id: id,
+        category_name: text,
+        created: count,
+        open_now: count,
+        avg_response_minutes: decimal,
+        avg_resolve_minutes: decimal,
+        response_rate: decimal,
+        resolve_rate: decimal,
+      }),
+    ),
+  }),
   report_quotes: z.object({
     rate_min: count,
     totals: z.object({

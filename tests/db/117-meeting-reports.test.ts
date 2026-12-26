@@ -175,6 +175,10 @@ describe("meeting reports (CAL-11)", () => {
   });
 
   it("every report on the reports page may be exported (log_export keeps the same keys)", async () => {
+    // TKT-06: the tickets key is off in every plan; this business gets it by an override so its report is exported too
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"tickets\": true}' where organization_id = $1", [org]),
+    );
     for (const { key } of REPORTS) {
       await asUser(owner.id, (q) => q("select public.log_export($1, 'report', $2, 1, 'csv')", [org, key]));
     }

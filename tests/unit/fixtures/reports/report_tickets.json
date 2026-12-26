@@ -1,0 +1,52 @@
+{
+  "open": {
+    "low": 0,
+    "new": 1,
+    "high": 0,
+    "open": 0,
+    "total": 1,
+    "normal": 0,
+    "urgent": 1,
+    "waiting": 0,
+    "resolve_overdue": 0,
+    "response_overdue": 0
+  },
+  "totals": {
+    "created": 2,
+    "resolved": 1,
+    "responded": 1,
+    "resolve_met": 1,
+    "resolve_rate": 100,
+    "response_met": 1,
+    "response_rate": 100,
+    "resolve_measured": 1,
+    "response_measured": 1,
+    "avg_resolve_minutes": 0,
+    "avg_response_minutes": 0,
+    "median_resolve_minutes": 0,
+    "median_response_minutes": 0
+  },
+  "by_owner": [
+    {
+      "created": 2,
+      "open_now": 1,
+      "owner_id": "00000000-0000-4000-8000-000000000007",
+      "resolve_rate": 100,
+      "response_rate": 100,
+      "avg_resolve_minutes": 0,
+      "avg_response_minutes": 0
+    }
+  ],
+  "by_category": [
+    {
+      "created": 2,
+      "open_now": 1,
+      "category_id": "00000000-0000-4000-8000-000000000029",
+      "resolve_rate": 100,
+      "category_name": "שאלה כללית",
+      "response_rate": 100,
+      "avg_resolve_minutes": 0,
+      "avg_response_minutes": 0
+    }
+  ]
+}

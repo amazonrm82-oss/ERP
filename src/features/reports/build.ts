@@ -1619,6 +1619,99 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
       };
     }
 
+    case "tickets": {
+      // TKT-06: tickets made in the period and the open tickets now, by owner and by category (RLS decides what is counted)
+      const data = parseReportData("report_tickets", await rpc("report_tickets", { ...range, p_owner: ownerId }));
+      const t = data.totals;
+      const o = data.open;
+      const name = await ownerNames(data.by_owner.map((r) => r.owner_id));
+      const rateHint = (met: number, measured: number) => (measured > 0 ? `${formatNumber(met)} מתוך ${formatNumber(measured)}` : "אין עדיין פניות למדידה");
+      return {
+        kpis: [
+          { label: "פניות פתוחות עכשיו", value: formatNumber(o.total), hint: `${formatNumber(o.response_overdue)} מחכות למענה אחרי היעד` },
+          { label: "נפתחו בתקופה", value: formatNumber(t.created), hint: `${formatNumber(t.resolved)} נפתרו` },
+          { label: "זמן ממוצע עד מענה ראשון", value: formatCell("minutes", t.avg_response_minutes), hint: t.median_response_minutes === null ? undefined : `חציון ${formatCell("minutes", t.median_response_minutes)}` },
+          { label: "זמן ממוצע עד פתרון", value: formatCell("minutes", t.avg_resolve_minutes), hint: t.median_resolve_minutes === null ? undefined : `חציון ${formatCell("minutes", t.median_resolve_minutes)}` },
+          { label: "עמידה ביעד המענה", value: formatCell("percent", t.response_rate), hint: rateHint(t.response_met, t.response_measured) },
+          { label: "עמידה ביעד הפתרון", value: formatCell("percent", t.resolve_rate), hint: rateHint(t.resolve_met, t.resolve_measured) },
+        ],
+        sections: [
+          {
+            title: "פניות פתוחות עכשיו",
+            columns: [
+              { key: "label", label: "מצב", kind: "text" },
+              { key: "tickets", label: "פניות", kind: "number" },
+            ],
+            rows: [
+              { label: "חדשות", tickets: o.new },
+              { label: "בטיפול", tickets: o.open },
+              { label: "ממתינות ללקוח", tickets: o.waiting },
+              { label: "עדיפות דחופה", tickets: o.urgent },
+              { label: "עדיפות גבוהה", tickets: o.high },
+              { label: "עדיפות רגילה", tickets: o.normal },
+              { label: "עדיפות נמוכה", tickets: o.low },
+              { label: "חרגו מיעד המענה", tickets: o.response_overdue },
+              { label: "חרגו מיעד הפתרון", tickets: o.resolve_overdue },
+            ],
+            bar: "tickets",
+            empty: "אין פניות פתוחות.",
+            note: "המצב נכון לעכשיו, בלי קשר לתקופה שנבחרה.",
+          },
+          {
+            title: "לפי אחראי",
+            columns: [
+              { key: "owner", label: "אחראי", kind: "text" },
+              { key: "created", label: "נפתחו בתקופה", kind: "number" },
+              { key: "open_now", label: "פתוחות עכשיו", kind: "number" },
+              { key: "avg_response", label: "זמן ממוצע עד מענה", kind: "minutes" },
+              { key: "avg_resolve", label: "זמן ממוצע עד פתרון", kind: "minutes" },
+              { key: "response_rate", label: "עמידה ביעד המענה", kind: "percent" },
+              { key: "resolve_rate", label: "עמידה ביעד הפתרון", kind: "percent" },
+            ],
+            rows: data.by_owner.map(
+              (r): ReportRow => ({
+                owner: r.owner_id ? name(r.owner_id) : "בלי אחראי",
+                created: r.created,
+                open_now: r.open_now,
+                avg_response: r.avg_response_minutes,
+                avg_resolve: r.avg_resolve_minutes,
+                response_rate: r.response_rate,
+                resolve_rate: r.resolve_rate,
+              }),
+            ),
+            bar: "created",
+            empty: "אין פניות להצגה.",
+          },
+          {
+            title: "לפי קטגוריה",
+            columns: [
+              { key: "category", label: "קטגוריה", kind: "text" },
+              { key: "created", label: "נפתחו בתקופה", kind: "number" },
+              { key: "open_now", label: "פתוחות עכשיו", kind: "number" },
+              { key: "avg_response", label: "זמן ממוצע עד מענה", kind: "minutes" },
+              { key: "avg_resolve", label: "זמן ממוצע עד פתרון", kind: "minutes" },
+              { key: "response_rate", label: "עמידה ביעד המענה", kind: "percent" },
+              { key: "resolve_rate", label: "עמידה ביעד הפתרון", kind: "percent" },
+            ],
+            rows: data.by_category.map(
+              (r): ReportRow => ({
+                category: r.category_id ? (r.category_name ?? "קטגוריה שנמחקה") : "בלי קטגוריה",
+                created: r.created,
+                open_now: r.open_now,
+                avg_response: r.avg_response_minutes,
+                avg_resolve: r.avg_resolve_minutes,
+                response_rate: r.response_rate,
+                resolve_rate: r.resolve_rate,
+              }),
+            ),
+            bar: "created",
+            empty: "אין פניות להצגה.",
+            note: "זמנים בשעון, מפתיחת הפנייה. עמידה ביעד: מתוך הפניות שנענו או נפתרו, או שהזמן שלהן עבר; היעדים נספרים בשעות העבודה של העסק. מענה ראשון נרשם כשהפנייה יוצאת מ\"חדשה\".",
+          },
+        ],
+      };
+    }
+
     case "recurring_billing": {
       // SUB-05: the business's recurring billings now (MRR, next month) and per month of the period (new and churned
       // customers); every amount is one cycle before VAT, quarterly / 3 and yearly / 12 per month
