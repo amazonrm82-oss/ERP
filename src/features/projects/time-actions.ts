@@ -1,0 +1,119 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import { actionContext } from "@/lib/action-context";
+import { INVALID_ARGS, validArg } from "@/lib/action-args";
+import { fail, formValues, ok, FORM_INVALID, type ActionResult, type FormState } from "@/lib/action-result";
+import { isCalendarDate } from "@/lib/calendar-date";
+import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
+
+import { TIME_DESCRIPTION_MAX, parseDuration } from "./model";
+import { projectPath, timePath } from "./paths";
+
+// PRJ-04: hours with the person's own session. The database decides who writes whose hours (app.time_entry_access), the
+// plan key (feature:time_tracking), the links (time_entry:link) and the stopwatch's clock.
+
+const uuid = z.string().uuid();
+const target = z.object({ projectId: uuid.nullable(), taskId: uuid.nullable() }).refine((v) => v.projectId !== null || v.taskId !== null);
+
+function text(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function revalidateTime(orgId: string, projectId: string | null) {
+  revalidatePath(timePath(orgId));
+  if (projectId) revalidatePath(projectPath(orgId, projectId));
+}
+
+/** A finished entry typed by hand: project (or a task), date, duration, description, billable. */
+export async function addTimeEntryAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const fieldErrors: Record<string, string> = {};
+  const projectRaw = text(formData, "project_id");
+  const taskRaw = text(formData, "task_id");
+  const projectId = projectRaw === "" ? null : projectRaw;
+  const taskId = taskRaw === "" ? null : taskRaw;
+  if ((projectId && !uuid.safeParse(projectId).success) || (taskId && !uuid.safeParse(taskId).success)) fieldErrors.project_id = "הפרויקט שנבחר אינו ברשימה.";
+  else if (!projectId && !taskId) fieldErrors.project_id = "בחרו פרויקט.";
+  const date = text(formData, "entry_date");
+  if (!isCalendarDate(date)) fieldErrors.entry_date = "תאריך לא תקין.";
+  const minutes = parseDuration(text(formData, "duration"));
+  if (minutes === null) fieldErrors.duration = "כתבו משך, למשל 1:30 או 45 דקות כ-0:45 (עד 24 שעות).";
+  const description = text(formData, "description");
+  if (description.length > TIME_DESCRIPTION_MAX) fieldErrors.description = `התיאור ארוך מדי (עד ${TIME_DESCRIPTION_MAX} תווים).`;
+  if (Object.keys(fieldErrors).length > 0) return fail(FORM_INVALID, { fieldErrors, values: formValues(formData) });
+  const { error } = await context.supabase.from("time_entries").insert({
+    organization_id: orgId,
+    user_id: context.user.id,
+    project_id: projectId,
+    task_id: taskId,
+    entry_date: date,
+    minutes,
+    description: description === "" ? null : description,
+    billable: formData.get("billable") === "on",
+  });
+  if (error) return fail(error.code === "42501" ? NOT_FOUND_OR_FORBIDDEN : dbErrorMessage(error, "לא הצלחנו לשמור את השעות. נסו שוב."), { values: formValues(formData) });
+  revalidateTime(orgId, projectId);
+  return { ok: true, message: "השעות נשמרו." };
+}
+
+/** Starts the person's stopwatch on a project or task; one runs at a time, so a running one is stopped first. */
+export async function startTimerAction(orgId: string, on: unknown): Promise<ActionResult> {
+  if (!validArg(target, on)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const running = await context.supabase.from("time_entries").select("id").eq("organization_id", orgId).eq("user_id", context.user.id).not("running_since", "is", null);
+  for (const row of running.data ?? []) {
+    const stopped = await context.supabase.rpc("time_entry_stop", { p_org: orgId, p_id: row.id });
+    if (stopped.error) return fail(dbErrorMessage(stopped.error, "לא הצלחנו לעצור את השעון הקודם."));
+  }
+  const { error } = await context.supabase.from("time_entries").insert({
+    organization_id: orgId,
+    user_id: context.user.id,
+    project_id: on.projectId,
+    task_id: on.taskId,
+    // the database sets the start to its own now(); this only marks the entry as running
+    running_since: new Date().toISOString(),
+  });
+  if (error) return fail(error.code === "42501" ? NOT_FOUND_OR_FORBIDDEN : dbErrorMessage(error, "לא הצלחנו להפעיל את השעון. נסו שוב."));
+  revalidateTime(orgId, on.projectId);
+  return ok();
+}
+
+/** Stops a running stopwatch; the database counts the minutes. */
+export async function stopTimerAction(orgId: string, entryId: string, projectId: string | null): Promise<ActionResult> {
+  if (projectId !== null && !validArg(uuid, projectId)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, entryId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("time_entry_stop", { p_org: orgId, p_id: entryId });
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לעצור את השעון. נסו שוב."));
+  if (data === null) return fail("השעון כבר נעצר.");
+  revalidateTime(orgId, projectId);
+  return ok();
+}
+
+/** Marks or unmarks an entry as billable. */
+export async function setBillableAction(orgId: string, entryId: string, billable: unknown): Promise<ActionResult> {
+  if (typeof billable !== "boolean") return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, entryId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("time_entries").update({ billable }).eq("organization_id", orgId).eq("id", entryId).select("project_id");
+  if (error) return fail(dbErrorMessage(error));
+  if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidateTime(orgId, data[0].project_id);
+  return ok();
+}
+
+export async function deleteTimeEntryAction(orgId: string, entryId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, entryId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("time_entries").delete().eq("organization_id", orgId).eq("id", entryId).select("project_id");
+  if (error) return fail(dbErrorMessage(error));
+  if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidateTime(orgId, data[0].project_id);
+  return ok();
+}
