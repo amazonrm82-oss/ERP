@@ -2707,6 +2707,28 @@ export type TaskChecklistItemRow = {
   updated_at: string;
 };
 
+// PLB-01: the checklist items of an open stage (members read, owners/admins write)
+export type StageChecklistItemRow = {
+  id: string;
+  organization_id: string;
+  stage_id: string;
+  label: string;
+  is_required: boolean;
+  position: number;
+  created_at: string;
+  updated_at: string;
+};
+
+// PLB-01: one ticked item of a deal (who and when are the server's)
+export type DealStageCheckRow = {
+  id: string;
+  organization_id: string;
+  deal_id: string;
+  item_id: string;
+  checked_by: string | null;
+  created_at: string;
+};
+
 // TASK-06: a managed list of named step lists
 export type ChecklistTemplateRow = {
   id: string;
@@ -4939,6 +4961,14 @@ export type Database = {
         { organization_id: string; task_id: string; title: string; position?: number },
         { title?: string; done?: boolean; position?: number }
       >;
+      // PLB-01: column grants
+      stage_checklist_items: Table<
+        StageChecklistItemRow,
+        { organization_id: string; stage_id: string; label: string; is_required?: boolean; position?: number },
+        { label?: string; is_required?: boolean; position?: number }
+      >;
+      // PLB-01: no update (untick = delete)
+      deal_stage_checks: Table<DealStageCheckRow, { organization_id: string; deal_id: string; item_id: string }, Record<string, never>>;
       checklist_templates: Table<
         ChecklistTemplateRow,
         { organization_id: string; name: string; steps: string[]; position?: number },

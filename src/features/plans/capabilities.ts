@@ -113,6 +113,9 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "accountant_access", label: "חשבון רואה חשבון: צפייה במסמכים, בתשלומים ובכרטסת, בלי לידים ועסקאות", built: true },
   // EXP-01..03 (owner (903) ג): expenses with receipts, deal profitability and the accountant's monthly file
   { feature: "expenses", label: "הוצאות עם קבלות, רווחיות עסקה וקובץ חודשי לרואה החשבון", built: true },
+  // PLB-01 (wave 5): built, but off in every plan until the owner assigns it (question 902). `built` flips together with a
+  // migration that redefines public.plans_public (test 344's pin), when the key is opened in a plan.
+  { feature: "stage_checklists", label: "רשימת תיוג לכל שלב: מה צריך לקרות לפני שעוברים שלב", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

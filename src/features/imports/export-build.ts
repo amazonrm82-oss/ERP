@@ -100,6 +100,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   // TASK-06
   { table: "task_checklist_items", file: "task_checklist_items.csv" },
   { table: "checklist_templates", file: "checklist_templates.csv" },
+  // PLB-01
+  { table: "stage_checklist_items", file: "stage_checklist_items.csv" },
+  { table: "deal_stage_checks", file: "deal_stage_checks.csv" },
   // MSG-02
   { table: "message_templates", file: "message_templates.csv" },
   { table: "document_templates", file: "document_templates.csv" },

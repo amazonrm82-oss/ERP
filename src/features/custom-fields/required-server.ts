@@ -1,6 +1,8 @@
 import "server-only";
 
 import { BUILTIN_PREFIX, splitMovePatch, stageFieldMissing, stageRequiredDefinition, stageRequiredFields, type StageRequiredField } from "@/features/deals/stage-required";
+import { missingChecklist } from "@/features/stage-checklists/server";
+import { splitChecklist } from "@/features/stage-checklists/move";
 import { isUuid } from "@/lib/paths";
 import { formValues } from "@/lib/action-result";
 import type { Json } from "@/lib/database.types";
@@ -55,6 +57,12 @@ export async function missingAfterChange(
     const found = await missingStageFields(supabase, orgId, ids, stageRequired);
     if (!found.ok) return found;
     for (const [id, fields] of found.missing) missing.set(id, fields);
+  }
+  // PLB-01: a forward move asks for the current stage's required checklist items that are not ticked
+  if (object === "deal" && typeof stageId === "string") {
+    const found = await missingChecklist(supabase, orgId, ids, stageId);
+    if (!found.ok) return found;
+    for (const [id, fields] of found.missing) missing.set(id, [...(missing.get(id) ?? []), ...fields]);
   }
   if (!hasConditions(definitions, object)) return { ok: true, missing };
   const columns = BUILTIN_CONDITION_FIELDS[object].map((field) => field.input);
@@ -118,7 +126,7 @@ export async function requiredForMove(
   change: Record<string, string | null>,
   formData: FormData | null,
   exclude: readonly StageRequiredField[] = [],
-): Promise<{ ok: true; merge: Json | undefined; columns: Record<string, Json> | undefined } | MoveRefusal | { ok: false; message: string }> {
+): Promise<{ ok: true; merge: Json | undefined; columns: Record<string, Json> | undefined; checks: string[] } | MoveRefusal | { ok: false; message: string }> {
   const found = await missingAfterChange(orgId, object, [id], change, exclude);
   if (!found.ok) return { ok: false, message: dbErrorMessage(found.error, "לא הצלחנו לבדוק את שדות החובה. נסו שוב.") };
   const fields = await withSentContact(orgId, found.missing.get(id) ?? [], formData);
@@ -126,8 +134,10 @@ export async function requiredForMove(
   const answer = requiredAnswer(fields.fields, formData, formData ? formValues(formData) : undefined);
   if (!answer.ok) return answer;
   // DEAL-05: the stage's built-in fields go to the deal's own columns, in the same update
-  const { columns, custom } = splitMovePatch(answer.patch);
-  return { ok: true, merge: custom === undefined ? undefined : { $merge: custom }, columns };
+  // PLB-01: the ticked checklist items are saved by the caller before the move (saveChecks)
+  const { checks, rest } = splitChecklist(answer.patch);
+  const { columns, custom } = splitMovePatch(rest);
+  return { ok: true, merge: custom === undefined ? undefined : { $merge: custom }, columns, checks };
 }
 
 /**

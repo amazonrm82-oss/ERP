@@ -8,6 +8,7 @@ import { ZodError } from "zod";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { isMoveRefusal, type MoveRefusal } from "@/features/custom-fields/required-move";
 import { requiredForMove } from "@/features/custom-fields/required-server";
+import { saveChecks } from "@/features/stage-checklists/server";
 import { stageRequiredFields } from "@/features/deals/stage-required";
 import { moveRecord, NO_LONGER_OPEN, STAGE_GONE } from "@/features/record-move/server";
 import { customFieldsFromForm, customFieldsPatch } from "@/features/custom-fields/server";
@@ -306,6 +307,9 @@ async function closeWon(orgId: string, dealId: string, stageId: string, formData
   if (!required.ok) {
     return required;
   }
+  // PLB-01: the checklist items the window ticked, saved before the move
+  const savedChecks = await saveChecks(supabase, orgId, dealId, required.checks);
+  if (!savedChecks.ok) return fail(dbErrorMessage(savedChecks.error, "לא הצלחנו לשמור את רשימת התיוג. נסו שוב."), values);
   const close = parsed.data;
 
   const amount = typedDealValue(formData.get("amount"), close.amount);

@@ -7,6 +7,7 @@ import { isMoveRefusal, type MoveRefusal } from "@/features/custom-fields/requir
 import { requiredForMove } from "@/features/custom-fields/required-server";
 import type { DealLoss } from "@/features/deal-loss-reasons/schema";
 import { validateStatusChoice, writeLeadStatus } from "@/features/leads/status";
+import { saveChecks } from "@/features/stage-checklists/server";
 import { fail, formValues, ok, type ActionResult } from "@/lib/action-result";
 import type { Database } from "@/lib/database.types";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
@@ -65,6 +66,9 @@ export async function moveRecord(
 
   const required = await requiredForMove(orgId, "deal", id, { "builtin:stage": spec.stageId }, formData);
   if (!required.ok) return required;
+  // PLB-01: the checklist items the window ticked, saved first (on the deal's current stage)
+  const saved = await saveChecks(supabase, orgId, id, required.checks);
+  if (!saved.ok) return fail(dbErrorMessage(saved.error, "לא הצלחנו לשמור את רשימת התיוג. נסו שוב."), { values });
   // A stage of another pipeline (or organization) is rejected by the (pipeline_id, stage_id) foreign
   // key: 23503. A loss reason on a stage that is not lost is dropped by the database (deals_sync_stage_loss).
   let update = supabase

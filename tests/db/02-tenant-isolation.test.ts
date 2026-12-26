@@ -518,6 +518,20 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date - 31, current_date - 1, 1000, 0, 1000)", [orgA, ids.billingA]),
     );
+    // PLB-01: two checklist items on A's deal's stage (one ticked on the deal); the plan key is opened for both businesses
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"stage_checklists\": true}' where organization_id = any($1::uuid[])", [[orgA, orgB]]),
+    );
+    await asUser(a.id, async (q) => {
+      ids.dealStageA = (await q<{ stage_id: string }>("select stage_id from public.deals where id = $1", [ids.dealA])).rows[0].stage_id;
+      ids.checklistItemA = (
+        await q<{ id: string }>("insert into public.stage_checklist_items (organization_id, stage_id, label) select $1, d.stage_id, 'פריט של א' from public.deals d where d.id = $2 returning id", [orgA, ids.dealA])
+      ).rows[0].id;
+      ids.checklistItem2A = (
+        await q<{ id: string }>("insert into public.stage_checklist_items (organization_id, stage_id, label, position) select $1, d.stage_id, 'פריט שני של א', 1 from public.deals d where d.id = $2 returning id", [orgA, ids.dealA])
+      ).rows[0].id;
+      await q("insert into public.deal_stage_checks (organization_id, deal_id, item_id) values ($1, $2, $3)", [orgA, ids.dealA, ids.checklistItemA]);
+    });
     // SUB-06..08: A's billing's automatic charge (server-written): its method and one charge of the cycle
     await asAdmin(async (q) => {
       await q("insert into public.recurring_charge_methods (organization_id, billing_id, provider) values ($1, $2, 'fake') on conflict do nothing", [orgA, ids.billingA]);
@@ -752,6 +766,9 @@ describe("tenant isolation", () => {
     // TASK-06
     "task_checklist_items",
     "checklist_templates",
+    // PLB-01
+    "stage_checklist_items",
+    "deal_stage_checks",
     // GOL-01
     "goals",
     // PRD-04, seeded for every new organization
@@ -1023,6 +1040,9 @@ describe("tenant isolation", () => {
       contact_relation_types: "name = name",
       task_checklist_items: "title = title",
       checklist_templates: "name = name",
+      stage_checklist_items: "label = label",
+      // PLB-01: no update grant at all (untick = delete): a permission error is the expected outcome
+      deal_stage_checks: "created_at = created_at",
       // no update grant at all: a permission error is the expected outcome
       contact_relations: "type_id = type_id",
       // no update or delete grant at all: a permission error is the expected outcome
@@ -1282,6 +1302,8 @@ describe("tenant isolation", () => {
       ["insert into public.contact_relation_types (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.task_checklist_items (organization_id, task_id, title) values ($1, $2, 'x')", [orgA, ids.taskA]],
       ["insert into public.checklist_templates (organization_id, name, steps) values ($1, 'x', '{x}')", [orgA]],
+      ["insert into public.stage_checklist_items (organization_id, stage_id, label) values ($1, $2, 'x')", [orgA, ids.dealStageA]],
+      ["insert into public.deal_stage_checks (organization_id, deal_id, item_id) values ($1, $2, $3)", [orgA, ids.dealA, ids.checklistItem2A]],
       ["insert into public.contact_relations (organization_id, contact_id, related_contact_id, type_id) values ($1, $3, $2, $4)", [orgA, ids.contactA, ids.contact2A, ids.parentTypeA]],
       ["insert into public.contact_relations (organization_id, lead_id, related_contact_id, type_id) values ($1, $2, $3, $4)", [orgA, ids.leadA, ids.contactA, ids.referralTypeA]],
       ["insert into public.plan_waitlist (organization_id, plan_key) values ($1, 'business')", [orgA]],
@@ -1535,6 +1557,7 @@ describe("tenant isolation", () => {
       ["meta_lead_forms", "name = 'HACKED'", "name = 'HACKED'"],
       ["task_checklist_items", "done = true", "done"],
       ["checklist_templates", "name = 'HACKED'", "name = 'HACKED'"],
+      ["stage_checklist_items", "label = 'HACKED'", "label = 'HACKED'"],
       ["goals", "target = 777", "target = 777"],
       ["product_categories", "position = 777", "position = 777"],
       ["product_units", "position = 777", "position = 777"],

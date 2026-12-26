@@ -68,6 +68,7 @@ import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { documentTemplatesPath } from "@/features/document-templates/paths";
 import { prefillFormsSettingsPath } from "@/features/prefill-links/paths";
 import { checklistTemplatesPath } from "@/features/task-checklists/paths";
+import { stageChecklistsPath } from "@/features/stage-checklists/paths";
 import { activityTypesPath } from "@/features/activity-types/paths";
 import { modulesSettingsPath } from "@/features/modules/paths";
 import { sendingPauseSettingsPath } from "@/features/sending-pause/paths";
@@ -256,6 +257,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
               { href: prefillFormsSettingsPath(orgId), label: "טפסי השלמת פרטים", description: "שאלון קליטה או פרטים לפני פגישה, בקישור אישי ללקוח קיים", icon: FormIcon },
               // TASK-06
               { href: checklistTemplatesPath(orgId), label: "תבניות רשימת תיוג", description: "רשימות שלבים קבועות שנכנסות למשימה, כמו קליטת לקוח", icon: CheckSquareIcon },
+              // PLB-01
+              { href: stageChecklistsPath(orgId), label: "רשימות תיוג לשלבים", description: "מה צריך לקרות בכל שלב לפני שהעסקה עוברת לשלב הבא", icon: CheckSquareIcon },
               // TASK-08
               { href: activityTypesPath(orgId), label: "סוגי פעילות ומשימה", description: "ביקור, הדגמה: השמות שבוחרים מהם בתיעוד ובמשימות", icon: CheckSquareIcon },
             ]

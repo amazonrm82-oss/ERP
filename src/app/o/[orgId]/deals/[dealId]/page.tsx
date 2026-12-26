@@ -93,6 +93,7 @@ import { quoteAmountMark } from "@/features/quotes/accept-deal";
 import { getQuoteNumberDisplay } from "@/features/quotes/queries";
 import { getDealPricing, listDealLines } from "@/features/deal-lines/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { DealChecklistSection } from "@/features/stage-checklists/components/deal-checklist-section";
 import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
@@ -441,6 +442,12 @@ export default async function DealPage({ params, searchParams }: Props) {
             </CardBody>
           </Card>
 
+          {/* PLB-01: the current stage's checklist (only with the plan key and items); its reads wait in Suspense */}
+          {stage && stage.kind === "open" && deal.status === "open" ? (
+            <Suspense fallback={null}>
+              <DealChecklistSection orgId={orgId} dealId={deal.id} stageId={stage.id} stageName={stage.name} canEdit={canEdit && context.canWrite} />
+            </Suspense>
+          ) : null}
           {/* DQL-01: what is still missing matters while the deal is open */}
           <div className="print:hidden empty:hidden">
             {deal.status === "open" ? <CompletenessCard orgId={orgId} type="deal" id={deal.id} editBase={canEdit ? paths.deal(orgId, deal.id) : null} /> : null}
