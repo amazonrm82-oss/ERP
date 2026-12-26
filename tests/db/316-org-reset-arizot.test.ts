@@ -81,6 +81,10 @@ const KEPT = new Set([
   // AUT-11 / AUT-12 (after the script): the kept automations keep their saved versions and the days a stopped chain was
   // noticed; the script does not know the tables (app.automation_waits cascades with the removed runs, so it empties)
   "app.automation_versions", "app.automation_chain_notices",
+  // TKT-03 / TKT-04 (after the script): the ticket categories, time targets, canned replies and the knowledge base's
+  // categories are settings seeded for every business, kept like the other managed lists (tickets and articles go;
+  // the script does not know the tables, so they empty only through the business's cascade when it is purged)
+  "public.ticket_categories", "public.ticket_targets", "public.ticket_canned_replies", "public.kb_categories",
 ]);
 // kept tables whose content the reset changes by design: the record counter follows the removed records
 const KEPT_CHANGING = new Set(["public.org_usage"]);

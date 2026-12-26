@@ -675,6 +675,12 @@ const RERUN = [
   migrationFile("_projects_erase.sql"),
   // PRJ delta review: app.time_entries_guard last
   migrationFile("_projects_delta.sql"),
+  // TKT-01: app.sample_untouched and app.import_record_worked last (a ticket is work), then the validation; TKT-04 the plan keys
+  migrationFile("_tickets.sql"),
+  migrationFile("_tickets_validate.sql"),
+  migrationFile("_ticket_replies_knowledge_base.sql"),
+  // TKT-06: public.log_export last (the tickets report key)
+  migrationFile("_report_tickets.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

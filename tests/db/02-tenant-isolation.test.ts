@@ -353,6 +353,13 @@ describe("tenant isolation", () => {
       // API-04: a (switched-off) webhook of A and one delivery line (the superuser writes; people only through webhook_*)
       ids.webhookA = (await q<{ id: string }>("insert into public.webhooks (organization_id, name, url, events, is_active, disabled_at, disabled_reason, secret_hint) values ($1, 'יעד של א', 'https://hooks.example.co.il/a', '{lead.created}', false, now(), 'manual', 'whsec_AAAA') returning id", [orgA])).rows[0].id;
       await q("insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]);
+      // TKT-01 .. TKT-04: A holds the tickets and knowledge base keys (off in every plan); a ticket, its category and target
+      // are seeded or written here; an article of A
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"tickets\": true, \"knowledge_base\": true}' where organization_id = $1", [orgA]);
+      ids.ticketCategoryA = (await q<{ id: string }>("select id from public.ticket_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
+      ids.ticketA = (await q<{ id: string }>("insert into public.tickets (organization_id, subject, owner_id, contact_id, category_id) values ($1, 'פנייה של א', $2, $3, $4) returning id", [orgA, a.id, ids.contactA, ids.ticketCategoryA])).rows[0].id;
+      ids.kbCategoryA = (await q<{ id: string }>("select id from public.kb_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
+      await q("insert into public.kb_articles (organization_id, title, body, category_id, is_published) values ($1, 'מאמר של א', 'תוכן', $2, true)", [orgA, ids.kbCategoryA]);
       // PRM-03: a custom role of A (the superuser writes, no plan key asked)
       ids.customRoleA = (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'תפקיד של א', 'member', '{\"lead\": {\"view\": \"own\"}}') returning id", [orgA])).rows[0].id;
     });
@@ -752,6 +759,13 @@ describe("tenant isolation", () => {
     "commission_plan_members",
     "commission_splits",
     "commission_statements",
+    // TKT-01 .. TKT-04 (the lists and targets are seeded for every new organization)
+    "ticket_categories",
+    "tickets",
+    "ticket_targets",
+    "ticket_canned_replies",
+    "kb_categories",
+    "kb_articles",
     // API-04
     "webhooks",
     "webhook_deliveries",
@@ -1096,6 +1110,13 @@ describe("tenant isolation", () => {
       call_scripts: "title = title",
       // PLB-01: no update grant at all (untick = delete): a permission error is the expected outcome
       deal_stage_checks: "created_at = created_at",
+      ticket_categories: "name = name",
+      tickets: "subject = subject",
+      // no delete grant: a permission error is the expected outcome for the delete
+      ticket_targets: "response_minutes = response_minutes",
+      ticket_canned_replies: "name = name",
+      kb_categories: "name = name",
+      kb_articles: "title = title",
       // no update grant at all: a permission error is the expected outcome
       contact_relations: "type_id = type_id",
       // no update or delete grant at all: a permission error is the expected outcome
@@ -1372,6 +1393,12 @@ describe("tenant isolation", () => {
       ["insert into public.stage_checklist_items (organization_id, stage_id, label) values ($1, $2, 'x')", [orgA, ids.dealStageA]],
       ["insert into public.deal_stage_checks (organization_id, deal_id, item_id) values ($1, $2, $3)", [orgA, ids.dealA, ids.checklistItem2A]],
       ["insert into public.call_scripts (organization_id, title, body) values ($1, 'x', 'x')", [orgA]],
+      ["insert into public.ticket_categories (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.tickets (organization_id, subject) values ($1, 'x')", [orgA]],
+      ["insert into public.ticket_targets (organization_id, priority, response_minutes) values ($1, 'low', 60)", [orgA]],
+      ["insert into public.ticket_canned_replies (organization_id, name, body) values ($1, 'x', 'x')", [orgA]],
+      ["insert into public.kb_categories (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.kb_articles (organization_id, title, body) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.contact_relations (organization_id, contact_id, related_contact_id, type_id) values ($1, $3, $2, $4)", [orgA, ids.contactA, ids.contact2A, ids.parentTypeA]],
       ["insert into public.contact_relations (organization_id, lead_id, related_contact_id, type_id) values ($1, $2, $3, $4)", [orgA, ids.leadA, ids.contactA, ids.referralTypeA]],
       ["insert into public.plan_waitlist (organization_id, plan_key) values ($1, 'business')", [orgA]],
@@ -1606,6 +1633,12 @@ describe("tenant isolation", () => {
       ["projects", "name = 'HACKED'", "name = 'HACKED'"],
       ["project_events", "kind = 'stage'", "kind = 'stage'"],
       ["time_entries", "description = 'HACKED'", "description = 'HACKED'"],
+      ["ticket_categories", "name = 'HACKED'", "name = 'HACKED'"],
+      ["tickets", "subject = 'HACKED'", "subject = 'HACKED'"],
+      ["ticket_targets", "response_minutes = 999", "response_minutes = 999"],
+      ["ticket_canned_replies", "body = 'HACKED'", "body = 'HACKED'"],
+      ["kb_categories", "name = 'HACKED'", "name = 'HACKED'"],
+      ["kb_articles", "title = 'HACKED'", "title = 'HACKED'"],
       // touch_row stamps updated_at on any update the policy lets through; the SET reads no column, so the update policy
       // alone decides (a read like branch_id = branch_id would bring in the select policy and hide a weak update one)
       ["member_default_branches", `branch_id = '${ids.branchA}'`, "updated_at > created_at"],

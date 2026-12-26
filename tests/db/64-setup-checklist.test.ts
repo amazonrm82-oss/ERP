@@ -1491,6 +1491,14 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_projects_erase.sql",
       // PRJ delta review: app.time_entries_guard last
       "_projects_delta.sql",
+      // TKT-01 redefines app.sample_untouched() of _custom_role_narrowing.sql and app.import_record_worked() of
+      // _record_share_reach.sql last (a ticket is work), and validates its constraints; TKT-04 redefines app.plan_key_defaults()
+      // and public.plans_public() of _tickets.sql last (the knowledge_base key)
+      "_tickets.sql",
+      "_tickets_validate.sql",
+      "_ticket_replies_knowledge_base.sql",
+      // TKT-06 redefines public.log_export() of _ad_platforms.sql last (the tickets report key)
+      "_report_tickets.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

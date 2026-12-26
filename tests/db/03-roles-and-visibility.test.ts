@@ -4198,5 +4198,96 @@ describe("Commissions by role (CMS-01 .. CMS-04, owner (908) א)", () => {
     const rows = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.commission_statements where organization_id = $1", [org]));
     for (const r of ["owner", "admin", "manager", "member"]) expect(await rows(r), r).toBe(1);
     expect(await rows("viewer")).toBe(0);
+describe("Support tickets and the knowledge base by role (TKT-01, TKT-04)", () => {
+  let org: string;
+  let team: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("tkrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `tkrole-${r}`);
+    people.other = await addMember(org, owner.id, "member", "tkrole-other");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"tickets\": true, \"knowledge_base\": true}' where organization_id = $1", [org]);
+      await q("update public.organizations set record_visibility = 'own' where id = $1", [org]);
+      team = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'שירות') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true), ($1, $2, $4, false)", [org, team, people.manager.id, people.other.id]);
+    });
+  });
+
+  const openTicket = (as: string, extra = "") =>
+    asUser(people[as].id, async (q) => (await q<{ id: string }>(`insert into public.tickets (organization_id, subject${extra ? ", team_id" : ""}) values ($1, 'בעיה'${extra ? ", $2" : ""}) returning id`, extra ? [org, team] : [org])).rows[0].id);
+
+  it("any writer opens a ticket (owned by them); a viewer cannot", async () => {
+    for (const r of ["owner", "admin", "manager", "member"]) {
+      const id = await openTicket(r);
+      expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and owner_id = $2", [id, people[r].id])), r).toBe(1);
+    }
+    expect((await pgError(openTicket("viewer"))).code).toBe("42501");
+  });
+
+  it("with 'own' visibility a member reads and edits their own tickets, the team's manager the team's, owners and admins all", async () => {
+    const othersTeamTicket = await openTicket("other", "team");
+    const seen = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.tickets where id = $1", [othersTeamTicket]));
+    expect(await seen("other")).toBe(1);
+    expect(await seen("member")).toBe(0);
+    expect(await seen("viewer")).toBe(0);
+    expect(await seen("manager")).toBe(1);
+    expect(await seen("owner")).toBe(1);
+    expect(await seen("admin")).toBe(1);
+    const edit = (r: string) => asUser(people[r].id, async (q) => (await q("update public.tickets set priority = 'high' where id = $1", [othersTeamTicket])).rowCount);
+    expect(await edit("member")).toBe(0);
+    expect(await edit("viewer")).toBe(0);
+    expect(await edit("manager")).toBe(1);
+    expect(await edit("admin")).toBe(1);
+    // deleting: owners, admins and the team's managers; never the member who owns it
+    const del = (r: string) => asUser(people[r].id, async (q) => (await q("delete from public.tickets where id = $1", [othersTeamTicket])).rowCount);
+    expect(await del("other")).toBe(0);
+    expect(await del("member")).toBe(0);
+    expect(await del("manager")).toBe(1);
+  });
+
+  it("owners and admins manage categories, targets and canned replies; others only read them", async () => {
+    for (const r of ["owner", "admin"]) {
+      await asUser(people[r].id, (q) => q("insert into public.ticket_categories (organization_id, name) values ($1, $2)", [org, `קטגוריה ${r}`]));
+      expect(await asUser(people[r].id, async (q) => (await q("update public.ticket_targets set response_minutes = 30 where organization_id = $1 and priority = 'urgent'", [org])).rowCount), r).toBe(1);
+      await asUser(people[r].id, (q) => q("insert into public.ticket_canned_replies (organization_id, name, body) values ($1, $2, 'נוסח')", [org, `תגובה ${r}`]));
+    }
+    for (const r of ["manager", "member", "viewer"]) {
+      expect((await pgError(asUser(people[r].id, (q) => q("insert into public.ticket_categories (organization_id, name) values ($1, 'x')", [org])))).code, r).toBe("42501");
+      expect((await pgError(asUser(people[r].id, (q) => q("insert into public.ticket_canned_replies (organization_id, name, body) values ($1, 'x', 'x')", [org])))).code, r).toBe("42501");
+      expect(await asUser(people[r].id, async (q) => (await q("update public.ticket_targets set response_minutes = 999 where organization_id = $1", [org])).rowCount), r).toBe(0);
+      expect(await asUser(people[r].id, async (q) => (await q("update public.ticket_categories set name = 'x' where organization_id = $1", [org])).rowCount), r).toBe(0);
+      expect(await asUser(people[r].id, (q) => count(q, "select 1 from public.ticket_categories where organization_id = $1", [org])), r).toBeGreaterThan(0);
+      expect(await asUser(people[r].id, (q) => count(q, "select 1 from public.ticket_canned_replies where organization_id = $1", [org])), r).toBeGreaterThan(0);
+    }
+  });
+
+  it("only owners and admins put back a missing priority target", async () => {
+    await asAdmin((q) => q("delete from public.ticket_targets where organization_id = $1 and priority = 'low'", [org]));
+    const put = (r: string) => asUser(people[r].id, (q) => q("insert into public.ticket_targets (organization_id, priority, response_minutes) values ($1, 'low', 60)", [org]));
+    for (const r of ["manager", "member", "viewer"]) expect((await pgError(put(r))).code, r).toBe("42501");
+    await put("admin");
+    expect(await asAdmin((q) => count(q, "select 1 from public.ticket_targets where organization_id = $1 and priority = 'low'", [org]))).toBe(1);
+  });
+
+  it("owners, admins and managers write the knowledge base and read drafts; members and viewers read published articles only", async () => {
+    const write = (r: string, published: boolean) =>
+      asUser(people[r].id, async (q) => (await q<{ id: string }>("insert into public.kb_articles (organization_id, title, body, is_published) values ($1, $2, 'תוכן', $3) returning id", [org, `מאמר ${r}`, published])).rows[0].id);
+    const draft = await write("manager", false);
+    const published = await write("admin", true);
+    await write("owner", true);
+    for (const r of ["member", "viewer"]) {
+      expect((await pgError(write(r, true))).code, r).toBe("42501");
+      expect((await pgError(asUser(people[r].id, (q) => q("insert into public.kb_categories (organization_id, name) values ($1, 'x')", [org])))).code, r).toBe("42501");
+      expect(await asUser(people[r].id, async (q) => (await q("update public.kb_categories set name = 'x' where organization_id = $1", [org])).rowCount), r).toBe(0);
+      expect(await asUser(people[r].id, (q) => count(q, "select 1 from public.kb_articles where id = $1", [draft])), r).toBe(0);
+      expect(await asUser(people[r].id, (q) => count(q, "select 1 from public.kb_articles where id = $1", [published])), r).toBe(1);
+      expect(await asUser(people[r].id, async (q) => (await q("update public.kb_articles set title = 'x' where id = $1", [published])).rowCount), r).toBe(0);
+    }
+    expect(await asUser(people.admin.id, (q) => count(q, "select 1 from public.kb_articles where id = $1", [draft]))).toBe(1);
+    expect(await asUser(people.manager.id, async (q) => (await q("delete from public.kb_articles where id = $1", [published])).rowCount)).toBe(1);
   });
 });

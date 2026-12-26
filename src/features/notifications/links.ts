@@ -11,6 +11,7 @@ import { orderPath } from "@/features/orders/paths";
 import { privacyReportPath } from "@/features/privacy-center/paths";
 import { privacyRequestPath, privacyRequestsPath } from "@/features/privacy-requests/paths";
 import { quotePath } from "@/features/quotes/paths";
+import { ticketPath } from "@/features/tickets/paths";
 import { webhooksPath } from "@/features/webhooks/paths";
 import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
 import { documentSettingsPath } from "@/features/tax/paths";
@@ -51,6 +52,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // ORD-05: the customer approved or declined an order through its link
     case "order":
       return orderPath(orgId, entityId);
+    // TKT-01 / TKT-03: a ticket given to the person, or late for its target
+    case "ticket":
+      return ticketPath(orgId, entityId);
     // RVW-50 (HEB-08): an employee picked a deputy for a leave. The id is the leave's, not the employee's, so the
     // notice opens the users list, which every member may see; owners and admins go on from there to the hours page
     case "member_leaves":

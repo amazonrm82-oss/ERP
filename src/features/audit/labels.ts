@@ -110,6 +110,13 @@ export const ENTITY_LABELS: Record<string, string> = {
   // APR-01 / APR-02
   approval_rules: "כלל אישור",
   approval_requests: "בקשת אישור",
+  // TKT-01 .. TKT-04
+  tickets: "פניית שירות",
+  ticket_categories: "קטגוריית פניות",
+  ticket_targets: "יעד זמן לפניות",
+  ticket_canned_replies: "תגובה מוכנה",
+  kb_categories: "קטגוריית מאגר ידע",
+  kb_articles: "מאמר במאגר הידע",
   // BIZ-05
   prefill_forms: "טופס השלמת פרטים",
   // GOL-01

@@ -5,14 +5,15 @@
 // `orders` key (the database refuses it otherwise, hint feature:orders). `ordersOfferClosed`: the one-time offer to
 // switch them on, shown when a quote is accepted, was closed by an owner or admin.
 // EXP-01 (owner (903) ג): expenses work like orders: off by default, switched on only while the plan has `expenses`.
-export type OrgModules = { leads: boolean; companies: boolean; orders: boolean; ordersOfferClosed: boolean; expenses: boolean };
+// TKT-01: tickets as orders: off by default, switched on only while the plan has the `tickets` key (hint feature:tickets).
+export type OrgModules = { leads: boolean; companies: boolean; orders: boolean; ordersOfferClosed: boolean; expenses: boolean; tickets: boolean };
 
 /** No row, or a failed read: leads and companies on, orders off, as every business had before. */
-export const DEFAULT_MODULES: OrgModules = { leads: true, companies: true, orders: false, ordersOfferClosed: false, expenses: false };
+export const DEFAULT_MODULES: OrgModules = { leads: true, companies: true, orders: false, ordersOfferClosed: false, expenses: false, tickets: false };
 
-export type ModuleKey = "leads" | "companies" | "orders" | "expenses";
+export type ModuleKey = "leads" | "companies" | "orders" | "expenses" | "tickets";
 
-export const MODULE_LABELS: Record<ModuleKey, string> = { leads: "לידים", companies: "חברות", orders: "הזמנות", expenses: "הוצאות" };
+export const MODULE_LABELS: Record<ModuleKey, string> = { leads: "לידים", companies: "חברות", orders: "הזמנות", expenses: "הוצאות", tickets: "פניות שירות" };
 
 type ModulesRow = {
   leads_enabled?: boolean | null;
@@ -20,6 +21,7 @@ type ModulesRow = {
   orders_enabled?: boolean | null;
   orders_offer_closed_at?: string | null;
   expenses_enabled?: boolean | null;
+  tickets_enabled?: boolean | null;
 };
 
 /** The stored row as the app's switches; leads and companies are on unless stored off, orders only when stored on. */
@@ -30,6 +32,7 @@ export function modulesFromRow(row: ModulesRow | null): OrgModules {
     orders: row?.orders_enabled === true,
     ordersOfferClosed: Boolean(row?.orders_offer_closed_at),
     expenses: row?.expenses_enabled === true,
+    tickets: row?.tickets_enabled === true,
   };
 }
 
@@ -44,4 +47,9 @@ export function withOrdersPlan(modules: OrgModules, ordersInPlan: boolean): OrgM
 /** EXP-01: like orders, the expenses entry shows only while the plan holds `expenses` AND the business switched it on. */
 export function withExpensesPlan(modules: OrgModules, expensesInPlan: boolean): OrgModules {
   return { ...modules, expenses: modules.expenses && expensesInPlan };
+}
+
+/** TKT-01: the tickets screens show only while the plan holds `tickets` AND the business switched the module on. */
+export function withTicketsPlan(modules: OrgModules, ticketsInPlan: boolean): OrgModules {
+  return { ...modules, tickets: modules.tickets && ticketsInPlan };
 }

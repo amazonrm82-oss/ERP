@@ -172,6 +172,13 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   // APR-01 / APR-02: the approval rules, and the approvals asked for quotes before they were sent
   { table: "approval_rules", file: "approval_rules.csv" },
   { table: "approval_requests", file: "approval_requests.csv" },
+  // TKT-01 .. TKT-04: support tickets, their categories, time targets and canned replies, and the internal knowledge base
+  { table: "tickets", file: "tickets.csv" },
+  { table: "ticket_categories", file: "ticket_categories.csv" },
+  { table: "ticket_targets", file: "ticket_targets.csv" },
+  { table: "ticket_canned_replies", file: "ticket_canned_replies.csv" },
+  { table: "kb_categories", file: "kb_categories.csv" },
+  { table: "kb_articles", file: "kb_articles.csv" },
   // LIB-02: the library items sent to records by a tracked link, and when the customer opened them (never the token)
   { table: "library_links", file: "library_links.csv" },
   // MSG-03: messages sent to or received from leads and contacts (no content: ids, codes, status and times)

@@ -1219,6 +1219,8 @@ export type OrgModulesRow = {
   expenses_enabled: boolean;
   // PRJ-01: off by default; turned on only while the plan has the `projects` key
   projects_enabled: boolean;
+  // TKT-01: off by default; turned on only while the plan has the `tickets` key
+  tickets_enabled: boolean;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -4747,6 +4749,92 @@ export type TaskRow = {
   deleted_at: string | null;
 };
 
+// TKT-01: support tickets (migration tickets); number, opened_via and the stamps are the server's
+export type TicketCategoryRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TicketRow = {
+  id: string;
+  organization_id: string;
+  number: number;
+  subject: string;
+  description: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  channel: string;
+  opened_via: string;
+  category_id: string | null;
+  priority: string;
+  status: string;
+  owner_id: string | null;
+  team_id: string | null;
+  first_response_at: string | null;
+  resolved_at: string | null;
+  closed_at: string | null;
+  // TKT-03: worked out by the server from the priority's targets (working hours)
+  response_due_at: string | null;
+  resolve_due_at: string | null;
+  response_escalated_at: string | null;
+  resolve_escalated_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// TKT-03: one row per business and priority (working minutes; null = no target)
+export type TicketTargetRow = {
+  id: string;
+  organization_id: string;
+  priority: string;
+  response_minutes: number | null;
+  resolve_minutes: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// TKT-04: canned replies and the internal knowledge base
+export type TicketCannedReplyRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  body: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type KbCategoryRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type KbArticleRow = {
+  id: string;
+  organization_id: string;
+  title: string;
+  body: string;
+  category_id: string | null;
+  is_published: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TaskInsert = {
   organization_id: string;
   title: string;
@@ -5313,6 +5401,39 @@ export type Database = {
         { organization_id: string; contact_id?: string | null; lead_id?: string | null; related_contact_id: string; type_id: string },
         Record<string, never>
       >;
+      // TKT-01: column grants (number, opened_via and the stamps are the server's)
+      ticket_categories: Table<
+        TicketCategoryRow,
+        { organization_id: string; name: string; position?: number; is_active?: boolean },
+        { name?: string; position?: number; is_active?: boolean }
+      >;
+      tickets: Table<
+        TicketRow,
+        { organization_id: string; subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null },
+        Partial<{ subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null }>
+      >;
+      // TKT-03: seeded per priority; no delete
+      ticket_targets: Table<
+        TicketTargetRow,
+        { organization_id: string; priority: TicketTargetRow["priority"]; response_minutes?: number | null; resolve_minutes?: number | null },
+        { response_minutes?: number | null; resolve_minutes?: number | null }
+      >;
+      // TKT-04
+      ticket_canned_replies: Table<
+        TicketCannedReplyRow,
+        { organization_id: string; name: string; body: string; position?: number; is_active?: boolean },
+        { name?: string; body?: string; position?: number; is_active?: boolean }
+      >;
+      kb_categories: Table<
+        KbCategoryRow,
+        { organization_id: string; name: string; position?: number; is_active?: boolean },
+        { name?: string; position?: number; is_active?: boolean }
+      >;
+      kb_articles: Table<
+        KbArticleRow,
+        { organization_id: string; title: string; body: string; category_id?: string | null; is_published?: boolean },
+        { title?: string; body?: string; category_id?: string | null; is_published?: boolean }
+      >;
       // TASK-08: column grants (key is server-only; base_type and organization_id fixed once inserted)
       activity_types: Table<
         ActivityTypeRow,
@@ -5381,8 +5502,8 @@ export type Database = {
       // LEAD-08: column grants; no delete (a module is switched back on, the row stays)
       org_modules: Table<
         OrgModulesRow,
-        { organization_id: string; leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean; projects_enabled?: boolean },
-        { leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean; projects_enabled?: boolean }
+        { organization_id: string; leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean; projects_enabled?: boolean; tickets_enabled?: boolean },
+        { leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean; projects_enabled?: boolean; tickets_enabled?: boolean }
       >;
       // CON-11: column grants (the two thresholds); no delete
       customer_status_settings: Table<
@@ -6056,6 +6177,8 @@ export type Database = {
       // CON-06
       report_referrals: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
       // QUO-17
+      // TKT-06
+      report_tickets: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_category?: string | null }; Returns: Json };
       report_quotes: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
       report_summary: {
         Args: { p_org: string; p_from: string; p_to: string; p_prev_from: string; p_prev_to: string; p_owner?: string | null };

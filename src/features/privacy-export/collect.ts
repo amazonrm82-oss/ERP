@@ -210,6 +210,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const customerHolds = await readByIds(supabase, orgId, "customer_holds", "*", "contact_id", contactIds);
   // PL-04: the special prices set for the person (a company's prices are not about the person)
   const customerPrices = await readByIds(supabase, orgId, "customer_prices", "*", "contact_id", contactIds);
+  // TKT-01: the support tickets opened for the person's contacts
+  const tickets = await readByIds(supabase, orgId, "tickets", "*", "contact_id", contactIds);
   // SUB-01..05: the person's recurring billings (on one of their contacts), with their lines, cycles and history
   const recurringBillings = await readByIds(supabase, orgId, "recurring_billings", "*", "contact_id", contactIds);
   const billingIds = uniqueIds(recurringBillings.map((b) => b.id));
@@ -342,6 +344,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     punch_cards_paid: paidPunchCards,
     customer_holds: customerHolds,
     customer_prices: customerPrices,
+    tickets,
     order_decisions: orderDecisions,
     accounting_documents: accountingDocuments,
     accounting_document_lines: accountingDocumentLines,

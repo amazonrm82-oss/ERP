@@ -16,11 +16,12 @@ type Props = { params: Promise<{ orgId: string }> };
 export default async function ModulesPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
-  const [modules, terms, ordersInPlan, expensesInPlan] = await Promise.all([
+  const [modules, terms, ordersInPlan, expensesInPlan, ticketsInPlan] = await Promise.all([
     getOrgModules(orgId),
     getOrgTerms(orgId),
     orgHasFeature(orgId, "orders"),
     orgHasFeature(orgId, "expenses"),
+    orgHasFeature(orgId, "tickets"),
   ]);
   const editable = isAdminRole(context.role) && context.canWrite;
   return (
@@ -32,7 +33,7 @@ export default async function ModulesPage({ params }: Props) {
         <Card aria-labelledby="modules-title">
           <CardHeader id="modules-title" title="המודולים של העסק" />
           <CardBody>
-            <ModulesForm orgId={orgId} modules={modules} leadsLabel={terms.lead.plural} ordersInPlan={ordersInPlan} expensesInPlan={expensesInPlan} />
+            <ModulesForm orgId={orgId} modules={modules} leadsLabel={terms.lead.plural} ordersInPlan={ordersInPlan} expensesInPlan={expensesInPlan} ticketsInPlan={ticketsInPlan} />
           </CardBody>
         </Card>
       ) : (

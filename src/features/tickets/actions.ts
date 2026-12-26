@@ -1,0 +1,177 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+
+import type { SearchPickerResult } from "@/components/ui/search-picker";
+import { pickerQuery, SEARCH_PICKER_MAX_HITS } from "@/components/ui/search-picker-logic";
+import { actionContext } from "@/lib/action-context";
+import { INVALID_ARGS, booleanArg, optionalTextArg, validArg } from "@/lib/action-args";
+import { fail, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
+import { dbErrorMessage } from "@/lib/errors";
+import { textSearchFilter } from "@/lib/search";
+import { pick } from "@/lib/validation";
+
+import { TICKET_STATUSES } from "./model";
+import { ticketPath, ticketSettingsPath, ticketsPath } from "./paths";
+import { TICKET_FIELDS, ticketCategorySchema, ticketSchema } from "./schema";
+
+// TKT-01 .. TKT-04: tickets and their lists, written with the user's session (RLS decides). Any writer opens a ticket;
+// whoever may edit it changes it; owners and admins manage the categories, the targets and the canned replies.
+
+const CANNOT_WRITE = "אין לכם הרשאה לשנות את הפנייה הזו.";
+const CANNOT_SETTINGS = "את הגדרות פניות השירות מנהלים בעלים ומנהלי מערכת.";
+
+function refresh(orgId: string, ticketId?: string) {
+  revalidatePath(ticketsPath(orgId));
+  if (ticketId) revalidatePath(ticketPath(orgId, ticketId));
+}
+
+/** TKT-01 / TKT-02 part one: a ticket opened by hand; on success the browser goes to it. */
+export async function createTicketAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const parsed = ticketSchema.safeParse(pick(formData, TICKET_FIELDS));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const values = parsed.data;
+  const { data, error } = await context.supabase
+    .from("tickets")
+    .insert({ organization_id: orgId, ...values })
+    .select("id")
+    .single();
+  if (error) {
+    return fail(error.code === "42501" ? "אין לכם הרשאה לפתוח פנייה." : dbErrorMessage(error, "לא הצלחנו לשמור את הפנייה. נסו שוב."), {
+      values: formValues(formData),
+    });
+  }
+  refresh(orgId);
+  redirect(ticketPath(orgId, data.id));
+}
+
+/** Changes a ticket's details (the same form as a new one). */
+export async function updateTicketAction(orgId: string, ticketId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId, ticketId);
+  if (!context.ok) return context;
+  const parsed = ticketSchema.safeParse(pick(formData, TICKET_FIELDS));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const { data, error } = await context.supabase
+    .from("tickets")
+    .update(parsed.data)
+    .eq("organization_id", orgId)
+    .eq("id", ticketId)
+    .select("id");
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשמור. נסו שוב."), { values: formValues(formData) });
+  if (data.length === 0) return fail(CANNOT_WRITE);
+  refresh(orgId, ticketId);
+  return ok(undefined, "הפנייה נשמרה.");
+}
+
+/** A quick status move from the ticket page ("בטיפול", "נפתרה", "סגורה", reopen). */
+export async function setTicketStatusAction(orgId: string, ticketId: string, status: unknown): Promise<ActionResult> {
+  if (!validArg(z.enum(TICKET_STATUSES), status)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, ticketId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("tickets").update({ status }).eq("organization_id", orgId).eq("id", ticketId).select("id");
+  if (error) return fail(dbErrorMessage(error));
+  if (data.length === 0) return fail(CANNOT_WRITE);
+  refresh(orgId, ticketId);
+  return ok();
+}
+
+/** Deletes a ticket (owners, admins and the team's managers; RLS decides). */
+export async function deleteTicketAction(orgId: string, ticketId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, ticketId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("tickets").delete().eq("organization_id", orgId).eq("id", ticketId).select("id");
+  if (error) return fail(dbErrorMessage(error));
+  if (data.length === 0) return fail("רק בעלים, מנהלי מערכת ומנהלי הצוות יכולים למחוק פנייה.");
+  refresh(orgId);
+  redirect(ticketsPath(orgId));
+}
+
+/** The company picker of the ticket form: live companies whose folded name holds the query (RLS decides). */
+export async function searchTicketCompaniesAction(orgId: string, query: string): Promise<SearchPickerResult> {
+  if (!validArg(optionalTextArg(100), query) || typeof query !== "string") return { hits: [] };
+  const term = pickerQuery(query);
+  if (term === null) return { hits: [] };
+  const filter = textSearchFilter(term);
+  if (!filter) return { hits: [] };
+  const context = await actionContext(orgId);
+  if (!context.ok) return { error: context.message };
+  const { data, error } = await context.supabase
+    .from("companies")
+    .select("id, name")
+    .eq("organization_id", orgId)
+    .is("deleted_at", null)
+    .or(filter)
+    .order("name")
+    .order("id")
+    .limit(SEARCH_PICKER_MAX_HITS);
+  if (error) return { error: "החיפוש נכשל. נסו שוב." };
+  return { hits: data.map((c) => ({ id: c.id, label: c.name?.trim() || "חברה" })) };
+}
+
+// ----------------------------------------------------------------------------
+// Settings: the categories (owners and admins)
+// ----------------------------------------------------------------------------
+function refreshSettings(orgId: string) {
+  revalidatePath(ticketSettingsPath(orgId));
+}
+
+export async function addTicketCategoryAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const parsed = ticketCategorySchema.safeParse(pick(formData, ["name"]));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const { error } = await context.supabase.from("ticket_categories").insert({ organization_id: orgId, name: parsed.data.name, position: 100 });
+  if (error) {
+    if (error.code === "23505") return fail("כבר יש קטגוריה בשם הזה.", { values: formValues(formData) });
+    return fail(error.code === "42501" ? CANNOT_SETTINGS : dbErrorMessage(error), { values: formValues(formData) });
+  }
+  refreshSettings(orgId);
+  return ok(undefined, "הקטגוריה נוספה.");
+}
+
+export async function renameTicketCategoryAction(orgId: string, categoryId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId, categoryId);
+  if (!context.ok) return context;
+  const parsed = ticketCategorySchema.safeParse(pick(formData, ["name"]));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const { data, error } = await context.supabase
+    .from("ticket_categories")
+    .update({ name: parsed.data.name })
+    .eq("organization_id", orgId)
+    .eq("id", categoryId)
+    .select("id");
+  if (error) return fail(error.code === "23505" ? "כבר יש קטגוריה בשם הזה." : dbErrorMessage(error));
+  if (data.length === 0) return fail(CANNOT_SETTINGS);
+  refreshSettings(orgId);
+  return ok(undefined, "נשמר.");
+}
+
+export async function setTicketCategoryActiveAction(orgId: string, categoryId: string, active: unknown): Promise<ActionResult> {
+  if (!validArg(booleanArg, active)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, categoryId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase
+    .from("ticket_categories")
+    .update({ is_active: active })
+    .eq("organization_id", orgId)
+    .eq("id", categoryId)
+    .select("id");
+  if (error) return fail(dbErrorMessage(error));
+  if (data.length === 0) return fail(CANNOT_SETTINGS);
+  refreshSettings(orgId);
+  return ok();
+}
+
+export async function deleteTicketCategoryAction(orgId: string, categoryId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, categoryId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("ticket_categories").delete().eq("organization_id", orgId).eq("id", categoryId).select("id");
+  if (error) return fail(dbErrorMessage(error));
+  if (data.length === 0) return fail(CANNOT_SETTINGS);
+  refreshSettings(orgId);
+  return ok();
+}

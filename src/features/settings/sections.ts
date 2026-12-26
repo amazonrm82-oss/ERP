@@ -79,6 +79,7 @@ import { messageSendingSettingsPath } from "@/features/message-sending/paths";
 import { reviewRequestSettingsPath } from "@/features/review-requests/paths";
 import { npsSettingsPath } from "@/features/nps/paths";
 import { termsSettingsPath } from "@/features/terminology/paths";
+import { ticketSettingsPath } from "@/features/tickets/paths";
 import { canEditCatalog, canImportWith, canManageAutomations } from "@/features/permissions/keys";
 import { isAdminRole } from "@/features/settings/permissions";
 import type { MembershipRole } from "@/lib/database.types";
@@ -231,6 +232,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
               { href: termsSettingsPath(orgId), label: "מונחים", description: "איך העסק קורא לאנשי קשר, ללידים ולעסקאות", icon: PencilIcon },
               // LEAD-08
               { href: modulesSettingsPath(orgId), label: "מודולים", description: "כיבוי הלידים או החברות לעסק שלא עובד איתם", icon: BoltIcon },
+              // TKT-01 .. TKT-04
+              { href: ticketSettingsPath(orgId), label: "פניות שירות", description: "קטגוריות, יעדי זמן לפי עדיפות ותגובות מוכנות", icon: InboxIcon },
               { href: paths.settingsPipelines(orgId), label: "תהליכי מכירה", description: "שלבי המכירה של העסקאות", icon: BoardIcon },
               { href: paths.settingsDealLossReasons(orgId), label: "סיבות הפסד", description: "הרשימה שבוחרים ממנה כשעסקה אבודה", icon: BoardIcon },
               // PRJ-01

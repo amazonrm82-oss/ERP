@@ -132,6 +132,10 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "forecast_categories", label: "קטגוריות תחזית לעסקה (בטוח, סביר, אפשרי) ולוח תוצאות למסך במשרד", built: false },
   // CMS-01 .. CMS-05 (owner (902) ב: off in every plan until the owner assigns it)
   { feature: "commissions", label: "עמלות: תוכניות, חלוקה בעסקה ודף חודשי לאישור", built: true },
+  // TKT-01..TKT-03, TKT-06 (owner (902) ב: off in every plan until assigned)
+  { feature: "tickets", label: "פניות שירות: קטגוריות, עדיפות, יעדי זמן לפי שעות עבודה והסלמה", built: true },
+  // TKT-04 (owner (907) ב: internal only)
+  { feature: "knowledge_base", label: "מאגר ידע פנימי לצוות", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

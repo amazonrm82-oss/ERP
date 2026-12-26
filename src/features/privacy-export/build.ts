@@ -87,6 +87,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - punch_cards, punch_card_uses: הכרטיסיות של איש הקשר והכניסות שנוצלו בהן (כרטיסייה שלקוח אחר שילם עליה מסומנת "נפתחה ממסמך של לקוח אחר" בשדה opened_from); punch_cards_held_before: כרטיסיות שהיו שלו והועברו לאחר, עם התקופה שבה היו שלו והכניסות שנוצלו בה; punch_cards_paid: כרטיסיות שהוא שילם עליהן ושרשומות על מקבל שירות אחר (פרטי הקנייה בלבד)
 - customer_holds: סימוני "לא למכור עד הסדרת חוב" על איש הקשר
 - customer_prices: מחירים מיוחדים שהעסק קבע לאיש הקשר
+- tickets: פניות השירות שנפתחו לאיש הקשר
 - order_decisions: אישור או דחייה של הזמנה בקישור: שם החותם, מספר זהות, החתימה, כתובת IP, הדפדפן וסיבת הדחייה
 - accounting_documents: מסמכים חשבונאיים (חשבוניות וקבלות) שהופקו מחוץ למערכת ונרשמו על איש הקשר או העסקאות
 - accounting_document_lines: השורות של המסמכים החשבונאיים
@@ -150,6 +151,8 @@ export const PERSON_EXPORT_TABLES = [
   "punch_card_uses",
   "customer_holds",
   "customer_prices",
+  // TKT-01
+  "tickets",
   "payment_promises",
   "recurring_billings",
   "recurring_billing_lines",

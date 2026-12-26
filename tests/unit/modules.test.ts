@@ -15,9 +15,15 @@ import { dbErrorMessage } from "@/lib/errors";
 describe("module switches (LEAD-08)", () => {
   it("no row, or a missing value, is on; the stored row is read as it is", () => {
     expect(modulesFromRow(null)).toEqual(DEFAULT_MODULES);
-    expect(modulesFromRow({})).toEqual({ leads: true, companies: true, orders: false, ordersOfferClosed: false, expenses: false });
+    expect(modulesFromRow({})).toEqual({ leads: true, companies: true, orders: false, ordersOfferClosed: false, expenses: false, tickets: false });
     expect(modulesFromRow({ leads_enabled: false, companies_enabled: true })).toMatchObject({ leads: false, companies: true });
     expect(modulesFromRow({ leads_enabled: true, companies_enabled: false })).toMatchObject({ leads: true, companies: false });
+  });
+
+  it("TKT-01: tickets are off unless stored on", () => {
+    expect(DEFAULT_MODULES.tickets).toBe(false);
+    expect(modulesFromRow({ tickets_enabled: null }).tickets).toBe(false);
+    expect(modulesFromRow({ tickets_enabled: true }).tickets).toBe(true);
   });
 
   it("ORD-01: orders are off unless stored on; the offer is closed once a time is stored", () => {
