@@ -106,7 +106,7 @@ export function PortalLinkPanel({ orgId, customer, active, exists, feature, crea
         </div>
       ) : active ? (
         <div className="space-y-3">
-          <p className="text-sm">יש ללקוח קישור פעיל לאזור אישי{createdText ? ` מאז ${createdText}` : ""}. הלקוח רואה בו הצעות מחיר, מסמכים, מסמכים לחתימה ותשלומים שמחכים לו.</p>
+          <p className="text-sm">יש ללקוח קישור פעיל לאזור אישי{createdText ? ` מאז ${createdText}` : ""}. הלקוח רואה בו הצעות מחיר, מסמכים ותשלומים שמחכים לו.</p>
           <div className="flex flex-wrap gap-2">
             <ConfirmButton
               variant="secondary"
@@ -128,7 +128,7 @@ export function PortalLinkPanel({ orgId, customer, active, exists, feature, crea
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm">קישור אחד שהלקוח פותח בלי להירשם, ורואה בו את הצעות המחיר הפתוחות, המסמכים, המסמכים לחתימה והתשלומים שמחכים לו.</p>
+          <p className="text-sm">קישור אחד שהלקוח פותח בלי להירשם, ורואה בו את הצעות המחיר הפתוחות, המסמכים והתשלומים שמחכים לו.</p>
           <Button size="sm" variant="secondary" onClick={() => void createFirst()} loading={busy}>
             יצירת קישור לאזור אישי
           </Button>

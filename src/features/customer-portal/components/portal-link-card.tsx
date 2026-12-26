@@ -14,7 +14,7 @@ type Props = {
 
 /**
  * PTL-02..PTL-04: "אזור אישי ללקוח" on the contact and company cards: one secret link where the customer sees the quotes,
- * documents, documents to sign and payment links waiting for them. For owners and admins (the database decides); hidden while
+ * documents and payment links waiting for them. For owners and admins (the database decides); hidden while
  * the plan lacks the key and no link exists.
  */
 export async function PortalLinkCard({ orgId, customer, recipient }: Props) {

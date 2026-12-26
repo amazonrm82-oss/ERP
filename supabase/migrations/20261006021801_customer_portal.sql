@@ -1,14 +1,15 @@
 -- =============================================================================
 -- PTL-02..PTL-04: the customer portal (owner, 26 December 2026, answer (904) ב; CLAUDE.md hard rule 5's approved pattern for
 -- public secret-link pages). ONE secret-link page per customer (a contact, or a company) that gathers what the business sent
--- that customer and is still waiting for them: open quotes, accounting documents, documents waiting for a signature and pending
--- payment links. No sign-in, no portal users, no one-time codes (PTL-01 / PTL-05 are not in this wave).
+-- that customer and is still waiting for them: open quotes, accounting documents and pending payment links. No sign-in, no
+-- portal users, no one-time codes (PTL-01 / PTL-05 are not in this wave). Documents for signature are left out until the owner
+-- answers how a portal opens SGN-02's one link per document.
 -- =============================================================================
 -- * Plan key `customer_portal`: a NEW key, off in every plan and in app.plan_key_defaults() until the owner assigns it; not in
 --   public.plans_public (the landing page's closed list is unchanged).
 -- * app.portal_links: one link per customer (no API access, no grants). Only the SHA-256 of the token is kept; the link is shown
 --   once when it is made; a new link replaces the old one; turning it off clears the hash. The row goes with its contact or
---   company (cascade), so a purge or a merge's duplicate takes it along.
+--   company (cascade), and a BEFORE DELETE trigger ends the item links it made first.
 -- * Staff: public.portal_link_create / _revoke / _status (security definer) for owners and admins (app.is_admin, so never a
 --   support session) of the business, for a customer they read (app.portal_customer_readable: app.user_can_read_record on the
 --   record's owner and team). Create needs a writable business and the key; revoke and status need neither (turning off only
@@ -16,38 +17,43 @@
 --   token or its hash.
 -- * The one rule for a link (app.portal_link_usable): not found (P0002) for an unknown or revoked token, a business whose
 --   public pages are closed (app.org_public_pages_open), a business without the key, and a customer in the recycle bin or gone.
--- * The customer's scope (app.portal_in_scope): an item that names a contact belongs to the customer only through that
---   contact (the link's contact, or a live contact of the link's company); one that names no contact through its deal (a live
---   deal of the link's contact or company); one that names neither through the link's company. So a company's portal shows its
---   contacts' items, and nothing names another customer.
+-- * The customer's scope (app.portal_in_scope, lead's rule after review):
+--     a contact's portal: an item that names a contact only when it names THIS contact; one that names no contact through its
+--       deal, while the deal's contact is this contact;
+--     a company's portal: an item with a deal only through that deal (a live deal whose company is this company); an item
+--       without a deal through its own company. An item that names a contact but has no deal stays in that contact's portal,
+--       so a contact who moves to another company never brings its items along, and a deal of another company never does.
+-- * A link staff turned off is never brought back: a quote whose links were revoked by hand (app.quote_links.reminders_stopped_at,
+--   set by public.quote_link_revoke, cleared by a person's new link or send) and a document whose links were revoked by hand or
+--   by a privacy erasure (app.document_links.revoked_at, new here: set by public.document_link_revoke and
+--   app.audit_log_document_link_erase, cleared by public.document_link_create and by a person's send through
+--   app.document_message_link_issue) are left out of the portal and answer {gone}. An ending by the cap of 10 live links is not
+--   such a revoke.
 -- * public.portal_public(token, ip_hash): service_role only. 120 views per link and, with the server's keyed IP hash (FXS-11,
 --   scope "portal"), 60 per sender in 10 minutes (app.portal_link_view_counts, 1,024 reused buckets per link, no hash kept),
---   counted right after the token is looked up and judged usable, before any of the page's data is read. It answers the
---   business's display name, logo, colour and built-with line, the customer's name as documents name it (CON-08), and, each
---   section only while the business holds that section's plan key (else null):
---     quotes: sent or viewed, still on offer (app.quote_offer_open, app.quote_link_usable) and not replaced by a newer sent
---       version: number, title, total with VAT, validity date;
+--   counted right after the token is looked up (under the link row's lock) and judged usable, before any of the page's data is
+--   read. It answers the business's display name, logo, colour and built-with line, the customer's name as documents name it
+--   (CON-08), and, each section only while the business holds that section's plan key (else null):
+--     quotes: sent or viewed, still on offer (app.quote_offer_open, app.quote_link_usable), not replaced by a newer sent version
+--       and not revoked by hand: number, title, total with VAT, validity date;
 --     documents: active documents of DOC-15's types (app.document_link_types) whose records are live
---       (app.document_link_record_live): type, number, date, amount;
---     signatures: sent or viewed, not expired, not erased, whose record is live (app.signature_link_usable): title, sent date,
---       last day;
+--       (app.document_link_record_live), not of the provider's history import (imported_at) and not revoked by hand or erasure:
+--       type, number, date, amount;
 --     payment links: pending, before their last moment, with an https page of the provider, whose source is still open
 --       (app.payment_link_source_open): title, amount, last day and the provider's page address.
---   At most 50 of each section (newest first) and `more` counts the rest. No ids. A quote, document or signature carries an
---   opaque `ref` (the first 32 hex of a SHA-256 of the link's row, the kind and the item), usable only through this portal.
+--   At most 50 of each section (newest first) and `more` counts the rest. No ids. A quote or document carries an opaque `ref`
+--   (the first 32 hex of a SHA-256 of the link's row, the kind and the item), usable only through this portal.
 -- * public.portal_open(token, ref, ip_hash): service_role only; the same lookup, rule and counters (an open counts as a view).
---   It finds the item by its ref among what the portal shows now and answers the item page's path: /f/quote/<t>, /f/doc/<t> or
---   /f/sign/<t>, else {gone: true}. The item's token is DERIVED from the portal's token (base64url of the first 48 bytes of
---   SHA-512 over the kind, the item and the portal token): the same portal link always opens the same item link, so no plain
---   token is stored and the portal adds at most one link per item. Only its SHA-256 is kept, in the item's own link tables:
---     quote: one more live link of app.quote_link_tokens (made_by 'portal', through app.quote_link_token_issue, so the cap of 10
---       live links holds; the issued hash is then replaced by the derived one);
---     document: one more live link of app.document_link_tokens (made_by 'portal', through app.document_link_token_issue);
---     signature: a document has ONE link (SGN-02), so the derived token REPLACES the document's link when it differs (lead's
---       choice; owner question). Its counters are kept, never reset.
---   A derived link that was revoked since (by hand, by the cap, by an erasure) is never revived: the answer is {gone: true}.
---   Every link the portal made is noted in app.portal_item_links (ids and the hash only) and revoked with the portal link (a new
---   portal link or turning it off). Audited on the item like the item's own link actions, with "via": "portal".
+--   It finds the item by its ref among what the portal shows now and answers the item page's path, /f/quote/<t> or /f/doc/<t>,
+--   else {gone: true}. The item's token is DERIVED from the portal's token (base64url of the first 48 bytes of SHA-512 over the
+--   kind, the item and the portal token): the same portal link always opens the same item link, so no plain token is stored and
+--   the portal adds at most one link per item. Only its SHA-256 is kept, as one more live link of app.quote_link_tokens /
+--   app.document_link_tokens (made_by 'portal', through the existing issuers; the issued hash is then replaced by the derived
+--   one). The portal never ends a link it did not make: when the item already has 10 live links, the oldest live 'portal' link
+--   of the item is ended first, and when it has none the answer is {gone} and nothing is made. A derived link that was revoked
+--   since (by hand, by the cap, by an erasure) is never revived: the answer is {gone}. Every link the portal made is noted in
+--   app.portal_item_links (ids and the hash only) and revoked with the portal link (a new portal link, turning it off, or the
+--   row's delete). Audited on the item like the item's own link actions, with "via": "portal".
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -211,6 +217,139 @@ end;
 $$;
 
 -- ----------------------------------------------------------------------------
+-- A document's links turned off by hand or by an erasure (server only): the portal never brings them back
+-- ----------------------------------------------------------------------------
+alter table app.document_links add column if not exists revoked_at timestamptz;
+
+-- public.document_link_revoke: 021338's body, plus the mark (made on a row of its own when the document never had a link)
+CREATE OR REPLACE FUNCTION public.document_link_revoke(p_org uuid, p_document uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_doc public.accounting_documents;
+  v_count integer;
+begin
+  v_doc := app.document_link_check(p_org, p_document);
+  -- the document's row first, the lock order of app.document_link_token_issue, so a revoke racing an issue never leaves a
+  -- live link behind a row that says none
+  perform 1 from app.document_links l where l.organization_id = p_org and l.document_id = p_document for update;
+  update app.document_link_tokens t set revoked_at = now()
+   where t.organization_id = p_org and t.document_id = p_document and t.revoked_at is null;
+  update app.document_links l
+     set token_hash = null, created_at = null, window_started_at = null, window_count = 0
+   where l.organization_id = p_org and l.document_id = p_document and l.token_hash is not null;
+  get diagnostics v_count = row_count;
+  -- PTL-02: turned off by hand; only a person's new link or send turns it on again (the customer portal never does)
+  insert into app.document_links as l (organization_id, document_id, token_hash, revoked_at)
+  values (p_org, p_document, null, now())
+  on conflict (organization_id, document_id) do update set revoked_at = now();
+  if v_count > 0 then
+    insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+    values (p_org, auth.uid(), 'document_link', 'accounting_documents', p_document,
+            jsonb_build_object('link', 'revoked', 'contact_id', v_doc.contact_id, 'deal_id', v_doc.deal_id, 'company_id', v_doc.company_id));
+  end if;
+  return v_count > 0;
+end;
+$function$;
+
+-- app.audit_log_document_link_erase: 021324's body, plus the mark
+CREATE OR REPLACE FUNCTION app.audit_log_document_link_erase()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  perform 1 from app.document_links l
+   where l.organization_id = new.organization_id and l.document_id = new.entity_id for update;
+  update app.document_link_tokens t set revoked_at = now()
+   where t.organization_id = new.organization_id and t.document_id = new.entity_id and t.revoked_at is null;
+  update app.document_links l
+     set token_hash = null, created_at = null, window_started_at = null, window_count = 0
+   where l.organization_id = new.organization_id and l.document_id = new.entity_id and l.token_hash is not null;
+  -- PTL-02: an erasure turns the document's links off for good (the customer portal never brings them back); only while the
+  -- document still exists (a row for a purged document would have nothing to reference)
+  insert into app.document_links as l (organization_id, document_id, token_hash, revoked_at)
+  select d.organization_id, d.id, null, now()
+    from public.accounting_documents d
+   where d.organization_id = new.organization_id and d.id = new.entity_id
+  on conflict (organization_id, document_id) do update set revoked_at = now();
+  return null;
+end;
+$function$;
+
+-- public.document_link_create: 021338's body; a person's new link turns the document's links on again
+CREATE OR REPLACE FUNCTION public.document_link_create(p_org uuid, p_document uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_doc public.accounting_documents;
+  v_token text;
+begin
+  v_doc := app.document_link_check(p_org, p_document);
+  if not app.org_writable(p_org) then
+    raise exception 'the organization is read-only' using errcode = 'P0001', hint = 'org:read_only';
+  end if;
+  if not coalesce(app.org_has_feature(p_org, 'documents'), false) then
+    raise exception 'documents are not in this plan' using errcode = 'P0001', hint = 'feature:documents';
+  end if;
+  if not (v_doc.doc_type = any (app.document_link_types())) then
+    raise exception 'this document type has no customer link' using errcode = 'P0001', hint = 'document_link:type';
+  end if;
+  if v_doc.status <> 'active' then
+    raise exception 'the document is cancelled' using errcode = 'P0001', hint = 'document_link:cancelled';
+  end if;
+  if not app.document_link_record_live(v_doc) then
+    raise exception 'the document''s record is not live' using errcode = 'P0001', hint = 'document_link:deleted';
+  end if;
+
+  -- one more live link; the earlier ones keep working (at most 10 live)
+  v_token := app.document_link_token_issue(p_org, p_document, auth.uid(), 'screen', null);
+  -- PTL-02: a person's new link turns the document's links on again
+  update app.document_links l set revoked_at = null
+   where l.organization_id = p_org and l.document_id = p_document and l.revoked_at is not null;
+
+  insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+  values (p_org, auth.uid(), 'document_link', 'accounting_documents', p_document,
+          jsonb_build_object('link', 'created', 'contact_id', v_doc.contact_id, 'deal_id', v_doc.deal_id, 'company_id', v_doc.company_id));
+  return v_token;
+end;
+$function$;
+
+-- app.document_message_link_issue: 021339's body; a person's send (never an automatic one) turns the links on again
+CREATE OR REPLACE FUNCTION app.document_message_link_issue(p_doc public.accounting_documents, p_user uuid, p_job uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_token text;
+begin
+  if p_doc.id is null or p_doc.status <> 'active' or not app.document_link_record_live(p_doc) then
+    return null;
+  end if;
+  v_token := app.document_link_token_issue(p_doc.organization_id, p_doc.id, p_user, 'message', p_job);
+  -- PTL-02: a person's send turns the document's links on again
+  if p_user is not null then
+    update app.document_links l set revoked_at = null
+     where l.organization_id = p_doc.organization_id and l.document_id = p_doc.id and l.revoked_at is not null;
+  end if;
+  insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+  values (p_doc.organization_id, p_user, 'document_link', 'accounting_documents', p_doc.id,
+          jsonb_build_object('link', 'created', 'via', 'message', 'job_id', p_job,
+                             'contact_id', p_doc.contact_id, 'deal_id', p_doc.deal_id, 'company_id', p_doc.company_id));
+  return v_token;
+end;
+$function$;
+
+-- ----------------------------------------------------------------------------
 -- Tables (schema app: no API access, RLS on, no grants)
 -- ----------------------------------------------------------------------------
 create table if not exists app.portal_links (
@@ -249,7 +388,7 @@ revoke all on app.portal_link_view_counts from public, anon, authenticated, serv
 -- The item links a portal link made (so they end with it). Ids and the hash only; never removed, marked when revoked.
 create table if not exists app.portal_item_links (
   portal_link_id  uuid not null references app.portal_links (id) on delete cascade,
-  kind            text not null check (kind in ('quote', 'document', 'signature')),
+  kind            text not null check (kind in ('quote', 'document')),
   item_id         uuid not null,
   token_hash      text not null,
   created_at      timestamptz not null default now(),
@@ -338,19 +477,28 @@ end;
 $$;
 revoke all on function app.portal_link_check(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- An item is the customer's: through its contact when it names one, else through its deal, else through its company
+-- An item is the customer's (lead's rule after review):
+--   a contact's portal: an item naming a contact only when it names this contact; one naming none through its deal, while the
+--     deal's contact is this contact (p_deals = the contact's live deals);
+--   a company's portal: an item with a deal only through that deal (p_deals = the company's live deals); one without a deal
+--     through its own company; an item naming a contact without a deal is never in a company's portal.
 create or replace function app.portal_in_scope(p_contact uuid, p_deal uuid, p_company uuid,
-                                               p_contacts uuid[], p_deals uuid[], p_customer_company uuid) returns boolean
+                                               p_link_contact uuid, p_link_company uuid, p_deals uuid[]) returns boolean
 language sql immutable
 set search_path = ''
 as $$
   select case
-    when p_contact is not null then p_contact = any (p_contacts)
-    when p_deal is not null then p_deal = any (p_deals)
-    when p_company is not null then p_customer_company is not null and p_company = p_customer_company
+    when p_link_contact is not null then
+      case when p_contact is not null then p_contact = p_link_contact
+           when p_deal is not null then p_deal = any (p_deals)
+           else false end
+    when p_link_company is not null then
+      case when p_deal is not null then p_deal = any (p_deals)
+           when p_contact is not null then false
+           else p_company is not null and p_company = p_link_company end
     else false end
 $$;
-revoke all on function app.portal_in_scope(uuid, uuid, uuid, uuid[], uuid[], uuid) from public, anon, authenticated, service_role;
+revoke all on function app.portal_in_scope(uuid, uuid, uuid, uuid, uuid, uuid[]) from public, anon, authenticated, service_role;
 
 -- The opaque reference of an item on this portal link (never an id; meaningless anywhere else)
 create or replace function app.portal_item_ref(p_link uuid, p_kind text, p_item uuid) returns text
@@ -380,22 +528,16 @@ set search_path = ''
 as $$
 declare
   v_org uuid := p_link.organization_id;
-  v_contacts uuid[];
   v_deals uuid[];
 begin
-  if p_link.contact_id is not null then
-    v_contacts := array[p_link.contact_id];
-  else
-    select coalesce(array_agg(c.id), '{}'::uuid[]) into v_contacts
-      from public.contacts c
-     where c.organization_id = v_org and c.company_id = p_link.company_id and c.deleted_at is null;
-  end if;
+  -- the live deals through which an item without a contact (a contact's portal) or any item with a deal (a company's) belongs
   select coalesce(array_agg(d.id), '{}'::uuid[]) into v_deals
     from public.deals d
    where d.organization_id = v_org and d.deleted_at is null
-     and (d.contact_id = any (v_contacts) or (p_link.company_id is not null and d.company_id = p_link.company_id));
+     and ((p_link.contact_id is not null and d.contact_id = p_link.contact_id)
+          or (p_link.company_id is not null and d.company_id = p_link.company_id));
 
-  -- quotes: on offer, the newest sent version of their chain
+  -- quotes: on offer, the newest sent version of their chain, links not turned off by hand
   if coalesce(app.org_has_feature(v_org, 'quotes'), false) then
     return query
       select 'quote'::text, q.id, coalesce(q.sent_at, q.created_at),
@@ -404,14 +546,16 @@ begin
         from public.quotes q
        where q.organization_id = v_org
          and q.status in ('sent', 'viewed')
-         and app.portal_in_scope(q.contact_id, q.deal_id, q.company_id, v_contacts, v_deals, p_link.company_id)
+         and app.portal_in_scope(q.contact_id, q.deal_id, q.company_id, p_link.contact_id, p_link.company_id, v_deals)
          and app.quote_link_usable(q)
          and app.quote_offer_open(q)
          and not exists (select 1 from public.quotes n
-                          where n.organization_id = q.organization_id and n.previous_id = q.id and n.status <> 'draft');
+                          where n.organization_id = q.organization_id and n.previous_id = q.id and n.status <> 'draft')
+         and not exists (select 1 from app.quote_links ql
+                          where ql.organization_id = q.organization_id and ql.quote_id = q.id and ql.reminders_stopped_at is not null);
   end if;
 
-  -- accounting documents: active, of DOC-15's types, records live
+  -- accounting documents: active, of DOC-15's types, records live, not of the provider's history import, links not turned off
   if coalesce(app.org_has_feature(v_org, 'documents'), false) then
     return query
       select 'document'::text, d.id, d.doc_date::timestamp at time zone 'UTC',
@@ -419,29 +563,15 @@ begin
         from public.accounting_documents d
        where d.organization_id = v_org
          and d.status = 'active'
+         and d.imported_at is null
          and d.doc_type = any (app.document_link_types())
-         and app.portal_in_scope(d.contact_id, d.deal_id, d.company_id, v_contacts, v_deals, p_link.company_id)
-         and app.document_link_record_live(d);
+         and app.portal_in_scope(d.contact_id, d.deal_id, d.company_id, p_link.contact_id, p_link.company_id, v_deals)
+         and app.document_link_record_live(d)
+         and not exists (select 1 from app.document_links dl
+                          where dl.organization_id = d.organization_id and dl.document_id = d.id and dl.revoked_at is not null);
   end if;
 
-  -- documents waiting for a signature
-  if coalesce(app.org_has_feature(v_org, 'signatures'), false) then
-    return query
-      select 'signature'::text, s.id, coalesce(s.sent_at, s.created_at),
-             jsonb_build_object('title', s.title, 'sent_at', s.sent_at, 'expires_at', s.expires_at)
-        from public.signature_documents s
-       where s.organization_id = v_org
-         and s.status in ('sent', 'viewed')
-         and s.expired_at is null
-         and (s.expires_at is null or s.expires_at > now())
-         and s.erased_at is null
-         and s.customer_deleted_at is null
-         and s.lead_id is null
-         and app.portal_in_scope(s.contact_id, s.deal_id, s.company_id, v_contacts, v_deals, p_link.company_id)
-         and app.signature_link_usable(s);
-  end if;
-
-  -- pending payment links: a free link of one of the customer's contacts, or one whose quote, order or document is theirs
+  -- pending payment links: a free link of the customer contact, or one whose quote, order or document is the customer's
   if coalesce(app.org_has_feature(v_org, 'payments'), false) and coalesce(app.org_has_feature(v_org, 'payment_links'), false) then
     return query
       select 'payment_link'::text, l.id, l.created_at,
@@ -453,16 +583,16 @@ begin
          and l.hosted_url is not null and l.hosted_url ~ '^https://[^\s]+$' and char_length(l.hosted_url) <= 2000
          and (
            (l.contact_id is not null and l.quote_id is null and l.order_id is null and l.accounting_document_id is null
-            and l.contact_id = any (v_contacts))
+            and app.portal_in_scope(l.contact_id, null, null, p_link.contact_id, p_link.company_id, v_deals))
            or (l.quote_id is not null and exists (
                  select 1 from public.quotes q where q.organization_id = v_org and q.id = l.quote_id
-                    and app.portal_in_scope(q.contact_id, q.deal_id, q.company_id, v_contacts, v_deals, p_link.company_id)))
+                    and app.portal_in_scope(q.contact_id, q.deal_id, q.company_id, p_link.contact_id, p_link.company_id, v_deals)))
            or (l.order_id is not null and exists (
                  select 1 from public.orders o where o.organization_id = v_org and o.id = l.order_id
-                    and app.portal_in_scope(o.contact_id, o.deal_id, o.company_id, v_contacts, v_deals, p_link.company_id)))
+                    and app.portal_in_scope(o.contact_id, o.deal_id, o.company_id, p_link.contact_id, p_link.company_id, v_deals)))
            or (l.accounting_document_id is not null and exists (
                  select 1 from public.accounting_documents d where d.organization_id = v_org and d.id = l.accounting_document_id
-                    and app.portal_in_scope(d.contact_id, d.deal_id, d.company_id, v_contacts, v_deals, p_link.company_id))))
+                    and app.portal_in_scope(d.contact_id, d.deal_id, d.company_id, p_link.contact_id, p_link.company_id, v_deals))))
          and app.payment_link_source_open(v_org, l.quote_id, l.order_id, l.accounting_document_id, l.contact_id) is true;
   end if;
 end;
@@ -470,7 +600,8 @@ $$;
 revoke all on function app.portal_items(app.portal_links) from public, anon, authenticated, service_role;
 
 -- The portal link behind a token, judged usable and counted (120 per link, 60 per sender in 10 minutes); P0002 otherwise.
--- Answers the row, or a row with a null id when the visitor is over a limit.
+-- The row is read under its lock, so a link revoked or replaced meanwhile answers "not found". Answers the row, or a row with a
+-- null id when the visitor is over a limit.
 create or replace function app.portal_take(p_token text, p_ip_hash text) returns app.portal_links
 language plpgsql volatile security definer
 set search_path = ''
@@ -485,15 +616,20 @@ begin
   if coalesce(p_token, '') !~ '^[A-Za-z0-9_-]{64}$' then
     raise exception 'portal not found' using errcode = 'P0002';
   end if;
-  select * into v_link from app.portal_links l where l.token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+  select * into v_link from app.portal_links l
+   where l.token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')
+   for update;
   if not found or not app.portal_link_usable(v_link) then
     raise exception 'portal not found' using errcode = 'P0002';
   end if;
   update app.portal_links l
      set window_started_at = case when l.window_started_at > now() - interval '10 minutes' then l.window_started_at else now() end,
          window_count = case when l.window_started_at > now() - interval '10 minutes' then l.window_count + 1 else 1 end
-   where l.id = v_link.id
+   where l.id = v_link.id and l.token_hash = v_link.token_hash
   returning l.window_count into v_count;
+  if v_count is null then
+    raise exception 'portal not found' using errcode = 'P0002';
+  end if;
   if v_count > 120 then
     return v_none;
   end if;
@@ -514,8 +650,8 @@ end;
 $$;
 revoke all on function app.portal_take(text, text) from public, anon, authenticated, service_role;
 
--- Ends every item link a portal link made (a new portal link, or the link turned off); the item tables keep naming their
--- newest live link
+-- Ends every item link a portal link made (a new portal link, the link turned off, or its row deleted); the item tables keep
+-- naming their newest live link
 create or replace function app.portal_item_links_revoke(p_link uuid) returns void
 language plpgsql volatile security definer
 set search_path = ''
@@ -554,15 +690,24 @@ begin
                           order by t.seq desc limit 1)
      where (l.organization_id, l.document_id) in (select t.organization_id, t.document_id from app.document_link_tokens t where t.token_hash = any (v_hashes));
   end if;
-  -- signatures: the document's one link, while it is still the portal's
-  update app.signature_links s
-     set token_hash = null
-   where s.token_hash in (select i.token_hash from app.portal_item_links i
-                           where i.portal_link_id = p_link and i.kind = 'signature' and i.revoked_at is null);
   update app.portal_item_links i set revoked_at = now() where i.portal_link_id = p_link and i.revoked_at is null;
 end;
 $$;
 revoke all on function app.portal_item_links_revoke(uuid) from public, anon, authenticated, service_role;
+
+-- A portal link's row deleted (its contact or company purged, a merge's duplicate, the business deleted): its item links end first
+create or replace function app.portal_links_before_delete() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  perform app.portal_item_links_revoke(old.id);
+  return old;
+end;
+$$;
+revoke all on function app.portal_links_before_delete() from public, anon, authenticated, service_role;
+create or replace trigger portal_links_before_delete before delete on app.portal_links
+  for each row execute function app.portal_links_before_delete();
 
 -- ----------------------------------------------------------------------------
 -- Staff
@@ -719,7 +864,7 @@ begin
   select coalesce(jsonb_object_agg(g.kind || 's', jsonb_build_object('items', g.items, 'more', g.more)), '{}'::jsonb)
     into v_sections
     from grouped g;
-  foreach v_kind in array array['quotes', 'documents', 'signatures', 'payment_links'] loop
+  foreach v_kind in array array['quotes', 'documents', 'payment_links'] loop
     if not (v_sections ? v_kind) then
       v_sections := v_sections || jsonb_build_object(v_kind, jsonb_build_object('items', '[]'::jsonb, 'more', 0));
     end if;
@@ -739,7 +884,6 @@ begin
     'currency', 'ILS',
     'quotes', case when coalesce(app.org_has_feature(v_link.organization_id, 'quotes'), false) then v_sections -> 'quotes' end,
     'documents', case when coalesce(app.org_has_feature(v_link.organization_id, 'documents'), false) then v_sections -> 'documents' end,
-    'signatures', case when coalesce(app.org_has_feature(v_link.organization_id, 'signatures'), false) then v_sections -> 'signatures' end,
     'payment_links', case when coalesce(app.org_has_feature(v_link.organization_id, 'payments'), false)
                                and coalesce(app.org_has_feature(v_link.organization_id, 'payment_links'), false)
                           then v_sections -> 'payment_links' end,
@@ -764,8 +908,9 @@ declare
   v_issued_hash text;
   v_revoked timestamptz;
   v_found boolean;
+  v_live integer;
+  v_oldest text;
   v_doc public.accounting_documents;
-  v_sig app.signature_links;
 begin
   v_link := app.portal_take(p_token, p_ip_hash);
   if v_link.id is null then
@@ -778,7 +923,7 @@ begin
   -- the item among what the portal shows now (the newest 50 of each section, as the page)
   select x.kind, x.item_id into v_kind, v_item
     from (select t.kind, t.item_id, row_number() over (partition by t.kind order by t.sort_at desc, t.item_id) as n
-            from app.portal_items(v_link) t where t.kind in ('quote', 'document', 'signature')) x
+            from app.portal_items(v_link) t where t.kind in ('quote', 'document')) x
    where x.n <= 50 and app.portal_item_ref(v_link.id, x.kind, x.item_id) = p_ref
    limit 1;
   if v_item is null then
@@ -787,85 +932,85 @@ begin
 
   v_token := app.portal_item_token(p_token, v_kind, v_item);
   v_hash := encode(sha256(convert_to(v_token, 'UTF8')), 'hex');
-  -- two opens of the same item, one after the other
-  perform pg_advisory_xact_lock(hashtextextended('portal-item:' || v_hash, 0));
 
   if v_kind = 'quote' then
+    -- the quote's row first (the issuer's lock order); a revoke by hand meanwhile is judged under it
+    perform 1 from app.quote_links l where l.quote_id = v_item for update;
+    if exists (select 1 from app.quote_links l where l.quote_id = v_item and l.reminders_stopped_at is not null) then
+      return jsonb_build_object('gone', true);
+    end if;
     select t.revoked_at, true into v_revoked, v_found from app.quote_link_tokens t where t.token_hash = v_hash;
     if coalesce(v_found, false) then
       if v_revoked is not null then
         return jsonb_build_object('gone', true);
       end if;
-    else
-      -- one more live link of the quote (the cap of 10 holds), its hash then made the derived one
-      v_issued := app.quote_link_token_issue(v_link.organization_id, v_item, null, 'portal', null);
-      v_issued_hash := encode(sha256(convert_to(v_issued, 'UTF8')), 'hex');
-      update app.quote_link_tokens t set token_hash = v_hash where t.token_hash = v_issued_hash;
-      update app.quote_links l set token_hash = v_hash where l.quote_id = v_item and l.token_hash = v_issued_hash;
-      insert into app.portal_item_links (portal_link_id, kind, item_id, token_hash)
-      values (v_link.id, 'quote', v_item, v_hash)
-      on conflict (portal_link_id, kind, item_id) do update set token_hash = excluded.token_hash, created_at = now(), revoked_at = null;
-      insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
-      values (v_link.organization_id, null, 'quote_link', 'quotes', v_item, jsonb_build_object('link', 'created', 'via', 'portal'));
-      -- the issue's cap may have ended the link just made (never in practice: it ends the oldest first)
-      if exists (select 1 from app.quote_link_tokens t where t.token_hash = v_hash and t.revoked_at is not null) then
+      return jsonb_build_object('path', '/f/quote/' || v_token);
+    end if;
+    -- the portal never ends a link it did not make: at the cap, end the item's oldest live portal link, else make nothing
+    select count(*) into v_live from app.quote_link_tokens t
+     where t.organization_id = v_link.organization_id and t.quote_id = v_item and t.revoked_at is null;
+    if v_live >= app.quote_link_max_live() then
+      select t.token_hash into v_oldest from app.quote_link_tokens t
+       where t.organization_id = v_link.organization_id and t.quote_id = v_item and t.revoked_at is null and t.made_by = 'portal'
+       order by t.seq limit 1;
+      if v_oldest is null then
         return jsonb_build_object('gone', true);
       end if;
+      update app.quote_link_tokens t set revoked_at = now() where t.token_hash = v_oldest;
+      update app.portal_item_links i set revoked_at = now() where i.token_hash = v_oldest and i.revoked_at is null;
     end if;
+    -- one more live link of the quote, its hash then made the derived one
+    v_issued := app.quote_link_token_issue(v_link.organization_id, v_item, null, 'portal', null);
+    v_issued_hash := encode(sha256(convert_to(v_issued, 'UTF8')), 'hex');
+    update app.quote_link_tokens t set token_hash = v_hash where t.token_hash = v_issued_hash;
+    update app.quote_links l set token_hash = v_hash where l.quote_id = v_item and l.token_hash = v_issued_hash;
+    insert into app.portal_item_links (portal_link_id, kind, item_id, token_hash)
+    values (v_link.id, 'quote', v_item, v_hash)
+    on conflict (portal_link_id, kind, item_id) do update set token_hash = excluded.token_hash, created_at = now(), revoked_at = null;
+    insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+    values (v_link.organization_id, null, 'quote_link', 'quotes', v_item, jsonb_build_object('link', 'created', 'via', 'portal'));
     return jsonb_build_object('path', '/f/quote/' || v_token);
   end if;
 
-  if v_kind = 'document' then
-    select * into v_doc from public.accounting_documents d where d.organization_id = v_link.organization_id and d.id = v_item;
-    select t.revoked_at, true into v_revoked, v_found from app.document_link_tokens t where t.token_hash = v_hash;
-    if coalesce(v_found, false) then
-      if v_revoked is not null then
-        return jsonb_build_object('gone', true);
-      end if;
-    else
-      v_issued := app.document_link_token_issue(v_link.organization_id, v_item, null, 'portal', null);
-      v_issued_hash := encode(sha256(convert_to(v_issued, 'UTF8')), 'hex');
-      update app.document_link_tokens t set token_hash = v_hash where t.token_hash = v_issued_hash;
-      update app.document_links l set token_hash = v_hash
-       where l.organization_id = v_link.organization_id and l.document_id = v_item and l.token_hash = v_issued_hash;
-      insert into app.portal_item_links (portal_link_id, kind, item_id, token_hash)
-      values (v_link.id, 'document', v_item, v_hash)
-      on conflict (portal_link_id, kind, item_id) do update set token_hash = excluded.token_hash, created_at = now(), revoked_at = null;
-      insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
-      values (v_link.organization_id, null, 'document_link', 'accounting_documents', v_item,
-              jsonb_build_object('link', 'created', 'via', 'portal', 'contact_id', v_doc.contact_id, 'deal_id', v_doc.deal_id,
-                                 'company_id', v_doc.company_id));
+  -- a document
+  select * into v_doc from public.accounting_documents d where d.organization_id = v_link.organization_id and d.id = v_item;
+  perform 1 from app.document_links l where l.organization_id = v_link.organization_id and l.document_id = v_item for update;
+  if exists (select 1 from app.document_links l
+              where l.organization_id = v_link.organization_id and l.document_id = v_item and l.revoked_at is not null) then
+    return jsonb_build_object('gone', true);
+  end if;
+  select t.revoked_at, true into v_revoked, v_found from app.document_link_tokens t where t.token_hash = v_hash;
+  if coalesce(v_found, false) then
+    if v_revoked is not null then
+      return jsonb_build_object('gone', true);
     end if;
     return jsonb_build_object('path', '/f/doc/' || v_token);
   end if;
-
-  -- a signature document: its one link becomes the derived one (lead's choice), never a link turned off
-  select * into v_sig from app.signature_links s where s.document_id = v_item for update;
-  if v_sig.document_id is not null and v_sig.token_hash is null then
-    return jsonb_build_object('gone', true);
+  select count(*) into v_live from app.document_link_tokens t
+   where t.organization_id = v_link.organization_id and t.document_id = v_item and t.revoked_at is null;
+  if v_live >= app.document_link_max_live() then
+    select t.token_hash into v_oldest from app.document_link_tokens t
+     where t.organization_id = v_link.organization_id and t.document_id = v_item and t.revoked_at is null and t.made_by = 'portal'
+     order by t.seq limit 1;
+    if v_oldest is null then
+      return jsonb_build_object('gone', true);
+    end if;
+    update app.document_link_tokens t set revoked_at = now() where t.token_hash = v_oldest;
+    update app.portal_item_links i set revoked_at = now() where i.token_hash = v_oldest and i.revoked_at is null;
   end if;
-  if v_sig.document_id is not null and v_sig.token_hash = v_hash then
-    return jsonb_build_object('path', '/f/sign/' || v_token);
-  end if;
-  -- the derived hash was this portal's link once and was replaced since: never brought back
-  if exists (select 1 from app.portal_item_links i
-              where i.portal_link_id = v_link.id and i.kind = 'signature' and i.item_id = v_item and i.token_hash = v_hash) then
-    return jsonb_build_object('gone', true);
-  end if;
-  if v_sig.document_id is null then
-    insert into app.signature_links (document_id, organization_id, token_hash, created_by, created_at)
-    values (v_item, v_link.organization_id, v_hash, null, now());
-  else
-    -- the counters are kept (never reset by the portal)
-    update app.signature_links s set token_hash = v_hash, created_by = null, created_at = now() where s.document_id = v_item;
-  end if;
+  v_issued := app.document_link_token_issue(v_link.organization_id, v_item, null, 'portal', null);
+  v_issued_hash := encode(sha256(convert_to(v_issued, 'UTF8')), 'hex');
+  update app.document_link_tokens t set token_hash = v_hash where t.token_hash = v_issued_hash;
+  update app.document_links l set token_hash = v_hash
+   where l.organization_id = v_link.organization_id and l.document_id = v_item and l.token_hash = v_issued_hash;
   insert into app.portal_item_links (portal_link_id, kind, item_id, token_hash)
-  values (v_link.id, 'signature', v_item, v_hash)
+  values (v_link.id, 'document', v_item, v_hash)
   on conflict (portal_link_id, kind, item_id) do update set token_hash = excluded.token_hash, created_at = now(), revoked_at = null;
   insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
-  values (v_link.organization_id, null, 'signature_document', 'signature_documents', v_item,
-          jsonb_build_object('link', 'created', 'via', 'portal'));
-  return jsonb_build_object('path', '/f/sign/' || v_token);
+  values (v_link.organization_id, null, 'document_link', 'accounting_documents', v_item,
+          jsonb_build_object('link', 'created', 'via', 'portal', 'contact_id', v_doc.contact_id, 'deal_id', v_doc.deal_id,
+                             'company_id', v_doc.company_id));
+  return jsonb_build_object('path', '/f/doc/' || v_token);
 end;
 $$;
 revoke all on function public.portal_open(text, text, text) from public, anon, authenticated;

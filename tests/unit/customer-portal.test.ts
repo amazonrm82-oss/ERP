@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+
+import { PORTAL_ITEM_PATH, portalEmpty, publicPortalFrom } from "@/features/customer-portal/public";
+
+const answer = (over: Record<string, unknown> = {}) => ({
+  business: { name: "עסק" },
+  brand: { logo: null, color: null },
+  customer: { name: "דנה" },
+  currency: "ILS",
+  quotes: { items: [{ number: "Q-1", title: "הצעה", total_agorot: 11700, valid_until: "2026-12-31", ref: "a".repeat(32) }], more: 0 },
+  documents: { items: [], more: 0 },
+  payment_links: { items: [{ title: "תשלום", amount_agorot: 5000, expires_on: "2026-12-30", url: "https://pay.example.test/x" }], more: 0 },
+  built_with: true,
+  ...over,
+});
+
+describe("PTL-02..PTL-04: the customer portal's answer", () => {
+  it("reads quotes, documents and payment links; documents for signature are not a section (they wait for the owner)", () => {
+    const p = publicPortalFrom(answer());
+    expect(p?.quotes?.items).toHaveLength(1);
+    expect(p?.payments?.items[0].url).toBe("https://pay.example.test/x");
+    expect(p && Object.keys(p)).not.toContain("signatures");
+  });
+
+  it("opens only a quote or a document page, never a signing page or anything else", () => {
+    expect(PORTAL_ITEM_PATH.test(`/f/quote/${"a".repeat(64)}`)).toBe(true);
+    expect(PORTAL_ITEM_PATH.test(`/f/doc/${"a".repeat(64)}`)).toBe(true);
+    expect(PORTAL_ITEM_PATH.test(`/f/sign/${"a".repeat(64)}`)).toBe(false);
+    expect(PORTAL_ITEM_PATH.test("https://evil.example/f/quote/x")).toBe(false);
+  });
+
+  it("drops a payment page that is not https, and refuses a malformed answer", () => {
+    const p = publicPortalFrom(answer({ payment_links: { items: [{ title: null, amount_agorot: 1, expires_on: null, url: "http://x.test" }], more: 0 } }));
+    expect(p?.payments?.items).toEqual([]);
+    expect(publicPortalFrom({ ...answer(), quotes: { items: [{ ref: "zz" }], more: 0 } })).toBeNull();
+    expect(publicPortalFrom(null)).toBeNull();
+  });
+
+  it("is empty when no section has an item", () => {
+    const p = publicPortalFrom(answer({ quotes: null, payment_links: { items: [], more: 0 } }));
+    expect(p && portalEmpty(p)).toBe(true);
+  });
+});

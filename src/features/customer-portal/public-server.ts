@@ -52,7 +52,7 @@ const redirect = (location: string) =>
   new Response(null, { status: 303, headers: { Location: location, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 
 /**
- * GET /f/portal/<token>/go/<ref>: opens one quote, document or signature document of the portal. public.portal_open answers the
+ * GET /f/portal/<token>/go/<ref>: opens one quote or document of the portal. public.portal_open answers the
  * item page's path with a link derived from the portal's token (or {gone}); the visitor is sent there (303). A preview bot or a
  * prefetch reads nothing, so no link is made for it.
  */

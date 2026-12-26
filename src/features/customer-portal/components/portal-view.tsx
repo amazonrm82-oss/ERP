@@ -43,7 +43,7 @@ function Row({ href, external, title, details, action }: { href: string; externa
 }
 
 /**
- * PTL-02..PTL-04: what is waiting for the customer, by section. A quote, document or signature opens its own customer page
+ * PTL-02..PTL-04: what is waiting for the customer, by section. A quote or document opens its own customer page
  * through the portal (a link made for this portal); a payment link opens the provider's page in a new tab.
  */
 export function PortalView({ token, portal }: Props) {
@@ -54,22 +54,9 @@ export function PortalView({ token, portal }: Props) {
       </p>
     );
   }
-  const { quotes, documents, signatures, payments } = portal;
+  const { quotes, documents, payments } = portal;
   return (
     <div className="space-y-6">
-      {signatures && signatures.items.length > 0 ? (
-        <Section id="portal-signatures" title="מסמכים לחתימה" more={signatures.more}>
-          {signatures.items.map((s) => (
-            <Row
-              key={s.ref}
-              href={portalOpenPath(token, s.ref)}
-              title={s.title || "מסמך לחתימה"}
-              details={[s.sentAt ? `נשלח ב-${formatDate(s.sentAt)}` : "", s.expiresAt ? `לחתימה עד ${formatDate(s.expiresAt)}` : ""].filter(Boolean).join(" · ")}
-              action="לחתימה"
-            />
-          ))}
-        </Section>
-      ) : null}
       {payments && payments.items.length > 0 ? (
         <Section id="portal-payments" title="תשלומים" more={payments.more}>
           {payments.items.map((p, index) => (

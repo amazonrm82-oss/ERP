@@ -14,8 +14,7 @@ type Portal = {
   customer: { name: string | null };
   quotes: Section | null;
   documents: Section | null;
-  signatures: Section | null;
-  payment_links: Section | null;
+    payment_links: Section | null;
   built_with: boolean;
   rate_limited?: boolean;
 };
@@ -25,7 +24,7 @@ const sha256 = (text: string) => createHash("sha256").update(text, "utf8").diges
 const BODY = "**הסכם**\n\nשלום {שם פרטי}.";
 
 /**
- * PTL-02..PTL-04 (owner (904) ב): one secret-link page per customer gathering their open quotes, documents, signature documents and
+ * PTL-02..PTL-04 (owner (904) ב): one secret-link page per customer gathering their open quotes, documents and
  * pending payment links. Made by owners and admins only, with the plan key `customer_portal`; the page (public.portal_public,
  * service_role only) answers no ids, nothing of another customer or business; an item opens through public.portal_open, which
  * derives one link per item from the portal's token and ends it with the portal link.
@@ -63,6 +62,35 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
       return quote;
     });
   };
+  const deal = async (contactId: string | null, companyId: string | null) => {
+    const p = await defaultPipeline(org);
+    return run(owner, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, company_id) values ($1, 'עסקה', $2, $3, $4, $5) returning id",
+          [org, p.pipelineId, p.stages[0].id, contactId, companyId],
+        )
+      ).id,
+    );
+  };
+  const dealDocument = (dealId: string, contactId: string | null) =>
+    run(owner, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.accounting_documents (organization_id, deal_id, contact_id, doc_type, number, doc_date, amount_agorot) values ($1, $2, $3, 'tax_invoice', $4, current_date, 11700) returning id",
+          [org, dealId, contactId, `PD-${++n}`],
+        )
+      ).id,
+    );
+  const quoteOnDeal = (dealId: string, title: string) =>
+    run(owner, async (q) => {
+      const quote = (await one<{ id: string }>(q, "insert into public.quotes (organization_id, title, deal_id, valid_until) values ($1, $2, $3, current_date + 30) returning id", [org, title, dealId])).id;
+      await q("insert into public.quote_lines (organization_id, quote_id, name, quantity, unit_price_agorot, position) values ($1, $2, 'עבודה', 1, 10000, 1)", [org, quote]);
+      await q("select public.quote_send($1, $2)", [org, quote]);
+      return quote;
+    });
   const document = (contactId: string, u: U = owner, orgId = org) =>
     run(u, async (q) =>
       (
@@ -186,7 +214,7 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     }
   });
 
-  it("gathers the customer's items with public fields only, nothing of another customer or business", async () => {
+  it("gathers the customer's items with public fields only, nothing of another customer or business; no signature section", async () => {
     const c = await contact("דנה");
     const other = await contact("זר");
     const theirs = await contact("לקוח שלהם", outsider, otherOrg);
@@ -195,8 +223,8 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     await sentQuote(outsider, otherOrg, theirs, "הצעה שלהם");
     await document(c);
     await document(other);
-    await signature(owner, org, c);
-    await signature(owner, org, other);
+    const sig = await signature(owner, org, c);
+    const sigHash = await asAdmin(async (q) => (await one<{ h: string }>(q, "select token_hash as h from app.signature_links where document_id = $1", [sig.id])).h);
     await payLink(c);
     await payLink(other);
     const token = await create(owner, { contact: c });
@@ -205,39 +233,77 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     expect(p.business.name).toBe("עסק הפורטל");
     expect(p.quotes?.items.map((i) => i.title)).toEqual(["הצעה לדנה"]);
     expect(p.documents?.items).toHaveLength(1);
-    expect(p.signatures?.items).toHaveLength(1);
     expect(p.payment_links?.items).toHaveLength(1);
     expect(String(p.payment_links?.items[0].url)).toMatch(/^https:\/\/pay\.example\.test\//);
     expect(Object.keys(p.quotes?.items[0] ?? {}).sort()).toEqual(["number", "ref", "title", "total_agorot", "valid_until"]);
-    // no id anywhere, no ref outside the portal's own shape
+    // documents for signature wait for the owner: no section, and the document's one link is never touched
+    expect(Object.keys(p)).not.toContain("signatures");
+    expect((await asAdmin((q) => one<{ h: string }>(q, "select token_hash as h from app.signature_links where document_id = $1", [sig.id]))).h).toBe(sigHash);
+    // no id anywhere
     expect(JSON.stringify(p)).not.toMatch(UUID);
-    for (const s of [p.quotes, p.documents, p.signatures]) for (const i of s?.items ?? []) expect(String(i.ref)).toMatch(/^[0-9a-f]{32}$/);
+    for (const s of [p.quotes, p.documents]) for (const i of s?.items ?? []) expect(String(i.ref)).toMatch(/^[0-9a-f]{32}$/);
     // a section the plan lacks is null
-    await setFeatures(org, { ...FEATURES, signatures: false });
+    await setFeatures(org, { ...FEATURES, quotes: false });
     try {
-      expect((await page(token)).signatures).toBeNull();
+      expect((await page(token)).quotes).toBeNull();
     } finally {
       await setFeatures(org, FEATURES);
     }
   });
 
-  it("a company's portal shows its contacts' items; a contact link never shows another contact's", async () => {
+  it("leaves out documents of the provider's history import (imported_at)", async () => {
+    const c = await contact("ייבוא");
+    await document(c);
+    const imported = await document(c);
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.accounting_documents set imported_at = now() where id = $1", [imported]);
+    });
+    const token = await create(owner, { contact: c });
+    expect((await page(token)).documents?.items).toHaveLength(1);
+  });
+
+  it("a company's portal takes items through the company's deals or the company itself, never a contact's own items (lead's rule)", async () => {
     const k = await company("חברת הפורטל");
+    const k2 = await company("חברה חדשה");
     const worker = await contact("עובד", owner, org, k);
-    const outside = await contact("לא שלה");
+    // an item naming the contact without a deal stays in the contact's own portal only
     await document(worker);
-    await document(outside);
-    const token = await create(owner, { company: k });
-    const p = await page(token);
-    expect(p.customer.name).toBe("חברת הפורטל");
-    expect(p.documents?.items).toHaveLength(1);
+    // an item on a deal of the company (the deal names the worker)
+    const companyDeal = await deal(worker, k);
+    await dealDocument(companyDeal, worker);
+    const companyToken = await create(owner, { company: k });
+    expect((await page(companyToken)).documents?.items).toHaveLength(1);
+    const workerToken = await create(owner, { contact: worker });
+    expect((await page(workerToken)).documents?.items).toHaveLength(2);
+    // the worker moves to another company: nothing of theirs follows them there, the old company keeps its deal's item
+    await run(owner, (q) => q("update public.contacts set company_id = $2 where id = $1", [worker, k2]));
+    const newToken = await create(owner, { company: k2 });
+    expect((await page(newToken)).documents?.items).toHaveLength(0);
+    expect((await page(companyToken)).documents?.items).toHaveLength(1);
+    // a deal of another company never brings its items into this company's portal
+    const otherDeal = await deal(worker, k2);
+    await dealDocument(otherDeal, worker);
+    expect((await page(companyToken)).documents?.items).toHaveLength(1);
+    expect((await page(newToken)).documents?.items).toHaveLength(1);
+  });
+
+  it("a contact's portal takes a deal's item only while the deal or the item names this contact", async () => {
+    const a = await contact("בעל העסקה");
+    const b = await contact("אחר בעסקה");
+    const d = await deal(a, null);
+    // the item names another contact: only that contact's portal
+    await dealDocument(d, b);
+    // the item names no contact: through the deal's contact
+    await dealDocument(d, null);
+    expect((await page(await create(owner, { contact: a }))).documents?.items).toHaveLength(1);
+    expect((await page(await create(owner, { contact: b }))).documents?.items).toHaveLength(1);
   });
 
   it("an item opens through a link derived from the portal's token, once, and ends with the portal link", async () => {
     const c = await contact("פתיחה");
     const quote = await sentQuote(owner, org, c, "הצעה לפתיחה");
     const doc = await document(c);
-    const sig = await signature(owner, org, c);
     const token = await create(owner, { contact: c });
     const p = await page(token);
 
@@ -256,12 +322,6 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     await asService((q) => q("select public.document_public($1, null)", [docToken]));
     expect((await asAdmin((q) => one<{ n: number }>(q, "select count(*)::int as n from app.document_link_tokens where document_id = $1 and made_by = 'portal'", [doc]))).n).toBe(1);
 
-    // a signature document has one link: the portal's replaces the one sent, and the sent one stops (lead's choice)
-    const s1 = await open(token, String(p.signatures?.items[0].ref));
-    const sigToken = String(s1.path).split("/").pop() as string;
-    await asService((q) => q("select public.signature_public($1, null)", [sigToken]));
-    expect((await pgError(asService((q) => q("select public.signature_public($1, null)", [sig.token])))).code).toBe("P0002");
-
     // a ref the portal does not show answers gone; another portal's ref too
     expect(await open(token, "0".repeat(32))).toEqual({ gone: true });
     const otherC = await contact("פורטל אחר");
@@ -272,18 +332,114 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     expect(await revoke(owner, { contact: c })).toBe(true);
     expect((await pgError(asService((q) => q("select public.quote_public($1)", [quoteToken])))).code).toBe("P0002");
     expect((await pgError(asService((q) => q("select public.document_public($1, null)", [docToken])))).code).toBe("P0002");
-    expect((await pgError(asService((q) => q("select public.signature_public($1, null)", [sigToken])))).code).toBe("P0002");
   });
 
-  it("a revoked item link is never brought back by the portal", async () => {
-    const c = await contact("ביטול");
-    const quote = await sentQuote(owner, org, c, "הצעה לביטול");
-    const token = await create(owner, { contact: c });
-    const p = await page(token);
-    const ref = refOf(p.quotes, "title", "הצעה לביטול");
-    expect((await open(token, ref)).path).toBeDefined();
+  it("a quote or document link staff turned off is never brought back: before the first open, a new portal, the company's portal", async () => {
+    const k = await company("חברת ביטול");
+    const c = await contact("ביטול", owner, org, k);
+    const d = await deal(c, k);
+    const quote = await quoteOnDeal(d, "הצעה לביטול");
+    const doc = await dealDocument(d, c);
+    // revoked by hand before any portal opened them
     await run(owner, (q) => q("select public.quote_link_revoke($1, $2)", [org, quote]));
-    expect(await open(token, ref)).toEqual({ gone: true });
+    await run(owner, (q) => q("select public.document_link_revoke($1, $2)", [org, doc]));
+    for (const where of [{ contact: c }, { company: k }]) {
+      const token = await create(owner, where);
+      const p = await page(token);
+      expect(p.quotes?.items, JSON.stringify(where)).toHaveLength(0);
+      expect(p.documents?.items, JSON.stringify(where)).toHaveLength(0);
+      // a new portal link: still left out
+      const again = await create(owner, where);
+      expect((await page(again)).quotes?.items).toHaveLength(0);
+      expect((await page(again)).documents?.items).toHaveLength(0);
+    }
+    // a person's new link turns them on again, and the portal may then open them
+    await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
+    await run(owner, (q) => q("select public.document_link_create($1, $2)", [org, doc]));
+    const token = await create(owner, { company: k });
+    const p = await page(token);
+    expect(p.quotes?.items).toHaveLength(1);
+    expect(p.documents?.items).toHaveLength(1);
+    // revoked after the portal listed them: opening answers gone
+    await run(owner, (q) => q("select public.quote_link_revoke($1, $2)", [org, quote]));
+    await run(owner, (q) => q("select public.document_link_revoke($1, $2)", [org, doc]));
+    expect(await open(token, String(p.quotes?.items[0].ref))).toEqual({ gone: true });
+    expect(await open(token, String(p.documents?.items[0].ref))).toEqual({ gone: true });
+  });
+
+  it("a document whose links a privacy erasure turned off is never brought back", async () => {
+    const c = await contact("מחיקה");
+    const doc = await document(c);
+    // the erasure's own step: the document's audit entries erased (app.audit_log_document_link_erase)
+    await asAdmin((q) => q(`update public.audit_log set changes = '{"erased": true}'::jsonb where entity_type = 'accounting_documents' and entity_id = $1`, [doc]));
+    const token = await create(owner, { contact: c });
+    expect((await page(token)).documents?.items).toHaveLength(0);
+  });
+
+  const liveLinks = (quote: string) =>
+    asAdmin(async (q) => (await q<{ h: string; made_by: string }>("select token_hash as h, made_by from app.quote_link_tokens where quote_id = $1 and revoked_at is null order by seq", [quote])).rows);
+  const staffLinksUpTo = async (quote: string, live: number) => {
+    while ((await liveLinks(quote)).length < live) await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
+  };
+
+  it("the portal never ends a link it did not make: at 10 live staff links it makes nothing", async () => {
+    const c = await contact("תקרה");
+    const quote = await sentQuote(owner, org, c, "הצעה מלאה");
+    await staffLinksUpTo(quote, 10);
+    const before = await liveLinks(quote);
+    expect(before).toHaveLength(10);
+    const token = await create(owner, { contact: c });
+    expect(await open(token, String((await page(token)).quotes?.items[0].ref))).toEqual({ gone: true });
+    expect(await liveLinks(quote)).toEqual(before);
+  });
+
+  it("at the cap the portal ends only its own oldest link of the item", async () => {
+    const k = await company("חברת התקרה");
+    const c = await contact("תקרה שלי", owner, org, k);
+    const d = await deal(c, k);
+    const quote = await quoteOnDeal(d, "הצעה עם פורטל");
+    await staffLinksUpTo(quote, 9);
+    const staff = (await liveLinks(quote)).filter((l) => l.made_by !== "portal");
+    // the contact's portal and the company's portal both show the quote (through the deal)
+    const contactToken = await create(owner, { contact: c });
+    const first = await open(contactToken, String((await page(contactToken)).quotes?.items[0].ref));
+    const firstHash = sha256(String(first.path).split("/").pop() as string);
+    expect(await liveLinks(quote)).toHaveLength(10);
+    const companyToken = await create(owner, { company: k });
+    const second = await open(companyToken, String((await page(companyToken)).quotes?.items[0].ref));
+    expect(second.path).toMatch(/^\/f\/quote\//);
+    const after = await liveLinks(quote);
+    expect(after).toHaveLength(10);
+    expect(after.filter((l) => l.made_by !== "portal")).toEqual(staff);
+    expect(after.map((l) => l.h)).not.toContain(firstHash);
+    // the contact's portal link was ended by the cap: never revived
+    expect(await open(contactToken, String((await page(contactToken)).quotes?.items[0].ref))).toEqual({ gone: true });
+  });
+
+  it("a portal link's row deleted (its company purged, a merge) ends the item links it made", async () => {
+    const k = await company("חברת המחיקה");
+    const d = await deal(null, k);
+    const quote = await quoteOnDeal(d, "הצעה של חברה");
+    const token = await create(owner, { company: k });
+    const opened = await open(token, String((await page(token)).quotes?.items[0].ref));
+    const hash = sha256(String(opened.path).split("/").pop() as string);
+    await asAdmin((q) => q("delete from app.portal_links where company_id = $1", [k]));
+    expect((await asAdmin((q) => one<{ r: string | null }>(q, "select revoked_at as r from app.quote_link_tokens where quote_id = $1 and token_hash = $2", [quote, hash]))).r).not.toBeNull();
+    expect((await pgError(asService((q) => q("select public.quote_public($1)", [String(opened.path).split("/").pop()])))).code).toBe("P0002");
+  });
+
+  it("a link revoked while a view waits on its row answers not found", async () => {
+    const c = await contact("מירוץ");
+    const token = await create(owner, { contact: c });
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const holder = asAdmin(async (q) => {
+      await q("update app.portal_links set token_hash = null where contact_id = $1", [c]);
+      await pause(600);
+    });
+    await pause(150);
+    const view = pgError(page(token));
+    await holder;
+    expect((await view).code).toBe("P0002");
   });
 
   it("counts views: 120 per link in 10 minutes, then rate limited (opens included)", async () => {

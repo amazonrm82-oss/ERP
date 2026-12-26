@@ -29,7 +29,7 @@ export function auditEntryNote(action: string, changes: Json, terms: OrgTerms = 
   if (removal) return removal;
   if (!changes || typeof changes !== "object" || Array.isArray(changes)) return null;
   // PTL-02: an item opened from the customer's portal gets one more link of its own
-  if ((action === "quote_link" || action === "document_link" || action === "signature_document") && changes.via === "portal" && changes.link === "created") {
+  if ((action === "quote_link" || action === "document_link") && changes.via === "portal" && changes.link === "created") {
     return "נוצר קישור ללקוח מתוך האזור האישי שלו";
   }
   if (action === "portal_link") {

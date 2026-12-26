@@ -4,7 +4,7 @@
 export function portalLinkMessage(url: string, businessName: string | null, customerName: string | null): string {
   const greeting = customerName?.trim() ? `שלום ${customerName.trim()},` : "שלום,";
   const from = businessName?.trim() ? ` כאן ${businessName.trim()}.` : "";
-  return `${greeting}${from} באזור האישי שלך יש הצעות מחיר, מסמכים, מסמכים לחתימה ותשלומים שמחכים לך: ${url}`;
+  return `${greeting}${from} באזור האישי שלך יש הצעות מחיר, מסמכים ותשלומים שמחכים לך: ${url}`;
 }
 
 /** wa.me with the message: to the customer's number when it is E.164, else the person picks the chat. */

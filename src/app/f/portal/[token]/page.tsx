@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * PTL-02..PTL-04 (owner (904) ב): the customer's portal through its secret link: no sign-in and no cookies; the quotes,
- * documents, documents to sign and payment links waiting for the customer, in the business's logo and colour.
+ * documents and payment links waiting for the customer, in the business's logo and colour.
  */
 export default async function PublicPortalPage({ params, searchParams }: Props) {
   const { token } = await params;
