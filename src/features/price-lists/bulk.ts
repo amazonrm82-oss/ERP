@@ -18,13 +18,19 @@ const TWO = BigInt(2);
 const BASIS = BigInt(10000);
 const HUNDRED = BigInt(100);
 
-/** old x (10000 + bp) / 10000, half up to the agora; 'shekel': then half up to the whole shekel. null on bad input. */
+/**
+ * old x (10000 + bp) / 10000, half up to the agora; 'shekel': then half up to the whole shekel, but only when that keeps
+ * the change's direction and does not turn a price above 0 into 0 (else the agora result). null on bad input.
+ */
 export function bulkPrice(oldAgorot: number, percentBp: number, rounding: BulkRounding): number | null {
   if (!Number.isSafeInteger(oldAgorot) || oldAgorot < 0 || !Number.isInteger(percentBp)) return null;
   if (!(BULK_ROUNDINGS as readonly string[]).includes(rounding)) return null;
   const agora = (BigInt(oldAgorot) * (BASIS + BigInt(percentBp)) * TWO + BASIS) / (BASIS * TWO);
   if (rounding === "agora") return Number(agora);
-  return Number(((agora * TWO + HUNDRED) / (HUNDRED * TWO)) * HUNDRED);
+  const shekel = ((agora * TWO + HUNDRED) / (HUNDRED * TWO)) * HUNDRED;
+  const old = BigInt(oldAgorot);
+  if ((percentBp > 0 && shekel < old) || (percentBp < 0 && shekel > old) || (shekel === BigInt(0) && old > BigInt(0))) return Number(agora);
+  return Number(shekel);
 }
 
 /** "5" or "-2.5" percent -> basis points; null when out of range or not a number. */

@@ -88,6 +88,9 @@ describe("bulk price update by percent (PL-05)", () => {
     ]);
     // a wrong fingerprint is refused
     expect((await pgError(apply(owner, "category", top, 1000, "0".repeat(32)))).hint).toBe("price_bulk:changed");
+    // review: the fingerprint holds the new prices too, so another percent or rounding than the preview's is refused
+    expect((await pgError(apply(owner, "category", top, 2000, p.fingerprint))).hint).toBe("price_bulk:changed");
+    expect((await pgError(apply(owner, "category", top, 1000, p.fingerprint, "shekel"))).hint).toBe("price_bulk:changed");
     expect((await apply(owner, "category", top, 1000, p.fingerprint)).updated).toBe(2);
     expect(await price(products.a)).toBe(11000);
     expect(await price(products.b)).toBe(1099);

@@ -1447,6 +1447,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PL-04 review follow-ups redefine app.audit_erase_core() of _recurring_card_erase.sql, app.sample_untouched() of
       // _custom_role_narrowing.sql and app.import_record_worked() of _record_share_reach.sql last (special prices)
       "_customer_prices_work.sql",
+      // PL-05 review redefines app.price_bulk_new(), public.price_bulk_preview() and price_bulk_apply() of _bulk_price_update.sql last
+      "_bulk_price_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

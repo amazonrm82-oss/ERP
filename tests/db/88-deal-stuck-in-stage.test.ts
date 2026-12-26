@@ -636,6 +636,8 @@ const RERUN = [
   migrationFile("_coupons_validate.sql"),
   // PL-04 review: app.audit_erase_core, app.sample_untouched and app.import_record_worked last (special prices)
   migrationFile("_customer_prices_work.sql"),
+  // PL-05 review: app.price_bulk_new and the preview/apply fingerprint last
+  migrationFile("_bulk_price_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
