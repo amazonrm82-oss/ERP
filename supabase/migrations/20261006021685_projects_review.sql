@@ -1,7 +1,7 @@
 -- =============================================================================
 -- PRJ-01..PRJ-04 review fixes (an independent review of lane w5-f)
 -- =============================================================================
--- M3  app.deals_project_auto (021701's body plus three early returns): no automatic project for an imported deal (insert
+-- M3  app.deals_project_auto (021679's body plus three early returns): no automatic project for an imported deal (insert
 --     with import_job_id, or a write of the person's running update-mode import, app.import_write_running), for a sample
 --     deal (noted in app.sample_records), nor for a deal inserted while app.automation_running is 'on' (USR-04's sample
 --     data inserts under it before noting its rows; lead's choice: an automation that creates a deal straight into a won
@@ -17,18 +17,18 @@
 --     projects from their own owners). project_events reads through projects, so it follows. public.project_progress is
 --     now invoker over app.project_progress_counts (definer, counts only), so the ids it counts are the projects the
 --     caller reads under RLS, restrictive policies included.
--- L2  app.time_entries_guard (021705's body; the task part changed): an entry with a task always takes the task's project;
+-- L2  app.time_entries_guard (021683's body; the task part changed): an entry with a task always takes the task's project;
 --     an explicit project that differs is refused (hint time_entry:project).
--- L3  app.time_entry_access (021705's body plus one condition): a manager's reach leaves out entries of owners and admins.
--- L4  app.tasks_project_events (021704's body): a done task's event keeps the task id only; the card reads the title
+-- L3  app.time_entry_access (021683's body plus one condition): a manager's reach leaves out entries of owners and admins.
+-- L4  app.tasks_project_events (021682's body): a done task's event keeps the task id only; the card reads the title
 --     under the reader's rights.
 -- L5  a sub-task's project equals its parent's: BEFORE trigger tasks_subtask_project (definer, every writer: an insert
 --     without a project takes the parent's, a different one is refused, hint task:subtask_project), and AFTER trigger
 --     tasks_project_follow (definer) carries a task's new project to its sub-tasks and to the time entries on it and on
 --     them (the JWT claims set aside around the carry, so plan-key checks on a server write do not refuse it).
--- L6  app.project_apply_template (021701's body plus a read check): the caller must read the project's linked deal,
+-- L6  app.project_apply_template (021679's body plus a read check): the caller must read the project's linked deal,
 --     contact and company (their select rule: app.can_read_record or a deputy's reading, and app.my_record_scope_ok
---     'view') before the server writes tasks linked to them, else 42501. public.project_create (021701's body) links the
+--     'view') before the server writes tasks linked to them, else 42501. public.project_create (021679's body) links the
 --     deal's contact and company only when the caller reads them under RLS.
 -- L8  a stage whose kind changes moves completed_at of its projects (AFTER UPDATE OF kind trigger
 --     project_stages_kind_follow: the projects are touched as the server and projects_guard sets completed_at by the kind,

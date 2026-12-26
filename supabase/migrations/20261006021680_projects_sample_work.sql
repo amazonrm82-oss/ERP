@@ -1,5 +1,5 @@
 -- PRJ-01: a project is real work, so removing sample data keeps a sample contact, company or deal a project names
--- (a removed record would leave the project without its link). app.sample_untouched: 021636's body plus one line in each
+-- (a removed record would leave the project without its link). app.sample_untouched: 021668's body (the base's latest) plus one line in each
 -- of the contact, company and deal branches. Safe to run twice.
 
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)
@@ -20,6 +20,14 @@ begin
     return false;
   end if;
   if p_type = 'contact' and exists (select 1 from app.prefill_links pl where pl.organization_id = p_org and pl.contact_id = p_id) then
+    return false;
+  end if;
+  -- RET-03: a score recorded on a sample contact is real work
+  if p_type = 'contact' and exists (select 1 from public.nps_responses r where r.organization_id = p_org and r.contact_id = p_id) then
+    return false;
+  end if;
+  -- RET-04: a referral link made for a sample contact is real work
+  if p_type = 'contact' and exists (select 1 from public.referral_links l where l.organization_id = p_org and l.contact_id = p_id) then
     return false;
   end if;
   if p_type = 'task' then
@@ -83,10 +91,14 @@ begin
        and not exists (select 1 from public.accounting_documents ad where ad.organization_id = p_org and ad.contact_id = p_id)
        -- PAY-01: sample data records no payments; one recorded is real work
        and not exists (select 1 from public.payments pm where pm.organization_id = p_org and pm.contact_id = p_id)
+       -- EXP-01: sample data records no expenses; one recorded with it as the supplier is real work
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_contact_id = p_id)
        -- LNK-02: sample data makes no payment links; one made is real work
        and not exists (select 1 from public.payment_links pl where pl.organization_id = p_org and pl.contact_id = p_id)
        -- COL-05: sample data holds nobody; a hold set is real work
        and not exists (select 1 from public.customer_holds ch where ch.organization_id = p_org and ch.contact_id = p_id)
+       -- PL-04 (lane w5-a): a special price set for the customer is real work
+       and not exists (select 1 from public.customer_prices cp where cp.organization_id = p_org and cp.contact_id = p_id)
        -- RVW-64 (COL-03): sample data makes no payment promises; one recorded on the customer is real work
        and not exists (select 1 from public.payment_promises pp where pp.organization_id = p_org and pp.contact_id = p_id)
        -- SEG-01: put in a list by a person
@@ -130,6 +142,8 @@ begin
        and not exists (select 1 from public.orders od where od.organization_id = p_org and od.company_id = p_id)
        -- COL-05
        and not exists (select 1 from public.customer_holds ch where ch.organization_id = p_org and ch.company_id = p_id)
+       -- PL-04 (lane w5-a): a special price set for the customer is real work
+       and not exists (select 1 from public.customer_prices cp where cp.organization_id = p_org and cp.company_id = p_id)
        -- RVW-64 (COL-03): a payment promise on the company, or on one of its own documents (an opening balance)
        and not exists (select 1 from public.payment_promises pp where pp.organization_id = p_org and pp.company_id = p_id)
        and not exists (select 1 from public.payment_promises pp
@@ -139,6 +153,8 @@ begin
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.payer_company_id = p_id)
        -- SUB-01: a recurring billing of the company
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id)
+       -- EXP-01: an expense recorded with the company as the supplier
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_company_id = p_id)
        -- PRJ-01: a project of the company
        and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.company_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
@@ -161,6 +177,8 @@ begin
        and not exists (select 1 from public.accounting_documents ad where ad.organization_id = p_org and ad.deal_id = p_id)
        -- PAY-01
        and not exists (select 1 from public.payments pm where pm.organization_id = p_org and pm.deal_id = p_id)
+       -- EXP-01: an expense recorded on the deal
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.deal_id = p_id)
        -- SUB-03: a recurring billing made from the deal
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
        -- PRJ-01: a project made from the deal

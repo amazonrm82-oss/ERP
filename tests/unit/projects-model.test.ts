@@ -64,7 +64,7 @@ describe("projects (PRJ-01..PRJ-04): the pure rules", () => {
   });
 
   it("the task list's shape is the database's (app.project_template_tasks_ok)", () => {
-    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021701_projects.sql"), "utf8");
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021679_projects.sql"), "utf8");
     expect(sql).toContain("(v_item ->> 'type') not in ('todo', 'call', 'meeting')");
     expect(sql).toContain("jsonb_array_length(p_tasks) > 50");
     expect(sql).toContain("(v_item ->> 'days')::integer > 365");

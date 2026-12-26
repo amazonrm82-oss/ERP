@@ -106,10 +106,10 @@ afterAll(closePool);
 // lane wrote it on 021616's body (58415d6783522ab90cc4b617ed4399ec), and the wave 5 merge (lanes B and H after lane D,
 // renumbered 021741-744 to 021675-678) rebuilt it on 021668's body; rechecked by diff: only the lane's word added (no new
 // field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-// PRJ-01 (migration 20261006021701_projects.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body): 'projects' added
+// PRJ-01 (migration 20261006021679_projects.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body): 'projects' added
 // after 'orders' (a built capability of PLAN_CAPABILITIES, off in every plan until the owner assigns it, (902) ב); rechecked:
 // nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-// PRJ-04 (migration 20261006021705_time_entries.sql; 9a0dcdc1fab61e76a0642cbb0e85517c before, 021701's body): 'time_tracking'
+// PRJ-04 (migration 20261006021683_time_entries.sql; 9a0dcdc1fab61e76a0642cbb0e85517c before, 021679's body): 'time_tracking'
 // added after 'projects' (built, off in every plan until assigned); rechecked: nothing else changed (no new field, table,
 // argument or grant; the grants re-asserted: anon and authenticated only).
 const REVIEWED_BODY_MD5 = "0a79a876f4c6bf1e9c93c0c44593ef5b";

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- PRJ-01 review M5: a person's erasure also erases the audit entries of projects that were theirs and are gone
 -- =============================================================================
--- app.audit_erase_core (021571's body, the latest) collects the gone children of a purged record by the ids their audit
+-- app.audit_erase_core (021659's body, the latest) collects the gone children of a purged record by the ids their audit
 -- entries name (tasks, files, notes, deal lines, quotes, ...). One change, marked PRJ-01 review M5: 'projects' joins that
 -- list, so the entries of a deleted project whose deal_id, contact_id or company_id named the erased record (its name may
 -- hold the customer's name) become {"erased": true} like the other children's. A project that still exists is not
@@ -56,7 +56,7 @@ begin
   -- ids in their entries, and for notes by every record they were ever linked to
   for v_child in
     select distinct a.entity_type, a.entity_id from public.audit_log a
-     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'projects' /* PRJ-01 review M5 */) and a.entity_id is not null
+     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'customer_prices', 'projects' /* PRJ-01 review M5 */) and a.entity_id is not null
        and (a.changes ->> v_col = p_id::text or a.changes -> v_col ->> 'old' = p_id::text or a.changes -> v_col ->> 'new' = p_id::text)
     union
     select 'activities', l.activity_id from app.activity_audit_links l

@@ -1,13 +1,13 @@
 -- =============================================================================
 -- PRJ-01..PRJ-04 delta review fixes
 -- =============================================================================
--- 1 app.tasks_subtask_project (021707's body plus one early return): a server write that clears a task's project
+-- 1 app.tasks_subtask_project (021685's body plus one early return): a server write that clears a task's project
 --   (pg_trigger_depth() > 1: the projects FK's set-null, or the release below) is never refused, so deleting a project
 --   whose sub-task row is reached before its parent no longer fails with task:subtask_project.
 -- 2 a restrictive INSERT policy projects_deal_scope_insert: a project is made on a deal only while the caller may edit
 --   it under their custom role and pipeline rules (the same passes as the other three).
--- 3 app.time_entries_guard (021707's body, the task part): a task with no project keeps the project the entry names.
--- 4 app.project_link_readable (021707's body): a live REC-12 share (app.my_shares 'view') counts as reading the record.
+-- 3 app.time_entries_guard (021685's body, the task part): a task with no project keeps the project the entry names.
+-- 4 app.project_link_readable (021685's body): a live REC-12 share (app.my_shares 'view') counts as reading the record.
 -- 5 deleting a project keeps the hours of its surviving tasks: BEFORE DELETE trigger projects_release_tasks (definer)
 --   first clears project_id on the project's tasks as the server (JWT claims set aside), so app.tasks_project_follow
 --   clears it on their sub-tasks and on the hours on them; the time_entries FK's cascade then removes only hours that
