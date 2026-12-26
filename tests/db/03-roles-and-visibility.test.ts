@@ -4198,6 +4198,9 @@ describe("Commissions by role (CMS-01 .. CMS-04, owner (908) א)", () => {
     const rows = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.commission_statements where organization_id = $1", [org]));
     for (const r of ["owner", "admin", "manager", "member"]) expect(await rows(r), r).toBe(1);
     expect(await rows("viewer")).toBe(0);
+  });
+});
+
 describe("Support tickets and the knowledge base by role (TKT-01, TKT-04)", () => {
   let org: string;
   let team: string;

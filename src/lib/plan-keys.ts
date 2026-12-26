@@ -87,13 +87,10 @@ const LIMITS: Record<string, Record<SoldPlan, number | null>> = {
 
 const ALL = byPlan(true, true, true, true);
 const BASIC_UP = byPlan(false, true, true, true);
-const NONE = byPlan(false, false, false, false);
 const PRO_UP = byPlan(false, false, true, true);
 // wave 5: a new capability is off in every plan until the owner assigns it (question 902)
 const NONE = byPlan(false, false, false, false);
 const BUSINESS = byPlan(false, false, false, true);
-// owner (902) ב, 26 December 2026: a wave 5 capability is off in every plan until the owner assigns it
-const NONE = byPlan(false, false, false, false);
 
 const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   // open in every plan
