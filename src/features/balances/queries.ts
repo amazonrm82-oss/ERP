@@ -6,7 +6,8 @@ import { canRecordPayments } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
-import { must } from "@/lib/db-read";
+import { errorCode, must } from "@/lib/db-read";
+import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 
 import { parseDebtSummary, type DebtNumbers, type DebtSummary } from "./debt";
@@ -97,10 +98,20 @@ export async function getDebtNumbers(orgId: string, table: "contacts" | "compani
 
 /**
  * BAL-05: a company group's combined balance (the company and every company under it), read with the user's session
- * (BAL-01's rights and partial rule and the `group_balance` key in the database).
+ * (BAL-01's rights and partial rule and the `group_balance` key in the database). Any failure (a statement timeout
+ * included) hides the card with one redacted log line; it never breaks the company page.
  */
-export async function getGroupBalance(orgId: string, companyId: string): Promise<GroupBalance> {
-  const supabase = await createClient();
-  const raw = must(await supabase.rpc("company_group_balance", { p_org: orgId, p_company: companyId }), "group balance");
-  return parseGroupBalance(raw);
+export async function getGroupBalance(orgId: string, companyId: string): Promise<GroupBalance | null> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("company_group_balance", { p_org: orgId, p_company: companyId });
+    if (error) {
+      await serverLog("error", "group_balance.read_failed", { org_id: orgId, code: errorCode(error) });
+      return null;
+    }
+    return parseGroupBalance(data);
+  } catch {
+    await serverLog("error", "group_balance.read_failed", { org_id: orgId, code: "malformed" });
+    return null;
+  }
 }

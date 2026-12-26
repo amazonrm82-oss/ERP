@@ -29,6 +29,8 @@ describe("BAL-05: the combined balance of a company group", () => {
     expect(parseGroupBalance({ allowed: false, feature: false })).toEqual({ allowed: false, feature: false });
     expect(parseGroupBalance({ allowed: true, partial: true, companies: [{ id: "r", name: "x", parent_id: null }] })).toMatchObject({ partial: true });
     expect(parseGroupBalance({ allowed: true, partial: false, too_many: true, companies_count: 250 })).toMatchObject({ too_many: true });
+    // the number is left out for a person who does not read every company of the group (review item 3)
+    expect(parseGroupBalance({ allowed: true, partial: false, too_many: true })).toEqual({ allowed: true, partial: false, too_many: true });
     const parsed = parseGroupBalance(full);
     expect("today" in parsed && parsed.open_debt).toBe(15800);
     for (const bad of [null, {}, { allowed: true }, { ...full, open_debt: -1 }, { ...full, aging: {} }, { allowed: true, partial: true }]) {

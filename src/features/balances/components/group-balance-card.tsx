@@ -27,7 +27,7 @@ export async function GroupBalanceCard({ orgId, companyId, childCount }: Props) 
   const [inPlan, keyed] = await Promise.all([ledgerInPlan(orgId), orgHasFeature(orgId, "group_balance")]);
   if (!inPlan || !keyed) return null;
   const group = await getGroupBalance(orgId, companyId);
-  if (!group.allowed) return null;
+  if (!group || !group.allowed) return null;
   const titleId = `group-balance-${companyId}`;
 
   if (!("today" in group)) {
@@ -52,7 +52,9 @@ export async function GroupBalanceCard({ orgId, companyId, childCount }: Props) 
             </>
           ) : (
             <p className="text-sm text-ink-soft" role="note">
-              {`בקבוצה ${group.companies_count} חברות, יותר ממה שאפשר לסכם כאן (עד 200).`}
+              {group.companies_count === undefined
+                ? "בקבוצה יותר חברות ממה שאפשר לסכם כאן (עד 200)."
+                : `בקבוצה ${group.companies_count} חברות, יותר ממה שאפשר לסכם כאן (עד 200).`}
             </p>
           )}
         </CardBody>
@@ -141,7 +143,7 @@ export async function GroupBalanceCard({ orgId, companyId, childCount }: Props) 
             </table>
           </div>
         ) : null}
-        <p className="text-sm text-ink-soft">תמונת ניהול, לא הנהלת חשבונות. חברה שבסל המחזור לא נכללת.</p>
+        <p className="text-sm text-ink-soft">תמונת ניהול, לא הנהלת חשבונות. חברה שבסל המחזור לא נכללת, אבל החברות שתחתיה נכללות.</p>
       </CardBody>
     </Card>
   );

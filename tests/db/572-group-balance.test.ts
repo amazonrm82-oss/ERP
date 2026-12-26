@@ -58,6 +58,13 @@ describe("combined balance of a company group (BAL-05)", () => {
     run(owner, async (q) => (await one<{ id: string }>(q,
       "insert into public.accounting_documents (organization_id, deal_id, contact_id, doc_type, number, doc_date, amount_agorot, due_date) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
       [org, on.deal ?? null, on.contact ?? null, type, `GB-${++n}`, day(-120), amount, due])).id);
+  const docWith = (type: string, amount: number, due: string | null, on: { contact?: string | null }, proforma: string | null) =>
+    run(owner, async (q) => (await one<{ id: string }>(q,
+      "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot, due_date, proforma_id) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
+      [org, on.contact ?? null, type, `GB-${++n}`, day(-120), amount, due, proforma])).id);
+  const openingSet = (on: { contact?: string; company?: string }, amount: number) =>
+    run(owner, (q) => q("select public.opening_balance_set($1, $2, $3, $4, $5, $6, $7)",
+      [org, on.contact ?? null, on.company ?? null, amount, day(-200), amount > 0 ? day(-150) : null, null]));
   const pay = (amount: number, on: { deal?: string | null; contact?: string | null }) =>
     run(owner, async (q) => (await one<{ id: string }>(q,
       "insert into public.payments (organization_id, deal_id, contact_id, amount_agorot, paid_on, method) values ($1, $2, $3, $4, $5, 'transfer') returning id",
@@ -219,5 +226,83 @@ describe("combined balance of a company group (BAL-05)", () => {
     const anonGrant = await asAdmin((q) => one<{ a: boolean }>(q,
       "select has_function_privilege('anon', 'public.company_group_balance(uuid, uuid)', 'execute') as a"));
     expect(anonGrant.a).toBe(false);
+  });
+
+  it("walks through a company in the bin: the live companies under it count, its own rows stay out", async () => {
+    const root = await company("קבוצת אורן");
+    const middle = await company("אורן ביניים", root);
+    const below = await company("אורן למטה", middle);
+    await doc("tax_invoice", 2500, day(-2), { contact: await contact("מאיה", below) });
+    await doc("tax_invoice", 9900, day(-2), { contact: await contact("מתן", middle) });
+    await run(owner, (q) => q("update public.companies set deleted_at = now() where id = $1", [middle]));
+    const g = await group(owner, root);
+    expect(g).toMatchObject({ allowed: true, partial: false, companies_count: 2 });
+    expect(Number(g.open_debt)).toBe(2500);
+    expect((g.companies ?? []).map((r) => r.id).sort()).toEqual([root, below].sort());
+  });
+
+  it("opening balances, a billed proforma, imported documents, credit invoices and invoice-receipts", async () => {
+    const root = await company("קבוצת שקד");
+    const child = await company("שקד בת", root);
+    const k = await contact("שרה", child);
+    // a positive opening balance on the root company is debt, a negative one on the child is credit
+    await openingSet({ company: root }, 4000);
+    await openingSet({ company: child }, -1200);
+    // a proforma billed by an active invoice counts once, on the invoice
+    const proforma = await docWith("proforma", 3000, day(-10), { contact: k }, null);
+    await docWith("tax_invoice", 3000, day(-5), { contact: k }, proforma);
+    // credit invoices and invoice-receipts are never debt
+    await doc("credit_invoice", 700, null, { contact: k });
+    await doc("tax_invoice_receipt", 800, null, { contact: k });
+    // a document of the history import stays out
+    const imported = await doc("tax_invoice", 50000, day(-5), { contact: k });
+    await asAdmin((q) => q("update public.accounting_documents set imported_at = now() where id = $1", [imported]));
+
+    const g = await group(owner, root);
+    expect(Number(g.open_debt)).toBe(4000 + 3000);
+    expect(Number(g.open_documents)).toBe(2);
+    expect(Number(g.credit)).toBe(1200);
+    const rows = new Map((g.companies ?? []).map((r) => [r.id, r]));
+    expect(Number(rows.get(root)?.open_debt)).toBe(4000);
+    expect(Number(rows.get(child)?.open_debt)).toBe(3000);
+    expect(Number(rows.get(child)?.credit)).toBe(1200);
+  });
+
+  it("too many companies: the number only to a caller who reads them all", async () => {
+    const root = await company("קבוצת ענק", null, keyHolder.id);
+    await asAdmin((q) => q(
+      "insert into public.companies (organization_id, name, owner_id, parent_company_id) select $1, 'ענק ' || g, $2, $3 from generate_series(1, 200) g",
+      [org, owner.id, root]));
+    expect(await group(owner, root)).toEqual({ allowed: true, partial: false, too_many: true, companies_count: 201 });
+    await visibility("own");
+    try {
+      expect(await group(keyHolder, root)).toEqual({ allowed: true, partial: false, too_many: true });
+    } finally {
+      await visibility("org");
+    }
+  });
+
+  it("the counter answers only for a root the caller reads; another business's company answers nothing", async () => {
+    const theirs = await company("רימון פרטית", null, owner.id);
+    const mine = await company("רימון שלי", null, keyHolder.id);
+    const counts = (u: U, id: string, orgId = org) =>
+      run(u, async (q) => (await one<{ c: unknown }>(q, "select app.company_group_counts($1, $2) as c", [orgId, id])).c);
+    await visibility("own");
+    try {
+      expect(await counts(keyHolder, theirs)).toBeNull();
+      expect(await counts(keyHolder, mine)).toEqual({ companies: 1, rows: 0 });
+    } finally {
+      await visibility("org");
+    }
+    // a member of business B passing business A's company, with p_org = B or p_org = A
+    const other = await createUser("gb-other");
+    const orgB = await createOrg(other.id, "עסק אחר");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [orgB, JSON.stringify(FEATURES)]));
+    const asOther = (orgId: string) =>
+      run(other, async (q) => (await one<{ g: Group }>(q, "select public.company_group_balance($1, $2) as g", [orgId, mine])).g);
+    expect(await asOther(orgB)).toEqual({ allowed: false });
+    expect(await asOther(org)).toEqual({ allowed: false });
+    expect(await counts(other, mine, orgB)).toBeNull();
+    expect(await counts(other, mine, org)).toBeNull();
   });
 });

@@ -10,8 +10,8 @@ const company = z.object({ id: z.string(), name: z.string(), parent_id: z.string
 const groupSchema = z.union([
   // no rights, a plan key missing, or a company the person does not read
   z.object({ allowed: z.literal(false), feature: z.literal(false).optional() }),
-  // more companies than the card adds (the database's cap)
-  z.object({ allowed: z.literal(true), partial: z.literal(false), too_many: z.literal(true), companies_count: count }),
+  // more companies than the card adds (the database's cap); the number only to a person who reads every company of it
+  z.object({ allowed: z.literal(true), partial: z.literal(false), too_many: z.literal(true), companies_count: count.optional() }),
   // some company or money row of the group is hidden from the person: the names they read, no figure of any kind
   z.object({ allowed: z.literal(true), partial: z.literal(true), companies: z.array(company) }),
   z.object({
