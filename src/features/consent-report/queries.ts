@@ -2,7 +2,10 @@ import "server-only";
 
 import { cache } from "react";
 
-import { must } from "@/lib/db-read";
+import { unstable_rethrow } from "next/navigation";
+
+import { errorCode, must } from "@/lib/db-read";
+import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 
 import { parseConsentAlerts, parseConsentReport, type ConsentAlerts, type ConsentReport } from "./model";
@@ -13,10 +16,24 @@ export async function getConsentReport(orgId: string, from: string, to: string):
   return parseConsentReport(must(await supabase.rpc("report_consents", { p_org: orgId, p_from: from, p_to: to }), "report_consents"));
 }
 
-/** CNS-11: businesses with an abnormal unsubscribe or complaint rate (platform staff; counts only; the read is logged). */
-export async function getConsentAlerts(days = 30): Promise<ConsentAlerts> {
-  const supabase = await createClient();
-  return parseConsentAlerts(must(await supabase.rpc("platform_consent_alerts", { p_days: days }), "platform_consent_alerts"));
+/**
+ * CNS-11: businesses with an abnormal unsubscribe or complaint rate (platform staff; counts only; the read is logged). A
+ * failed read answers null and the dashboard hides the section (one redacted log line); it never breaks the page.
+ */
+export async function getConsentAlerts(days = 30): Promise<ConsentAlerts | null> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("platform_consent_alerts", { p_days: days });
+    if (error) {
+      await serverLog("warn", "consent_alerts.read_failed", { code: errorCode(error) });
+      return null;
+    }
+    return parseConsentAlerts(data);
+  } catch (error) {
+    unstable_rethrow(error);
+    await serverLog("warn", "consent_alerts.read_failed", { code: "shape" });
+    return null;
+  }
 }
 
 export type SendingHold = { held: boolean; reason: string | null; heldAt: string | null };

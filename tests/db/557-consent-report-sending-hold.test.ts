@@ -132,6 +132,14 @@ describe("consent report and the platform's sending hold (CNS-11)", () => {
     expect((await pgError(alerts(support, 3))).code).toBe("22023");
   });
 
+  it("the alert counts only active blocklist entries (a removed, resubscribed or superseded one is left out)", async () => {
+    await asAdmin((q) =>
+      q("update public.consent_blocklist set removed_at = now(), removed_reason = 'resubscribed' where organization_id = $1 and reason = 'unsubscribe_link' and id in (select id from public.consent_blocklist where organization_id = $1 and reason = 'unsubscribe_link' limit 2)", [org]),
+    );
+    const row = (await alerts(support)).businesses.find((b) => b.organization_id === org);
+    expect(row?.unsubscribes).toBe(3);
+  });
+
   it("only the platform owner holds a business's sending; the one rule reads it; the business cannot lift it", async () => {
     expect(await paused(org)).toBe(false);
     expect((await pgError(setHold(support, true))).code).toBe("42501");
@@ -191,6 +199,9 @@ describe("consent report and the platform's sending hold (CNS-11)", () => {
       const anon = await asAdmin(async (q) => (await q<{ c: boolean }>("select has_function_privilege('anon', $1, 'execute') as c", [fn])).rows[0].c);
       expect(anon, fn).toBe(false);
     }
+    // the alert writes the platform log, so it is volatile (PostgREST runs a stable function read-only)
+    const volatility = await asAdmin(async (q) => (await q<{ v: string }>("select provolatile as v from pg_proc where oid = 'public.platform_consent_alerts(integer)'::regprocedure")).rows[0].v);
+    expect(volatility).toBe("v");
     const rls = await asAdmin(async (q) => (await q<{ r: boolean }>("select relrowsecurity as r from pg_class where oid = 'app.platform_sending_holds'::regclass")).rows[0].r);
     expect(rls).toBe(true);
   });

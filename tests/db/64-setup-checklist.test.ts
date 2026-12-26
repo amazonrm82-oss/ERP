@@ -1521,6 +1521,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CNS-11 redefines app.customer_sending_paused() of _customer_sending_pause.sql and public.job_message_may_send() of
       // _whatsapp_outbound.sql last (the platform's hold)
       "_consent_report_sending_hold.sql",
+      // CNS-11 review redefines platform_set_sending_hold, platform_consent_alerts and job_message_may_send last
+      "_consent_hold_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
