@@ -4,7 +4,7 @@
 -- * app.ticket_recipient_may_read(org, ticket, user) (definer, no grants): the read rule of tickets_customer_limit_* and
 --   tickets_detached_limit_* for a named person (owners/admins and the ticket's owner always; a ticket a purge left without
 --   a customer: managers by role too; else every contact and company it names readable by that person:
---   app.user_can_read_record and the PRM-03 view scope, app.user_role_scope_covers). app.escalate_tickets (021727's body)
+--   app.user_can_read_record and the PRM-03 view scope, app.user_role_scope_covers). app.escalate_tickets (021694's body)
 --   sends only to the recipients who pass it, else to the active owners and admins.
 -- * The four restrictive policies keep their meaning with the plain column test first, so a row with no customer (or one
 --   not detached) skips the helper calls.
@@ -89,7 +89,7 @@ begin
         from public.tickets t
         join orgs o on o.id = t.organization_id
        where t.status in ('new', 'open', 'waiting')
-         -- TKT-01 review (021726): a ticket that failed 3 times today waits for tomorrow (UTC day)
+         -- TKT-01 review (021693): a ticket that failed 3 times today waits for tomorrow (UTC day)
          and not exists (select 1 from app.ticket_escalation_failures f
                           where f.ticket_id = t.id and f.day = (now() at time zone 'UTC')::date and f.failures >= 3)
          and ((t.first_response_at is null and t.response_escalated_at is null and t.response_due_at <= now())
@@ -129,7 +129,7 @@ begin
              left('#' || v_ticket.number || ' · ' || v_ticket.subject || coalesce(' · באחריות ' || v_owner_name, ''), 500),
              'ticket', v_row.id
         from (
-          -- TKT review 3 (021728): only people who may read the ticket under the customer rules of its policies (a
+          -- TKT review 3 (021695): only people who may read the ticket under the customer rules of its policies (a
           -- detached ticket: owners, admins, managers by role and its owner); when none is left, the active owners and
           -- admins, who always may
           with picked as (
@@ -151,9 +151,9 @@ begin
       v_done := v_done + 1;
     exception when others then
       -- this ticket's changes are rolled back; it is looked at again next run, and after 3 failures in a UTC day it waits
-      -- for the next day (TKT-01 review, 021726)
+      -- for the next day (TKT-01 review, 021693)
       raise warning 'ticket escalation % failed: %', v_row.id, sqlstate;
-      -- TKT review 2 (021727): in its own block, so a ticket purged meanwhile (its row gone, the foreign key refusing) never
+      -- TKT review 2 (021694): in its own block, so a ticket purged meanwhile (its row gone, the foreign key refusing) never
       -- stops the run
       begin
         insert into app.ticket_escalation_failures as f (organization_id, ticket_id, day, failures)

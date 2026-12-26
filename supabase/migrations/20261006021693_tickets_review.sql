@@ -7,16 +7,16 @@
 --   for the tickets whose current or former contact (company) is the erased record, subject = 'פנייה (פרטי הלקוח נמחקו)',
 --   description null, their audit entries (and those of deleted tickets whose entries name the record) {"erased": true},
 --   and the bodies of their notices (entity_type 'ticket') emptied, so only the title stays. app.audit_erase_core is
---   021571's body plus one call (marked). app.tickets_check is 021721's body plus the detach columns' rule.
+--   021686's body (the latest) plus one call (marked). app.tickets_check is 021688's body plus the detach columns' rule.
 -- * MEDIUM: RESTRICTIVE policies tickets_customer_limit_select / _update / _delete: a ticket with a contact or a company
 --   is seen only by someone who reads them (their RLS, custom roles included), or by its owner, or owners/admins.
 -- * LOW 1: public.transfer_records (021525's body) moves tickets too and answers 'tickets'; the summary notice names them
---   (' פניות שירות: N.'), and app.tickets_notify_owner (021721's body) is quiet during the handover.
--- * LOW 2: app.tickets_due (021723's body): a resolved or closed ticket opened again gets a new resolution due time from
+--   (' פניות שירות: N.'), and app.tickets_notify_owner (021688's body) is quiet during the handover.
+-- * LOW 2: app.tickets_due (021690's body): a resolved or closed ticket opened again gets a new resolution due time from
 --   the reopening, and its resolution escalation mark is cleared. A later priority change counts from the opening again.
 -- * LOW 3: app.ticket_escalation_failures (one row per ticket: UTC day and failures; RLS on, no grants, cascades with the
---   ticket); app.escalate_tickets (021723's body) counts a failure and skips a ticket that failed 3 times that day.
--- * LOW 5: the catalog's tickets row names module 'tickets' (app.scheduled_report_catalog, 021725's body) and
+--   ticket); app.escalate_tickets (021690's body) counts a failure and skips a ticket that failed 3 times that day.
+-- * LOW 5: the catalog's tickets row names module 'tickets' (app.scheduled_report_catalog, 021692's body) and
 --   app.scheduled_report_available (021289's body) refuses it while org_modules.tickets_enabled is off.
 -- No statement starts with drop; nothing is deleted; no escaped code point; every statement is safe to run twice.
 
@@ -53,7 +53,7 @@ begin
     new.first_response_at := null;
     new.resolved_at := null;
     new.closed_at := null;
-    -- TKT-01 review (021726): the detach columns are the server's
+    -- TKT-01 review (021693): the detach columns are the server's
     new.former_contact_id := null;
     new.former_company_id := null;
     new.customer_deleted_at := null;
@@ -61,7 +61,7 @@ begin
     new.number := old.number;
     new.opened_via := old.opened_via;
     new.created_at := old.created_at;
-    -- TKT-01 review (021726): only the purge's detach (app.tickets_detach_customer, which marks the transaction and runs
+    -- TKT-01 review (021693): only the purge's detach (app.tickets_detach_customer, which marks the transaction and runs
     -- inside a trigger) changes them
     if not (pg_trigger_depth() > 1 and current_setting('app.ticket_detach', true) = 'on') then
       new.former_contact_id := old.former_contact_id;
@@ -255,7 +255,7 @@ begin
   -- ids in their entries, and for notes by every record they were ever linked to
   for v_child in
     select distinct a.entity_type, a.entity_id from public.audit_log a
-     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings') and a.entity_id is not null
+     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'customer_prices', 'projects' /* PRJ-01 review M5 */) and a.entity_id is not null
        and (a.changes ->> v_col = p_id::text or a.changes -> v_col ->> 'old' = p_id::text or a.changes -> v_col ->> 'new' = p_id::text)
     union
     select 'activities', l.activity_id from app.activity_audit_links l
@@ -675,8 +675,8 @@ begin
        and c.subject_id = p_id and p.value is not null;
   end if;
 
-  -- TKT-01 review (021726): the tickets of an erased contact or company (current or former) lose their text, and their
-  -- entries and notices are emptied (app.tickets_erase). The only change to 021571's body.
+  -- TKT-01 review (021693): the tickets of an erased contact or company (current or former) lose their text, and their
+  -- entries and notices are emptied (app.tickets_erase). The only change to 021686's body.
   v_count := v_count + app.tickets_erase(p_org, p_type, p_id);
 
   -- SGN-02: the person's own detached documents for signature ((234) ב), and a deal's or a company's own detached documents
@@ -736,7 +736,7 @@ begin
   if new.owner_id is null or new.owner_id is not distinct from auth.uid() then
     return null;
   end if;
-  -- TKT-01 review (021726): a handover (public.transfer_records) sends one summary notice instead
+  -- TKT-01 review (021693): a handover (public.transfer_records) sends one summary notice instead
   if coalesce(current_setting('app.bulk_transfer', true), '') = 'on' then
     return null;
   end if;
@@ -758,7 +758,7 @@ as $$
 declare
   v_leads int; v_contacts int; v_companies int; v_deals int; v_tasks int; v_meetings int;
   v_quotes int; v_orders int; v_conversations int;
-  -- TKT-01 review (021726): the tickets the person owns
+  -- TKT-01 review (021693): the tickets the person owns
   v_tickets int;
   v_from_name text;
 begin
@@ -812,7 +812,7 @@ begin
      and app.conversation_assignee_ok(p_org, s.lead_id, s.contact_id, p_to);
   get diagnostics v_conversations = row_count;
 
-  -- TKT-01 review (021726): open and closed tickets the person owns move too (the new owner is an active non-viewer,
+  -- TKT-01 review (021693): open and closed tickets the person owns move too (the new owner is an active non-viewer,
   -- judged above; app.tickets_notify_owner stays quiet while app.bulk_transfer is on)
   update public.tickets set owner_id = p_to where organization_id = p_org and owner_id = p_from;
   get diagnostics v_tickets = row_count;
@@ -860,7 +860,7 @@ begin
       new.response_escalated_at := old.response_escalated_at;
       new.resolve_escalated_at := old.resolve_escalated_at;
     end if;
-    -- TKT-01 review (021726): a resolved or closed ticket opened again gets a new resolution time from the moment it was
+    -- TKT-01 review (021693): a resolved or closed ticket opened again gets a new resolution time from the moment it was
     -- opened again, and may be escalated for it again (the response target is not reopened)
     if old.status in ('resolved', 'closed') and new.status in ('new', 'open', 'waiting')
        and (auth.uid() is null or app.is_member(new.organization_id)) then
@@ -943,7 +943,7 @@ begin
         from public.tickets t
         join orgs o on o.id = t.organization_id
        where t.status in ('new', 'open', 'waiting')
-         -- TKT-01 review (021726): a ticket that failed 3 times today waits for tomorrow (UTC day)
+         -- TKT-01 review (021693): a ticket that failed 3 times today waits for tomorrow (UTC day)
          and not exists (select 1 from app.ticket_escalation_failures f
                           where f.ticket_id = t.id and f.day = (now() at time zone 'UTC')::date and f.failures >= 3)
          and ((t.first_response_at is null and t.response_escalated_at is null and t.response_due_at <= now())
@@ -991,7 +991,7 @@ begin
       v_done := v_done + 1;
     exception when others then
       -- this ticket's changes are rolled back; it is looked at again next run, and after 3 failures in a UTC day it waits
-      -- for the next day (TKT-01 review, 021726)
+      -- for the next day (TKT-01 review, 021693)
       raise warning 'ticket escalation % failed: %', v_row.id, sqlstate;
       insert into app.ticket_escalation_failures as f (organization_id, ticket_id, day, failures)
       values (v_row.organization_id, v_row.id, (now() at time zone 'UTC')::date, 1)
@@ -1063,7 +1063,7 @@ begin
   if v_row.module = 'leads' and not app.org_leads_enabled(p_org) then
     return false;
   end if;
-  -- TKT-01 review (021726): the tickets report goes only while the business switched the tickets module on
+  -- TKT-01 review (021693): the tickets report goes only while the business switched the tickets module on
   if v_row.module = 'tickets'
      and not coalesce((select m.tickets_enabled from public.org_modules m where m.organization_id = p_org), false) then
     return false;

@@ -112,7 +112,7 @@ afterAll(closePool);
 // PRJ-04 (migration 20261006021683_time_entries.sql; 9a0dcdc1fab61e76a0642cbb0e85517c before, 021679's body): 'time_tracking'
 // added after 'projects' (built, off in every plan until assigned); rechecked: nothing else changed (no new field, table,
 // argument or grant; the grants re-asserted: anon and authenticated only).
-// TKT-01 / TKT-04 (migrations 20261006021721_tickets.sql, then 20261006021724_ticket_replies_knowledge_base.sql;
+// TKT-01 / TKT-04 (migrations 20261006021688_tickets.sql, then 20261006021691_ticket_replies_knowledge_base.sql;
 // 12e970e9a99657a61d48e7754e9a5899 before, 021616's body): 'tickets' and 'knowledge_base' added after 'accountant_access'
 // (built capabilities of PLAN_CAPABILITIES, off in every plan, so no plan lists them until the owner turns them on);
 // rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).

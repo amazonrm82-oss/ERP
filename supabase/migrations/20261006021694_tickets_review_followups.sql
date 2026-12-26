@@ -5,14 +5,14 @@
 --   changed only by owners, admins and managers by role (app.role_in, as detached quotes) and by its owner: RESTRICTIVE
 --   policies tickets_detached_limit_select / _update. Deleting needs no third one: tickets_delete (app.can_delete_record)
 --   already allows only owners, admins and managers by role, all of whom this rule lets through.
--- * tickets.reopened_at (server only): set by app.tickets_due (021726's body plus the reopening's rule) when a resolved or
+-- * tickets.reopened_at (server only): set by app.tickets_due (021693's body plus the reopening's rule) when a resolved or
 --   closed ticket is opened again; the resolution due time counts from it, also when the reopening and a priority change
 --   are one write or the priority changes later; a due time in the future clears the resolution escalation mark.
 -- * app.tickets_key_guard (definer, trigger tickets_a0_key_guard, before update or delete): without the `tickets` key a
 --   person changes and deletes no ticket (hint feature:tickets); outsider guard first; the server passes (no session, inside
 --   a trigger: a purge's detach, a merge, a foreign key; a handover under app.bulk_transfer; the erasure under
---   app.ticket_server, set by app.tickets_erase, 021726's body plus that setting).
--- * app.escalate_tickets (021726's body): the failure count is written in its own block.
+--   app.ticket_server, set by app.tickets_erase, 021693's body plus that setting).
+-- * app.escalate_tickets (021693's body): the failure count is written in its own block.
 -- No statement starts with drop; nothing is deleted; no escaped code point; every statement is safe to run twice.
 
 alter table public.tickets add column if not exists reopened_at timestamptz;
@@ -25,7 +25,7 @@ as $$
 declare
   v_response integer;
   v_resolve integer;
-  -- TKT review 2 (021727): opened again from resolved or closed in this write
+  -- TKT review 2 (021694): opened again from resolved or closed in this write
   v_reopen boolean := tg_op = 'UPDATE' and old.status in ('resolved', 'closed') and new.status in ('new', 'open', 'waiting');
 begin
   -- server only: when the ticket was last opened again (kept for every writer, set by the reopening itself)
@@ -42,7 +42,7 @@ begin
       new.response_escalated_at := old.response_escalated_at;
       new.resolve_escalated_at := old.resolve_escalated_at;
     end if;
-    -- TKT-01 review (021726): a resolved or closed ticket opened again gets a new resolution time from the moment it was
+    -- TKT-01 review (021693): a resolved or closed ticket opened again gets a new resolution time from the moment it was
     -- opened again, and may be escalated for it again (the response target is not reopened)
     if v_reopen and (auth.uid() is null or app.is_member(new.organization_id)) then
       select t.resolve_minutes into v_resolve
@@ -60,7 +60,7 @@ begin
     from public.ticket_targets t where t.organization_id = new.organization_id and t.priority = new.priority;
   new.response_due_at := case when v_response is null then null
                               else app.response_deadline(new.organization_id, new.created_at, v_response) end;
-  -- TKT review 2 (021727): the resolution counts from the last reopening, when there was one (also when the reopening and
+  -- TKT review 2 (021694): the resolution counts from the last reopening, when there was one (also when the reopening and
   -- the priority change are one write)
   new.resolve_due_at := case when v_resolve is null then null
                              else app.response_deadline(new.organization_id, coalesce(new.reopened_at, new.created_at), v_resolve) end;
@@ -152,7 +152,7 @@ begin
   if cardinality(v_ids) = 0 then
     return 0;
   end if;
-  -- TKT review 2 (021727): the server's write, also in a business without the tickets key (app.tickets_key_guard)
+  -- TKT review 2 (021694): the server's write, also in a business without the tickets key (app.tickets_key_guard)
   perform set_config('app.ticket_server', 'on', true);
   update public.tickets t
      set subject = 'פנייה (פרטי הלקוח נמחקו)', description = null
@@ -208,7 +208,7 @@ begin
         from public.tickets t
         join orgs o on o.id = t.organization_id
        where t.status in ('new', 'open', 'waiting')
-         -- TKT-01 review (021726): a ticket that failed 3 times today waits for tomorrow (UTC day)
+         -- TKT-01 review (021693): a ticket that failed 3 times today waits for tomorrow (UTC day)
          and not exists (select 1 from app.ticket_escalation_failures f
                           where f.ticket_id = t.id and f.day = (now() at time zone 'UTC')::date and f.failures >= 3)
          and ((t.first_response_at is null and t.response_escalated_at is null and t.response_due_at <= now())
@@ -256,9 +256,9 @@ begin
       v_done := v_done + 1;
     exception when others then
       -- this ticket's changes are rolled back; it is looked at again next run, and after 3 failures in a UTC day it waits
-      -- for the next day (TKT-01 review, 021726)
+      -- for the next day (TKT-01 review, 021693)
       raise warning 'ticket escalation % failed: %', v_row.id, sqlstate;
-      -- TKT review 2 (021727): in its own block, so a ticket purged meanwhile (its row gone, the foreign key refusing) never
+      -- TKT review 2 (021694): in its own block, so a ticket purged meanwhile (its row gone, the foreign key refusing) never
       -- stops the run
       begin
         insert into app.ticket_escalation_failures as f (organization_id, ticket_id, day, failures)
