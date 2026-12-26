@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists and call_scripts (the latest app.plan_key_defaults(): call_scripts): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts and forecast_categories (the latest app.plan_key_defaults(): forecast_categories): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -119,6 +119,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   stage_checklists: NONE,
   // PLB-02 (wave 5, migration call_scripts): off in every plan until the owner assigns it (question 902)
   call_scripts: NONE,
+  // GOL-05 (wave 5, migration forecast_categories): off in every plan until the owner assigns it (question 902)
+  forecast_categories: NONE,
   // ADS-02 .. ADS-06 (owner (527) ב, migration ad_platforms): pro and up
   ad_platforms: PRO_UP,
   goals: ALL, // one goal for the business
@@ -297,6 +299,8 @@ const WAVE2_FEATURE_LIST = [
   "stage_checklists",
   // PLB-02 (migration call_scripts)
   "call_scripts",
+  // GOL-05 (migration forecast_categories)
+  "forecast_categories",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

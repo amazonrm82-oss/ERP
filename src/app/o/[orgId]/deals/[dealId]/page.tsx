@@ -95,6 +95,7 @@ import { getDealPricing, listDealLines } from "@/features/deal-lines/queries";
 import { orgHasFeature } from "@/features/settings/queries";
 import { DealChecklistSection } from "@/features/stage-checklists/components/deal-checklist-section";
 import { DealScriptsSection } from "@/features/call-scripts/components/deal-scripts-section";
+import { ForecastCategorySection } from "@/features/forecast-categories/components/forecast-category-section";
 import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
@@ -453,6 +454,12 @@ export default async function DealPage({ params, searchParams }: Props) {
           {stage && deal.status === "open" ? (
             <Suspense fallback={null}>
               <DealScriptsSection orgId={orgId} stageId={stage.id} stageName={stage.name} />
+            </Suspense>
+          ) : null}
+          {/* GOL-05: the rep's forecast category (only with the plan key, open deals) */}
+          {deal.status === "open" ? (
+            <Suspense fallback={null}>
+              <ForecastCategorySection orgId={orgId} dealId={deal.id} value={deal.forecast_category} canEdit={canEdit && context.canWrite} />
             </Suspense>
           ) : null}
           {/* DQL-01: what is still missing matters while the deal is open */}

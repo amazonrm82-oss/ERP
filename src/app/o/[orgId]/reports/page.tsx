@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { FormError } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { leaderboardPath } from "@/features/forecast-categories/categories";
 import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { canSeeCleanup } from "@/features/data-quality/cleanup";
 import { cleanupPath, toCompletePath } from "@/features/data-quality/paths";
@@ -53,11 +54,13 @@ export default async function ReportsPage({
   const features = [...new Set(REPORTS.flatMap((report) => (report.feature ? [report.feature] : [])))];
   const hasFeature = new Map(await Promise.all(features.map(async (key) => [key, await orgHasFeature(orgId, key)] as const)));
   // LST-09: the money lists, each while the plan has its key (owner, 21 October 2026: reached from here and the record cards)
-  const [hasDocuments, hasPayments, hasCustomReports] = await Promise.all([
+  const [hasDocuments, hasPayments, hasCustomReports, hasLeaderboard] = await Promise.all([
     orgHasFeature(orgId, "documents"),
     orgHasFeature(orgId, "payments"),
     // RPT-04: the report builder and the saved reports
     orgHasFeature(orgId, "custom_reports"),
+    // GOL-05: the leaderboard for an office screen
+    orgHasFeature(orgId, "forecast_categories"),
   ]);
   // EXP-01: the expenses screen (plan key, module switch, cost rights)
   const expenses = await getExpensesAccess(orgId);
@@ -94,6 +97,11 @@ export default async function ReportsPage({
             <ButtonLink href={paths.goals(orgId)} variant="secondary" size="sm">
               יעדים
             </ButtonLink>
+            {hasLeaderboard ? (
+              <ButtonLink href={leaderboardPath(orgId)} variant="secondary" size="sm">
+                לוח תוצאות
+              </ButtonLink>
+            ) : null}
             {/* RPT-03 */}
             <ButtonLink href={reportSchedulesPath(orgId)} variant="secondary" size="sm">
               דוחות מתוזמנים

@@ -4345,9 +4345,13 @@ export type DealRow = {
   // PKG-01 (owner (107) ב): server only, stamped on the deal public.quick_sale created
   quick_sale_at: string | null;
   deleted_at: string | null;
+  // GOL-05: the rep's forecast category (commit | likely | possible), null = none
+  forecast_category: string | null;
 };
 
 export type DealInsert = {
+  // GOL-05
+  forecast_category?: "commit" | "likely" | "possible" | null;
   // API-02: an outside system's id, unique per business (upsert matches by it)
   external_id?: string | null;
   // BRN-01
@@ -5764,6 +5768,8 @@ export type Database = {
       // (`conversation_listed=eq.true`), not called as an RPC
       conversation_listed: { Args: Record<string, never>; Returns: boolean };
       report_goal_forecast: { Args: { p_org: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
+      // GOL-05
+      forecast_leaderboard: { Args: { p_org: string; p_period?: string }; Returns: Json };
       // MNY-05: open deals that need a decision, stuck or past their close date (migration pipeline_cleanup)
       report_pipeline_cleanup: { Args: { p_org: string; p_owner?: string | null }; Returns: Json };
       // MNY-01: money waiting: deals to close (the cleanup's) and unhandled leads as an estimate (migration money_waiting)

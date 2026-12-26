@@ -118,6 +118,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "stage_checklists", label: "רשימת תיוג לכל שלב: מה צריך לקרות לפני שעוברים שלב", built: false },
   // PLB-02 (wave 5): built, off in every plan until the owner assigns it (as stage_checklists above)
   { feature: "call_scripts", label: "תסריטי שיחה ותשובות להתנגדויות בכרטיס העסקה, לפי השלב", built: false },
+  // GOL-05 (wave 5): built, off in every plan until the owner assigns it (as stage_checklists above)
+  { feature: "forecast_categories", label: "קטגוריות תחזית לעסקה (בטוח, סביר, אפשרי) ולוח תוצאות למסך במשרד", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up
