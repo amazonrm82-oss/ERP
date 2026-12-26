@@ -11,6 +11,7 @@ export { AI_FILTER_SENTENCE_MAX, AI_FILTER_TEXTS, droppedText } from "./ai-filte
 
 import { z } from "zod";
 
+import { hasMedicalWord } from "@/features/ai/medical-words";
 import { neutralize, oneLine } from "@/features/ai/record-ai";
 import { mentionedMembers } from "@/features/automations/ai-draft";
 import { isCalendarDate } from "@/lib/calendar-date";
@@ -38,6 +39,17 @@ export type AiFilterRefs = {
 
 type CatalogField = { ref: string; field: FilterField; options: Array<{ ref: string; value: string; label: string }> | null };
 export type AiFilterCatalog = { fields: CatalogField[]; today: string };
+
+/**
+ * The fields that may go to the model at all: never a custom field marked sensitive (privacy_class 'sensitive', by its
+ * `cf:<key>`), never a field whose label names a medical matter, and never a choice whose label does (hasMedicalWord, the
+ * AIX-01 list). Everything left out cannot be answered, so the reader drops it too.
+ */
+export function aiFilterSendableFields(fields: readonly FilterField[], sensitiveKeys: ReadonlySet<string>): FilterField[] {
+  return fields
+    .filter((field) => !sensitiveKeys.has(field.key) && !hasMedicalWord(field.label))
+    .map((field) => (field.options ? { ...field, options: field.options.filter((o) => !hasMedicalWord(o.label)) } : field));
+}
 
 const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 

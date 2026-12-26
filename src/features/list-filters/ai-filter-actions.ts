@@ -11,7 +11,7 @@ import { actionContext } from "@/lib/action-context";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { zoneDate } from "@/lib/format";
 
-import { aiFilterInput, aiFilterSystem, parseAiFilter } from "./ai-filter";
+import { aiFilterInput, aiFilterSendableFields, aiFilterSystem, parseAiFilter } from "./ai-filter";
 import { AI_FILTER_OBJECTS, AI_FILTER_SENTENCE_MAX, AI_FILTER_TEXTS, type AiFilterObject } from "./ai-filter-objects";
 import type { FilterTree } from "./model";
 import { prepareListFilter } from "./prepare";
@@ -48,7 +48,10 @@ export async function aiFilterFromSentenceAction(orgId: string, object: AiFilter
   // CON-05: a contact's primary company lists the business's companies: records, never sent to the model
   const recordFields = new Set<string>(object === "contact" ? ["primary_company"] : []);
 
-  const input = aiFilterInput(text, prepared.fields, { memberFields, recordFields }, zoneDate(new Date(), org.org.timeZone));
+  // a sensitive custom field (privacy_class 'sensitive') and medical labels never go to the model
+  const sensitiveKeys = new Set(columns.fields.filter((field) => field.privacyClass === "sensitive").map((field) => `cf:${field.key}`));
+  const sendable = aiFilterSendableFields(prepared.fields, sensitiveKeys);
+  const input = aiFilterInput(text, sendable, { memberFields, recordFields }, zoneDate(new Date(), org.org.timeZone));
   const result = await runAiAction(orgId, "list_filter", input.text, { system: aiFilterSystem(), maxTokens: 1500 });
   if (!result.ok) return fail(result.message);
   const answer = parseAiFilter(result.text, input.catalog);

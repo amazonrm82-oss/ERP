@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
-import { aiFilterCatalog, aiFilterInput, aiFilterSystem, droppedText, parseAiFilter } from "@/features/list-filters/ai-filter";
+import { aiFilterCatalog, aiFilterInput, aiFilterSendableFields, aiFilterSystem, droppedText, parseAiFilter } from "@/features/list-filters/ai-filter";
 import { AI_FILTER_OBJECTS } from "@/features/list-filters/ai-filter-objects";
 import type { FilterField } from "@/features/list-filters/model";
 
@@ -71,6 +71,30 @@ describe("AI-07 the catalog that goes to the model", () => {
     const input = aiFilterInput("משהו", many, { memberFields: new Set(), recordFields: new Set() }, TODAY);
     expect(input.text.length).toBeLessThan(40_000);
     expect(input.catalog.fields[0].options?.length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe("AI-07 sensitive and medical fields", () => {
+  it("never sends a sensitive custom field, a medical label or a medical choice, and the reader cannot reach them", () => {
+    const withSensitive: FilterField[] = [
+      ...fields,
+      { key: "cf:diagnosis_code", label: "קוד פנימי", kind: "select", options: [{ value: "A1", label: "סוד מקצועי" }] },
+      { key: "cf:health_fund", label: "קופת חולים", kind: "select", options: [{ value: "x", label: "x" }] },
+      { key: "cf:interest", label: "תחום עניין", kind: "select", options: [{ value: "a", label: "אלרגיה למזון" }, { value: "b", label: "ייעוץ עסקי" }] },
+    ];
+    const sendable = aiFilterSendableFields(withSensitive, new Set(["cf:diagnosis_code"]));
+    expect(sendable.map((f) => f.key)).not.toContain("cf:diagnosis_code");
+    expect(sendable.map((f) => f.key)).not.toContain("cf:health_fund");
+    expect(sendable.find((f) => f.key === "cf:interest")?.options).toEqual([{ value: "b", label: "ייעוץ עסקי" }]);
+    const input = aiFilterInput("לקוחות עם אלרגיה", sendable, refs, TODAY);
+    expect(input.text).not.toMatch(/קוד פנימי|סוד מקצועי|קופת חולים|=אלרגיה/);
+    expect(input.catalog.fields.some((f) => f.field.key === "cf:diagnosis_code")).toBe(false);
+  });
+
+  it("the server action filters by privacy_class before it builds the input", () => {
+    const source = readFileSync(join(process.cwd(), "src/features/list-filters/ai-filter-actions.ts"), "utf8");
+    expect(source).toMatch(/privacyClass === "sensitive"/);
+    expect(source.indexOf("aiFilterSendableFields(")).toBeLessThan(source.indexOf("aiFilterInput(text"));
   });
 });
 
