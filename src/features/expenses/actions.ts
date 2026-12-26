@@ -146,15 +146,21 @@ export async function prepareExpenseReceiptAction(
 
 type Supabase = Extract<Awaited<ReturnType<typeof actionContext>>, { ok: true }>["supabase"];
 
-/** Removes a receipt: its object (when there is one), then its row (the orphan cleanup takes an object left behind). */
-async function dropReceipt(supabase: Supabase, orgId: string, fileId: string): Promise<string | null> {
-  const { data: row, error: readError } = await supabase.from("files").select("storage_path").eq("organization_id", orgId).eq("id", fileId).maybeSingle();
+/** Removes a receipt: its object (when there is one), then its row (the orphan cleanup takes an object left behind). Only an
+ * expense's receipt (and of the given expense when known), never another file by id. */
+async function dropReceipt(supabase: Supabase, orgId: string, fileId: string, expenseId?: string): Promise<string | null> {
+  let read = supabase.from("files").select("storage_path").eq("organization_id", orgId).eq("id", fileId).not("expense_id", "is", null);
+  if (expenseId) read = read.eq("expense_id", expenseId);
+  const { data: row, error: readError } = await read.maybeSingle();
   if (readError) return dbErrorMessage(readError);
-  if (row) {
-    const { error: removeError } = await supabase.storage.from(FILES_BUCKET).remove([row.storage_path]);
-    if (removeError) await serverLog("error", "expenses.receipt_object_remove_failed", { org_id: orgId, file_id: fileId });
-  }
-  const { data, error } = await supabase.from("files").delete().eq("organization_id", orgId).eq("id", fileId).select("id");
+  if (!row) return CANNOT_WRITE;
+  // a writer who is not the uploader (and not an owner or admin) may not remove the object; the row's delete below queues
+  // it for the nightly orphan cleanup (as LIB-01)
+  const { error: removeError } = await supabase.storage.from(FILES_BUCKET).remove([row.storage_path]);
+  if (removeError) await serverLog("error", "expenses.receipt_object_remove_failed", { org_id: orgId, file_id: fileId });
+  let remove = supabase.from("files").delete().eq("organization_id", orgId).eq("id", fileId).not("expense_id", "is", null);
+  if (expenseId) remove = remove.eq("expense_id", expenseId);
+  const { data, error } = await remove.select("id");
   if (error) return dbErrorMessage(error);
   return data.length === 0 ? CANNOT_WRITE : null;
 }

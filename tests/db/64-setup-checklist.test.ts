@@ -1435,6 +1435,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // EXP-01 redefines app.sample_untouched(), app.import_record_worked(), app.files_before_insert(),
       // public.confirm_file_upload(), app.reconcile_pending_files(), app.plan_key_defaults() and public.plans_public() last
       "_expenses.sql",
+      // and validates the two checks on public.files it adds not valid
+      "_expenses_files_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

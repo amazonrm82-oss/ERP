@@ -12,8 +12,8 @@
 --   expenses, each before VAT in a business that charges VAT (amount less its VAT part), else as paid; profit = revenue less
 --   both. At most 500 deals a call (hint deal_profit:too_many).
 -- * public.deal_profit_report(org, from, to, pipeline, owner) (invoker, jit off): {allowed:false} without the cost
---   rights (app.can_view_costs) or the `expenses` key; else the won deals of the period (report_gross_profit's won rule),
---   totals and up to 200 rows, the least profitable first, and the period's expenses not on any deal (counted apart, never
+--   rights (app.can_view_costs) or the `expenses` key; else the won deals of the period (report_gross_profit's won rule;
+--   the latest 500, `more` when there are over 500), totals and up to 200 rows, the least profitable first, and the period's expenses not on any deal (counted apart, never
 --   in a deal's profit).
 -- * public.deal_profitability(org, deal) (invoker): the same figures for one deal (open, won or lost), for the deal card.
 -- No statement starts with drop; no row removal. Every statement is safe to run twice.
@@ -111,7 +111,7 @@ as $$
     select app.can_view_costs(p_org) and app.org_has_feature(p_org, 'expenses') as ok
   ), won as (
     -- report_gross_profit's won rule (keep in step)
-    select d.id, d.name
+    select d.id, d.name, row_number() over (order by d.closed_at desc, d.id) as n
       from public.deals d
      where (select ok from allowed)
        and d.organization_id = p_org and d.deleted_at is null and d.status = 'won'
@@ -119,11 +119,11 @@ as $$
        and (p_pipeline is null or d.pipeline_id = p_pipeline)
        and (p_owner is null or d.owner_id = p_owner)
      order by d.closed_at desc, d.id
-     limit 500
+     limit 501
   ), r as (
     select x.*, w.name
-      from app.deal_profit_rows(p_org, (select coalesce(array_agg(id), '{}') from won)) x
-      join won w on w.id = x.deal_id
+      from app.deal_profit_rows(p_org, (select coalesce(array_agg(id), '{}') from won where n <= 500)) x
+      join won w on w.id = x.deal_id and w.n <= 500
   ), loose as (
     -- the period's expenses not on any deal (in the business's zone), counted apart
     select count(*) as n,
@@ -140,7 +140,7 @@ as $$
     'allowed', true,
     'totals', jsonb_build_object(
       'deals', (select count(*) from r),
-      'more', (select count(*) from won) >= 500,
+      'more', (select count(*) from won) > 500,
       'revenue', (select coalesce(sum(revenue), 0) from r),
       'product_cost', (select coalesce(sum(product_cost), 0) from r),
       'expenses', (select coalesce(sum(expenses), 0) from r),

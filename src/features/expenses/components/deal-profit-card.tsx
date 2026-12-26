@@ -19,7 +19,21 @@ const linkClass = "font-medium text-accent underline underline-offset-4 hover:te
 export async function DealProfitCard({ orgId, dealId }: { orgId: string; dealId: string }) {
   const access = await getExpensesAccess(orgId);
   if (!access.on || !access.seesCosts) return null;
-  const [profit, expenses] = await Promise.all([getDealProfit(orgId, dealId), listDealExpenses(orgId, dealId)]);
+  // an optional card: a failed or timed-out read shows one line and never breaks the deal page
+  let loaded: [Awaited<ReturnType<typeof getDealProfit>>, Awaited<ReturnType<typeof listDealExpenses>>];
+  try {
+    loaded = await Promise.all([getDealProfit(orgId, dealId), listDealExpenses(orgId, dealId)]);
+  } catch {
+    return (
+      <Card aria-labelledby="deal-profit">
+        <CardHeader id="deal-profit" title="רווחיות העסקה" />
+        <CardBody>
+          <p className="text-sm text-ink-soft">לא הצלחנו לחשב את הרווחיות כרגע. רעננו את הדף בעוד רגע.</p>
+        </CardBody>
+      </Card>
+    );
+  }
+  const [profit, expenses] = loaded;
   if (!profit.allowed || profit.deal_id === null) return null;
   const uncosted = profit.lines - profit.costed_lines;
   return (

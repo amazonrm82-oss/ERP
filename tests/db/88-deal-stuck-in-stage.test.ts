@@ -625,6 +625,8 @@ const RERUN = [
   migrationFile("_review_1225_validate.sql"),
   // EXP-01 redefines app.sample_untouched() and app.import_record_worked() last
   migrationFile("_expenses.sql"),
+  // and validates the two checks on public.files it adds not valid
+  migrationFile("_expenses_files_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -35,6 +35,7 @@
 -- app.files_before_insert (021155), public.confirm_file_upload (020955), app.reconcile_pending_files (021119),
 -- app.sample_untouched (021636), app.import_record_worked (021447); the files_select policy and the storage policy
 -- record_files_delete (021212), files_insert and files_delete (021155).
+-- files_one_subject and files_expense_shape are added not valid (RVW-136) and validated in 20261006021684_expenses_files_validate.
 -- No statement starts with drop; no row removal; no escaped code point. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -554,7 +555,7 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conname = 'files_expense_shape') then
     alter table public.files add constraint files_expense_shape
-      check (expense_id is null or (activity_id is null and previous_id is null and custom_field_key is null));
+      check (expense_id is null or (activity_id is null and previous_id is null and custom_field_key is null)) not valid;
   end if;
 end;
 $$;
@@ -563,7 +564,7 @@ $$;
 alter table public.files drop constraint if exists files_one_subject;
 alter table public.files add constraint files_one_subject
   check (num_nonnulls(lead_id, contact_id, company_id, deal_id, accounting_document_id, payment_id, quote_id, order_id,
-                      library_item_id, signature_document_id, expense_id) = 1);
+                      library_item_id, signature_document_id, expense_id) = 1) not valid;
 
 create index if not exists files_expense_idx on public.files (organization_id, expense_id);
 
