@@ -1525,6 +1525,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_consent_hold_review.sql",
       // CNS-11 delta review redefines public.job_message_may_send last (the waiting mark tied to its episode)
       "_consent_hold_episode.sql",
+      // CNS-11 second delta review redefines app.message_move_waiting (of _whatsapp_outbound.sql) and
+      // public.job_message_may_send last (the first due time, app.jobs.pause_due_at)
+      "_consent_hold_first_due.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

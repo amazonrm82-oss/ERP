@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { asAdmin, asMfaUser, asService, asUser, closePool, createOrg, createUser, insertLead } from "./helpers";
@@ -184,5 +186,141 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     const [job] = await claim();
     expect(await maySend(org, job)).toEqual({ may_send: false, reason: "sending_paused", retry: true });
     expect(await jobOf(id)).toMatchObject({ status: "queued" });
+  });
+  // 021785: a job that waited through a long episode is judged by its first due time (app.jobs.pause_due_at), so a later
+  // short episode of the other kind that marks it again and moves it on never frees it
+  const business = (paused: boolean, reason = "קצר") =>
+    paused
+      ? asUser(owner.id, (q) =>
+          q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, $2) on conflict (organization_id) do update set paused = true, reason = $2", [org, reason]),
+        )
+      : asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
+  const longHoldEnded = () =>
+    asAdmin((q) => q("update app.platform_sending_holds set held = false, held_at = now() - interval '30 hours', released_at = now() - interval '2 hours' where organization_id = $1", [org]));
+  const backlog = async (marked: boolean) => {
+    const id = await enqueue(org, { channel: "email", lead_id: lead });
+    // made 29 hours ago, due 28 hours ago (inside the long episode that ended 2 hours ago); a marked one was held then
+    await asAdmin((q) =>
+      q(
+        `update app.jobs set created_at = now() - interval '29 hours', next_run_at = now() - interval '28 hours',
+                pause_due_at = case when $2 then now() - interval '28 hours' end,
+                last_error = case when $2 then 'waiting:sending_paused' end
+          where id = $1`,
+        [id, marked],
+      ),
+    );
+    return id;
+  };
+  const movePause = () =>
+    asAdmin((q) => q("select app.message_move_waiting($1, $2, now() + interval '5 minutes', 'sending_paused', null, 'pause')", [org, randomUUID()]));
+  const jobRow = (id: string) =>
+    asAdmin(
+      async (q) =>
+        (await q<{ last_error: string | null; pause_due_old: boolean; next_later: boolean }>(
+          `select last_error, pause_due_at < now() - interval '27 hours' as pause_due_old, next_run_at > now() as next_later
+             from app.jobs where id = $1`,
+          [id],
+        )).rows[0],
+    );
+
+  for (const marked of [true, false]) {
+    it(`021785: a backlog job (${marked ? "marked" : "never checked"}) of a long business pause, re-marked by a short platform hold, is still cancelled`, async () => {
+      await business(true, "אבל");
+      await business(false);
+      await backdateBusinessPause("30 hours", "2 hours");
+      const id = await backlog(marked);
+      // a short platform hold re-marks it through the batch move (another job's check) and moves it past end + 5 minutes
+      await hold(true);
+      await movePause();
+      expect(await jobRow(id)).toEqual({ last_error: "waiting:sending_paused", pause_due_old: true, next_later: true });
+      await hold(false);
+      await due(id);
+      const [again] = await claim();
+      expect(again.id).toBe(id);
+      expect(await maySend(org, again)).toEqual({ may_send: false, reason: "pause_expired" });
+      expect(await jobOf(id)).toMatchObject({ status: "refused", last_error: "refused:pause_expired" });
+    });
+
+    it(`021785 mirror: a backlog job (${marked ? "marked" : "never checked"}) of a long platform hold, re-marked by a short business pause, is still cancelled`, async () => {
+      await business(false);
+      await longHoldEnded();
+      const id = await backlog(marked);
+      await business(true);
+      await movePause();
+      expect(await jobRow(id)).toEqual({ last_error: "waiting:sending_paused", pause_due_old: true, next_later: true });
+      await business(false);
+      await due(id);
+      const [again] = await claim();
+      expect(again.id).toBe(id);
+      expect(await maySend(org, again)).toEqual({ may_send: false, reason: "pause_expired" });
+    });
+  }
+
+  it("021785: while the short episode still holds, a job that waited through the long one is cancelled at once", async () => {
+    await business(false);
+    await longHoldEnded();
+    const id = await backlog(false);
+    await business(true);
+    const [job] = await claim();
+    expect(job.id).toBe(id);
+    expect(await maySend(org, job)).toEqual({ may_send: false, reason: "pause_expired" });
+    await business(false);
+  });
+
+  it("021785: a job marked in the last 5 minutes of a pause just over 24 hours is cancelled", async () => {
+    await business(true, "אבל");
+    await business(false);
+    // the pause lasted 24 hours and 10 minutes and ended 50 minutes ago
+    await backdateBusinessPause("25 hours", "50 minutes");
+    const id = await enqueue(org, { channel: "email", lead_id: lead });
+    // made before the pause, first held 3 minutes before its end and moved 5 minutes on (past the end)
+    await asAdmin((q) =>
+      q(
+        `update app.jobs set created_at = now() - interval '26 hours', pause_due_at = now() - interval '53 minutes',
+                next_run_at = now() - interval '48 minutes', last_error = 'waiting:sending_paused'
+          where id = $1`,
+        [id],
+      ),
+    );
+    const [job] = await claim();
+    expect(job.id).toBe(id);
+    expect(await maySend(org, job)).toEqual({ may_send: false, reason: "pause_expired" });
+  });
+
+  it("021785: an hours, rate or cap move after a long platform hold never frees a job that waited through it", async () => {
+    // the business's own latest pause is a short one (it covers nothing)
+    await business(true);
+    await business(false);
+    await longHoldEnded();
+    const mark = await asAdmin(async (q) => {
+      const ids: string[] = [];
+      for (const marked of [true, false]) {
+        const id = (await q<{ id: string }>("select app.enqueue_job($1, 'message.send', $2, null) as id", [org, JSON.stringify({ message_type: "marketing", channel: "email", lead_id: lead })])).rows[0].id;
+        await q(
+          `update app.jobs set created_at = now() - interval '29 hours', next_run_at = now() - interval '28 hours',
+                  pause_due_at = case when $2 then now() - interval '28 hours' end,
+                  last_error = case when $2 then 'waiting:sending_paused' end
+            where id = $1`,
+          [id, marked],
+        );
+        ids.push(id);
+      }
+      return ids;
+    });
+    // a job made after the release is moved, so the calls work
+    const control = await asAdmin(async (q) => (await q<{ id: string }>("select app.enqueue_job($1, 'message.send', $2, null) as id", [org, JSON.stringify({ message_type: "marketing", channel: "email", lead_id: lead })])).rows[0].id);
+    for (const [kind, mark2, ch] of [["hours", "sending_hours", null], ["rate", "rate", "email"], ["cap", "over_cap", "email"]] as const) {
+      await asAdmin((q) => q("update app.jobs set next_run_at = now() - interval '1 second', last_error = null, cap_wait = null where id = $1", [control]));
+      const moved = await asAdmin(
+        async (q) => (await q<{ n: number }>("select app.message_move_waiting($1, $2, now() + interval '1 hour', $3, $4, $5) as n", [org, randomUUID(), mark2, ch, kind])).rows[0].n,
+      );
+      expect(moved, kind).toBe(1);
+      expect((await jobOf(control)).last_error, kind).toBe(`waiting:${mark2}`);
+      for (const id of mark) expect((await jobRow(id)).next_later, kind).toBe(false);
+    }
+    await asAdmin((q) => q("update app.jobs set status = 'done' where id = $1", [control]));
+    const jobs = await claim();
+    expect(jobs.map((j) => j.id).sort()).toEqual([...mark].sort());
+    for (const job of jobs) expect(await maySend(org, job)).toEqual({ may_send: false, reason: "pause_expired" });
   });
 });

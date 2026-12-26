@@ -63,7 +63,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (768) ב, (770) ב
   "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",
   "app.whatsapp_record_connection(uuid,uuid,uuid)": "01922c320eab8ca5daefd3487e891da5",
-  "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "8a572f837528fd869a51665619132744",
+  // CNS-11 second delta review (_consent_hold_first_due.sql, was 8a572f83…): rechecked by its writer against 021498's
+  // body: the hours, rate and cap moves also skip jobs covered by a finished platform hold of more than 24 hours, and both
+  // coverage checks use app.job_waited_through (made by the end, first due time by the end); a pause move keeps
+  // app.jobs.pause_due_at; the WhatsApp reply line and every other line unchanged. NEEDS its delta review.
+  "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "0ae8f08c8a17fe889f6af5e66d37eac8",
   // owner (773) ג: the automatic punch card send (new; reviewed 15 December 2026, 021500's reviews)
   "app.punch_card_whatsapp_enqueue(uuid,uuid,uuid,text,uuid,text)": "6cfbee36379452633478cbdc04ada064",
   "app.punch_card_whatsapp_values(uuid,uuid,uuid,text,text)": "15d448b5ededd882e9e9510a49df618c",
