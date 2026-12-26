@@ -123,7 +123,7 @@ describe("group classes (PKG-05)", () => {
     expect((await row(live.id)).punch_card_use_id).toBeNull();
   });
 
-  it("absent runs the no-show policy for that person; a late cancel runs the late-cancel one", async () => {
+  it("absent runs the no-show policy for that person; a cancel runs nothing (delta item 3)", async () => {
     await setFeatures(org, { cancellation_policy: true });
     await asUser(owner.id, (q) =>
       q("insert into public.cancellation_policies (organization_id, enabled, late_hours, late_cancel_action, no_show_action, fee_agorot) values ($1, true, 24, 'fee', 'use_entry', 6000)", [org]),
@@ -132,16 +132,11 @@ describe("group classes (PKG-05)", () => {
     const a = await enroll(m, contacts[0]);
     const b = await enroll(m, contacts[1]);
     const c = await enroll(m, contacts[2]);
-    // a staff member's late cancel records nothing automatic (review item 2)
+    // a late cancel records nothing automatic: by a staff member (review item 2), and with no session either (classes have no
+    // customer link, so only "absent" runs the policy)
     await set(c.id, "status = 'cancelled'");
-    expect(await asAdmin(async (q) => (await q("select 1 from public.meeting_policy_events where enrollment_id = $1", [c.id])).rowCount)).toBe(0);
-    // the customer's own late cancel (no session; 3 hours ahead, the policy says 24): a fee task for the class's owner
     await asAdmin((q) => q("update public.class_enrollments set status = 'cancelled' where id = $1", [b.id]));
-    const fee = await asAdmin(async (q) => (await q<R>("select kind, action, fee_agorot, task_id from public.meeting_policy_events where enrollment_id = $1", [b.id])).rows);
-    expect(fee).toHaveLength(1);
-    expect(fee[0]).toMatchObject({ kind: "late_cancel", action: "fee", fee_agorot: 6000 });
-    const task = await asAdmin(async (q) => (await q<{ title: string; contact_id: string }>("select title, contact_id from public.tasks where id = $1", [fee[0].task_id])).rows[0]);
-    expect(task).toEqual({ title: 'דמי ביטול מאוחר: 60 ש"ח', contact_id: contacts[1] });
+    expect(await asAdmin(async (q) => (await q("select 1 from public.meeting_policy_events where enrollment_id = any($1::uuid[])", [[b.id, c.id]])).rowCount)).toBe(0);
     // absent: an entry of the card
     await asAdmin((q) => q("update public.meetings set starts_at = now() - interval '10 minutes', ends_at = now() + interval '50 minutes' where id = $1", [m]));
     const before = await liveUses();
@@ -211,6 +206,26 @@ describe("group classes (PKG-05)", () => {
       expect(await asUser(other.id, async (q) => (await q("select 1 from public.contacts where id = $1", [contacts[1]])).rowCount)).toBe(0);
       expect(await asUser(other.id, async (q) => (await q("select 1 from public.class_enrollments where id = $1", [e.id])).rowCount)).toBe(0);
       expect(await asUser(rep.id, async (q) => (await q("select 1 from public.class_enrollments where id = $1", [e.id])).rowCount)).toBe(1);
+      // delta item 4: the true counts reach whoever reads the class (counts only), so no one sees room that is not there
+      await enroll(m, contacts[2]);
+      const counts = (u: U) =>
+        asUser(u.id, async (q) =>
+          (await q<{ meeting_id: string; enrolled: number; waitlisted: number }>("select * from public.class_counts($1, array[$2::uuid])", [org, m])).rows,
+        );
+      expect(await asUser(other.id, async (q) => (await q("select 1 from public.class_enrollments where meeting_id = $1", [m])).rowCount)).toBe(0);
+      expect(await counts(other)).toEqual([{ meeting_id: m, enrolled: 2, waitlisted: 0 }]);
+      expect(await counts(rep)).toEqual([{ meeting_id: m, enrolled: 2, waitlisted: 0 }]);
+      // a member of the business who does not read the class, and an outsider: nothing
+      expect(await counts(viewer)).toEqual([]);
+      expect(await asUser(outsider.id, async (q) => (await q("select * from public.class_counts($1, array[$2::uuid])", [org, m])).rowCount)).toBe(0);
+      // a full class with one waiting: the waiting one counts too
+      const full = await newClass(inHours(130), 2);
+      await enroll(full, contacts[0]);
+      await enroll(full, contacts[1]);
+      await enroll(full, contacts[2]);
+      expect(await asUser(rep.id, async (q) => (await q<{ enrolled: number; waitlisted: number }>("select enrolled, waitlisted from public.class_counts($1, array[$2::uuid])", [org, full])).rows)).toEqual([
+        { enrolled: 2, waitlisted: 1 },
+      ]);
     } finally {
       await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     }

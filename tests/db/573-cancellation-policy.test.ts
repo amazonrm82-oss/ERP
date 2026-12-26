@@ -216,6 +216,66 @@ describe("cancellation policy (PKG-04)", () => {
     await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'fee' where organization_id = $1", [org]));
   });
 
+  it("a late cancel with a paid deposit keeps it only for a fee: none or an entry gives it back (delta item 1)", async () => {
+    const paidMeeting = async (amount: number) => {
+      const m = await meeting(inHours(2));
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        const id = (
+          await q<{ id: string }>(
+            "insert into public.payment_links (organization_id, contact_id, amount_agorot, max_installments, expires_on, expires_at, provider, status, status_at) values ($1, $2, $3, 1, current_date + 5, now() + interval '5 days', 'fake', 'paid', now()) returning id",
+            [org, contact, amount],
+          )
+        ).rows[0].id;
+        await q("update public.meetings set deposit_link_id = $2 where id = $1", [m, id]);
+      });
+      return m;
+    };
+    const refundOf = (m: string) =>
+      asAdmin(async (q) => (await q<{ deposit_refund_agorot: number | null; refund_task_id: string | null }>(
+        "select deposit_refund_agorot, refund_task_id from public.meeting_policy_events where meeting_id = $1", [m])).rows[0]);
+    const taskTitle = (id: string) => asAdmin(async (q) => (await q<{ title: string; status: string }>("select title, status from public.tasks where id = $1", [id])).rows[0]);
+
+    // no action: the event records the refund alone, as an early cancel's
+    await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'none' where organization_id = $1", [org]));
+    const none = await paidMeeting(3000);
+    await customerCancel(none);
+    const [n] = await events(none);
+    expect(n).toMatchObject({ kind: "late_cancel", action: "refund_deposit", fee_agorot: 3000, deposit_kept: false });
+    expect(await refundOf(none)).toEqual({ deposit_refund_agorot: 3000, refund_task_id: null });
+    expect((await taskTitle(n.task_id as string)).title).toBe('להחזיר מקדמה: 30 ש"ח');
+
+    // an entry: the entry is used AND the deposit goes back (the customer never loses both)
+    await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'use_entry' where organization_id = $1", [org]));
+    const before = await liveUses();
+    const entry = await paidMeeting(2500);
+    await customerCancel(entry);
+    const [u] = await events(entry);
+    expect(u).toMatchObject({ kind: "late_cancel", action: "use_entry", deposit_kept: false, task_id: null });
+    expect(u.punch_card_use_id).not.toBeNull();
+    expect(await liveUses()).toBe(before + 1);
+    const r = await refundOf(entry);
+    expect(r.deposit_refund_agorot).toBe(2500);
+    expect((await taskTitle(r.refund_task_id as string)).title).toBe('להחזיר מקדמה: 25 ש"ח');
+    // a waive gives the entry back and keeps the refund
+    const eventId = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.meeting_policy_events where meeting_id = $1", [entry])).rows[0].id);
+    await asUser(owner.id, (q) => q("select public.meeting_policy_waive($1, $2, 'מחווה')", [org, eventId]));
+    expect(await liveUses()).toBe(before);
+    expect((await taskTitle(r.refund_task_id as string)).status).toBe("open");
+
+    // a no-show with an entry: the same
+    const missed = await paidMeeting(2000);
+    await asUser(owner.id, (q) => q("update public.cancellation_policies set no_show_action = 'use_entry' where organization_id = $1", [org]));
+    await setStatus(missed, "no_show", owner);
+    expect((await refundOf(missed)).deposit_refund_agorot).toBe(2000);
+    // the meeting back to planned: the entry back and the refund task cancelled
+    const missedRefund = (await refundOf(missed)).refund_task_id as string;
+    await setStatus(missed, "planned", owner);
+    expect((await taskTitle(missedRefund)).status).toBe("cancelled");
+
+    await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'fee', no_show_action = 'fee' where organization_id = $1", [org]));
+  });
+
   it("a deposit link still pending is cancelled when the meeting is cancelled or missed, by anyone (review item 3)", async () => {
     const pendingLink = async (m: string) =>
       asAdmin(async (q) => {

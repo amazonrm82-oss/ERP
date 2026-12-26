@@ -39,8 +39,11 @@ export default async function ClassPage({ params }: Props) {
         description={`${formatMeetingWhen(item.startsAt, item.endsAt, context.org.timeZone)} · ${fillText(item.enrolled, item.capacity, item.waiting)}`}
         back={{ href: classesPath(orgId), label: "לשיעורים" }}
       />
-      <ClassRoster orgId={orgId} meetingId={meetingId} capacity={item.capacity} enrollments={enrollments} editable={editable} open={open} started={started} />
+      <ClassRoster orgId={orgId} meetingId={meetingId} capacity={item.capacity} enrolledTotal={item.enrolled} waitingTotal={item.waiting} enrollments={enrollments} editable={editable} open={open} started={started} />
       {!started && editable ? <p className="mt-3 text-sm text-ink-soft">סימון נוכחות נפתח כשהשיעור מתחיל.</p> : null}
+      <p className="mt-3 text-sm text-ink-soft">
+        מדיניות הביטול חלה בשיעור רק כשמשתתף מסומן &quot;לא הגיע&quot;. ביטול השתתפות לא מוריד כניסה ולא יוצר דמי ביטול.
+      </p>
     </>
   );
 }

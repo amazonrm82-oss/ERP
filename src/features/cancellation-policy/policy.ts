@@ -82,6 +82,8 @@ export type PolicyEvent = {
   action: "use_entry" | "fee" | "refund_deposit";
   feeAgorot: number | null;
   depositKept: boolean;
+  /** A paid deposit given back on a late cancel or no-show that took no fee (agorot). */
+  depositRefundAgorot?: number | null;
   note: "no_card" | "no_person" | null;
   waivedAt: string | null;
   waiveReason: string | null;
@@ -93,9 +95,10 @@ export function policyEventText(event: PolicyEvent, money: (agorot: number) => s
     event.kind === "no_show" ? "אי-הגעה" : event.kind === "late_cancel" ? "ביטול מאוחר" : event.kind === "staff_cancel" ? "ביטול על ידי העסק" : "ביטול בזמן";
   if (event.action === "refund_deposit") return `${when}: להחזיר ללקוח את המקדמה (${money(event.feeAgorot ?? 0)}).`;
   if (event.action === "use_entry") {
-    if (event.note === "no_card") return `${when}: לפי מדיניות הביטול הייתה צריכה לרדת כניסה, אבל אין לאיש הקשר כרטיסייה מתאימה עם כניסות.`;
-    if (event.note === "no_person") return `${when}: לפי מדיניות הביטול הייתה צריכה לרדת כניסה, אבל הפגישה לא קשורה לאיש קשר.`;
-    return `${when}: ירדה כניסה מהכרטיסייה לפי מדיניות הביטול.`;
+    const refund = event.depositRefundAgorot ? ` המקדמה ששולמה (${money(event.depositRefundAgorot)}) מוחזרת ללקוח.` : "";
+    if (event.note === "no_card") return `${when}: לפי מדיניות הביטול הייתה צריכה לרדת כניסה, אבל אין לאיש הקשר כרטיסייה מתאימה עם כניסות.${refund}`;
+    if (event.note === "no_person") return `${when}: לפי מדיניות הביטול הייתה צריכה לרדת כניסה, אבל הפגישה לא קשורה לאיש קשר.${refund}`;
+    return `${when}: ירדה כניסה מהכרטיסייה לפי מדיניות הביטול.${refund}`;
   }
   if (event.depositKept) return `${when}: המקדמה ששולמה (${money(event.feeAgorot ?? 0)}) נשארת כדמי ביטול.`;
   return `${when}: דמי ביטול של ${money(event.feeAgorot ?? 0)}. נוצרה משימה לגבייה.`;

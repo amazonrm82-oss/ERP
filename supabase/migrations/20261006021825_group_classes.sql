@@ -25,9 +25,9 @@
 -- * Attendance (in a writable business): attended uses one entry of the contact's punch card by PKG-02's choice
 --   (app.punch_card_for_meeting, 021823) as a punch_card_uses row with enrollment_id and no meeting_id (class uses never
 --   touch PKG-02's one-use-per-meeting index); unmarking or changing it gives the entry back ('meeting'). absent runs
---   PKG-04's no-show action for that person (meeting_policy_events.enrollment_id); a cancel without a session (never
---   staff's, review of 26 December 2026) at or after starts_at - late_hours runs the late-cancel action. The policy's live
---   events per enrollment end when attendance or status moves on.
+--   PKG-04's no-show action for that person (meeting_policy_events.enrollment_id). Only "absent" runs the policy: an
+--   enrollment changes only in a staff session (no customer link cancels a class place), and a staff cancel records nothing
+--   automatic (delta review of 26 December 2026). The policy's live events per enrollment end when attendance or status moves on.
 -- * A person's erasure (app.audit_erase_core, 021659's body plus one block) erases every audit entry of their waitlist
 --   entries, enrollments and policy events (each goes with the person by cascade, its delete entry naming them) and empties
 --   the events' waive reason.
@@ -419,7 +419,7 @@ create or replace trigger class_enrollments_check before insert or update on pub
   for each row execute function app.class_enrollments_check();
 
 -- ----------------------------------------------------------------------------
--- PKG-04's policy for one enrollment (late cancel or no-show)
+-- PKG-04's policy for one enrollment (called for a no-show only; the kind stays a parameter, as the meeting's own events)
 -- ----------------------------------------------------------------------------
 create or replace function app.enrollment_cancellation_policy(p_enrollment public.class_enrollments, p_meeting public.meetings, p_kind text)
 returns void
@@ -481,7 +481,6 @@ as $$
 declare
   v_meeting public.meetings;
   v_event public.meeting_policy_events;
-  v_policy public.cancellation_policies;
   v_card uuid;
   v_use uuid;
   v_next public.class_enrollments;
@@ -522,17 +521,10 @@ begin
     end if;
   end if;
 
-  -- a direct change runs the cancellation policy (never a conversion or a merge): a no-show always; a late cancel only
-  -- without a session (the customer's own cancel; review of 26 December 2026: a staff cancel records nothing automatic)
-  if pg_trigger_depth() = 1 then
-    if new.attendance = 'absent' and old.attendance is distinct from 'absent' then
-      perform app.enrollment_cancellation_policy(new, v_meeting, 'no_show');
-    elsif new.status = 'cancelled' and old.status = 'enrolled' and auth.uid() is null then
-      v_policy := app.cancellation_policy_of(new.organization_id);
-      if v_policy.id is not null and now() >= v_meeting.starts_at - make_interval(hours => v_policy.late_hours) then
-        perform app.enrollment_cancellation_policy(new, v_meeting, 'late_cancel');
-      end if;
-    end if;
+  -- a direct change runs the cancellation policy (never a conversion or a merge), only for "absent": an enrollment changes only
+  -- in a staff session (no customer link cancels a class place), and a staff cancel records nothing automatic
+  if pg_trigger_depth() = 1 and new.attendance = 'absent' and old.attendance is distinct from 'absent' then
+    perform app.enrollment_cancellation_policy(new, v_meeting, 'no_show');
   end if;
 
   -- an enrolled place freed: the first one waiting (oldest first) takes it, while the class is still ahead
@@ -641,6 +633,33 @@ as $$
 $$;
 revoke all on function public.class_editable(uuid, uuid) from public, anon;
 grant execute on function public.class_editable(uuid, uuid) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- The true counts of a class (delta review of 26 December 2026): a member reads only the enrollments of people they read, so
+-- counting rows under RLS can show room that is not there. Counts only, never who; only for classes the caller reads by the
+-- meetings' own select rule (meetings_select, keep in step); at most 200 classes a call.
+-- ----------------------------------------------------------------------------
+create or replace function public.class_counts(p_org uuid, p_meetings uuid[])
+returns table (meeting_id uuid, enrolled integer, waitlisted integer)
+language sql stable security definer
+set search_path = ''
+as $$
+  select m.id,
+         (select count(*)::integer from public.class_enrollments e
+           where e.organization_id = m.organization_id and e.meeting_id = m.id and e.status = 'enrolled'),
+         (select count(*)::integer from public.class_enrollments e
+           where e.organization_id = m.organization_id and e.meeting_id = m.id and e.status = 'waitlisted')
+    from public.meetings m
+   where m.organization_id = p_org
+     and m.id = any (p_meetings[1:200])
+     and m.capacity is not null
+     and (app.can_read_record(m.organization_id, m.owner_id, null)
+          or app.manages_meeting_organizer(m.organization_id, m.owner_id)
+          or (app.is_member(m.organization_id) and (m.created_by = auth.uid() or app.is_meeting_participant(m.organization_id, m.id)))
+          or app.meeting_subject_ok(m.organization_id, m.lead_id, m.contact_id, m.company_id, m.deal_id, false))
+$$;
+revoke all on function public.class_counts(uuid, uuid[]) from public, anon;
+grant execute on function public.class_counts(uuid, uuid[]) to authenticated;
 
 -- app.sample_untouched: 021821's body plus the PKG-05 enrollment lines
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)

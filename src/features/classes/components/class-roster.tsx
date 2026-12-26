@@ -21,6 +21,9 @@ type Props = {
   orgId: string;
   meetingId: string;
   capacity: number;
+  // the true counts (public.class_counts): the list holds only the people the user reads
+  enrolledTotal: number;
+  waitingTotal: number;
   enrollments: EnrollmentItem[];
   // whoever may edit the class (the database judges each change again)
   editable: boolean;
@@ -30,13 +33,16 @@ type Props = {
 };
 
 /** PKG-05: a class's roster: enrol a contact, cancel, move a waiting one up, and mark who came. */
-export function ClassRoster({ orgId, meetingId, capacity, enrollments, editable, open, started }: Props) {
+export function ClassRoster({ orgId, meetingId, capacity, enrolledTotal, waitingTotal, enrollments, editable, open, started }: Props) {
   const [enrollState, enrollAction] = useActionState<FormState, FormData>(enrollContactAction.bind(null, orgId, meetingId), null);
   const [capacityState, capacityAction] = useActionState<FormState, FormData>(setClassCapacityAction.bind(null, orgId, meetingId), null);
   const [pickerKey, setPickerKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const enrolled = enrollments.filter((e) => e.status === "enrolled").length;
+  const enrolled = enrolledTotal;
+  const hidden =
+    Math.max(0, enrolledTotal - enrollments.filter((e) => e.status === "enrolled").length) +
+    Math.max(0, waitingTotal - enrollments.filter((e) => e.status === "waitlisted").length);
   const live = enrollments.filter((e) => e.status !== "cancelled");
   const change = (id: string, patch: Parameters<typeof changeEnrollmentAction>[3]) =>
     startTransition(async () => {
@@ -72,7 +78,13 @@ export function ClassRoster({ orgId, meetingId, capacity, enrollments, editable,
         <CardHeader id="class-roster-title" title={`משתתפים (${enrolled} מתוך ${capacity})`} />
         <CardBody className="space-y-3">
           {error ? <FormError message={error} /> : null}
-          {enrollments.length === 0 ? <p className="text-md text-ink-soft">עוד אין משתתפים.</p> : null}
+          {enrollments.length === 0 && hidden === 0 ? <p className="text-md text-ink-soft">עוד אין משתתפים.</p> : null}
+          {hidden > 0 ? (
+            <p className="text-sm text-ink-soft">
+              {hidden === 1 ? "משתתף אחד בשיעור לא מופיע ברשימה" : `${hidden} משתתפים בשיעור לא מופיעים ברשימה`}, כי אין לך הרשאה לראות את הרשומות שלהם.
+              הם נספרים במקומות התפוסים.
+            </p>
+          ) : null}
           <ul className="divide-y divide-line">
             {enrollments.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-3">

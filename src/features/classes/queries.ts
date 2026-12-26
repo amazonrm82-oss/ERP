@@ -53,17 +53,11 @@ function toClass(row: ClassRow, counts: Map<string, { enrolled: number; waiting:
 async function countsFor(orgId: string, ids: string[]): Promise<Map<string, { enrolled: number; waiting: number }>> {
   const counts = new Map<string, { enrolled: number; waiting: number }>();
   if (ids.length === 0) return counts;
+  // the true counts (public.class_counts, definer, counts only for classes the user reads): the enrollments a user reads are
+  // only those of people they read, so counting them could show room that is not there
   const supabase = await createClient();
-  const rows = must(
-    await supabase.from("class_enrollments").select("meeting_id, status").eq("organization_id", orgId).in("meeting_id", ids).neq("status", "cancelled").limit(1000 * 2),
-    "class counts",
-  );
-  for (const r of rows) {
-    const c = counts.get(r.meeting_id) ?? { enrolled: 0, waiting: 0 };
-    if (r.status === "enrolled") c.enrolled += 1;
-    else c.waiting += 1;
-    counts.set(r.meeting_id, c);
-  }
+  const rows = must(await supabase.rpc("class_counts", { p_org: orgId, p_meetings: ids.slice(0, 200) }), "class counts");
+  for (const r of rows) counts.set(r.meeting_id, { enrolled: r.enrolled, waiting: r.waitlisted });
   return counts;
 }
 

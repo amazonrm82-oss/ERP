@@ -4338,7 +4338,7 @@ export type MeetingPolicyEventRow = {
   id: string;
   organization_id: string;
   meeting_id: string;
-  // late_cancel | no_show | early_cancel
+  // late_cancel | no_show | early_cancel | staff_cancel
   kind: string;
   // use_entry | fee | refund_deposit
   action: string;
@@ -4350,6 +4350,10 @@ export type MeetingPolicyEventRow = {
   currency: string;
   deposit_kept: boolean;
   task_id: string | null;
+  // a paid deposit given back on a late cancel or no-show whose action is not a fee
+  deposit_refund_agorot: number | null;
+  // the refund task of a use_entry event (a refund_deposit event keeps it in task_id)
+  refund_task_id: string | null;
   // no_card | no_person
   note: string | null;
   waived_at: string | null;
@@ -7106,6 +7110,7 @@ export type Database = {
       meeting_policy_waive: { Args: { p_org: string; p_event: string; p_reason: string }; Returns: undefined };
       // PKG-05: whether the caller may edit a class (the meetings_update rule)
       class_editable: { Args: { p_org: string; p_meeting: string }; Returns: boolean };
+      class_counts: { Args: { p_org: string; p_meetings: string[] }; Returns: Array<{ meeting_id: string; enrolled: number; waitlisted: number }> };
       // PKG-06: who may be the service recipient of a draft's punch card lines
       punch_card_recipient_options: { Args: { p_org: string; p_kind: string; p_doc: string }; Returns: Array<{ contact_id: string; name: string; how: string }> };
       // GAP-10: an empty draft that adds to an accepted quote

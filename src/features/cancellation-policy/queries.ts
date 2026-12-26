@@ -38,7 +38,7 @@ export async function listMeetingPolicyEvents(orgId: string, meetingIds: string[
   const rows = must(
     await supabase
       .from("meeting_policy_events")
-      .select("id, meeting_id, kind, action, fee_agorot, deposit_kept, note, waived_at, waive_reason, ended_at")
+      .select("id, meeting_id, kind, action, fee_agorot, deposit_kept, deposit_refund_agorot, note, waived_at, waive_reason, ended_at")
       .eq("organization_id", orgId)
       .in("meeting_id", meetingIds.slice(0, 200))
       .is("ended_at", null)
@@ -61,6 +61,7 @@ type EventRow = {
   action: string;
   fee_agorot: number | null;
   deposit_kept: boolean;
+  deposit_refund_agorot: number | null;
   note: string | null;
   waived_at: string | null;
   waive_reason: string | null;
@@ -74,6 +75,7 @@ function toEvent(r: EventRow): PolicyEvent {
     action: r.action as PolicyEvent["action"],
     feeAgorot: r.fee_agorot,
     depositKept: r.deposit_kept,
+    depositRefundAgorot: r.deposit_refund_agorot,
     note: r.note as PolicyEvent["note"],
     waivedAt: r.waived_at,
     waiveReason: r.waive_reason,

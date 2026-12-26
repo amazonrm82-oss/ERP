@@ -43,6 +43,10 @@ describe("PKG-04: the cancellation policy", () => {
     expect(policyEventText(event, money)).toContain("אין לאיש הקשר כרטיסייה מתאימה");
     expect(policyEventText({ ...event, action: "fee", note: null, feeAgorot: 5000, depositKept: true }, money)).toContain("המקדמה ששולמה");
     expect(policyEventText({ ...event, kind: "early_cancel", action: "refund_deposit", note: null, feeAgorot: 5000 }, money)).toContain("להחזיר ללקוח");
+    // delta item 1: an entry used and the paid deposit given back
+    expect(policyEventText({ ...event, kind: "late_cancel", note: null, depositRefundAgorot: 5000 }, money)).toBe(
+      'ביטול מאוחר: ירדה כניסה מהכרטיסייה לפי מדיניות הביטול. המקדמה ששולמה (50 ש"ח) מוחזרת ללקוח.',
+    );
     // review item 2: a cancel by the business only ever returns a paid deposit
     expect(policyEventText({ ...event, kind: "staff_cancel", action: "refund_deposit", note: null, feeAgorot: 5000 }, money)).toBe("ביטול על ידי העסק: להחזיר ללקוח את המקדמה (50 ש\"ח).");
   });

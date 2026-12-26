@@ -285,6 +285,10 @@ create table if not exists public.meeting_policy_events (
   currency           text not null default 'ILS' check (currency = 'ILS'),
   deposit_kept       boolean not null default false,
   task_id            uuid,
+  -- a paid deposit given back on a late cancel or no-show whose action is not a fee (the customer never loses both): the amount
+  -- and, when the event's action is use_entry, the refund task (a refund_deposit event keeps its refund task in task_id)
+  deposit_refund_agorot integer check (deposit_refund_agorot is null or deposit_refund_agorot > 0),
+  refund_task_id     uuid,
   note               text check (note is null or note in ('no_card', 'no_person')),
   waived_at          timestamptz,
   waived_by          uuid references auth.users (id) on delete set null,
@@ -303,13 +307,16 @@ create table if not exists public.meeting_policy_events (
   constraint meeting_policy_events_use_fk foreign key (organization_id, punch_card_use_id)
     references public.punch_card_uses (organization_id, id) on delete set null (punch_card_use_id),
   constraint meeting_policy_events_task_fk foreign key (organization_id, task_id)
-    references public.tasks (organization_id, id) on delete set null (task_id)
+    references public.tasks (organization_id, id) on delete set null (task_id),
+  constraint meeting_policy_events_refund_task_fk foreign key (organization_id, refund_task_id)
+    references public.tasks (organization_id, id) on delete set null (refund_task_id)
 );
 create index if not exists meeting_policy_events_meeting_idx on public.meeting_policy_events (organization_id, meeting_id);
 create index if not exists meeting_policy_events_contact_idx on public.meeting_policy_events (organization_id, contact_id);
 create index if not exists meeting_policy_events_lead_idx on public.meeting_policy_events (organization_id, lead_id);
 create index if not exists meeting_policy_events_use_idx on public.meeting_policy_events (organization_id, punch_card_use_id);
 create index if not exists meeting_policy_events_task_idx on public.meeting_policy_events (organization_id, task_id);
+create index if not exists meeting_policy_events_refund_task_idx on public.meeting_policy_events (organization_id, refund_task_id);
 create index if not exists meeting_policy_events_recent_idx on public.meeting_policy_events (organization_id, created_at desc);
 
 alter table public.meeting_policy_events enable row level security;
@@ -431,6 +438,12 @@ begin
     update public.tasks t set status = 'cancelled'
      where t.organization_id = p_event.organization_id and t.id = p_event.task_id and t.status = 'open';
   end if;
+  -- a deposit refund stands when the event is waived (the customer gets the entry back and the refund); it ends only when the
+  -- meeting itself leaves cancelled or no_show
+  if p_event.refund_task_id is not null and p_reason is null then
+    update public.tasks t set status = 'cancelled'
+     where t.organization_id = p_event.organization_id and t.id = p_event.refund_task_id and t.status = 'open';
+  end if;
   update public.meeting_policy_events e
      set ended_at = case when p_reason is null then now() else e.ended_at end,
          waived_at = case when p_reason is not null then now() else e.waived_at end,
@@ -469,6 +482,8 @@ declare
   v_note text;
   v_deposit public.payment_links;
   v_kept boolean := false;
+  v_refund integer;
+  v_refund_task uuid;
   v_zone text;
   v_when text;
   v_claims text;
@@ -572,7 +587,14 @@ begin
     return null;
   end if;
   v_action := case when v_kind = 'no_show' then v_policy.no_show_action else v_policy.late_cancel_action end;
-  if v_action = 'none' or (new.contact_id is null and new.lead_id is null) then
+  if new.contact_id is null and new.lead_id is null then
+    return null;
+  end if;
+  -- the deposit is kept only when the action is a fee: with no action, or with an entry used, a paid deposit goes back
+  if v_deposit.id is not null and v_action <> 'fee' and coalesce(app.org_has_feature(new.organization_id, 'booking_deposits'), false) then
+    v_refund := v_deposit.amount_agorot::integer;
+  end if;
+  if v_action = 'none' and v_refund is null then
     return null;
   end if;
   -- one live event per meeting
@@ -605,11 +627,28 @@ begin
                     || '. לפי מדיניות הביטול של העסק יש לגבות דמי ביטול.');
     end if;
   end if;
+  if v_refund is not null then
+    v_refund_task := app.cancellation_policy_task(new.organization_id, new.owner_id, new.contact_id, new.lead_id,
+                       'להחזיר מקדמה: ' || app.policy_amount_text(v_refund),
+                       case when v_kind = 'no_show' then 'הלקוח לא הגיע לפגישה מ-' || v_when
+                            else 'הפגישה מ-' || v_when || ' בוטלה מאוחר' end
+                         || case when v_action = 'use_entry' then ', ונוצלה כניסה מהכרטיסייה' else '' end
+                         || '. לפי מדיניות הביטול של העסק המקדמה מוחזרת ללקוח. ההחזר נעשה מכרטיס התשלום.');
+  end if;
+  if v_action = 'none' then
+    -- no action of the policy: the event records the refund alone, as an early cancel's
+    insert into public.meeting_policy_events (organization_id, meeting_id, kind, action, contact_id, lead_id, fee_agorot, task_id,
+                                              deposit_refund_agorot, refund_task_id)
+    values (new.organization_id, new.id, v_kind, 'refund_deposit', new.contact_id, new.lead_id, v_refund, v_refund_task,
+            v_refund, null);
+    return null;
+  end if;
   insert into public.meeting_policy_events (organization_id, meeting_id, kind, action, contact_id, lead_id,
-                                            punch_card_use_id, fee_agorot, deposit_kept, task_id, note)
+                                            punch_card_use_id, fee_agorot, deposit_kept, task_id, note,
+                                            deposit_refund_agorot, refund_task_id)
   values (new.organization_id, new.id, v_kind, v_action, new.contact_id, new.lead_id, v_use,
           case when v_action = 'fee' then case when v_kept then v_deposit.amount_agorot::integer else v_policy.fee_agorot end end,
-          v_kept, v_task, v_note);
+          v_kept, v_task, v_note, v_refund, v_refund_task);
   return null;
 end;
 $$;
