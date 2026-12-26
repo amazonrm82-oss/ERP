@@ -1,0 +1,285 @@
+import "server-only";
+
+import { cache } from "react";
+
+import { orgHasFeature } from "@/features/settings/queries";
+import { must } from "@/lib/db-read";
+import { createClient } from "@/lib/supabase/server";
+
+import { readTemplateTasks, type Project, type ProjectStage, type ProjectTemplate } from "./model";
+
+/**
+ * PRJ-01 (owner (902) ב): projects show while the plan holds `projects` AND the business switched the module on (off by
+ * default, as orders). Hours (PRJ-04) have their own key `time_tracking`. Off only hides; the database refuses writes.
+ */
+export const getProjectsAccess = cache(async (orgId: string): Promise<{ inPlan: boolean; on: boolean; timeInPlan: boolean }> => {
+  const supabase = await createClient();
+  const [inPlan, timeInPlan, modules] = await Promise.all([
+    orgHasFeature(orgId, "projects"),
+    orgHasFeature(orgId, "time_tracking"),
+    supabase.from("org_modules").select("projects_enabled").eq("organization_id", orgId).maybeSingle(),
+  ]);
+  const enabled = !modules.error && modules.data?.projects_enabled === true;
+  return { inPlan, on: inPlan && enabled, timeInPlan };
+});
+
+const PROJECT_COLUMNS =
+  "id, name, description, deal_id, contact_id, company_id, stage_id, template_id, owner_id, team_id, start_date, due_date, completed_at, created_at";
+
+type ProjectDbRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  deal_id: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  stage_id: string;
+  template_id: string | null;
+  owner_id: string | null;
+  team_id: string | null;
+  start_date: string;
+  due_date: string | null;
+  completed_at: string | null;
+  created_at: string;
+};
+
+function toProject(row: ProjectDbRow): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    dealId: row.deal_id,
+    contactId: row.contact_id,
+    companyId: row.company_id,
+    stageId: row.stage_id,
+    templateId: row.template_id,
+    ownerId: row.owner_id,
+    teamId: row.team_id,
+    startDate: row.start_date,
+    dueDate: row.due_date,
+    completedAt: row.completed_at,
+    createdAt: row.created_at,
+  };
+}
+
+export const listProjectStages = cache(async (orgId: string): Promise<ProjectStage[]> => {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase.from("project_stages").select("id, name, position, kind, color").eq("organization_id", orgId).order("position").order("name"),
+    "project stages",
+  );
+  return rows.map((row) => ({ id: row.id, name: row.name, position: row.position, kind: row.kind === "done" ? "done" : "open", color: row.color }));
+});
+
+export const listProjectTemplates = cache(async (orgId: string): Promise<ProjectTemplate[]> => {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("project_templates")
+      .select("id, name, description, stage_id, due_days, tasks, auto_on_won, auto_pipeline_id, is_active")
+      .eq("organization_id", orgId)
+      .order("name"),
+    "project templates",
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    stageId: row.stage_id,
+    dueDays: row.due_days,
+    tasks: readTemplateTasks(row.tasks),
+    autoOnWon: row.auto_on_won,
+    autoPipelineId: row.auto_pipeline_id,
+    isActive: row.is_active,
+  }));
+});
+
+/** The projects the person reads (RLS), newest first; at most 500 (the board and list show them all). */
+export async function listProjects(orgId: string, options: { dealId?: string } = {}): Promise<Project[]> {
+  const supabase = await createClient();
+  let query = supabase.from("projects").select(PROJECT_COLUMNS).eq("organization_id", orgId);
+  if (options.dealId) query = query.eq("deal_id", options.dealId);
+  const rows = must(await query.order("created_at", { ascending: false }).order("id").limit(500), "projects");
+  return (rows as ProjectDbRow[]).map(toProject);
+}
+
+export async function getProject(orgId: string, projectId: string): Promise<Project | null> {
+  const supabase = await createClient();
+  const row = must(await supabase.from("projects").select(PROJECT_COLUMNS).eq("organization_id", orgId).eq("id", projectId).maybeSingle(), "project");
+  return row ? toProject(row as ProjectDbRow) : null;
+}
+
+/** Task counts of each project (all its live tasks, whatever the person sees; counts only). */
+export async function projectProgress(orgId: string, ids: string[]): Promise<Map<string, { total: number; done: number }>> {
+  const result = new Map<string, { total: number; done: number }>();
+  if (ids.length === 0) return result;
+  const supabase = await createClient();
+  for (let start = 0; start < ids.length; start += 500) {
+    const rows = must(await supabase.rpc("project_progress", { p_org: orgId, p_ids: ids.slice(start, start + 500) }), "project progress");
+    for (const row of rows ?? []) result.set(row.project_id, { total: row.total, done: row.done });
+  }
+  return result;
+}
+
+export type ProjectEvent = { id: string; kind: string; actorId: string | null; detail: Record<string, unknown>; createdAt: string };
+
+export async function listProjectEvents(orgId: string, projectId: string): Promise<ProjectEvent[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("project_events")
+      .select("id, kind, actor_id, detail, created_at")
+      .eq("organization_id", orgId)
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(200),
+    "project events",
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    actorId: row.actor_id,
+    detail: row.detail && typeof row.detail === "object" && !Array.isArray(row.detail) ? (row.detail as Record<string, unknown>) : {},
+    createdAt: row.created_at,
+  }));
+}
+
+export type ProjectTask = { id: string; title: string; status: string; dueAt: string | null; ownerId: string | null; taskType: string };
+
+/** The project's tasks the person reads (RLS). */
+export async function listProjectTasks(orgId: string, projectId: string): Promise<ProjectTask[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("tasks")
+      .select("id, title, status, due_at, owner_id, task_type")
+      .eq("organization_id", orgId)
+      .eq("project_id", projectId)
+      .is("deleted_at", null)
+      .order("due_at", { ascending: true, nullsFirst: false })
+      .order("id")
+      .limit(500),
+    "project tasks",
+  );
+  return rows.map((row) => ({ id: row.id, title: row.title, status: row.status, dueAt: row.due_at, ownerId: row.owner_id, taskType: row.task_type }));
+}
+
+/** The names of linked records the person reads (an unreadable one is left out). */
+export async function linkedNames(orgId: string, project: Pick<Project, "dealId" | "contactId" | "companyId">) {
+  const supabase = await createClient();
+  const [deal, contact, company] = await Promise.all([
+    project.dealId ? supabase.from("deals").select("name").eq("organization_id", orgId).eq("id", project.dealId).maybeSingle() : null,
+    project.contactId
+      ? supabase.from("contacts").select("first_name, last_name").eq("organization_id", orgId).eq("id", project.contactId).maybeSingle()
+      : null,
+    project.companyId ? supabase.from("companies").select("name").eq("organization_id", orgId).eq("id", project.companyId).maybeSingle() : null,
+  ]);
+  const contactRow = contact?.data;
+  return {
+    deal: deal?.data?.name ?? null,
+    contact: contactRow ? [contactRow.first_name, contactRow.last_name].filter(Boolean).join(" ") : null,
+    company: company?.data?.name ?? null,
+  };
+}
+
+export type TimeEntry = {
+  id: string;
+  userId: string | null;
+  projectId: string | null;
+  taskId: string | null;
+  entryDate: string;
+  minutes: number | null;
+  runningSince: string | null;
+  description: string | null;
+  billable: boolean;
+};
+
+const TIME_COLUMNS = "id, user_id, project_id, task_id, entry_date, minutes, running_since, description, billable";
+
+type TimeDbRow = {
+  id: string;
+  user_id: string | null;
+  project_id: string | null;
+  task_id: string | null;
+  entry_date: string;
+  minutes: number | null;
+  running_since: string | null;
+  description: string | null;
+  billable: boolean;
+};
+
+function toEntry(row: TimeDbRow): TimeEntry {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    projectId: row.project_id,
+    taskId: row.task_id,
+    entryDate: row.entry_date,
+    minutes: row.minutes,
+    runningSince: row.running_since,
+    description: row.description,
+    billable: row.billable,
+  };
+}
+
+/** Hours the person sees (RLS: their own; a team manager their people's; owners and admins all), newest first. */
+export async function listTimeEntries(orgId: string, filter: { projectId?: string; userId?: string; from?: string }): Promise<TimeEntry[]> {
+  const supabase = await createClient();
+  let query = supabase.from("time_entries").select(TIME_COLUMNS).eq("organization_id", orgId);
+  if (filter.projectId) query = query.eq("project_id", filter.projectId);
+  if (filter.userId) query = query.eq("user_id", filter.userId);
+  if (filter.from) query = query.gte("entry_date", filter.from);
+  const rows = must(await query.order("entry_date", { ascending: false }).order("created_at", { ascending: false }).order("id").limit(500), "time entries");
+  return (rows as TimeDbRow[]).map(toEntry);
+}
+
+/** The person's own running stopwatch, if any. */
+export async function runningEntry(orgId: string, userId: string): Promise<TimeEntry | null> {
+  const supabase = await createClient();
+  const row = must(
+    await supabase.from("time_entries").select(TIME_COLUMNS).eq("organization_id", orgId).eq("user_id", userId).not("running_since", "is", null).maybeSingle(),
+    "running time entry",
+  );
+  return row ? toEntry(row as TimeDbRow) : null;
+}
+
+/** The project names the person reads, for pickers (open projects first). */
+export async function projectOptions(orgId: string): Promise<Array<{ id: string; name: string }>> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase.from("projects").select("id, name, completed_at").eq("organization_id", orgId).order("completed_at", { ascending: false, nullsFirst: true }).order("name").limit(500),
+    "project options",
+  );
+  return rows.map((row) => ({ id: row.id, name: row.name }));
+}
+
+/** Won deals the person reads, newest close first (200), plus the one a deal page asked for. */
+export async function wonDealOptions(orgId: string, includeId?: string): Promise<Array<{ id: string; name: string }>> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("deals")
+      .select("id, name")
+      .eq("organization_id", orgId)
+      .eq("status", "won")
+      .is("deleted_at", null)
+      .order("closed_at", { ascending: false, nullsFirst: false })
+      .order("id")
+      .limit(200),
+    "won deals",
+  );
+  const list = rows.map((row) => ({ id: row.id, name: row.name }));
+  if (includeId && !list.some((deal) => deal.id === includeId)) {
+    const extra = await supabase.from("deals").select("id, name").eq("organization_id", orgId).eq("id", includeId).eq("status", "won").is("deleted_at", null).maybeSingle();
+    if (extra.data) list.unshift({ id: extra.data.id, name: extra.data.name });
+  }
+  return list;
+}
+
+/** The business's live sales processes, for a template's automatic opening. */
+export async function pipelineOptions(orgId: string): Promise<Array<{ id: string; name: string }>> {
+  const supabase = await createClient();
+  const rows = must(await supabase.from("pipelines").select("id, name").eq("organization_id", orgId).is("deleted_at", null).order("position").order("name"), "pipelines");
+  return rows.map((row) => ({ id: row.id, name: row.name }));
+}

@@ -1888,6 +1888,9 @@ describe("roles and record visibility", () => {
       "insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'x', 'contact', 'x')",
       // BRN-01
       "insert into public.branches (organization_id, name) values ($1, 'x')",
+      // PRJ-01
+      "insert into public.project_stages (organization_id, name) values ($1, 'x')",
+      "insert into public.project_templates (organization_id, name) values ($1, 'x')",
       // APR-01 (a request is written by no client at all)
       "insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')",
       "insert into public.approval_requests (organization_id, quote_id, fingerprint, steps) values ($1, gen_random_uuid(), repeat('1', 64), '[]')",

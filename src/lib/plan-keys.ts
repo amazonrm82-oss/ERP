@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries and commissions (the latest app.plan_key_defaults(): commissions): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects and time_entries (the latest app.plan_key_defaults(): time_entries): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -91,6 +91,8 @@ const PRO_UP = byPlan(false, false, true, true);
 // wave 5: a new capability is off in every plan until the owner assigns it (question 902)
 const NONE = byPlan(false, false, false, false);
 const BUSINESS = byPlan(false, false, false, true);
+// owner (902) ב, 26 December 2026: a wave 5 capability is off in every plan until the owner assigns it
+const NONE = byPlan(false, false, false, false);
 
 const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   // open in every plan
@@ -211,6 +213,10 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   site_widget: ALL,
   retention: ALL,
   granular_permissions: PRO_UP,
+  // PRJ-01..PRJ-03 (owner (906) ב, (902) ב; migration projects): off everywhere until assigned
+  projects: NONE,
+  // PRJ-04 (owner (906) ב, (902) ב; migration time_entries): its own key, off everywhere until assigned
+  time_tracking: NONE,
 };
 
 const PRICES: Record<SoldPlan, Omit<PlanValues, "limits" | "features">> = {
@@ -323,6 +329,10 @@ const WAVE2_FEATURE_LIST = [
   "order_delivery",
   // CMS-01 .. CMS-05 (migration commissions)
   "commissions",
+  // PRJ-01 (migration projects)
+  "projects",
+  // PRJ-04 (migration time_entries)
+  "time_tracking",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

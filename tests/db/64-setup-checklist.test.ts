@@ -1482,6 +1482,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_commission_review_fixes.sql",
       // the store's line set: app.commission_statement_store and public.commission_statement_approve last
       "_commission_store_lines.sql",
+      // PRJ-01: app.sample_untouched (a project is real work) last
+      "_projects_sample_work.sql",
+      // PRJ-04: app.plan_key_defaults and public.plans_public (time_tracking) last
+      "_time_entries.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

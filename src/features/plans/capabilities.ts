@@ -102,6 +102,10 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   // RET-04 (owner (902) ב): off in every plan until the owner assigns it
   { feature: "referral_links", label: "חבר מביא חבר: קישור הפניה אישי ללקוח, ומעקב אחרי הלידים שהגיעו ממנו", built: true },
   { feature: "orders", label: "מודול הזמנות", built: true },
+  // PRJ-01..PRJ-03 (owner (906) ב; (902) ב: off in every plan until the owner assigns it)
+  { feature: "projects", label: "פרויקטים: לוח, משימות לפי תבנית ומעקב התקדמות", built: true },
+  // PRJ-04 (owner (906) ב; (902) ב: off in every plan until the owner assigns it)
+  { feature: "time_tracking", label: "רישום שעות ושעון עצר", built: true },
   // owner (641) ב, 7 December 2026: the incoming lead webhook (forms.kind 'webhook'), built; the old `api` key is gone
   { feature: "webhook_intake", label: "קליטת לידים ב-webhook", built: true },
   // API-01 (owner (527) ב): pro and up. API-02's first slice (leads and contacts, migration public_api) made it usable end to

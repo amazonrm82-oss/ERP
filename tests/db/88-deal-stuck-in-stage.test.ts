@@ -666,6 +666,10 @@ const RERUN = [
   migrationFile("_commission_review_fixes.sql"),
   // the store's line set: app.commission_statement_store and public.commission_statement_approve last
   migrationFile("_commission_store_lines.sql"),
+  // PRJ-01: app.sample_untouched (a project is real work) last
+  migrationFile("_projects_sample_work.sql"),
+  // PRJ-04: app.plan_key_defaults and public.plans_public (time_tracking) last
+  migrationFile("_time_entries.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

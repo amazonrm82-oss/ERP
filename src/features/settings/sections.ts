@@ -30,6 +30,7 @@ import { leadScoreSettingsPath } from "@/features/lead-score/paths";
 import { validationRulesPath } from "@/features/validation-rules/paths";
 import { branchesPath } from "@/features/branches/paths";
 import { commissionSettingsPath } from "@/features/commissions/paths";
+import { projectSettingsPath } from "@/features/projects/paths";
 import { customRolesPath } from "@/features/custom-roles/paths";
 import { pipelineAccessPath } from "@/features/pipeline-access/paths";
 import { approvalRulesPath } from "@/features/approvals/paths";
@@ -232,6 +233,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
               { href: modulesSettingsPath(orgId), label: "מודולים", description: "כיבוי הלידים או החברות לעסק שלא עובד איתם", icon: BoltIcon },
               { href: paths.settingsPipelines(orgId), label: "תהליכי מכירה", description: "שלבי המכירה של העסקאות", icon: BoardIcon },
               { href: paths.settingsDealLossReasons(orgId), label: "סיבות הפסד", description: "הרשימה שבוחרים ממנה כשעסקה אבודה", icon: BoardIcon },
+              // PRJ-01
+              { href: projectSettingsPath(orgId), label: "פרויקטים", description: "הפעלת המודול, השלבים בלוח ותבניות פרויקט", icon: BoardIcon },
               // CON-03 follow-up
               { href: paths.settingsDealContactRoles(orgId), label: "תפקידים בעסקה", description: "התפקידים של אנשי הקשר בעסקה", icon: BoardIcon },
               // CON-06

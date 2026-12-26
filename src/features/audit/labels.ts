@@ -78,6 +78,11 @@ export const ENTITY_LABELS: Record<string, string> = {
   // BRN-01
   branches: "סניף",
   member_default_branches: "סניף ברירת מחדל",
+  // PRJ-01..PRJ-04
+  project_stages: "שלב פרויקט",
+  project_templates: "תבנית פרויקט",
+  projects: "פרויקט",
+  time_entries: "רישום שעות",
   // PRM-03
   custom_roles: "תפקיד מותאם",
   // PRM-04

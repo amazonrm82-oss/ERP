@@ -1217,6 +1217,8 @@ export type OrgModulesRow = {
   orders_offer_closed_at: string | null;
   // EXP-01: off by default; turned on only while the plan has the `expenses` key
   expenses_enabled: boolean;
+  // PRJ-01: off by default; turned on only while the plan has the `projects` key
+  projects_enabled: boolean;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -2052,6 +2054,113 @@ export type ApprovalRequestRow = {
   customer_change: Json | null;
   // review H1: the customer a deal request was judged for, {contact_id, company_id} (server only)
   deal_customer: Json | null;
+};
+
+// PRJ-01: a stage of projects (the board's columns; migration projects). kind open | done; color a palette key or null.
+export type ProjectStageRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  position: number;
+  kind: string;
+  color: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// PRJ-01: a project template; tasks = [{title, days, owner: project|deal|<member id>, type: todo|call|meeting}]
+export type ProjectTemplateRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string | null;
+  stage_id: string | null;
+  due_days: number | null;
+  tasks: Json;
+  auto_on_won: boolean;
+  auto_pipeline_id: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+// PRJ-01: a project (rights follow deals: owner, team, role). completed_at and template_applied_at are server only.
+export type ProjectRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string | null;
+  deal_id: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  stage_id: string;
+  template_id: string | null;
+  owner_id: string | null;
+  team_id: string | null;
+  start_date: string;
+  due_date: string | null;
+  completed_at: string | null;
+  template_applied_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProjectInsert = {
+  organization_id: string;
+  name: string;
+  description?: string | null;
+  deal_id?: string | null;
+  contact_id?: string | null;
+  company_id?: string | null;
+  stage_id?: string;
+  template_id?: string | null;
+  owner_id?: string | null;
+  team_id?: string | null;
+  start_date?: string;
+  due_date?: string | null;
+};
+
+// PRJ-02: a line of a project's timeline (written only by the server)
+export type ProjectEventRow = {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  kind: string;
+  actor_id: string | null;
+  detail: Json;
+  created_at: string;
+};
+
+// PRJ-04: hours of a person on a project or task; running_since set (and minutes null) while a stopwatch runs
+export type TimeEntryRow = {
+  id: string;
+  organization_id: string;
+  user_id: string | null;
+  project_id: string | null;
+  task_id: string | null;
+  entry_date: string;
+  minutes: number | null;
+  running_since: string | null;
+  description: string | null;
+  billable: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TimeEntryInsert = {
+  organization_id: string;
+  user_id: string;
+  project_id?: string | null;
+  task_id?: string | null;
+  entry_date?: string;
+  minutes?: number | null;
+  running_since?: string | null;
+  description?: string | null;
+  billable?: boolean;
 };
 
 // BRN-01: a member's default branch (one row per member)
@@ -4629,6 +4738,8 @@ export type TaskRow = {
   collection_document_id: string | null;
   // DOC-18: the document type a prepare_document automation step asks to issue; server only (no client grant)
   document_prepare_type: string | null;
+  // PRJ-01: the project the task belongs to (a person links only a project they read; trigger tasks_project_check)
+  project_id: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -4654,6 +4765,8 @@ export type TaskInsert = {
   deal_id?: string | null;
   recurrence?: Json | null;
   activity_type_id?: string | null;
+  // PRJ-01
+  project_id?: string | null;
   parent_task_id?: string | null;
   deleted_at?: string | null;
 };
@@ -4833,6 +4946,23 @@ export type Database = {
       commission_splits: Table<CommissionSplitRow, { organization_id: string; deal_id: string; user_id: string; share_bp: number }, { share_bp?: number }>;
       // CMS-04: written only by commission_statement_approve
       commission_statements: ReadOnlyTable<CommissionStatementRow>;
+      // PRJ-01: managed lists (column-level grants; owners and admins write)
+      project_stages: Table<
+        ProjectStageRow,
+        { organization_id: string; name: string; position?: number; kind?: string; color?: string | null },
+        { name?: string; position?: number; kind?: string; color?: string | null }
+      >;
+      project_templates: Table<
+        ProjectTemplateRow,
+        { organization_id: string; name: string; description?: string | null; stage_id?: string | null; due_days?: number | null; tasks?: Json; auto_on_won?: boolean; auto_pipeline_id?: string | null; is_active?: boolean },
+        { name?: string; description?: string | null; stage_id?: string | null; due_days?: number | null; tasks?: Json; auto_on_won?: boolean; auto_pipeline_id?: string | null; is_active?: boolean }
+      >;
+      // PRJ-01: the organization and template are fixed (column-level grants)
+      projects: Table<ProjectRow, ProjectInsert, Partial<Omit<ProjectInsert, "organization_id" | "template_id">>>;
+      // PRJ-02: written only by the server
+      project_events: ReadOnlyTable<ProjectEventRow>;
+      // PRJ-04: the organization and the person are fixed (column-level grants)
+      time_entries: Table<TimeEntryRow, TimeEntryInsert, Partial<Omit<TimeEntryInsert, "organization_id" | "user_id">>>;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<
         BranchRow,
@@ -5251,8 +5381,8 @@ export type Database = {
       // LEAD-08: column grants; no delete (a module is switched back on, the row stays)
       org_modules: Table<
         OrgModulesRow,
-        { organization_id: string; leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean },
-        { leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean }
+        { organization_id: string; leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean; projects_enabled?: boolean },
+        { leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean; projects_enabled?: boolean }
       >;
       // CON-11: column grants (the two thresholds); no delete
       customer_status_settings: Table<
@@ -6853,6 +6983,13 @@ export type Database = {
       commission_overview: { Args: { p_org: string; p_month: string }; Returns: Json };
       commission_statement_approve: { Args: { p_org: string; p_user: string; p_month: string }; Returns: Json };
       commission_statement_export_log: { Args: { p_org: string; p_user: string; p_month: string; p_rows: number; p_format: string }; Returns: undefined };
+      // PRJ-01 / PRJ-02 / PRJ-04 (migrations projects, project_card, time_entries)
+      project_create: {
+        Args: { p_org: string; p_name?: string | null; p_deal?: string | null; p_template?: string | null; p_owner?: string | null; p_start?: string | null };
+        Returns: string;
+      };
+      project_progress: { Args: { p_org: string; p_ids: string[] }; Returns: { project_id: string; total: number; done: number }[] };
+      time_entry_stop: { Args: { p_org: string; p_id: string }; Returns: number | null };
       // CHN-03 (migration accountant_access): the accountant's grant and reads (definer, authenticated)
       accountant_access_invite: { Args: { p_org: string; p_email: string }; Returns: string };
       accountant_access_revoke: { Args: { p_org: string; p_id: string }; Returns: Json };

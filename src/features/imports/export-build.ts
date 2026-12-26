@@ -119,6 +119,12 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "commission_plan_members", file: "commission_plan_members.csv" },
   { table: "commission_splits", file: "commission_splits.csv" },
   { table: "commission_statements", file: "commission_statements.csv" },
+  // PRJ-01..PRJ-04
+  { table: "project_stages", file: "project_stages.csv" },
+  { table: "project_templates", file: "project_templates.csv" },
+  { table: "projects", file: "projects.csv" },
+  { table: "project_events", file: "project_events.csv" },
+  { table: "time_entries", file: "time_entries.csv" },
   { table: "pipelines", file: "pipelines.csv" },
   { table: "stages", file: "stages.csv" },
   { table: "lead_statuses", file: "lead_statuses.csv" },

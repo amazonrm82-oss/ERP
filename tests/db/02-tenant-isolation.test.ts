@@ -323,6 +323,10 @@ describe("tenant isolation", () => {
       await q("insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, a.id, ids.branchA]);
       // CAL-15 (owner (614) ב): a team-page opt-out row of A (the superuser writes; a person writes only their own as a manager)
       await q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, a.id]);
+      // PRJ-01 / PRJ-04: a project of A (stages and templates are seeded; its "created" timeline line comes with it) and an
+      // hour entry on it (the superuser writes, no plan key asked)
+      ids.projectA = (await q<{ id: string }>("insert into public.projects (organization_id, name, deal_id, owner_id) values ($1, 'פרויקט של א', $2, $3) returning id", [orgA, ids.dealA, a.id])).rows[0].id;
+      await q("insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 30)", [orgA, a.id, ids.projectA]);
       // PRM-04: a rule of A's pipeline
       await q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'viewer', 'edit')", [orgA, ids.pipelineA]);
       // REC-12: A's lead shared with A's helper member (the superuser writes, no plan key asked)
@@ -719,6 +723,12 @@ describe("tenant isolation", () => {
     // BRN-01
     "branches",
     "member_default_branches",
+    // PRJ-01..PRJ-04 (stages and templates are seeded)
+    "project_stages",
+    "project_templates",
+    "projects",
+    "project_events",
+    "time_entries",
     // CAL-15
     "booking_team_optouts",
     // PRM-03
@@ -1097,6 +1107,12 @@ describe("tenant isolation", () => {
       document_templates: "name = name",
       validation_rules: "message = message",
       branches: "name = name",
+      project_stages: "name = name",
+      project_templates: "name = name",
+      projects: "name = name",
+      // no update or delete grant at all (the server writes): a permission error is the expected outcome
+      project_events: "kind = kind",
+      time_entries: "minutes = minutes",
       member_default_branches: "branch_id = branch_id",
       custom_roles: "name = name",
       pipeline_access: "level = level",
@@ -1365,6 +1381,11 @@ describe("tenant isolation", () => {
       ["insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'x', 'contact', 'x')", [orgA]],
       ["insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')", [orgA]],
       ["insert into public.branches (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.project_stages (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.project_templates (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.projects (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.project_events (organization_id, project_id, kind) values ($1, $2, 'stage')", [orgA, ids.projectA]],
+      ["insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 5)", [orgA, b.id, ids.projectA]],
       ["insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, b.id, ids.branchA]],
       ["insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, b.id]],
       ["insert into public.custom_roles (organization_id, name, base_role) values ($1, 'x', 'member')", [orgA]],
@@ -1580,6 +1601,11 @@ describe("tenant isolation", () => {
       ["document_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["validation_rules", "message = 'HACKED'", "message = 'HACKED'"],
       ["branches", "name = 'HACKED'", "name = 'HACKED'"],
+      ["project_stages", "name = 'HACKED'", "name = 'HACKED'"],
+      ["project_templates", "name = 'HACKED'", "name = 'HACKED'"],
+      ["projects", "name = 'HACKED'", "name = 'HACKED'"],
+      ["project_events", "kind = 'stage'", "kind = 'stage'"],
+      ["time_entries", "description = 'HACKED'", "description = 'HACKED'"],
       // touch_row stamps updated_at on any update the policy lets through; the SET reads no column, so the update policy
       // alone decides (a read like branch_id = branch_id would bring in the select policy and hide a weak update one)
       ["member_default_branches", `branch_id = '${ids.branchA}'`, "updated_at > created_at"],

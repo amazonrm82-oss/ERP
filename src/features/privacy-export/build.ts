@@ -193,6 +193,11 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   expenses:
     "EXP-01: the business's own costs paid to a supplier (amounts, category, the supplier's document number), visible only to whoever sees costs; a supplier contact's own row is in (owner question)",
   member_default_branches: "a staff member's default branch (BRN-01); not about any customer",
+  project_stages: "the business's project stages (PRJ-01); not about any person",
+  project_templates: "the business's project templates (PRJ-01); not about any person",
+  projects: "PRJ-01: the business's work after a won deal (name, stage, dates, staff); the deal and its tasks are in, the project is internal work and not the person's data",
+  project_events: "PRJ-02: a project's internal timeline (stage changes, done tasks); the project is left out too",
+  time_entries: "PRJ-04: a staff member's hours on a project or task; not about the customer",
   invoice_document_inbox:
     "DOC-11: an open row is linked to no record (it matched no one); its customer details are kept until it is handled, cleared when assigned (the document itself is in) or dismissed, and when a contact holding the same tax id, email or phone is purged",
 };
