@@ -26,6 +26,7 @@
 | `call_notes_fields` | 90% |
 | `card_scan_fields` | 90% |
 | `document_scan_fields` | 90% |
+| `list_filter` | 90% |
 
 ## מתי מריצים
 
