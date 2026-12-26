@@ -49,6 +49,11 @@ export function noDeliveryReport(message: MessageEntryInput, now: number): boole
 // A code not listed here keeps the plain "השליחה נכשלה.".
 export const REFUSED: Record<string, string> = {
   too_long: "לא נשלחה: ארוכה מדי.",
+  // CMP-02: a campaign's message refused at send time (app.campaign_job_refusal)
+  campaign_cancelled: "לא נשלחה: הקמפיין בוטל.",
+  campaign_changed: "לא נשלחה: הקמפיין השתנה.",
+  campaign_gone: "לא נשלחה: הקמפיין נמחק.",
+  campaign_recipient_gone: "לא נשלחה: הנמען הוסר מהקמפיין.",
   // SMS-05c (owner (431)): marketing SMS are off until the owner turns them on
   marketing_sms_off: "לא נשלחה: שליחת SMS שיווקי עדיין לא פעילה.",
   unfilled_field: "לא נשלחה: שדה בהודעה לא התמלא (למשל כתובת או טלפון העסק בהגדרות המסמכים, או פרט חסר אצל הלקוח).",

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
 
 afterAll(closePool);
 
@@ -182,5 +182,154 @@ describe("campaigns (CMP-01)", () => {
     // the outsider sees nothing of it
     expect(await asUser(outsider.id, (q) => count(q, "select 1 from public.campaigns where id = $1", [id]))).toBe(0);
     expect((await pgError(asUser(outsider.id, (q) => q("select public.campaign_estimate($1, $2)", [org, id])))).code).toBe("42501");
+  });
+});
+
+type Claimed = { id: string; lease: string; payload: Record<string, unknown> };
+
+const anyHour = (org: string) =>
+  asAdmin(async (q) => {
+    await q(
+      `insert into public.org_message_settings (organization_id, window_from, window_until, skip_rest_days)
+       values ($1, '00:00', '24:00', false)
+       on conflict (organization_id) do update set window_from = excluded.window_from, window_until = excluded.window_until, skip_rest_days = false`,
+      [org],
+    );
+    await q("update app.message_send_rate set sent = 0 where organization_id = $1", [org]);
+    await q("update app.message_system_rate set sent = 0");
+  });
+
+/**
+ * CMP-02: an approved campaign is sent through the existing queue by the sweep, in bounded batches; every recipient's
+ * address and consent are judged again when queued; the send check refuses a job of a cancelled campaign; cancel refuses
+ * the waiting jobs.
+ */
+describe("campaign sending (CMP-02)", () => {
+  let owner: U;
+  let org: string;
+  let segment: string, tpl: string;
+  let leads: string[];
+  let noEmail: string, noConsent: string;
+
+  beforeAll(async () => {
+    await asAdmin((q) =>
+      q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [KEY]),
+    );
+    owner = await createUser("cmps-owner");
+    org = await createOrg(owner.id, "עסק השליחה");
+    await allow(org, { segments: true, campaigns: true });
+    leads = [];
+    for (let i = 0; i < 3; i++) {
+      const lead = await insertLead(owner.id, org, { full_name: `נמען ${i}`, email: `r${i}@example.test`, owner_id: owner.id });
+      await consent(org, lead, "email", "granted");
+      leads.push(lead);
+    }
+    noEmail = await insertLead(owner.id, org, { full_name: "בלי אימייל", owner_id: owner.id });
+    noConsent = await insertLead(owner.id, org, { full_name: "בלי הסכמה", email: "nc@example.test", owner_id: owner.id });
+    segment = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'נמענים') returning id", [org])).rows[0].id,
+    );
+    for (const lead of [...leads, noEmail, noConsent]) {
+      await asUser(owner.id, (q) => q("insert into public.segment_members (organization_id, segment_id, lead_id) values ($1, $2, $3)", [org, segment, lead]));
+    }
+    tpl = await template(org, "email", "marketing");
+    await anyHour(org);
+  });
+
+  const approved = async (name: string, extra: Record<string, unknown> = {}) => {
+    const id = await asUser(owner.id, async (q) => {
+      const row: Record<string, unknown> = { organization_id: org, name, channel: "email", segment_id: segment, message_template_id: tpl, ...extra };
+      const cols = Object.keys(row);
+      return (await q<{ id: string }>(`insert into public.campaigns (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, Object.values(row))).rows[0].id;
+    });
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [...leads, noEmail, noConsent]]));
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 3)", [org, id]));
+    return id;
+  };
+  const sweep = (settings: Record<string, string> = {}) =>
+    asAdmin(async (q) => {
+      for (const [k, v] of Object.entries(settings)) await q("select set_config($1, $2, true)", [k, v]);
+      return (await q<{ n: number }>("select app.run_campaigns(20000) as n")).rows[0].n;
+    });
+  const recipients = (campaign: string) =>
+    asAdmin(async (q) => (await q<{ lead_id: string; status: string; skip_reason: string | null; job_id: string | null }>("select lead_id, status, skip_reason, job_id from public.campaign_recipients where campaign_id = $1 and status <> 'removed'", [campaign])).rows);
+
+  it("queues the eligible recipients in bounded batches through message.send, ids only, and skips the rest with a code", async () => {
+    const id = await approved("שליחה בקבוצות");
+    // one recipient a run: the pace holds (a transaction may only lower it)
+    expect(await sweep({ "app.campaign_batch_size": "1" })).toBe(1);
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.campaigns where id = $1", [id])).rows[0].s)).toBe("sending");
+    await sweep();
+    const rows = await recipients(id);
+    expect(rows.filter((r) => r.status === "queued")).toHaveLength(3);
+    expect(rows.find((r) => r.lead_id === noEmail)).toMatchObject({ status: "skipped", skip_reason: "no_address" });
+    expect(rows.find((r) => r.lead_id === noConsent)).toMatchObject({ status: "skipped", skip_reason: "consent" });
+    // done only once no message of it waits in the queue
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.campaigns where id = $1", [id])).rows[0].s)).toBe("sending");
+    await asAdmin((q) => q("update app.jobs set status = 'done' where id in (select job_id from public.campaign_recipients where campaign_id = $1)", [id]));
+    await sweep();
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.campaigns where id = $1", [id])).rows[0].s)).toBe("done");
+    const job = rows.find((r) => r.status === "queued")!.job_id!;
+    const payload = await asAdmin(async (q) => (await q<{ p: Record<string, unknown> }>("select payload as p from app.jobs where id = $1", [job])).rows[0].p);
+    expect(Object.keys(payload).sort()).toEqual(["campaign_id", "campaign_recipient_id", "channel", "lead_id", "message_type", "template_id"]);
+    expect(payload).toMatchObject({ channel: "email", message_type: "marketing", template_id: tpl, campaign_id: id });
+  });
+
+  it("waits for the send time, a writable business and the sending pause", async () => {
+    const later = await approved("מאוחר יותר", { scheduled_at: new Date(Date.now() + 3600_000).toISOString() });
+    await sweep();
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.campaigns where id = $1", [later])).rows[0].s)).toBe("approved");
+    await asUser(owner.id, (q) =>
+      q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set paused = true, reason = 'בדיקה'", [org]),
+    );
+    try {
+      const paused = await approved("בזמן עצירה");
+      await sweep();
+      expect((await recipients(paused)).every((r) => r.status === "pending")).toBe(true);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
+    }
+  });
+
+  it("refuses at the send check a job of a cancelled campaign, and cancel refuses the waiting jobs", async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    const id = await approved("לביטול");
+    await sweep();
+    const claimed = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r);
+    const mine = claimed.filter((j) => j.payload.campaign_id === id);
+    expect(mine).toHaveLength(3);
+    // while sending, the campaign's own check passes (the queue's later checks may still hold it, e.g. the rate)
+    const first = await asService(async (q) => (await q<{ r: { may_send: boolean; reason?: string } }>("select public.job_message_may_send($1, $2) as r", [mine[0].id, mine[0].lease])).rows[0].r);
+    expect(["campaign_cancelled", "campaign_changed", "campaign_recipient_gone", "campaign_gone"]).not.toContain(first.reason);
+    // hand two back to the queue, cancel, and check the third at the send check
+    await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null where id = any($1::uuid[])", [[mine[1].id, mine[2].id]]));
+    const third = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r);
+    const held = third.find((j) => j.id === mine[2].id)!;
+    await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null where id = $1", [mine[1].id]));
+    const cancelled = await asUser(owner.id, async (q) => (await q<{ r: { jobs: number } }>("select public.campaign_cancel($1, $2) as r", [org, id])).rows[0].r);
+    // the job a worker holds is left alone by the cancel
+    expect(cancelled.jobs).toBe(1);
+    expect(await asAdmin(async (q) => (await q<{ e: string; s: string }>("select last_error as e, status as s from app.jobs where id = $1", [mine[1].id])).rows[0])).toEqual({ e: "refused:campaign_cancelled", s: "refused" });
+    const answer = await asService(async (q) => (await q<{ r: { may_send: boolean; reason: string } }>("select public.job_message_may_send($1, $2) as r", [held.id, held.lease])).rows[0].r);
+    expect(answer).toMatchObject({ may_send: false, reason: "campaign_cancelled" });
+  });
+
+  it("refuses a recipient row that no longer names the job, and a payload that is not a campaign's shape", async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    const id = await approved("שורה שהשתנתה");
+    await sweep();
+    const claimed = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r);
+    const job = claimed.find((j) => j.payload.campaign_id === id)!;
+    await asAdmin((q) => q("update public.campaign_recipients set status = 'cancelled', job_id = null, queued_at = null where job_id = $1", [job.id]));
+    const answer = await asService(async (q) => (await q<{ r: { may_send: boolean; reason: string } }>("select public.job_message_may_send($1, $2) as r", [job.id, job.lease])).rows[0].r);
+    expect(answer).toMatchObject({ may_send: false, reason: "campaign_recipient_gone" });
+    // the payload: both ids or neither, marketing only
+    for (const payload of [
+      { channel: "email", message_type: "marketing", lead_id: leads[0], campaign_id: id },
+      { channel: "email", message_type: "collection", lead_id: leads[0], campaign_id: id, campaign_recipient_id: id },
+      { channel: "email", message_type: "marketing", lead_id: leads[0], campaign_id: id, campaign_recipient_id: id, reply_to_user_id: owner.id },
+    ]) {
+      expect((await pgError(asAdmin((q) => q("select app.enqueue_job($1, 'message.send', $2::jsonb, null)", [org, JSON.stringify(payload)]))))).toMatchObject({ hint: "job:payload" });
+    }
   });
 });
