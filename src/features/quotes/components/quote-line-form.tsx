@@ -27,7 +27,9 @@ type Props = {
   pricing: EditorPricing;
   // null = a new line
   line: QuoteLine | null;
-  features: { products: boolean; discounts: boolean };
+  features: { products: boolean; discounts: boolean; alternatives?: boolean };
+  // QUO-21: the quote's alternatives (null = none)
+  alternativeNames?: string[] | null;
   onDone: () => void;
   onCancel: () => void;
 };
@@ -48,7 +50,7 @@ function quantityOf(text: string): number | null {
  * both stay editable) and, with an empty price, takes the automatic price: the customer's price list with
  * its tiers, else the product's own price (PL-03). The line's amount is worked out while typing.
  */
-export function QuoteLineForm({ orgId, quoteId, pricing, line, features, onDone, onCancel }: Props) {
+export function QuoteLineForm({ orgId, quoteId, pricing, line, features, alternativeNames = null, onDone, onCancel }: Props) {
   const action = line ? updateQuoteLineAction.bind(null, orgId, quoteId, line.id) : addQuoteLineAction.bind(null, orgId, quoteId);
   const [state, formAction] = useActionState<FormState, FormData>(async (prev, formData) => {
     const result = await action(prev, formData);
@@ -67,6 +69,7 @@ export function QuoteLineForm({ orgId, quoteId, pricing, line, features, onDone,
   const [discountKind, setDiscountKind] = useState<DiscountKind | "">(startKind);
   const [discount, setDiscount] = useState(line?.discountBp ? percentInput(line.discountBp) : line?.discountAgorot ? agorotInput(line.discountAgorot) : "");
   const [optional, setOptional] = useState(line?.isOptional ?? false);
+  const [alternative, setAlternative] = useState(line?.alternative ? String(line.alternative) : "");
 
   const qty = quantityOf(quantity);
   const list = pricing.list && product ? { ...pricing.list, lines: product.tiers } : null;
@@ -201,6 +204,28 @@ export function QuoteLineForm({ orgId, quoteId, pricing, line, features, onDone,
           <Checkbox name="vat_exempt" label={VAT_EXEMPT_LABEL} defaultChecked={line?.vatExempt ?? false} />
         </>
       ) : null}
+      {alternativeNames ? (
+        <>
+          <input type="hidden" name="alternative_shown" value="1" />
+          <SelectField
+            label="חלופה"
+            name="alternative"
+            hint="שורה של חלופה נספרת רק אם הלקוח בוחר בחלופה הזו. בלי חלופה = נספרת בכל חלופה."
+            value={alternative}
+            onChange={(event) => setAlternative(event.target.value)}
+            error={errors.alternative}
+          >
+            <option value="">בלי חלופה</option>
+            {alternativeNames.map((name, index) => (
+              <option key={name} value={String(index + 1)}>
+                {name}
+              </option>
+            ))}
+          </SelectField>
+        </>
+      ) : null}
+      {alternative !== "" ? null : (
+      <>
       <Checkbox
         name="is_optional"
         label="שורת רשות"
@@ -209,6 +234,8 @@ export function QuoteLineForm({ orgId, quoteId, pricing, line, features, onDone,
         onChange={(event) => setOptional(event.target.checked)}
       />
       {optional ? <Checkbox name="optional_selected" label="מסומנת מראש" hint="נספרת בסיכום עד שהלקוח יסיר אותה." defaultChecked={line?.optionalSelected ?? false} /> : null}
+      </>
+      )}
       <p aria-live="polite" className="text-md">
         <span className="text-ink-soft">סכום השורה: </span>
         <span className="font-semibold">{preview && preview.ok ? formatMoney(preview.totals.lines[0].totalAgorot) : "—"}</span>

@@ -95,7 +95,7 @@ export default async function QuotePage({ params, searchParams }: Props) {
   const quote = await getQuote(orgId, quoteId);
   if (!quote) notFound();
   const supabase = await createClient();
-  const [lines, pricing, parties, hasProducts, hasDiscounts, hasQuotes, templates, parent, schedule, customerNow, versions, views, addenda] = await Promise.all([
+  const [lines, pricing, parties, hasProducts, hasDiscounts, hasQuotes, templates, parent, schedule, customerNow, versions, views, addenda, hasAlternatives] = await Promise.all([
     listQuoteLines(orgId, quote.id),
     getQuotePricing(orgId, quote),
     getQuoteParties(orgId, quote),
@@ -120,6 +120,8 @@ export default async function QuotePage({ params, searchParams }: Props) {
     getQuoteViews(orgId, quote.id),
     // GAP-10
     getQuoteAddenda(orgId, quote),
+    // QUO-21
+    orgHasFeature(orgId, "quote_alternatives"),
   ]);
   const parentRow = parent ? must(parent, "quote parent") : null;
   // QUO-12 (owner, 19 October 2026): lines whose product left the catalog stay as they are, marked on this screen only
@@ -593,7 +595,7 @@ export default async function QuotePage({ params, searchParams }: Props) {
         pricing={pricing}
         chargesVat={pricing.businessRateBp !== null && pricing.businessRateBp > 0}
         canEdit={canEdit}
-        features={{ products: hasProducts, discounts: hasDiscounts }}
+        features={{ products: hasProducts, discounts: hasDiscounts, alternatives: hasAlternatives }}
         validity={validity}
         recipients={recipients}
       />

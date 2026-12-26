@@ -9,6 +9,7 @@ import type { QuoteLine } from "../queries";
 import { BankSection } from "./bank-section";
 import { ScheduleSection } from "./schedule-section";
 import { groupSubtotals, isCounted } from "../totals";
+import { alternativeTotals, lineAlternativeName, quoteAlternatives } from "../alternatives";
 
 function discountText(line: QuoteLine, f: CustomerFormat): string | null {
   if (line.discountBp) return `${f.number(line.discountBp / 100)}%`;
@@ -16,7 +17,10 @@ function discountText(line: QuoteLine, f: CustomerFormat): string | null {
   return null;
 }
 
-function optionalNote(line: QuoteLine, t: CustomerTexts["quoteDoc"]): string | null {
+function optionalNote(line: QuoteLine, t: CustomerTexts["quoteDoc"], names?: string[] | null): string | null {
+  // QUO-21: a line of an alternative says which one
+  const alternative = lineAlternativeName(line, names);
+  if (alternative) return t.alternative(alternative);
   if (!line.isOptional) return null;
   return line.optionalSelected ? t.optionalIn : t.optionalOut;
 }
@@ -43,7 +47,10 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
   const sums = groupSubtotals(lines);
   const vatWord = quote.pricesIncludeVat ? t.withVat : t.beforeVat;
   const showVat = quote.noVatReason === null && quote.vatRateBp !== null && quote.vatRateBp > 0;
-  const optionalOut = lines.some((line) => line.kind === "item" && line.isOptional && !line.optionalSelected);
+  // QUO-21: the alternatives and the total of each (the summary below is the one chosen, else the first)
+  const alternatives = quoteAlternatives(quote.alternativeNames, lines);
+  const altTotals = alternativeTotals(quote, lines, alternatives, lines.filter((line) => line.kind === "item" && line.isOptional && !line.alternative && line.optionalSelected).map((line) => line.id));
+  const optionalOut = lines.some((line) => line.kind === "item" && line.isOptional && !line.alternative && !line.optionalSelected);
 
   return (
     <BrandScope color={data.color}>
@@ -173,8 +180,8 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
                             <bdi>{servedFor(line.recipientName)}</bdi>
                           </p>
                         ) : null}
-                        {optionalNote(line, q) || line.billing !== "one_time" ? (
-                          <p className="text-ink-soft">{[optionalNote(line, q), line.billing !== "one_time" ? t.billing(line.billing) : null].filter(Boolean).join(", ")}</p>
+                        {optionalNote(line, q, quote.alternativeNames) || line.billing !== "one_time" ? (
+                          <p className="text-ink-soft">{[optionalNote(line, q, quote.alternativeNames), line.billing !== "one_time" ? t.billing(line.billing) : null].filter(Boolean).join(", ")}</p>
                         ) : null}
                         {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} label={t.bundleParts} formatQuantity={f.number} /> : null}
                       </td>
@@ -217,7 +224,7 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
                       {f.number(line.quantity)}
                       {line.unitName ? ` ${line.unitName}` : ""} × {f.money(line.unitPriceAgorot)}
                       {discountText(line, f) ? t.discountInline(discountText(line, f) ?? "") : ""}
-                      {optionalNote(line, q) ? `, ${optionalNote(line, q)}` : ""}
+                      {optionalNote(line, q, quote.alternativeNames) ? `, ${optionalNote(line, q, quote.alternativeNames)}` : ""}
                       {line.billing !== "one_time" ? `, ${t.billing(line.billing)}` : ""}
                     </p>
                     {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} label={t.bundleParts} formatQuantity={f.number} /> : null}
@@ -228,6 +235,20 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
           </>
         )}
 
+        {alternatives.length > 0 ? (
+          <section aria-label={q.alternativesTitle} className="space-y-1 text-sm" data-print-keep="">
+            <p className="font-semibold">{q.alternativesTitle}</p>
+            <ul className="space-y-1">
+              {alternatives.map((alternative) => (
+                <li key={alternative.key} className="flex justify-between gap-3">
+                  <bdi>{alternative.name}</bdi>
+                  <span className="tabular-nums">{altTotals.get(alternative.key) == null ? "—" : f.money(altTotals.get(alternative.key) ?? 0)}</span>
+                </li>
+              ))}
+            </ul>
+            {quote.status === "accepted" ? null : <p className="text-ink-soft">{q.alternativesNote}</p>}
+          </section>
+        ) : null}
         <section aria-label={t.summary} className="flex justify-end" data-print-keep="">
           <dl className="w-full space-y-1 text-md sm:w-80">
             <div className="flex justify-between gap-3">

@@ -59,7 +59,7 @@ export default async function InPersonQuotePage({ params }: Props) {
         </p>
       )}
       <QuoteDocument data={data} headingLevel={2} />
-      {fingerprint ? <InPersonQuoteAccept orgId={orgId} quoteId={quote.id} fingerprint={fingerprint} quote={{ vatRateBp: quote.vatRateBp, pricesIncludeVat: quote.pricesIncludeVat, discountBp: quote.discountBp, discountAgorot: quote.discountAgorot }} lines={lines} back={back} /> : null}
+      {fingerprint ? <InPersonQuoteAccept orgId={orgId} quoteId={quote.id} fingerprint={fingerprint} quote={{ vatRateBp: quote.vatRateBp, pricesIncludeVat: quote.pricesIncludeVat, discountBp: quote.discountBp, discountAgorot: quote.discountAgorot, alternativeNames: quote.alternativeNames ?? null }} lines={lines} back={back} /> : null}
     </div>
   );
 }

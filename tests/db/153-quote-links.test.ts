@@ -131,7 +131,9 @@ describe("the customer's link to a quote (QUO-08)", () => {
     const page = await publicPage(token);
     // QUO-12 adds `replaced`: the earlier version's number when an old link shows a newer version (null here)
     // QUO-06 follow-up adds `pdf`: whether the version shown has a stored PDF to download (a boolean, no path)
-    expect(Object.keys(page).sort()).toEqual(["accepted_on", "addenda", "addendum", "bank", "brand", "built_with", "business", "customer", "design", "draft_version", "lines", "locale", "pay_url", "pdf", "quote", "replaced", "schedule"]);
+    expect(Object.keys(page).sort()).toEqual(["accepted_on", "addenda", "addendum", "alternatives", "bank", "brand", "built_with", "business", "customer", "design", "draft_version", "lines", "locale", "pay_url", "pdf", "quote", "replaced", "schedule"]);
+    // QUO-21 adds `alternatives` (null on a quote without them)
+    expect(page.alternatives).toBeNull();
     expect(page.replaced).toBeNull();
     expect(page.pdf).toBe(false);
     expect(Object.keys(page.quote).sort()).toEqual(
@@ -161,6 +163,8 @@ describe("the customer's link to a quote (QUO-08)", () => {
     for (const line of page.lines) {
       expect(Object.keys(line).sort()).toEqual(
         [
+          // QUO-21: the alternative the line belongs to (null on any other line)
+          "alternative",
           "billing",
           // PRD-09: an itemised bundle's parts (names and quantities only); null on any other line
           "components",

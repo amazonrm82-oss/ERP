@@ -15,6 +15,7 @@ import type { QuoteDocumentData } from "./design-server";
 import type { QuoteLine } from "./queries";
 import { percentText } from "./schedule";
 import { groupSubtotals, isCounted } from "./totals";
+import { alternativeTotals, lineAlternativeName, quoteAlternatives } from "./alternatives";
 
 function discountText(line: QuoteLine, f: CustomerFormat): string {
   if (line.discountBp) return `${f.number(line.discountBp / 100)}%`;
@@ -22,13 +23,16 @@ function discountText(line: QuoteLine, f: CustomerFormat): string {
   return "";
 }
 
-function lineNotes(line: QuoteLine, accepted: boolean, locale: CustomerLocale | undefined): string | null {
+function lineNotes(line: QuoteLine, accepted: boolean, locale: CustomerLocale | undefined, names?: string[] | null): string | null {
   const { texts, f } = pdfWords(locale);
   const q = texts.quoteDoc;
   const p = texts.pdf;
   // QUO-09: on the signed PDF an optional line says whether the customer chose it
   const optional = accepted ? (line.optionalSelected ? p.optionalChosen : p.optionalNotChosen) : line.optionalSelected ? q.optionalIn : q.optionalOut;
-  const notes = [line.isOptional ? optional : null, line.billing !== "one_time" ? texts.doc.billing(line.billing) : null].filter(Boolean);
+  // QUO-21: a line of an alternative names it (on the signed PDF, also whether it was chosen)
+  const alternative = lineAlternativeName(line, names);
+  const optionalText = alternative ? [q.alternative(alternative), accepted ? optional : null].filter(Boolean).join(", ") : optional;
+  const notes = [line.isOptional ? optionalText : null, line.billing !== "one_time" ? texts.doc.billing(line.billing) : null].filter(Boolean);
   const recipient = line.recipientName?.trim();
   const parts = [
     line.description?.trim() || null,
@@ -79,7 +83,7 @@ export function quotePdfDocument(
   const sums = groupSubtotals(lines);
   const vatWord = quote.pricesIncludeVat ? t.withVat : t.beforeVat;
   const showVat = quote.noVatReason === null && quote.vatRateBp !== null && quote.vatRateBp > 0;
-  const optionalOut = lines.some((line) => line.kind === "item" && line.isOptional && !line.optionalSelected);
+  const optionalOut = lines.some((line) => line.kind === "item" && line.isOptional && !line.alternative && !line.optionalSelected);
 
   const from: PdfLine[] = [];
   if (design.showBusinessDetails) {
@@ -119,7 +123,7 @@ export function quotePdfDocument(
       ? { group: true, cells: [line.name, f.money(sums.get(line.id) ?? 0)] }
       : {
           cells: [
-            { text: line.name, bold: true, sub: lineNotes(line, accepted, options.locale) ?? undefined },
+            { text: line.name, bold: true, sub: lineNotes(line, accepted, options.locale, quote.alternativeNames) ?? undefined },
             `${f.number(line.quantity)}${line.unitName ? ` ${line.unitName}` : ""}`,
             f.money(line.unitPriceAgorot),
             discountText(line, f),
@@ -151,6 +155,16 @@ export function quotePdfDocument(
     optionalOut ? (accepted ? p.optionalOutAccepted : q.optionalOutNote) : null,
   ].filter((note): note is string => note !== null);
   blocks.push({ kind: "totals", rows: totals, notes });
+
+  // QUO-21: each alternative with its total (the summary above is the one accepted, else the first)
+  const alternatives = quoteAlternatives(quote.alternativeNames, lines);
+  if (alternatives.length > 0) {
+    const extras = lines.filter((line) => line.kind === "item" && line.isOptional && !line.alternative && line.optionalSelected).map((line) => line.id);
+    const altTotals = alternativeTotals(quote, lines, alternatives, extras);
+    const text = alternatives.map((a) => `${a.name}: ${altTotals.get(a.key) == null ? "—" : f.money(altTotals.get(a.key) ?? 0)}`);
+    if (!accepted) text.push(q.alternativesNote);
+    blocks.push({ kind: "section", title: q.alternativesTitle, text: text.join("\n") });
+  }
 
   // GAP-09: the payment schedule, each step with its share of the total
   if (schedule.length > 0) {

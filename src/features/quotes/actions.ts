@@ -18,6 +18,7 @@ import { pick } from "@/lib/validation";
 
 import { siteOrigin } from "@/lib/site-origin";
 
+import { ALTERNATIVE_NAMES_INVALID, cleanAlternativeNames } from "./alternatives";
 import { copyNoticeParams, duplicateResultSchema } from "./duplicate";
 import { quotePath } from "./paths";
 import { publicQuotePath, QUOTE_LINK_TOKEN } from "./public";
@@ -185,6 +186,32 @@ export async function setQuoteVatModeAction(orgId: string, quoteId: string, incl
   return ok();
 }
 
+/**
+ * QUO-21: the names of a draft's 2..3 alternatives, or null to drop them (only while no line belongs to one). The database
+ * holds the rules (trigger quotes_zz_alternatives: the key, the names, a name still in use).
+ */
+export async function setQuoteAlternativesAction(orgId: string, quoteId: string, names: unknown): Promise<ActionResult> {
+  let cleaned: string[] | null = null;
+  if (names !== null) {
+    const parsed = z.array(z.string().max(200)).max(3).safeParse(names);
+    if (!parsed.success) return fail(INVALID_ARGS);
+    cleaned = cleanAlternativeNames(parsed.data);
+    if (!cleaned) return fail(ALTERNATIVE_NAMES_INVALID);
+  }
+  const context = await actionContext(orgId, quoteId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase
+    .from("quotes")
+    .update({ alternative_names: cleaned })
+    .eq("organization_id", orgId)
+    .eq("id", quoteId)
+    .select("id, deal_id, contact_id");
+  if (error) return fail(writeError(error));
+  if (data.length === 0) return fail(CANNOT_EDIT);
+  revalidateQuote(orgId, { id: quoteId, dealId: data[0].deal_id, contactId: data[0].contact_id });
+  return ok(undefined, cleaned ? "החלופות נשמרו." : "החלופות הוסרו.");
+}
+
 /** A draft is removed for good (a sent quote is cancelled instead, QUO-11). */
 export async function deleteQuoteAction(orgId: string, quoteId: string): Promise<ActionResult> {
   const context = await actionContext(orgId, quoteId);
@@ -273,6 +300,7 @@ async function addLine(orgId: string, quoteId: string, formData: FormData): Prom
     ...(input.productId === null ? { vat_exempt: input.vatExempt ?? false, billing: input.billing ?? "one_time" } : {}),
     is_optional: input.isOptional,
     optional_selected: input.optionalSelected,
+    ...(input.alternative !== undefined && input.alternative !== null ? { alternative: input.alternative } : {}),
     price_source: price.source,
     price_list_id: price.listId,
   });
@@ -328,6 +356,8 @@ async function updateLine(orgId: string, quoteId: string, lineId: string, formDa
       ...(stored.productId === null && input.billing !== null ? { billing: input.billing } : {}),
       is_optional: input.isOptional,
       optional_selected: input.optionalSelected,
+      // QUO-21: written only when the form showed the choice
+      ...(input.alternative !== undefined ? { alternative: input.alternative } : {}),
       ...(sameList ? {} : { price_source: patch.price_source, price_list_id: patch.price_list_id }),
     })
     .eq("organization_id", orgId)

@@ -29,6 +29,8 @@ import type { Quote, QuoteLine } from "../queries";
 import { NO_VAT_NOTE_MAX, NO_VAT_REASON_LABELS, NO_VAT_REASONS, noVatText, QUOTE_LINE_NAME_MAX, QUOTE_LINES_MAX, QUOTE_NOTES_MAX, QUOTE_TERMS_MAX, QUOTE_TITLE_MAX, type NoVatReason } from "../schema";
 import { groupSubtotals, isCounted, moveBefore, quoteTotals } from "../totals";
 import { QuoteLineForm } from "./quote-line-form";
+import { QuoteAlternativesCard } from "./quote-alternatives-card";
+import { lineAlternativeName } from "../alternatives";
 import { QuoteValidityField, type ValidityCalendar } from "./quote-validity-field";
 
 /** What the prices of the lines depend on (readQuotePricing), as the page passes it. */
@@ -51,7 +53,7 @@ type Props = {
   // the business charges VAT (the no-VAT choice is offered only then)
   chargesVat: boolean;
   canEdit: boolean;
-  features: { products: boolean; discounts: boolean };
+  features: { products: boolean; discounts: boolean; alternatives?: boolean };
   // HEB-03: the business's calendar and today, for the validity shortcuts (null = no shortcuts)
   validity?: ValidityCalendar | null;
   // PKG-06: the punch card lines' service recipients
@@ -273,7 +275,11 @@ export function QuoteEditor({ orgId, quote, lines: savedLines, archivedProducts 
                             המחירון נמחק{line.priceListName ? <>: <bdi>{line.priceListName}</bdi></> : null}
                           </Badge>
                         ) : null}
-                        {line.isOptional ? (
+                        {lineAlternativeName(line, quote.alternativeNames) ? (
+                          <Badge className="ms-2" tone={line.optionalSelected ? "success" : undefined}>
+                            חלופה: <bdi>{lineAlternativeName(line, quote.alternativeNames)}</bdi>
+                          </Badge>
+                        ) : line.isOptional ? (
                           <Badge className="ms-2" tone={line.optionalSelected ? "success" : undefined}>
                             {line.optionalSelected ? "רשות, מסומנת" : "רשות"}
                           </Badge>
@@ -323,6 +329,12 @@ export function QuoteEditor({ orgId, quote, lines: savedLines, archivedProducts 
           {canEdit && full ? <p className="text-sm text-ink-soft">{`בהצעה יש ${QUOTE_LINES_MAX} שורות, המספר המרבי.`}</p> : null}
         </CardBody>
       </Card>
+
+      {canEdit && (features.alternatives || quote.alternativeNames) ? (
+        <QuoteAlternativesCard orgId={orgId} quoteId={quote.id} names={quote.alternativeNames ?? null} lines={lines} canAdd={features.alternatives === true} />
+      ) : !canEdit && quote.alternativeNames ? (
+        <QuoteAlternativesCard orgId={orgId} quoteId={quote.id} names={quote.alternativeNames} lines={lines} canAdd={false} readOnly />
+      ) : null}
 
       <Card aria-labelledby="quote-summary-title">
         <CardHeader id="quote-summary-title" title="סיכום" />
@@ -485,6 +497,7 @@ export function QuoteEditor({ orgId, quote, lines: savedLines, archivedProducts 
                 pricing={pricing}
                 line={editing === "new" ? null : editing}
                 features={features}
+                alternativeNames={quote.alternativeNames ?? null}
                 onDone={() => setEditing(null)}
                 onCancel={() => setEditing(null)}
               />

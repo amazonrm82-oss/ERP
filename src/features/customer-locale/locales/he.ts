@@ -82,6 +82,10 @@ const texts = {
     optionalIn: "רשות, כלולה בסיכום",
     optionalOut: "רשות, לא כלולה בסיכום",
     optionalOutNote: "שורות רשות שלא סומנו אינן כלולות בסיכום.",
+    // QUO-21: a line of one of the quote's alternatives, and the list of the alternatives' totals
+    alternative: (name: string) => `חלופה: ${name}`,
+    alternativesTitle: "החלופות בהצעה",
+    alternativesNote: "הסיכום מחושב לפי החלופה הראשונה.",
     noVat: (reason: NoVatReason, note: string | null) => `הצעה בלי מע"מ: ${reason === "other" && note ? note : NO_VAT_REASON_LABELS[reason]}`,
   },
   orderDoc: {
@@ -146,6 +150,9 @@ const texts = {
     orderWordingTranslation: null as string | null,
     // English replies by status (the route answers in Hebrew); null = show the route's own message
     replies: null as Record<string, string> | null,
+    // QUO-21: the customer picks one of the quote's alternatives
+    alternativesTitle: "בחרו חלופה",
+    alternativesHelp: "ההצעה כוללת כמה חלופות. בחרו אחת מהן, והסכום יתעדכן לפי הבחירה.",
     optionalTitle: "שורות רשות",
     optionalHelp: "סמנו את מה שתרצו להוסיף להצעה. הסכום מתעדכן לפי הבחירה.",
     optionalOnly: "הסכום כולל רק את מה שסימנתם.",

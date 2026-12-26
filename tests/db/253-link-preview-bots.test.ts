@@ -531,7 +531,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     // HEB-07 (675) ב (customer_locale_kept): only the `locale` value changed: app.customer_locale_kept also reads the language
     // the link kept when the customer is gone; every not-found, unavailable and rate-limited branch is unchanged (rechecked
     // 10 December 2026 against the matrix above)
-    "public.quote_public(text)": "3ee7e55219190faa71df52ca939febf2",
+    // QUO-21 (quote_alternatives) adds only `alternative` to each line and `alternatives` (the names, else null) to the full
+    // page; the status page and every not-found, unavailable and rate-limited branch are unchanged (rechecked 26 December 2026
+    // against the matrix above)
+    "public.quote_public(text)": "ac8e356e9c936d3a61e31892a6a1ec40",
     // TAX-02 (021087, bank details) adds only `bank` to the full page (rechecked 3 November 2026, RVW-65)
     // ORD-05 PDF (order_pdfs) adds only the `pdf` key to the full page; every not-found branch is unchanged (rechecked)
     // PRD-09 (product_bundles) adds only `components` to each line of the full page (rechecked)

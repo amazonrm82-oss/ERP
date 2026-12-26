@@ -3047,6 +3047,8 @@ export type QuoteRow = {
   cancel_reason: string | null;
   // TAX-02: app.document_bank_snapshot() taken when the quote was sent (server-only, never changed afterwards)
   bank_details: Json | null;
+  // QUO-21 (migration quote_alternatives): the names of the quote's 2..3 alternatives, in order (null = none)
+  alternative_names: string[] | null;
   currency: string;
   created_by: string | null;
   created_at: string;
@@ -3739,6 +3741,8 @@ export type QuoteDecisionRow = {
   // SGN-07 (migration in_person_signing): accepted face to face on the rep's device, and that rep (both or neither)
   in_person: boolean | null;
   in_person_by: string | null;
+  // QUO-21: the alternative the customer accepted (server only; null = none)
+  alternative: number | null;
 };
 
 // ORD-05: the customer's answer on an order through its link (migration order_links); the shape of QuoteDecisionRow.
@@ -4151,6 +4155,8 @@ export type QuoteLineRow = {
   // PKG-06 (owner (156) א): the recipient's name as sent (server only), and whose name it is (erasure finds it)
   recipient_name: string | null;
   recipient_named_contact_id: string | null;
+  // QUO-21: the alternative the line belongs to (1..3; null = counted in every alternative)
+  alternative: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -4168,6 +4174,7 @@ type QuoteWrite = {
   notes?: string | null;
   terms?: string | null;
   currency?: string;
+  alternative_names?: string[] | null;
 };
 
 type QuoteLineWrite = {
@@ -4187,6 +4194,7 @@ type QuoteLineWrite = {
   currency?: string;
   bundle_display?: string | null;
   recipient_contact_id?: string | null;
+  alternative?: number | null;
 };
 
 // DLI-01: a product line on a deal (migration deal_lines). total_agorot, price_includes_vat (one mode per deal),

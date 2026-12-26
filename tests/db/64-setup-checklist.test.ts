@@ -1468,6 +1468,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // the lane D review redefines app.import_record_worked() of _customer_prices_work.sql, app.retry_automation_run() of
       // _automation_chaining.sql and the HEB-04 / RET-03 / RET-04 functions last
       "_lane_d_review.sql",
+      // QUO-21 redefines plan_key_defaults, quote_fingerprint, quote_public, quote_public_answer, quote_in_person_accept,
+      // quote_new_version and quote_duplicate last, then validates its three checks
+      "_quote_alternatives.sql",
+      "_quote_alternatives_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

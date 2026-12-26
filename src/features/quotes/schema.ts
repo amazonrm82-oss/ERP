@@ -150,11 +150,15 @@ export const quoteLineSchema = z
     ),
     is_optional: z.unknown().optional(),
     optional_selected: z.unknown().optional(),
+    // QUO-21: the line's alternative (shown only on a quote with alternatives)
+    alternative: z.preprocess((value) => (typeof value === "string" ? value : ""), z.enum(["", "1", "2", "3"], { error: "יש לבחור חלופה מהרשימה." })),
+    alternative_shown: z.unknown().optional(),
   })
   .transform((value, ctx) => {
     const discount = readDiscount(value.discount_kind, value.discount, ctx);
     if (!discount) return z.NEVER;
-    const isOptional = value.is_optional === "on";
+    const alternative = value.alternative_shown === "1" && value.alternative !== "" ? Number(value.alternative) : null;
+    const isOptional = alternative !== null || value.is_optional === "on";
     return {
       productId: value.product_id,
       name: value.name,
@@ -167,6 +171,8 @@ export const quoteLineSchema = z
       billing: value.billing === "" ? null : value.billing,
       isOptional,
       optionalSelected: isOptional && value.optional_selected === "on",
+      // undefined = the form did not show the choice (nothing written)
+      alternative: value.alternative_shown === "1" ? alternative : undefined,
     };
   });
 
@@ -185,6 +191,8 @@ export const QUOTE_LINE_FIELD_NAMES = [
   "billing",
   "is_optional",
   "optional_selected",
+  "alternative",
+  "alternative_shown",
 ] as const;
 
 /** QUO-02: a group heading. */

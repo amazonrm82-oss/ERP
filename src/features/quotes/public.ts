@@ -69,8 +69,12 @@ const answerSchema = z.object({
       components: z.unknown().optional(),
       // PKG-06 (owner (156) א): a punch card line's service recipient, the name as sent; null on any other line
       recipient: z.string().nullable().optional(),
+      // QUO-21: the line's alternative (absent before 021661)
+      alternative: z.number().int().min(1).max(3).nullable().optional(),
     }),
   ),
+  // QUO-21: the names of the quote's alternatives (absent before 021661)
+  alternatives: z.array(z.string()).nullable().optional(),
   business: z.object({
     name: z.string(),
     tax_id: text,
@@ -150,7 +154,7 @@ export type PublicQuote = {
 export function publicQuoteFrom(raw: unknown): PublicQuote | null {
   const parsed = answerSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { quote: q, customer, lines, business, design, brand, built_with, schedule, replaced, draft_version, accepted_on, addendum, addenda, pdf, bank, pay_url } = parsed.data;
+  const { quote: q, customer, lines, business, design, brand, built_with, schedule, replaced, draft_version, accepted_on, addendum, addenda, pdf, bank, pay_url, alternatives } = parsed.data;
   const pageDesign: QuoteDesign = {
     headerText: design.header_text,
     footerText: design.footer_text,
@@ -206,6 +210,7 @@ export function publicQuoteFrom(raw: unknown): PublicQuote | null {
       customerContactName: customer.contact,
       customerDeletedAt: null,
       bankDetails: bankFromSnapshot(bank),
+      alternativeNames: alternatives ?? null,
     },
     lines: lines.map((line, index) => ({
       // the answer holds no ids: a key per line, for the page only
@@ -231,6 +236,7 @@ export function publicQuoteFrom(raw: unknown): PublicQuote | null {
       bundleDisplay: Array.isArray(line.components) ? "itemised" : null,
       bundleParts: parseBundleItems(line.components),
       recipientName: line.recipient ?? null,
+      alternative: line.alternative ?? null,
     })),
     schedule: schedule.map((step, index) => ({
       // no ids in the answer: a key per step, for the page only

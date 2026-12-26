@@ -68,6 +68,8 @@ export type Quote = {
   cancelReason: string | null;
   // TAX-02: the business's bank details as stored when it was sent (null on a draft and on a quote sent before)
   bankDetails: DocumentBank | null;
+  // QUO-21: the names of the quote's 2..3 alternatives (null or absent = none)
+  alternativeNames?: string[] | null;
 };
 
 export type QuoteLine = {
@@ -97,10 +99,12 @@ export type QuoteLine = {
   recipientId?: string | null;
   // PKG-06 (owner (156) א): the recipient's name as sent (taken when the quote is sent or the order numbered); null otherwise
   recipientName?: string | null;
+  // QUO-21: the alternative the line belongs to (1..3; null or absent = counted in every alternative)
+  alternative?: number | null;
 };
 
 const QUOTE_COLUMNS =
-  "id, title, status, deal_id, contact_id, company_id, owner_id, quote_date, valid_until, prices_include_vat, no_vat_reason, no_vat_note, discount_bp, discount_agorot, notes, terms, vat_rate_bp, subtotal_agorot, discount_total_agorot, net_total_agorot, vat_agorot, total_agorot, created_at, number_display, sent_at, customer_name, customer_contact_name, customer_deleted_at, previous_id, addendum_of, cancelled_from, cancel_reason, bank_details";
+  "id, title, status, deal_id, contact_id, company_id, owner_id, quote_date, valid_until, prices_include_vat, no_vat_reason, no_vat_note, discount_bp, discount_agorot, notes, terms, vat_rate_bp, subtotal_agorot, discount_total_agorot, net_total_agorot, vat_agorot, total_agorot, created_at, number_display, sent_at, customer_name, customer_contact_name, customer_deleted_at, previous_id, addendum_of, cancelled_from, cancel_reason, bank_details, alternative_names";
 
 type QuoteDbRow = Database["public"]["Tables"]["quotes"]["Row"];
 type LineDbRow = Database["public"]["Tables"]["quote_lines"]["Row"];
@@ -141,11 +145,12 @@ function toQuote(row: Pick<QuoteDbRow, keyof QuoteDbRow>): Quote {
     cancelledFrom: row.cancelled_from,
     cancelReason: row.cancel_reason,
     bankDetails: bankFromSnapshot(row.bank_details),
+    alternativeNames: row.alternative_names ?? null,
   };
 }
 
 const LINE_COLUMNS =
-  "id, position, kind, product_id, name, description, unit_name, quantity, unit_price_agorot, discount_bp, discount_agorot, vat_exempt, billing, is_optional, optional_selected, price_source, price_list_id, price_list_name, total_agorot, bundle_display, bundle_items, recipient_contact_id, recipient_name";
+  "id, position, kind, product_id, name, description, unit_name, quantity, unit_price_agorot, discount_bp, discount_agorot, vat_exempt, billing, is_optional, optional_selected, price_source, price_list_id, price_list_name, total_agorot, bundle_display, bundle_items, recipient_contact_id, recipient_name, alternative";
 
 function toLine(row: Pick<LineDbRow, keyof LineDbRow>): QuoteLine {
   return {
@@ -172,6 +177,7 @@ function toLine(row: Pick<LineDbRow, keyof LineDbRow>): QuoteLine {
     bundleParts: parseBundleItems(row.bundle_items),
     recipientId: row.recipient_contact_id ?? null,
     recipientName: row.recipient_name ?? null,
+    alternative: row.alternative ?? null,
   };
 }
 

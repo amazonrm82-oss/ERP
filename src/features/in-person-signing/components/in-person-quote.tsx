@@ -12,7 +12,7 @@ type Props = {
   orgId: string;
   quoteId: string;
   fingerprint: string;
-  quote: { vatRateBp: number | null; pricesIncludeVat: boolean; discountBp: number | null; discountAgorot: number | null };
+  quote: { vatRateBp: number | null; pricesIncludeVat: boolean; discountBp: number | null; discountAgorot: number | null; alternativeNames?: string[] | null };
   lines: QuoteLine[];
   back: { href: string; label: string };
 };
