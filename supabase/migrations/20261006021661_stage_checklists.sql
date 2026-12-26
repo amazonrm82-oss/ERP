@@ -49,11 +49,13 @@ update public.plans p
    set features = jsonb_build_object('stage_checklists', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'stage_checklists');
 
--- app.plan_key_defaults: 021616's body plus "stage_checklists": false
-create or replace function app.plan_key_defaults() returns jsonb
-language sql immutable
-set search_path = ''
-as $$
+-- app.plan_key_defaults: 021657's body (with EXP-01's and lane A's keys) plus "stage_checklists": false
+CREATE OR REPLACE FUNCTION app.plan_key_defaults()
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
   select $json$
 {
   "features": {
@@ -111,6 +113,10 @@ as $$
     "recurring_auto_charge": false,
     "email_tracking": false,
     "accountant_access": false,
+    "expenses": false,
+    "customer_prices": false,
+    "bulk_price_update": false,
+    "coupons": false,
     "stage_checklists": false
   },
   "limits": {
@@ -142,7 +148,7 @@ as $$
   }
 }
 $json$::jsonb
-$$;
+$function$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------

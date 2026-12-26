@@ -4,7 +4,7 @@
 -- The safe side, as SGN-01's templates and FLD-11's rules: a business that lost the key may still make an item optional
 -- (stage_checklist_items.is_required true -> false, nothing else changed) and switch a call script off (call_scripts.is_active
 -- true -> false, nothing else changed); removing already needed no key. Adding, changing and switching on still need it.
--- The bodies of 021671 / 021672 plus that one early return. No destructive statement; safe to run twice.
+-- The bodies of 021661 / 021662 plus that one early return. No destructive statement; safe to run twice.
 
 create or replace function app.stage_checklist_items_check() returns trigger
 language plpgsql security definer
