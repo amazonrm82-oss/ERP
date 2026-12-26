@@ -696,6 +696,8 @@ const RERUN = [
   // the review of lane/w5-i: the refusal, the estimate, the approval and the report last
   migrationFile("_campaign_review.sql"),
   migrationFile("_campaign_list_guard.sql"),
+  // AI-07: app.ai_action_credits() last (list_filter)
+  migrationFile("_ai_list_filter.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -23,6 +23,7 @@ import { withFieldRefs } from "@/features/custom-fields/refs";
 import { computedSortColumns } from "@/features/computed-fields/config";
 import { sortableField } from "@/features/custom-fields/types";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
+import { aiFilterOffered } from "@/features/list-filters/ai-filter-offered";
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
 import { prepareListFilter, startListFilterLookups } from "@/features/list-filters/prepare";
 import { getMyPermissions } from "@/features/permissions/queries";
@@ -129,6 +130,7 @@ export default async function CompaniesPage({ params, searchParams }: Props) {
             fields={filter.fields}
             current={filter.tree}
             skipped={filter.skipped}
+            ai={(await aiFilterOffered(orgId)) ? { orgId, object: "company" } : undefined}
             listPath={paths.companies(orgId)}
             keep={Object.fromEntries(Object.entries({ q: search, tag: tagId ?? "" }).filter(([, v]) => v))}
           />

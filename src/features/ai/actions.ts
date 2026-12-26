@@ -1,4 +1,4 @@
-// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() (last defined in migration ai_document_scan)
+// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() (last defined in migration ai_list_filter)
 // (tests/unit/ai-layer.test.ts reads the migration and compares); every kind is 1 credit (owner (691) א) but the document
 // scan, 2 (owner (866) ב). The model tier
 // is the app's only (owner (692) ג): short actions go to the Haiku model, summaries to the Sonnet model
@@ -30,6 +30,9 @@ export const AI_ACTIONS = {
   // lead or contact, the inquiry's text included; carries an image or a one-page PDF. 2 credits (owner (866) ב). Migration
   // ai_document_scan.
   document_scan: { credits: 2, tier: "short" },
+  // AI-07: a sentence turned into a list's advanced filter (the person sees and edits it before applying). 1 credit.
+  // Migration ai_list_filter.
+  list_filter: { credits: 1, tier: "short" },
 } as const satisfies Record<string, { credits: number; tier: AiModelTier }>;
 
 export type AiAction = keyof typeof AI_ACTIONS;
@@ -56,6 +59,7 @@ export const AI_ACTION_LABELS: Record<AiAction, string> = {
   automation_draft: "טיוטת אוטומציה",
   card_scan: "סריקת כרטיס",
   document_scan: "סריקת מסמך",
+  list_filter: "סינון בשפה חופשית",
 };
 
 /**

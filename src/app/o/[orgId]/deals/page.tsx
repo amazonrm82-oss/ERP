@@ -33,6 +33,7 @@ import { withFieldRefs } from "@/features/custom-fields/refs";
 import { computedSortColumns } from "@/features/computed-fields/config";
 import { sortableField } from "@/features/custom-fields/types";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
+import { aiFilterOffered } from "@/features/list-filters/ai-filter-offered";
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
 import { prepareListFilter, startListFilterLookups } from "@/features/list-filters/prepare";
 import { getMyPermissions } from "@/features/permissions/queries";
@@ -433,6 +434,7 @@ async function DealsTableView({ orgId, context, query }: { orgId: string; contex
           fields={filter.fields}
           current={filter.tree}
           skipped={filter.skipped}
+          ai={(await aiFilterOffered(orgId)) ? { orgId, object: "deal", pipelineId: pipeline.id } : undefined}
           listPath={paths.deals(orgId)}
           keep={Object.fromEntries(Object.entries({ view: "table", pipeline: pipelineParam ?? "", q: search, tag: tagId ?? "" }).filter(([, v]) => v))}
         />

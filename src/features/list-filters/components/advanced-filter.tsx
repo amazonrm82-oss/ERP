@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useEscapeToClose } from "@/components/ui/use-escape";
 import { Input, Select } from "@/components/ui/field";
 
+import { aiFilterFromSentenceAction } from "../ai-filter-actions";
+import { AI_FILTER_SENTENCE_MAX, AI_FILTER_TEXTS, droppedText, type AiFilterObject } from "../ai-filter-objects";
 import { conditionCount, opLabel, OPS_BY_KIND, valueKind, type FilterCondition, type FilterField, type FilterGroup, type FilterTree } from "../model";
 
 type Props = {
@@ -17,6 +19,8 @@ type Props = {
   keep: Record<string, string>;
   // conditions the server could not use (a field was removed, a value is no longer valid)
   skipped: number;
+  // AI-07: free-language filtering on this list (AI on in the business, a person who may use it); absent = not offered
+  ai?: { orgId: string; object: AiFilterObject; pipelineId?: string | null };
 };
 
 const MATCH_LABELS = { all: "כל התנאים", any: "לפחות אחד" } as const;
@@ -26,7 +30,7 @@ const MATCH_LABELS = { all: "כל התנאים", any: "לפחות אחד" } as c
  * group the conditions are joined by "all" or "any", and so are the groups.
  * Applying it puts the filter in the URL, so it can be shared and saved in a view.
  */
-export function AdvancedFilter({ fields, current, listPath, keep, skipped }: Props) {
+export function AdvancedFilter({ fields, current, listPath, keep, skipped, ai }: Props) {
   const router = useRouter();
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -36,6 +40,30 @@ export function AdvancedFilter({ fields, current, listPath, keep, skipped }: Pro
   const blankTree = (): FilterTree => ({ match: "all", groups: [{ match: "all", conditions: [blankCondition()] }] });
   const [tree, setTree] = useState<FilterTree>(current ?? blankTree());
   const count = conditionCount(current);
+  // AI-07: the sentence, and what its answer said (the tree only fills the panel; nothing is applied)
+  const [sentence, setSentence] = useState("");
+  const [aiNote, setAiNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [aiPending, startAi] = useTransition();
+  const sentenceId = useId();
+
+  function askAi() {
+    if (!ai) return;
+    const text = sentence.trim();
+    if (text === "") {
+      setAiNote({ tone: "error", text: AI_FILTER_TEXTS.empty });
+      return;
+    }
+    startAi(async () => {
+      const result = await aiFilterFromSentenceAction(ai.orgId, ai.object, text, ai.pipelineId ?? null);
+      if (!result.ok || !result.data) {
+        setAiNote({ tone: "error", text: result.ok ? AI_FILTER_TEXTS.noFilter : result.message });
+        return;
+      }
+      setTree(result.data.tree);
+      const dropped = droppedText(result.data.dropped);
+      setAiNote({ tone: "ok", text: dropped ? `${AI_FILTER_TEXTS.ready} ${dropped}` : AI_FILTER_TEXTS.ready });
+    });
+  }
 
   const setGroup = (index: number, patch: Partial<FilterGroup>) =>
     setTree((t) => ({ ...t, groups: t.groups.map((g, i) => (i === index ? { ...g, ...patch } : g)) }));
@@ -69,6 +97,40 @@ export function AdvancedFilter({ fields, current, listPath, keep, skipped }: Pro
           aria-label="סינון מתקדם"
           className="max-sm:fixed max-sm:inset-x-2 max-sm:top-16 max-sm:mt-0 max-sm:w-auto max-sm:max-h-[calc(100dvh-10rem)] max-sm:overflow-y-auto sm:absolute sm:end-0 z-20 mt-2 w-[min(40rem,calc(100vw-2rem))] space-y-3 rounded-lg border border-line bg-surface p-3 shadow-lg"
         >
+          {ai ? (
+            <div className="space-y-2 rounded-md border border-line p-2.5">
+              <label htmlFor={sentenceId} className="block text-sm font-medium">
+                סינון בשפה חופשית (AI)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <div className="min-w-0 flex-1">
+                  <Input
+                    id={sentenceId}
+                    controlSize="sm"
+                    value={sentence}
+                    maxLength={AI_FILTER_SENTENCE_MAX}
+                    placeholder="למשל: לידים מפייסבוק שלא ענו השבוע"
+                    onChange={(e) => setSentence(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        askAi();
+                      }
+                    }}
+                  />
+                </div>
+                <Button variant="secondary" size="sm" disabled={aiPending} onClick={askAi}>
+                  {aiPending ? "בונים סינון…" : "בניית סינון"}
+                </Button>
+              </div>
+              <p className="text-sm text-ink-soft">הסינון ייבנה כאן למטה. שום דבר לא מופעל עד שלוחצים על &quot;החלת הסינון&quot;.</p>
+              {aiNote ? (
+                <p role="status" className={aiNote.tone === "error" ? "text-sm text-danger" : "text-sm text-success"}>
+                  {aiNote.text}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {tree.groups.length > 1 ? (
             <label className="flex items-center gap-2 text-sm">
               <span>להציג רשומות שעונות על</span>

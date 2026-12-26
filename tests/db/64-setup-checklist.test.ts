@@ -1516,6 +1516,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // the review of lane/w5-i redefines the refusal, the estimate, the approval and the report last
       "_campaign_review.sql",
       "_campaign_list_guard.sql",
+      // AI-07 redefines app.ai_action_credits() of _ai_document_scan.sql last (list_filter)
+      "_ai_list_filter.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

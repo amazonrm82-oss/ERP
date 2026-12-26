@@ -16,6 +16,7 @@ import { resolveColumns } from "@/features/list-columns/columns";
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
 import { getListColumns } from "@/features/list-columns/queries";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
+import { aiFilterOffered } from "@/features/list-filters/ai-filter-offered";
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
 import { prepareListFilter, startListFilterLookups } from "@/features/list-filters/prepare";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
@@ -437,6 +438,7 @@ async function TasksTableView({ orgId, context, query, showAll }: { orgId: strin
           fields={filter.fields}
           current={filter.tree}
           skipped={filter.skipped}
+          ai={(await aiFilterOffered(orgId)) ? { orgId, object: "task" } : undefined}
           listPath={paths.tasks(orgId)}
           keep={Object.fromEntries(Object.entries({ view: "table", who: showAll ? "all" : "", q: search }).filter(([, v]) => v))}
         />
