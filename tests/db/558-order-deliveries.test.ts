@@ -153,4 +153,55 @@ describe("order deliveries (ORD-07)", () => {
       await setKey(true);
     }
   });
+
+  // review of 021663
+  it("a delivery that left never goes back to preparation; a deleted pending delivery's number is not given again", async () => {
+    const { order, line } = await numberedOrder();
+    const d = await addDelivery(order);
+    await addLine(d, line, 1);
+    for (const status of ["shipped", "delivered", "returned"]) {
+      await setStatus(d, status);
+      expect((await pgError(setStatus(d, "pending"))).hint).toBe("order_delivery:status");
+    }
+    expect((await row(d)).shipped_at).not.toBeNull();
+    const gone = await addDelivery(order);
+    expect((await row(gone)).seq).toBe(2);
+    expect(await asUser(member.id, async (q) => (await q("delete from public.order_deliveries where id = $1", [gone])).rowCount)).toBe(1);
+    expect((await row(await addDelivery(order))).seq).toBe(3);
+  });
+
+  it("a cancelled order's deliveries are only cancelled or, while pending, deleted", async () => {
+    const { order, line } = await numberedOrder();
+    const shipped = await addDelivery(order);
+    const pending = await addDelivery(order);
+    const pending2 = await addDelivery(order);
+    await setStatus(shipped, "shipped");
+    await asAdmin((q) => q("update public.orders set status = 'cancelled' where id = $1", [order]));
+    // the trigger runs before the policy's check: a new delivery names the order's state
+    expect((await pgError(addDelivery(order))).hint).toBe("order_delivery:order");
+    expect((await pgError(addLine(pending, line, 1))).code).toBe("42501");
+    expect((await pgError(asUser(member.id, (q) => q("update public.order_deliveries set carrier = 'x' where id = $1", [shipped])))).hint).toBe(
+      "order_delivery:order_cancelled",
+    );
+    expect((await pgError(setStatus(shipped, "delivered"))).hint).toBe("order_delivery:order_cancelled");
+    await setStatus(shipped, "cancelled");
+    expect((await row(shipped)).status).toBe("cancelled");
+    await setStatus(pending2, "cancelled");
+    expect(await asUser(member.id, async (q) => (await q("delete from public.order_deliveries where id = $1", [pending])).rowCount)).toBe(1);
+  });
+
+  it("no tracking link on the customer's page while the platform's outside-link switch holds the business", async () => {
+    const { order } = await numberedOrder();
+    const d = await addDelivery(order);
+    await asUser(member.id, (q) => q("update public.order_deliveries set tracking_url = 'https://track.example.com/9' where id = $1", [d]));
+    const token = await asUser(member.id, async (q) => (await one<{ t: string }>(q, "select public.order_link_create($1, $2) as t", [org, order])).t);
+    const page = () => asService(async (q) => (await one<{ p: { deliveries: Record<string, unknown>[] } }>(q, "select public.order_public($1) as p", [token])).p);
+    expect((await page()).deliveries[0].tracking_url).toBe("https://track.example.com/9");
+    await asAdmin((q) => q("insert into app.qr_external_blocks (organization_id, blocked, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set blocked = true", [org]));
+    try {
+      expect((await page()).deliveries[0].tracking_url).toBeNull();
+    } finally {
+      await asAdmin((q) => q("update app.qr_external_blocks set blocked = false where organization_id = $1", [org]));
+    }
+  });
 });

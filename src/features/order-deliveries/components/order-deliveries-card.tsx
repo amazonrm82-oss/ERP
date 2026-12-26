@@ -12,7 +12,7 @@ import { SelectField, TextField } from "@/components/ui/field";
 import { formatDate, formatNumber, zoneDate } from "@/lib/format";
 
 import { addDeliveryAction, deleteDeliveryAction, updateDeliveryAction } from "../actions";
-import { allDelivered, CARRIER_MAX, DELIVERY_STATUS_LABELS, DELIVERY_STATUSES, quantitiesLeft, shownTrackingUrl, TRACKING_URL_MAX, type DeliveryStatus, type OrderDelivery } from "../model";
+import { allDelivered, CARRIER_MAX, DELIVERY_STATUS_LABELS, nextStatuses, quantitiesLeft, shownTrackingUrl, TRACKING_URL_MAX, type DeliveryStatus, type OrderDelivery } from "../model";
 import { deliveryNotePath } from "../paths";
 
 type Item = { id: string; kind: string; name: string; quantity: number; unitName: string | null };
@@ -24,6 +24,9 @@ type Props = {
   deliveries: OrderDelivery[];
   // a numbered order that is not cancelled, the person may edit it, and the plan holds `order_delivery`
   canEdit: boolean;
+  // the person may edit the order, which is numbered (also cancelled, or the plan lost the key): a delivery may still be
+  // cancelled, and a pending one deleted
+  canCancel: boolean;
   timeZone: string;
 };
 
@@ -36,7 +39,7 @@ const TONES: Record<DeliveryStatus, "neutral" | "success" | "warning" | "danger"
 };
 
 /** ORD-07: the order's deliveries, each with its delivery note, status and tracking; a new delivery picks what it holds. */
-export function OrderDeliveriesCard({ orgId, orderId, items, deliveries, canEdit, timeZone }: Props) {
+export function OrderDeliveriesCard({ orgId, orderId, items, deliveries, canEdit, canCancel, timeZone }: Props) {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -77,6 +80,7 @@ export function OrderDeliveriesCard({ orgId, orderId, items, deliveries, canEdit
               delivery={delivery}
               lineOf={lineOf}
               canEdit={canEdit}
+              canCancel={canCancel}
               timeZone={timeZone}
               busy={pending}
               onUpdate={(patch) => run(() => updateDeliveryAction(orgId, orderId, delivery.id, patch))}
@@ -110,6 +114,7 @@ function DeliveryRow({
   delivery,
   lineOf,
   canEdit,
+  canCancel,
   timeZone,
   busy,
   onUpdate,
@@ -119,6 +124,7 @@ function DeliveryRow({
   delivery: OrderDelivery;
   lineOf: Map<string, Item>;
   canEdit: boolean;
+  canCancel: boolean;
   timeZone: string;
   busy: boolean;
   onUpdate: (patch: Record<string, unknown>) => void;
@@ -179,7 +185,7 @@ function DeliveryRow({
             onChange={(event) => onUpdate({ status: event.target.value })}
             className="max-w-48"
           >
-            {DELIVERY_STATUSES.map((status) => (
+            {nextStatuses(delivery.status).map((status) => (
               <option key={status} value={status}>
                 {DELIVERY_STATUS_LABELS[status]}
               </option>
@@ -190,6 +196,18 @@ function DeliveryRow({
               פרטי מעקב
             </Button>
           )}
+          {delivery.status === "pending" ? (
+            <ConfirmButton title="למחוק את המשלוח?" description="המשלוח עוד בהכנה, ולכן אפשר למחוק אותו." confirmLabel="מחיקה" action={() => deleteDeliveryAction(orgId, orderId, delivery.id)}>
+              מחיקה
+            </ConfirmButton>
+          ) : null}
+        </div>
+      ) : null}
+      {!canEdit && canCancel && open ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <ConfirmButton title="לבטל את המשלוח?" description="משלוח שבוטל לא משתנה יותר." confirmLabel="ביטול המשלוח" action={() => updateDeliveryAction(orgId, orderId, delivery.id, { status: "cancelled" })}>
+            ביטול המשלוח
+          </ConfirmButton>
           {delivery.status === "pending" ? (
             <ConfirmButton title="למחוק את המשלוח?" description="המשלוח עוד בהכנה, ולכן אפשר למחוק אותו." confirmLabel="מחיקה" action={() => deleteDeliveryAction(orgId, orderId, delivery.id)}>
               מחיקה

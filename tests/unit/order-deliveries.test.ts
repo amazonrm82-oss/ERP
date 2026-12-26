@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allDelivered, quantitiesLeft, shownTrackingUrl, TRACKING_NUMBER_PATTERN, type OrderDelivery } from "@/features/order-deliveries/model";
+import { allDelivered, nextStatuses, quantitiesLeft, shownTrackingUrl, TRACKING_NUMBER_PATTERN, type OrderDelivery } from "@/features/order-deliveries/model";
 
 const delivery = (id: string, status: OrderDelivery["status"], lines: [string, number][]): OrderDelivery => ({
   id,
@@ -39,5 +39,10 @@ describe("order deliveries (ORD-07)", () => {
     expect(shownTrackingUrl("http://x.example")).toBeNull();
     expect(TRACKING_NUMBER_PATTERN.test("RR123456789IL")).toBe(true);
     expect(TRACKING_NUMBER_PATTERN.test("<b>")).toBe(false);
+  });
+  it("a delivery that left is never offered preparation again (review 1)", () => {
+    expect(nextStatuses("pending")).toContain("pending");
+    expect(nextStatuses("shipped")).not.toContain("pending");
+    expect(nextStatuses("cancelled")).toEqual(["cancelled"]);
   });
 });

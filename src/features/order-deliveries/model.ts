@@ -14,6 +14,14 @@ export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
   cancelled: "בוטל",
 };
 
+/** What a delivery may move to (= app.order_deliveries_check): anything from preparation; once it left never back to
+ * preparation; a cancelled one never changes. The current status comes first. */
+export function nextStatuses(current: DeliveryStatus): DeliveryStatus[] {
+  if (current === "cancelled") return ["cancelled"];
+  if (current === "pending") return [...DELIVERY_STATUSES];
+  return DELIVERY_STATUSES.filter((status) => status !== "pending");
+}
+
 export const isDeliveryStatus = (value: unknown): value is DeliveryStatus => typeof value === "string" && (DELIVERY_STATUSES as readonly string[]).includes(value);
 
 export const CARRIER_MAX = 60;

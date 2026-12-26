@@ -378,6 +378,7 @@ export default async function OrderPage({ params }: Props) {
             items={lines.map((line) => ({ id: line.id, kind: line.kind, name: line.name, quantity: line.quantity, unitName: line.unitName }))}
             deliveries={deliveries}
             canEdit={hasDelivery && mayEdit && order.status !== "cancelled"}
+            canCancel={mayEdit}
             timeZone={context.org.timeZone}
           />
         ) : null}

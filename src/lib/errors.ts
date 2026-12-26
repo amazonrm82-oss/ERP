@@ -830,6 +830,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // ORD-07: deliveries of an order
   "order_delivery:order": "אפשר להוסיף משלוח רק להזמנה שאושרה ולא בוטלה. אשרו את ההזמנה קודם.",
   "order_delivery:max": "הגעתם למספר המשלוחים המרבי בהזמנה אחת. בטלו משלוח שלא יצא כדי להוסיף אחר.",
+  "order_delivery:status": "משלוח שיצא לא חוזר להכנה. אם צריך, בטלו אותו והוסיפו משלוח חדש.",
+  "order_delivery:order_cancelled": "ההזמנה בוטלה, ולכן משלוחים שלה לא משתנים. בטלו את המשלוח או מחקו משלוח שעוד בהכנה.",
   "order_delivery:cancelled": "משלוח שבוטל לא משתנה. הוסיפו משלוח חדש במקומו.",
   "order_delivery:carrier": "שם חברת המשלוחים מכיל תו לא תקין. תקנו אותו ונסו שוב.",
   "order_delivery:url": "קישור המעקב צריך להתחיל ב-https://. תקנו את הקישור ונסו שוב.",
