@@ -87,6 +87,7 @@ import { RecordSignaturesCard } from "@/features/signatures/components/record-si
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { RecordDocumentsCard } from "@/features/documents/components/record-documents-card";
 import { RecordPaymentsCard } from "@/features/payments/components/record-payments-card";
+import { CommissionSplitsCard } from "@/features/commissions/components/splits-card";
 import { issueDocumentOffered } from "@/features/invoicing/queries";
 import { getOrdersAccess } from "@/features/orders/access";
 import { quoteAmountMark } from "@/features/quotes/accept-deal";
@@ -372,6 +373,13 @@ export default async function DealPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <DealProfitCard orgId={orgId} dealId={deal.id} />
           </Suspense>
+          {/* CMS-03: the commission split (only with the commissions key) */}
+          <CommissionSplitsCard
+            orgId={orgId}
+            dealId={deal.id}
+            ownerId={deal.owner_id}
+            mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin" || (context.role === "manager" && canEdit))}
+          />
           <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}
           <RecordFiles orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />

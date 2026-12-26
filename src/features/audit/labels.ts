@@ -93,6 +93,12 @@ export const ENTITY_LABELS: Record<string, string> = {
   nps_responses: "ציון סקר המלצה",
   // RET-04
   referral_links: "קישור הפניה",
+  // CMS-01 .. CMS-04
+  commission_plans: "תוכנית עמלה",
+  commission_plan_rules: "תעריף עמלה למוצר",
+  commission_plan_members: "שיוך לתוכנית עמלה",
+  commission_splits: "חלוקת עמלה",
+  commission_statements: "דף עמלות",
   // API-01
   api_keys: "מפתח API",
   webhooks: "Webhook",
@@ -248,6 +254,8 @@ export const ACTION_LABELS: Record<string, string> = {
   export: "ייצוא",
   // CHN-03: the accountant read a list, or exported one
   accountant_view: "צפייה של רואה החשבון",
+  // CMS-04
+  commission_approve: "אישור דף עמלות",
   accountant_export: "ייצוא של רואה החשבון",
   // PRV-02: everything about one person, in one file
   person_export: "ייצוא כל המידע על האדם",

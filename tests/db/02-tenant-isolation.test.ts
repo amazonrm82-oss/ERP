@@ -338,6 +338,14 @@ describe("tenant isolation", () => {
       await q("insert into public.nps_responses (organization_id, contact_id, score) values ($1, $2, 9)", [orgA, ids.contactA]);
       // RET-04: a referral link of A's contact on A's web form (the superuser writes, no plan key asked)
       await q("insert into public.referral_links (organization_id, contact_id, form_id) select $1, $2, f.id from public.forms f where f.organization_id = $1 limit 1", [orgA, ids.contactA]);
+      // CMS-01 .. CMS-04: A's commission plan with a product rule, its member, a split of A's deal and an approved statement
+      // (the superuser writes; people write plans without the plan key never, and statements only through the approval)
+      ids.commissionPlanA = (await q<{ id: string }>("insert into public.commission_plans (organization_id, name, basis, kind, rate_bp) values ($1, 'עמלה של א', 'won_deal', 'percent_revenue', 1000) returning id", [orgA])).rows[0].id;
+      await q("insert into public.commission_plan_rules (organization_id, plan_id, product_id, rate_bp) values ($1, $2, $3, 500)", [orgA, ids.commissionPlanA, ids.productA]);
+      ids.categoryA = (await q<{ id: string }>("select id from public.product_categories where organization_id = $1 order by id limit 1", [orgA])).rows[0].id;
+      await q("insert into public.commission_plan_members (organization_id, plan_id, user_id) values ($1, $2, $3)", [orgA, ids.commissionPlanA, a.id]);
+      await q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 1000)", [orgA, ids.dealA, a.id]);
+      await q("insert into public.commission_statements (organization_id, user_id, month, plan_snapshot, items_agorot, adjustments_agorot, total_agorot) values ($1, $2, '2026-01-01', '{}', 0, 0, 0)", [orgA, a.id]);
       // API-04: a (switched-off) webhook of A and one delivery line (the superuser writes; people only through webhook_*)
       ids.webhookA = (await q<{ id: string }>("insert into public.webhooks (organization_id, name, url, events, is_active, disabled_at, disabled_reason, secret_hint) values ($1, 'יעד של א', 'https://hooks.example.co.il/a', '{lead.created}', false, now(), 'manual', 'whsec_AAAA') returning id", [orgA])).rows[0].id;
       await q("insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]);
@@ -728,6 +736,12 @@ describe("tenant isolation", () => {
     "nps_responses",
     // RET-04
     "referral_links",
+    // CMS-01 .. CMS-04
+    "commission_plans",
+    "commission_plan_rules",
+    "commission_plan_members",
+    "commission_splits",
+    "commission_statements",
     // API-04
     "webhooks",
     "webhook_deliveries",
@@ -1091,6 +1105,12 @@ describe("tenant isolation", () => {
       external_calendars: "label = label",
       // CHN-03: no client write grant at all (the definers write): a permission error is the expected outcome
       accountant_access: "email = email",
+      commission_plans: "name = name",
+      commission_plan_rules: "rate_bp = rate_bp",
+      commission_plan_members: "plan_id = plan_id",
+      commission_splits: "share_bp = share_bp",
+      // CMS-04: no client write grant at all: a permission error is the expected outcome
+      commission_statements: "total_agorot = total_agorot",
       // API-04: no client update grant at all (webhook_* write): a permission error is the expected outcome
       webhooks: "name = name",
       webhook_deliveries: "status = status",
@@ -1352,6 +1372,12 @@ describe("tenant isolation", () => {
       ["insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, b.id]],
       ["insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'x', 'mxz_live_BBBB', '{lead}')", [orgA, b.id]],
       ["insert into public.accountant_access (organization_id, email) values ($1, 'x@example.test')", [orgA]],
+      ["insert into public.commission_plans (organization_id, name, basis, kind, rate_bp) values ($1, 'x', 'won_deal', 'percent_revenue', 1)", [orgA]],
+      // a category A's plan has no rate for yet, so only RLS can refuse it (not the unique index)
+      ["insert into public.commission_plan_rules (organization_id, plan_id, category_id, rate_bp) values ($1, $2, $3, 1)", [orgA, ids.commissionPlanA, ids.categoryA]],
+      ["insert into public.commission_plan_members (organization_id, plan_id, user_id) values ($1, $2, $3)", [orgA, ids.commissionPlanA, b.id]],
+      ["insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 1)", [orgA, ids.dealA, b.id]],
+      ["insert into public.commission_statements (organization_id, user_id, month, plan_snapshot, items_agorot, adjustments_agorot, total_agorot) values ($1, $2, '2026-02-01', '{}', 0, 0, 0)", [orgA, b.id]],
       ["insert into public.external_calendars (organization_id, user_id, label, url_host) values ($1, $2, 'x', 'a.example.com')", [orgA, b.id]],
       ["insert into public.webhooks (organization_id, name, url, events, secret_hint) values ($1, 'x', 'https://hooks.example.co.il/x', '{lead.created}', 'whsec_BBBB')", [orgA]],
       ["insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]],
@@ -1666,6 +1692,12 @@ describe("tenant isolation", () => {
       ["record_shares", "ends_on = '2999-01-01'", "ends_on = '2999-01-01'"],
       ["api_keys", "name = 'HACKED'", "name = 'HACKED'"],
       ["accountant_access", "email = 'hacked@example.test'", "email = 'hacked@example.test'"],
+      ["commission_plans", "name = 'HACKED'", "name = 'HACKED'"],
+      ["commission_plan_rules", "rate_bp = 7777", "rate_bp = 7777"],
+      // touch_row stamps updated_at; the SET reads no column, so the update policy alone decides
+      ["commission_plan_members", `plan_id = '${ids.commissionPlanA}'`, "updated_at > created_at"],
+      ["commission_splits", "share_bp = 7777", "share_bp = 7777"],
+      ["commission_statements", "total_agorot = 7777", "total_agorot = 7777"],
       ["external_calendars", "label = 'HACKED'", "label = 'HACKED'"],
       ["webhooks", "url = 'https://evil.example.co.il/x'", "url = 'https://evil.example.co.il/x'"],
       ["webhook_deliveries", "status = 'failed'", "status = 'failed'"],

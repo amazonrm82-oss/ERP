@@ -177,6 +177,7 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   deal_stage_checks: "PLB-01: which checklist items of the stage the staff ticked on a deal (ids and the staff member), not the person's data",
   order_deliveries: "ORD-07: a delivery's status, carrier and tracking number; no personal detail (the orders are in)",
   order_delivery_lines: "ORD-07: ids and quantities of what a delivery held; the order lines are in",
+  commission_splits: "CMS-03: staff members' shares (user ids) of a deal's commission, not the person; the deal is in",
   recurring_charges: "SUB-06: ids, amounts and codes of the automatic charges of the person's recurring billings; the payments they recorded and the billings are in",
   meeting_participants: "the staff members invited to a meeting (user ids), not the person",
   payment_promise_documents: "ids only: which open documents a customer promise covered; the promises and documents are in",

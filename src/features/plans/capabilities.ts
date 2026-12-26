@@ -126,6 +126,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "call_scripts", label: "תסריטי שיחה ותשובות להתנגדויות בכרטיס העסקה, לפי השלב", built: false },
   // GOL-05 (wave 5): built, off in every plan until the owner assigns it (as stage_checklists above)
   { feature: "forecast_categories", label: "קטגוריות תחזית לעסקה (בטוח, סביר, אפשרי) ולוח תוצאות למסך במשרד", built: false },
+  // CMS-01 .. CMS-05 (owner (902) ב: off in every plan until the owner assigns it)
+  { feature: "commissions", label: "עמלות: תוכניות, חלוקה בעסקה ודף חודשי לאישור", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

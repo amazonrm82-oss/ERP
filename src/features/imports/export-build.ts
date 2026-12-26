@@ -113,6 +113,12 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   // BRN-01
   { table: "branches", file: "branches.csv" },
   { table: "member_default_branches", file: "member_default_branches.csv" },
+  // CMS-01 .. CMS-04
+  { table: "commission_plans", file: "commission_plans.csv" },
+  { table: "commission_plan_rules", file: "commission_plan_rules.csv" },
+  { table: "commission_plan_members", file: "commission_plan_members.csv" },
+  { table: "commission_splits", file: "commission_splits.csv" },
+  { table: "commission_statements", file: "commission_statements.csv" },
   { table: "pipelines", file: "pipelines.csv" },
   { table: "stages", file: "stages.csv" },
   { table: "lead_statuses", file: "lead_statuses.csv" },
@@ -286,6 +292,9 @@ export const EXPORT_COLUMNS: Partial<Record<ExportTableName, string>> = {
   // CNS-01: the address hash is not shown to anyone (column grants)
   consents:
     "id, organization_id, seq, lead_id, contact_id, subject_type, subject_id, channel, state, source, wording, wording_version, method, copied_from, import_job_id, cancels, lift_method, lift_note, recorded_by, created_at",
+  // CMS-04: the approved lines, offsets and plan are read only through public.commission_statement (column grants)
+  commission_statements:
+    "id, organization_id, user_id, month, items_agorot, adjustments_agorot, total_agorot, currency, approved_by, approved_at, created_at, updated_at",
   // AI-02 review H1: the finish token's hash is never selected by clients (column grants)
   ai_usage_log:
     "id, organization_id, user_id, action, credits, month, outcome, model, input_tokens, output_tokens, credits_returned, input_trimmed, output_cut, by_automation, created_at, finished_at",

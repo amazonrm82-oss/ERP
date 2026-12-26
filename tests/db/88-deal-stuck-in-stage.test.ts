@@ -660,6 +660,8 @@ const RERUN = [
   migrationFile("_order_deliveries.sql"),
   // its review: order_public, app.order_delivery_writable and app.order_deliveries_check last
   migrationFile("_order_deliveries_review.sql"),
+  // CMS-01: app.plan_key_defaults() and public.plans_public() last (the commissions key)
+  migrationFile("_commissions.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

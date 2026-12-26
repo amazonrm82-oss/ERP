@@ -1915,6 +1915,81 @@ export type DocumentTemplateRow = {
   updated_at: string;
 };
 
+// CMS-01 / CMS-02 (migration commissions): a commission plan. basis won_deal | document | payment; kind percent_revenue
+// (rate_bp) | percent_profit (rate_bp, won deals) | fixed_per_deal (fixed_agorot, won deals) | tiers ([{from_agorot, rate_bp}])
+export type CommissionPlanRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  basis: string;
+  kind: string;
+  rate_bp: number | null;
+  fixed_agorot: number | null;
+  tiers: Json | null;
+  currency: string;
+  is_active: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// CMS-01: a rate per product or category inside a percent plan of won deals (exactly one of the two)
+export type CommissionPlanRuleRow = {
+  id: string;
+  organization_id: string;
+  plan_id: string;
+  product_id: string | null;
+  category_id: string | null;
+  rate_bp: number;
+  created_at: string;
+  updated_at: string;
+};
+
+// CMS-01: the plan a person is on (one per person)
+export type CommissionPlanMemberRow = {
+  id: string;
+  organization_id: string;
+  plan_id: string;
+  user_id: string;
+  created_at: string;
+  updated_at: string;
+};
+
+// CMS-03: a person's share of a deal's commission (basis points); the rest goes to the deal's owner
+export type CommissionSplitRow = {
+  id: string;
+  organization_id: string;
+  deal_id: string;
+  user_id: string;
+  share_bp: number;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// CMS-04 (migration commission_statements): an approved, locked monthly statement. Clients select only these columns;
+// the lines, the offsets and the plan come through public.commission_statement.
+export type CommissionStatementRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  month: string;
+  // no client select grant on these three (the plan, lines and offsets); read through public.commission_statement
+  plan_snapshot: Json;
+  items: Json;
+  adjustments: Json;
+  items_agorot: number;
+  adjustments_agorot: number;
+  total_agorot: number;
+  currency: string;
+  approved_by: string | null;
+  approved_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
 // BRN-01: a branch of the business (migration branches); display only, no rights. working_hours = CAP-09's shape.
 export type BranchRow = {
   id: string;
@@ -4740,6 +4815,22 @@ export type Database = {
       webhooks: ReadOnlyTable<WebhookRow>;
       // API-04: written only by the server; owners and admins read
       webhook_deliveries: ReadOnlyTable<WebhookDeliveryRow>;
+      // CMS-01: the organization is fixed (column-level grants); owners and admins only
+      commission_plans: Table<
+        CommissionPlanRow,
+        { organization_id: string; name: string; basis: string; kind: string; rate_bp?: number | null; fixed_agorot?: number | null; tiers?: Json | null; is_active?: boolean },
+        { name?: string; basis?: string; kind?: string; rate_bp?: number | null; fixed_agorot?: number | null; tiers?: Json | null; is_active?: boolean }
+      >;
+      commission_plan_rules: Table<
+        CommissionPlanRuleRow,
+        { organization_id: string; plan_id: string; product_id?: string | null; category_id?: string | null; rate_bp: number },
+        { rate_bp?: number }
+      >;
+      commission_plan_members: Table<CommissionPlanMemberRow, { organization_id: string; plan_id: string; user_id: string }, { plan_id?: string }>;
+      // CMS-03: the deal and the person are fixed; only the share changes
+      commission_splits: Table<CommissionSplitRow, { organization_id: string; deal_id: string; user_id: string; share_bp: number }, { share_bp?: number }>;
+      // CMS-04: written only by commission_statement_approve
+      commission_statements: ReadOnlyTable<CommissionStatementRow>;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<
         BranchRow,
@@ -6755,6 +6846,11 @@ export type Database = {
         Returns: Json;
       };
       api_key_revoke: { Args: { p_org: string; p_key: string }; Returns: Json };
+      // CMS-04 / CMS-05 (migration commission_statements): the monthly statement, the month's overview, approval and export log
+      commission_statement: { Args: { p_org: string; p_user: string; p_month: string }; Returns: Json };
+      commission_overview: { Args: { p_org: string; p_month: string }; Returns: Json };
+      commission_statement_approve: { Args: { p_org: string; p_user: string; p_month: string }; Returns: Json };
+      commission_statement_export_log: { Args: { p_org: string; p_user: string; p_month: string; p_rows: number; p_format: string }; Returns: undefined };
       // CHN-03 (migration accountant_access): the accountant's grant and reads (definer, authenticated)
       accountant_access_invite: { Args: { p_org: string; p_email: string }; Returns: string };
       accountant_access_revoke: { Args: { p_org: string; p_id: string }; Returns: Json };

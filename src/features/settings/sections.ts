@@ -29,6 +29,7 @@ import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
 import { leadScoreSettingsPath } from "@/features/lead-score/paths";
 import { validationRulesPath } from "@/features/validation-rules/paths";
 import { branchesPath } from "@/features/branches/paths";
+import { commissionSettingsPath } from "@/features/commissions/paths";
 import { customRolesPath } from "@/features/custom-roles/paths";
 import { pipelineAccessPath } from "@/features/pipeline-access/paths";
 import { approvalRulesPath } from "@/features/approvals/paths";
@@ -170,6 +171,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: pipelineAccessPath(orgId), label: "הרשאות לפי תהליך מכירה", description: "מי רואה ומי עורך את העסקאות בכל תהליך מכירה", icon: LockIcon },
         // BRN-01: everyone reads the list and sets their own default branch; owners and admins manage it
         { href: branchesPath(orgId), label: "סניפים", description: "שם, כתובת, טלפון ושעות לכל סניף, וסניף ברירת מחדל לכל משתמש", icon: BuildingIcon },
+        // CMS-01 / CMS-02: owners and admins manage the commission plans (the page says when the plan lacks the key)
+        ...(access.admin ? [{ href: commissionSettingsPath(orgId), label: "עמלות", description: "תוכניות עמלה, בסיס החישוב ושיוך נציגים", icon: UsersIcon }] : []),
         { href: calendarSettingsPath(orgId), label: "שעות וימי מנוחה", description: "שעות העבודה של העסק, הימים שהוא לא עובד בהם והחגים", icon: CalendarIcon },
         // CAL-08: everyone reads the list; owners and admins edit it
         { href: meetingTypesPath(orgId), label: "סוגי פגישה", description: "משך, מיקום, מרווח וצבע לכל סוג של פגישה", icon: CalendarIcon },

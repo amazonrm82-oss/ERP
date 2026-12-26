@@ -101,6 +101,7 @@ afterAll(closePool);
 // Wave 5 merge (lane D after lanes A and C, renumbered 021691-695 to 021666-670; lane C does not redefine this function):
 // each of the three bodies above is the lane's own change on top of 021657's (EXP-01's and lane A's words kept);
 // rechecked by diff: only the lane's word added.
+// CMS-01 .. CMS-05: see below (wave 5 merge)
 const REVIEWED_BODY_MD5 = "133d862eb4a2101ecf0a80299078b508";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };

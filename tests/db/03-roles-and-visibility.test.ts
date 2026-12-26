@@ -4126,3 +4126,70 @@ describe("expenses by role", () => {
     expect(await asUser(people.owner.id, async (q) => (await q("delete from public.expense_categories where organization_id = $1 and name = 'של המנהל'", [org])).rowCount)).toBe(1);
   });
 });
+
+describe("Commissions by role (CMS-01 .. CMS-04, owner (908) א)", () => {
+  let org: string;
+  let dealId: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("cmsrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `cmsrole-${r}`);
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"commissions\": true}' where organization_id = $1", [org]);
+      // the manager manages a team the member belongs to; the deal is the member's, in that team
+      const team = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true), ($1, $2, $4, false)", [org, team, people.manager.id, people.member.id]);
+      const pipe = (await q<{ id: string; stage: string }>("select p.id, (select s.id from public.stages s where s.pipeline_id = p.id order by s.position limit 1) as stage from public.pipelines p where p.organization_id = $1 and p.is_default", [org])).rows[0];
+      dealId = (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id) values ($1, 'עסקה', $2, $3, $4, $5) returning id", [org, pipe.id, pipe.stage, people.member.id, team])).rows[0].id;
+    });
+  });
+
+  it("plans: owners and admins write and read; others neither", async () => {
+    const make = (r: string) =>
+      asUser(people[r].id, async (q) => (await q<{ id: string }>("insert into public.commission_plans (organization_id, name, basis, kind, rate_bp) values ($1, $2, 'won_deal', 'percent_revenue', 500) returning id", [org, `תוכנית ${r}`])).rows[0].id);
+    const plan = await make("owner");
+    await make("admin");
+    for (const r of ["manager", "member", "viewer"]) {
+      expect((await pgError(make(r))).code, r).toBe("42501");
+      expect(await asUser(people[r].id, (q) => count(q, "select 1 from public.commission_plans where organization_id = $1", [org])), r).toBe(0);
+    }
+    await asUser(people.admin.id, (q) => q("insert into public.commission_plan_members (organization_id, plan_id, user_id) values ($1, $2, $3)", [org, plan, people.member.id]));
+    expect((await pgError(asUser(people.manager.id, (q) => q("insert into public.commission_plan_members (organization_id, plan_id, user_id) values ($1, $2, $3)", [org, plan, people.manager.id])))).code).toBe("42501");
+    // a person reads their own assignment only
+    expect(await asUser(people.member.id, (q) => count(q, "select 1 from public.commission_plan_members where organization_id = $1", [org]))).toBe(1);
+    expect(await asUser(people.manager.id, (q) => count(q, "select 1 from public.commission_plan_members where organization_id = $1", [org]))).toBe(0);
+  });
+
+  it("splits: owners, admins and the deal team's manager; members and viewers never", async () => {
+    const split = (r: string, user: string, share: number) =>
+      asUser(people[r].id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, $4)", [org, dealId, user, share]));
+    for (const r of ["member", "viewer"]) expect((await pgError(split(r, people.admin.id, 100))).code, r).toBe("42501");
+    await split("manager", people.admin.id, 1000);
+    await split("admin", people.owner.id, 1000);
+    await split("owner", people.manager.id, 1000);
+    // whoever reads the deal reads its splits (the member owns it; the viewer reads the business's deals)
+    expect(await asUser(people.member.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(3);
+    expect(await asUser(people.member.id, async (q) => (await q("update public.commission_splits set share_bp = 1 where deal_id = $1", [dealId])).rowCount)).toBe(0);
+    expect(await asUser(people.manager.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1 and user_id = $2", [dealId, people.owner.id])).rowCount)).toBe(1);
+  });
+
+  it("statements: a member sees their own, the manager the team's, owners and admins everyone (908) א", async () => {
+    const month = await asAdmin(async (q) => (await q<{ m: string }>("select to_char(date_trunc('month', now() at time zone 'Asia/Jerusalem') - interval '1 month', 'YYYY-MM-DD') as m")).rows[0].m);
+    const see = (r: string, person: string) => asUser(people[r].id, (q) => q("select public.commission_statement($1, $2, $3)", [org, person, month]));
+    for (const r of ["owner", "admin", "manager", "member"]) await see(r, people.member.id);
+    expect((await pgError(see("viewer", people.member.id))).code).toBe("42501");
+    expect((await pgError(see("member", people.manager.id))).code).toBe("42501");
+    expect((await pgError(see("manager", people.admin.id))).code).toBe("42501");
+    // approval: owners, admins and the manager (never the member or a viewer)
+    for (const r of ["member", "viewer"]) {
+      expect((await pgError(asUser(people[r].id, (q) => q("select public.commission_statement_approve($1, $2, $3)", [org, people.member.id, month])))).code, r).toBe("42501");
+    }
+    await asUser(people.manager.id, (q) => q("select public.commission_statement_approve($1, $2, $3)", [org, people.member.id, month]));
+    const rows = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.commission_statements where organization_id = $1", [org]));
+    for (const r of ["owner", "admin", "manager", "member"]) expect(await rows(r), r).toBe(1);
+    expect(await rows("viewer")).toBe(0);
+  });
+});

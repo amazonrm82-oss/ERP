@@ -1,0 +1,59 @@
+import { ActionButton } from "@/components/action-button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { listMembers, orgHasFeature } from "@/features/settings/queries";
+
+import { deleteCommissionSplitAction } from "../actions";
+import { bpText } from "../model";
+import { listDealSplits } from "../queries";
+import { SplitForm } from "./small-forms";
+
+type Props = {
+  orgId: string;
+  dealId: string;
+  ownerId: string | null;
+  // owners and admins, or a manager who may edit the deal (the database decides again)
+  mayEdit: boolean;
+};
+
+/**
+ * CMS-03: how the deal's commission is split. Whatever the shares leave goes to the deal's owner; without shares the owner
+ * takes it all. Shown only while the business's plan holds `commissions`; read by whoever reads the deal.
+ */
+export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit }: Props) {
+  if (!(await orgHasFeature(orgId, "commissions"))) return null;
+  const [splits, members] = await Promise.all([listDealSplits(orgId, dealId), listMembers(orgId)]);
+  if (splits.length === 0 && !mayEdit) return null;
+  const names = new Map(members.map((m) => [m.userId, m.name]));
+  const total = splits.reduce((sum, split) => sum + split.shareBp, 0);
+  const choices = members.filter((m) => m.status === "active" && m.role !== "viewer").map((m) => ({ value: m.userId, label: m.name }));
+  return (
+    <Card aria-labelledby={`splits-${dealId}`}>
+      <CardHeader id={`splits-${dealId}`} title="חלוקת עמלה" />
+      <CardBody className="space-y-3 text-md">
+        {splits.length === 0 ? (
+          <p className="text-ink-soft">העמלה כולה של האחראי על העסקה.</p>
+        ) : (
+          <ul className="space-y-1">
+            {splits.map((split) => (
+              <li key={split.id} className="flex flex-wrap items-center gap-2">
+                <span>
+                  {names.get(split.userId) ?? "משתמש שאינו פעיל"}: <span dir="ltr">{bpText(split.shareBp)}</span>
+                </span>
+                {mayEdit ? (
+                  <ActionButton action={deleteCommissionSplitAction.bind(null, orgId, dealId, split.id)} pendingText="מוחקים…" variant="danger-ghost" srLabel={names.get(split.userId)}>
+                    הסרה
+                  </ActionButton>
+                ) : null}
+              </li>
+            ))}
+            <li className="text-ink-soft">
+              {ownerId ? `${names.get(ownerId) ?? "האחראי"} (אחראי): ` : "בלי אחראי: "}
+              <span dir="ltr">{bpText(10000 - total)}</span>
+            </li>
+          </ul>
+        )}
+        {mayEdit ? <SplitForm orgId={orgId} dealId={dealId} members={choices} /> : null}
+      </CardBody>
+    </Card>
+  );
+}

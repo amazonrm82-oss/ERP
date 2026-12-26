@@ -313,6 +313,13 @@ describe("currency next to every amount", () => {
         const quote = (await q<{ id: string }>("insert into public.quotes (organization_id, title, deal_id) values ($1, 'הצעה עם בקשת אישור', $2) returning id", [org, deal])).rows[0].id;
         await q("insert into public.approval_requests (organization_id, quote_id, fingerprint, amount_agorot, steps) values ($1, $2, $3, 1000, '[]')", [org, quote, "0".repeat(64)]);
       },
+      // CMS-01: a fixed amount per deal; CMS-04: an approved statement's totals
+      commission_plans: async (q) => {
+        await q("insert into public.commission_plans (organization_id, name, basis, kind, fixed_agorot) values ($1, 'עמלה קבועה', 'won_deal', 'fixed_per_deal', 1000)", [org]);
+      },
+      commission_statements: async (q) => {
+        await q("insert into public.commission_statements (organization_id, user_id, month, plan_snapshot, items_agorot, adjustments_agorot, total_agorot) values ($1, $2, '2026-01-01', '{}', 0, 0, 0)", [org, member.id]);
+      },
     };
     expect(tables.filter((table) => !(table in SAMPLE_ROWS)), "add a sample row for every table with a currency").toEqual([]);
     await asAdmin(async (q) => {
