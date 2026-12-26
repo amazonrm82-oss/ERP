@@ -128,7 +128,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     expect(await maySend(org, again)).toEqual({ may_send: true });
   });
 
-  it("021784: a job made during a long business pause for after it, then marked by a short platform hold, is not cancelled", async () => {
+  it("021706: a job made during a long business pause for after it, then marked by a short platform hold, is not cancelled", async () => {
     await asUser(owner.id, (q) =>
       q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'אבל') on conflict (organization_id) do update set paused = true, reason = 'אבל'", [org]),
     );
@@ -149,7 +149,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     expect(await maySend(org, again)).toEqual({ may_send: true });
   });
 
-  it("021784 mirror: a job made during a long platform hold for after it, then marked by a short business pause, is not cancelled", async () => {
+  it("021706 mirror: a job made during a long platform hold for after it, then marked by a short business pause, is not cancelled", async () => {
     await hold(true);
     const id = await enqueue(org, { channel: "email", lead_id: lead });
     await hold(false);
@@ -187,7 +187,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     expect(await maySend(org, job)).toEqual({ may_send: false, reason: "sending_paused", retry: true });
     expect(await jobOf(id)).toMatchObject({ status: "queued" });
   });
-  // 021785: a job that waited through a long episode is judged by its first due time (app.jobs.pause_due_at), so a later
+  // 021707: a job that waited through a long episode is judged by its first due time (app.jobs.pause_due_at), so a later
   // short episode of the other kind that marks it again and moves it on never frees it
   const business = (paused: boolean, reason = "קצר") =>
     paused
@@ -224,7 +224,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     );
 
   for (const marked of [true, false]) {
-    it(`021785: a backlog job (${marked ? "marked" : "never checked"}) of a long business pause, re-marked by a short platform hold, is still cancelled`, async () => {
+    it(`021707: a backlog job (${marked ? "marked" : "never checked"}) of a long business pause, re-marked by a short platform hold, is still cancelled`, async () => {
       await business(true, "אבל");
       await business(false);
       await backdateBusinessPause("30 hours", "2 hours");
@@ -241,7 +241,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
       expect(await jobOf(id)).toMatchObject({ status: "refused", last_error: "refused:pause_expired" });
     });
 
-    it(`021785 mirror: a backlog job (${marked ? "marked" : "never checked"}) of a long platform hold, re-marked by a short business pause, is still cancelled`, async () => {
+    it(`021707 mirror: a backlog job (${marked ? "marked" : "never checked"}) of a long platform hold, re-marked by a short business pause, is still cancelled`, async () => {
       await business(false);
       await longHoldEnded();
       const id = await backlog(marked);
@@ -256,7 +256,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     });
   }
 
-  it("021785: while the short episode still holds, a job that waited through the long one is cancelled at once", async () => {
+  it("021707: while the short episode still holds, a job that waited through the long one is cancelled at once", async () => {
     await business(false);
     await longHoldEnded();
     const id = await backlog(false);
@@ -267,7 +267,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     await business(false);
   });
 
-  it("021785: a job marked in the last 5 minutes of a pause just over 24 hours is cancelled", async () => {
+  it("021707: a job marked in the last 5 minutes of a pause just over 24 hours is cancelled", async () => {
     await business(true, "אבל");
     await business(false);
     // the pause lasted 24 hours and 10 minutes and ended 50 minutes ago
@@ -287,7 +287,7 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
     expect(await maySend(org, job)).toEqual({ may_send: false, reason: "pause_expired" });
   });
 
-  it("021785: an hours, rate or cap move after a long platform hold never frees a job that waited through it", async () => {
+  it("021707: an hours, rate or cap move after a long platform hold never frees a job that waited through it", async () => {
     // the business's own latest pause is a short one (it covers nothing)
     await business(true);
     await business(false);

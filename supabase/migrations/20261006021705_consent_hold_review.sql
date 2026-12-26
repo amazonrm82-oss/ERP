@@ -1,12 +1,12 @@
 -- =============================================================================
--- CNS-11 review fixes (021782)
+-- CNS-11 review fixes (021704)
 -- =============================================================================
 -- * public.platform_consent_alerts writes app.platform_log, so it is VOLATILE (a stable function runs in PostgREST's
 --   read-only transaction and the log insert failed 25006); it counts only active blocklist entries (removed, resubscribed
---   or superseded entries left out). 021782's body otherwise.
+--   or superseded entries left out). 021704's body otherwise.
 -- * app.platform_sending_holds.released_at: stamped by a release, cleared by a new hold (which also restarts held_at);
---   public.platform_set_sending_hold is 021782's body with that one change.
--- * public.job_message_may_send (021782's body): the "(52) ג after the resume" branch cancels only a job made before the
+--   public.platform_set_sending_hold is 021704's body with that one change.
+-- * public.job_message_may_send (021704's body): the "(52) ג after the resume" branch cancels only a job made before the
 --   business's resume (a job marked waiting during a later short platform hold is not cancelled by an old long pause), and
 --   the same rule applies after the platform released a hold that lasted more than 24 hours.
 -- Safe to run twice.
@@ -122,7 +122,7 @@ revoke all on function public.platform_consent_alerts(integer) from public, anon
 grant execute on function public.platform_consent_alerts(integer) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- The send check (021782's body; the after-resume rule)
+-- The send check (021704's body; the after-resume rule)
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.job_message_may_send(p_job uuid, p_lease uuid)
  RETURNS jsonb
@@ -169,6 +169,8 @@ declare
   v_balance app.sms_balances;
   v_need integer;
   v_room boolean;
+  -- CMP-02: a campaign's own refusal (app.campaign_job_refusal), judged before the counts
+  v_campaign_refusal text;
 begin
   select * into v_job from app.jobs j where j.id = p_job for update;
   if not found or v_job.kind <> 'message.send' or v_job.status <> 'running'
@@ -265,10 +267,18 @@ begin
     end if;
   end if;
 
+  -- CMP-02: a campaign's message goes only while its campaign is sending (or done), the key holds and its recipient row
+  -- still names this job and this record
+  if v_reason is null and v_job.payload ? 'campaign_id' then
+    v_campaign_refusal := app.campaign_job_refusal(v_job);
+  end if;
+
   if v_reason is not null then
     null;
   elsif not coalesce(v_found, false) then
     v_reason := 'record_gone';
+  elsif v_campaign_refusal is not null then
+    v_reason := v_campaign_refusal;
   else
     v_address := nullif(btrim(case when v_channel = 'email' then v_email else v_phone end), '');
     if v_address is null then

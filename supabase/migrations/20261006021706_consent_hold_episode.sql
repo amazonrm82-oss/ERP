@@ -1,7 +1,7 @@
 -- =============================================================================
--- CNS-11 delta review (021783)
+-- CNS-11 delta review (021705)
 -- =============================================================================
--- public.job_message_may_send (021783's body): in both "after the episode" branches (the business's resume and the
+-- public.job_message_may_send (021705's body): in both "after the episode" branches (the business's resume and the
 -- platform's release) the waiting mark ties a job to that episode only when it was set during it: a wait moves the job 5
 -- minutes on, so the mark counts only while next_run_at <= the episode's end + 5 minutes. A job made during a long pause
 -- for after it, later marked by a short hold of the other kind, is no longer cancelled. Two overlapping episodes each
@@ -52,6 +52,8 @@ declare
   v_balance app.sms_balances;
   v_need integer;
   v_room boolean;
+  -- CMP-02: a campaign's own refusal (app.campaign_job_refusal), judged before the counts
+  v_campaign_refusal text;
 begin
   select * into v_job from app.jobs j where j.id = p_job for update;
   if not found or v_job.kind <> 'message.send' or v_job.status <> 'running'
@@ -133,7 +135,7 @@ begin
     if found and not v_pause.paused and v_pause.paused_at is not null and v_pause.resumed_at is not null
        and v_pause.resumed_at - v_pause.paused_at > interval '24 hours'
        and v_job.created_at <= v_pause.resumed_at
-       -- 021784: the waiting mark counts only when it was set during that pause (a wait moves the job 5 minutes on), so a
+       -- 021706: the waiting mark counts only when it was set during that pause (a wait moves the job 5 minutes on), so a
        -- mark from a later short platform hold does not tie the job to this pause
        and ((v_job.last_error = 'waiting:sending_paused' and v_job.next_run_at <= v_pause.resumed_at + interval '5 minutes')
             or v_job.next_run_at <= v_pause.resumed_at) then
@@ -141,24 +143,32 @@ begin
     end if;
   end if;
   -- CNS-11: the same rule after the platform released a hold that lasted more than 24 hours (the latest hold only).
-  -- Accepted (021784, latest-only): two overlapping episodes, a business pause and a platform hold, each under 24 hours
+  -- Accepted (021706, latest-only): two overlapping episodes, a business pause and a platform hold, each under 24 hours
   -- are not summed, even when together they held a job longer.
   if v_reason is null and not (v_job.payload ? 'sender_check_id') then
     select * into v_platform_hold from app.platform_sending_holds h where h.organization_id = v_job.organization_id;
     if found and not v_platform_hold.held and v_platform_hold.held_at is not null and v_platform_hold.released_at is not null
        and v_platform_hold.released_at - v_platform_hold.held_at > interval '24 hours'
        and v_job.created_at <= v_platform_hold.released_at
-       -- 021784: the mirror rule: a mark from a later short pause of the business does not tie the job to this hold
+       -- 021706: the mirror rule: a mark from a later short pause of the business does not tie the job to this hold
        and ((v_job.last_error = 'waiting:sending_paused' and v_job.next_run_at <= v_platform_hold.released_at + interval '5 minutes')
             or v_job.next_run_at <= v_platform_hold.released_at) then
       v_reason := 'pause_expired';
     end if;
   end if;
 
+  -- CMP-02: a campaign's message goes only while its campaign is sending (or done), the key holds and its recipient row
+  -- still names this job and this record
+  if v_reason is null and v_job.payload ? 'campaign_id' then
+    v_campaign_refusal := app.campaign_job_refusal(v_job);
+  end if;
+
   if v_reason is not null then
     null;
   elsif not coalesce(v_found, false) then
     v_reason := 'record_gone';
+  elsif v_campaign_refusal is not null then
+    v_reason := v_campaign_refusal;
   else
     v_address := nullif(btrim(case when v_channel = 'email' then v_email else v_phone end), '');
     if v_address is null then

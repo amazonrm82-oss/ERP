@@ -8,7 +8,7 @@ import { isReportPeriod, parseConsentAlerts, parseConsentReport, rateText, repor
 
 // CNS-11: the report's and the alert's shapes as the screens read them, and the closed lists kept in step with the migration.
 
-const migration = () => readFileSync(join(process.cwd(), "supabase/migrations/20261006021782_consent_report_sending_hold.sql"), "utf8");
+const migration = () => readFileSync(join(process.cwd(), "supabase/migrations/20261006021704_consent_report_sending_hold.sql"), "utf8");
 
 describe("CNS-11 consent report", () => {
   it("reads the report, and {allowed:false} as nothing", () => {

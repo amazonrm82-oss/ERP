@@ -1,106 +1,77 @@
 -- =============================================================================
--- CNS-11 delta review (021784): a waited-through episode is judged by the job's first due time
+-- CNS-11: consents and unsubscribes report, the platform's alert and its hold on a business's customer sending
 -- =============================================================================
--- 021784 tied the waiting mark to its episode by next_run_at <= end + 5 minutes. A backlog job that waited through a long
--- episode and was still unclaimed when a short episode of the other kind started was marked again, moved past end + 5
--- minutes, and sent after the short episode. And app.message_move_waiting's hours, rate and cap moves skipped only jobs
--- covered by the latest long BUSINESS pause, so such a move could strip the mark of a job that waited through a long
--- platform hold and free it.
---
--- * app.jobs.pause_due_at (server only, schema app, no grants): the job's due time when a pause first held it (set by the
---   send check's own wait and by message_move_waiting 'pause', never overwritten). A job held by a pause is always due
---   then, so the value is at most the time of that first mark.
--- * app.job_waited_through(created_at, pause_due_at, next_run_at, last_error, end) (immutable, no grants): made by the
---   episode's end and due by its end (pause_due_at, else next_run_at). A job marked before 021785 (no pause_due_at) keeps
---   021784's mark rule as well.
--- * public.job_message_may_send (021784's body): the after-episode checks of the business's pause and the platform's
---   hold are judged BEFORE the wait branch, with the rule above, so a job that waited through a long episode is cancelled
---   at its next check, also while a short episode of the other kind holds the business. 021784's fix stays: a job made
---   during a long pause for a time after it, marked only by a later short episode, carries that later due time and is sent.
--- * app.message_move_waiting (021498's body, its latest): the hours, rate and cap moves skip jobs covered by a finished
---   long pause OR a finished long platform hold, by the same rule; a pause move keeps pause_due_at.
--- Accepted: a job first held by a short pause long ago that is still queued (a provider retry) counts as due from then,
--- so a later long episode cancels it (the safe side). Safe to run twice.
+-- Spec (SPEC-ADDITIONS, CNS-11, wave 5): a consents and unsubscribes report; an abnormal unsubscribe or complaint rate
+-- alerts in the platform panel, and the platform may suspend a business's sending. Privacy: every plan, no plan key.
+-- * public.report_consents(org, from, to) (security INVOKER, owners and admins; anyone else {allowed:false}): in the
+--   business's zone, at most 366 days (hint report:days): consents recorded by channel, state and source (cancelling
+--   entries and the entries they cancel left out), blocklist entries by channel and reason, unsubscribes (blocklist
+--   entries the customer made: unsubscribe_link, sms_reply, whatsapp_reply), complaints (reason complaint), outbound
+--   messages that went out (sent, delivered, read, unknown) per channel, and the unsubscribe rate per channel and in total
+--   (null with nothing sent). RLS decides every count (owners and admins read all of these tables).
+-- * app.platform_sending_holds (schema app, RLS on, no grants): one row per business the platform held. While held,
+--   app.customer_sending_paused (the one rule every automatic customer sender asks, 021134's body plus the hold) is true,
+--   so the queue, the composers and every chooser treat the business as paused. The business cannot lift it: its own
+--   resume only clears its own pause. public.job_message_may_send (021697's body, CMP-02's campaign check kept, one line) reads the pause's start
+--   through app.customer_sending_paused_since (the earlier of the business's pause and the hold), so a job is cancelled
+--   once the hold has lasted more than 24 hours, as for a business's own pause ((52) ג).
+-- * public.platform_set_sending_hold(org, held, reason) (the platform OWNER only, aal2 by app.require_platform; logged
+--   sending_hold.set / sending_hold.release with the reason), public.platform_sending_hold(org) (staff, read).
+-- * public.sending_hold_for(org) (a member learns whether it is held and since when; anyone else null): the banner.
+-- * public.platform_consent_alerts(days) (owner, support, readonly; aal2; logged consents.alerts_read with the days only):
+--   per business with an unsubscribe or a complaint in the last 7..90 days, counts only: messages sent, unsubscribes,
+--   complaints, both rates and whether held; flagged by app.consent_alert_thresholds() (at least 100 sent and 2%
+--   unsubscribes or 0.1% complaints, or 3 complaints whatever was sent). Never an address, a record or a name but the
+--   business's.
+-- Safe to run twice.
 
-alter table app.jobs add column if not exists pause_due_at timestamptz;
+create table if not exists app.platform_sending_holds (
+  organization_id uuid primary key references public.organizations (id) on delete cascade,
+  held            boolean not null,
+  reason          text not null check (char_length(reason) between 1 and 500),
+  held_at         timestamptz,
+  changed_by      uuid,
+  changed_at      timestamptz not null default now()
+);
+alter table app.platform_sending_holds enable row level security;
+revoke all on app.platform_sending_holds from public, anon, authenticated, service_role;
 
-create or replace function app.job_waited_through(p_created timestamptz, p_pause_due timestamptz, p_next timestamptz,
-                                                  p_last_error text, p_end timestamptz)
-returns boolean
-language sql immutable
+create or replace function app.platform_sending_held(p_org uuid) returns boolean
+language sql stable security definer
 set search_path = ''
 as $$
-  select p_end is not null and p_created <= p_end
-         and (coalesce(p_pause_due, p_next) <= p_end
-              or (p_pause_due is null and p_last_error = 'waiting:sending_paused' and p_next <= p_end + interval '5 minutes'));
+  select coalesce((select h.held from app.platform_sending_holds h where h.organization_id = p_org), false)
 $$;
-revoke all on function app.job_waited_through(timestamptz, timestamptz, timestamptz, text, timestamptz) from public, anon, authenticated, service_role;
+revoke all on function app.platform_sending_held(uuid) from public, anon, authenticated, service_role;
 
--- The batch move: 021498's body, the finished platform hold and the first due time added
-CREATE OR REPLACE FUNCTION app.message_move_waiting(p_org uuid, p_except uuid, p_wait timestamp with time zone, p_mark text, p_channel text, p_kind text)
- RETURNS integer
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare
-  v_resumed timestamptz;
-  v_released timestamptz;
-  v_count integer;
-begin
-  if p_kind <> 'pause' then
-    select p.resumed_at into v_resumed
-      from public.org_sending_pauses p
-     where p.organization_id = p_org and not p.paused and p.paused_at is not null and p.resumed_at is not null
-       and p.resumed_at - p.paused_at > interval '24 hours';
-    -- 021785: a finished platform hold of more than 24 hours covers its jobs too
-    select h.released_at into v_released
-      from app.platform_sending_holds h
-     where h.organization_id = p_org and not h.held and h.held_at is not null and h.released_at is not null
-       and h.released_at - h.held_at > interval '24 hours';
-  end if;
-  with picked as (
-    select j.id
-      from app.jobs j
-     where j.organization_id = p_org and j.kind = 'message.send' and j.id <> p_except
-       and j.status in ('queued', 'failed') and j.next_run_at <= now()
-       and (p_kind = 'pause' or j.last_error is distinct from 'waiting:sending_paused')
-       -- 021785: never a job that waited through a finished long pause or hold (app.job_waited_through, the send check's rule)
-       and (v_resumed is null or not app.job_waited_through(j.created_at, j.pause_due_at, j.next_run_at, j.last_error, v_resumed))
-       and (v_released is null or not app.job_waited_through(j.created_at, j.pause_due_at, j.next_run_at, j.last_error, v_released))
-       and case p_kind
-             when 'pause' then true
-             when 'hours' then not app.message_window_exempt(j.payload ->> 'message_type')
-                               and not app.whatsapp_reply_exempt(j.id)
-                               and (j.payload ->> 'message_type') is distinct from 'meeting_reminder'
-                               and j.cap_wait is null
-             when 'rate' then (j.payload ->> 'channel') = p_channel
-                              and not coalesce((j.payload ->> 'message_type') = any (app.service_message_types()), false)
-                              and j.cap_wait is null
-             when 'cap' then (j.payload ->> 'channel') = p_channel
-                             and not coalesce((j.payload ->> 'message_type') = any (app.service_message_types()), false)
-                             and not j.usage_counted
-             else false
-           end
-     order by j.id
-       for update of j
-  ), moved as (
-    update app.jobs j
-       set next_run_at = p_wait, last_error = 'waiting:' || p_mark,
-           cap_wait = case when p_kind = 'cap' then p_mark else j.cap_wait end,
-           -- 021785: a pause keeps the due time the job had when a pause first held it
-           pause_due_at = case when p_kind = 'pause' then coalesce(j.pause_due_at, j.next_run_at) else j.pause_due_at end
-      from picked x
-     where j.id = x.id
-    returning 1
-  )
-  select count(*)::integer into v_count from moved;
-  return v_count;
-end;
-$function$;
-revoke all on function app.message_move_waiting(uuid, uuid, timestamptz, text, text, text) from public, anon, authenticated, service_role;
+-- 021134's body plus the platform's hold
+create or replace function app.customer_sending_paused(p_org uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((select p.paused from public.org_sending_pauses p where p.organization_id = p_org), false)
+         or app.platform_sending_held(p_org)
+$$;
+revoke all on function app.customer_sending_paused(uuid) from public, anon, authenticated;
 
--- The send check: 021784's body, the after-episode checks moved before the wait and judged by app.job_waited_through
+comment on function app.customer_sending_paused(uuid) is
+  'HEB-09 / CNS-11: true while the business paused automatic sending to customers or the platform held it; every automatic customer-facing sender asks it first and sends nothing while true';
+
+-- when the current pause began: the earlier of the business's own pause (while paused) and the platform's hold (while
+-- held); null when neither holds
+create or replace function app.customer_sending_paused_since(p_org uuid) returns timestamptz
+language sql stable security definer
+set search_path = ''
+as $$
+  select least(
+    (select p.paused_at from public.org_sending_pauses p where p.organization_id = p_org and p.paused),
+    (select h.held_at from app.platform_sending_holds h where h.organization_id = p_org and h.held))
+$$;
+revoke all on function app.customer_sending_paused_since(uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The send check (021697's body, the latest, with CMP-02's campaign check; only the pause's start changed)
+-- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.job_message_may_send(p_job uuid, p_lease uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -122,8 +93,6 @@ declare
   v_event_at timestamptz;
   v_paused_at timestamptz;
   v_pause public.org_sending_pauses%rowtype;
-  v_platform_hold app.platform_sending_holds%rowtype;
-  v_waited_long boolean := false;
   v_open timestamptz;
   v_minute timestamptz;
   v_rate app.message_send_rate%rowtype;
@@ -147,6 +116,8 @@ declare
   v_balance app.sms_balances;
   v_need integer;
   v_room boolean;
+  -- CMP-02: a campaign's own refusal (app.campaign_job_refusal), judged before the counts
+  v_campaign_refusal text;
 begin
   select * into v_job from app.jobs j where j.id = p_job for update;
   if not found or v_job.kind <> 'message.send' or v_job.status <> 'running'
@@ -183,29 +154,6 @@ begin
     end;
   end if;
 
-  -- (52) ג after the resume / release (021785): the business's latest pause, or the platform's latest hold, lasted more than
-  -- 24 hours, has ended, and this job waited through it: made by its end and due by its end. The due time is the one the job
-  -- had when a pause first held it (app.jobs.pause_due_at, kept while it waits), else its current one, so a later short
-  -- episode of either kind that moves it on never frees it, and a job made during a long episode for a time after it is
-  -- never cancelled by it (app.job_waited_through). Only the latest pause and the latest hold are known: a re-pause of the
-  -- same kind before an older long episode's backlog drained forgets it, and two overlapping episodes each under 24 hours
-  -- are not summed (accepted). Even when no check happened during the pause (worker down, hourly wake).
-  if not (v_job.payload ? 'sender_check_id') then
-    select * into v_pause from public.org_sending_pauses p where p.organization_id = v_job.organization_id;
-    if found and not v_pause.paused and v_pause.paused_at is not null and v_pause.resumed_at is not null
-       and v_pause.resumed_at - v_pause.paused_at > interval '24 hours'
-       and app.job_waited_through(v_job.created_at, v_job.pause_due_at, v_job.next_run_at, v_job.last_error, v_pause.resumed_at) then
-      v_waited_long := true;
-    end if;
-    select * into v_platform_hold from app.platform_sending_holds h where h.organization_id = v_job.organization_id;
-    if found and not v_platform_hold.held and v_platform_hold.held_at is not null and v_platform_hold.released_at is not null
-       and v_platform_hold.released_at - v_platform_hold.held_at > interval '24 hours'
-       and app.job_waited_through(v_job.created_at, v_job.pause_due_at, v_job.next_run_at, v_job.last_error,
-                                  v_platform_hold.released_at) then
-      v_waited_long := true;
-    end if;
-  end if;
-
   -- RVW-105, owner (399) א: during ADM-03's 30-day deletion wait (and only then: deleted, suspended, cancelled and read-only
   -- are refused as before) the business is not writable, yet the message waits like HEB-09's pause instead of being refused
   if not app.org_writable(v_job.organization_id) and not app.org_deletion_waiting(v_job.organization_id) then
@@ -219,10 +167,6 @@ begin
                           next_run_at = now() + interval '15 minutes', last_error = 'waiting:org_deletion'
      where j.id = p_job;
     return jsonb_build_object('may_send', false, 'reason', 'org_deletion', 'retry', true);
-  -- (52) ג after an episode: the job waited through the business's latest pause or the platform's latest hold that lasted
-  -- more than 24 hours (021785: judged before the wait, so a later short episode of either kind never frees it)
-  elsif not (v_job.payload ? 'sender_check_id') and v_waited_long then
-    v_reason := 'pause_expired';
   -- SMS-01b review (6): a sender check's code goes to the business's own phone, not a customer: HEB-09's pause does not hold it
   elsif not (v_job.payload ? 'sender_check_id') and app.customer_sending_paused(v_job.organization_id) then
     -- CNS-11: the pause started when the business paused or the platform held its sending, whichever is earlier
@@ -232,8 +176,7 @@ begin
     else
       -- (52) ג: wait for the business to resume; not refused, the attempt not counted
       update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
-                            next_run_at = now() + interval '5 minutes', last_error = 'waiting:sending_paused',
-                            pause_due_at = coalesce(j.pause_due_at, j.next_run_at)
+                            next_run_at = now() + interval '5 minutes', last_error = 'waiting:sending_paused'
        where j.id = p_job;
       -- the business's other message jobs already due wait with it, in one update (no attempt is counted: they were
       -- not claimed), so a paused business does not churn the queue one job at a time. Only jobs already due: a job
@@ -244,10 +187,33 @@ begin
     end if;
   end if;
 
+  -- (52) ג after the resume: the business's latest pause lasted more than 24 hours and this job waited through it
+  -- (it was told to wait, or it was made before the resume and due by its end) = cancelled, even when no check
+  -- happened during the pause (worker down, hourly wake). A job made during the pause for a time after the resume
+  -- never waited and is sent (review M-1). Only the latest pause is known: a re-pause before an older long pause's
+  -- backlog drained forgets it (review L-a, accepted)
+  if v_reason is null and not (v_job.payload ? 'sender_check_id') then
+    select * into v_pause from public.org_sending_pauses p where p.organization_id = v_job.organization_id;
+    if found and not v_pause.paused and v_pause.paused_at is not null and v_pause.resumed_at is not null
+       and v_pause.resumed_at - v_pause.paused_at > interval '24 hours'
+       and (v_job.last_error = 'waiting:sending_paused'
+            or (v_job.created_at <= v_pause.resumed_at and v_job.next_run_at <= v_pause.resumed_at)) then
+      v_reason := 'pause_expired';
+    end if;
+  end if;
+
+  -- CMP-02: a campaign's message goes only while its campaign is sending (or done), the key holds and its recipient row
+  -- still names this job and this record
+  if v_reason is null and v_job.payload ? 'campaign_id' then
+    v_campaign_refusal := app.campaign_job_refusal(v_job);
+  end if;
+
   if v_reason is not null then
     null;
   elsif not coalesce(v_found, false) then
     v_reason := 'record_gone';
+  elsif v_campaign_refusal is not null then
+    v_reason := v_campaign_refusal;
   else
     v_address := nullif(btrim(case when v_channel = 'email' then v_email else v_phone end), '');
     if v_address is null then
@@ -470,5 +436,257 @@ end;
 $function$;
 revoke all on function public.job_message_may_send(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.job_message_may_send(uuid, uuid) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- The platform owner's hold, staff's read, a member's banner
+-- ----------------------------------------------------------------------------
+create or replace function public.platform_set_sending_hold(p_org uuid, p_held boolean, p_reason text) returns jsonb
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_current boolean;
+begin
+  -- the platform owner only (app.require_platform always lets the owner in)
+  perform app.require_platform(array[]::text[]);
+  if p_held is null or char_length(v_reason) not between 1 and 500 then
+    raise exception 'a state and a reason (1..500) are required' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.organizations o where o.id = p_org) then
+    raise exception 'organization not found' using errcode = 'P0002';
+  end if;
+  select h.held into v_current from app.platform_sending_holds h where h.organization_id = p_org for update;
+  if v_current is null and p_held then
+    insert into app.platform_sending_holds (organization_id, held, reason, held_at, changed_by)
+    values (p_org, true, v_reason, now(), auth.uid())
+    on conflict (organization_id) do nothing;
+    if found then
+      perform app.log_platform('sending_hold.set', p_org, jsonb_build_object('reason', v_reason));
+      return jsonb_build_object('held', true, 'changed', true);
+    end if;
+    select h.held into v_current from app.platform_sending_holds h where h.organization_id = p_org for update;
+  end if;
+  if coalesce(v_current, false) = p_held then
+    return jsonb_build_object('held', p_held, 'changed', false);
+  end if;
+  update app.platform_sending_holds
+     set held = p_held, reason = v_reason, changed_by = auth.uid(), changed_at = now(),
+         held_at = case when p_held then now() else held_at end
+   where organization_id = p_org;
+  perform app.log_platform(case when p_held then 'sending_hold.set' else 'sending_hold.release' end, p_org,
+    jsonb_build_object('reason', v_reason));
+  return jsonb_build_object('held', p_held, 'changed', true);
+end;
+$$;
+revoke all on function public.platform_set_sending_hold(uuid, boolean, text) from public, anon;
+grant execute on function public.platform_set_sending_hold(uuid, boolean, text) to authenticated;
+
+create or replace function public.platform_sending_hold(p_org uuid) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_row app.platform_sending_holds;
+begin
+  perform app.require_platform(array['support', 'finance', 'readonly']);
+  select * into v_row from app.platform_sending_holds h where h.organization_id = p_org;
+  if v_row.organization_id is null then
+    return jsonb_build_object('held', false);
+  end if;
+  return jsonb_build_object('held', v_row.held, 'reason', v_row.reason, 'held_at', v_row.held_at, 'changed_at', v_row.changed_at);
+end;
+$$;
+revoke all on function public.platform_sending_hold(uuid) from public, anon;
+grant execute on function public.platform_sending_hold(uuid) to authenticated;
+
+-- a member learns whether the platform holds the business's sending and since when (never the staff's reason or who);
+-- anyone else gets null
+create or replace function public.sending_hold_for(p_org uuid) returns jsonb
+language sql stable security definer
+set search_path = ''
+as $$
+  select case when app.is_member(p_org) then
+    coalesce((select jsonb_build_object('held', true, 'since', h.held_at)
+                from app.platform_sending_holds h where h.organization_id = p_org and h.held),
+             jsonb_build_object('held', false))
+  end
+$$;
+revoke all on function public.sending_hold_for(uuid) from public, anon;
+grant execute on function public.sending_hold_for(uuid) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- The business's report (security invoker: RLS decides every count)
+-- ----------------------------------------------------------------------------
+create or replace function public.report_consents(p_org uuid, p_from date, p_to date) returns jsonb
+language plpgsql stable
+set search_path = ''
+set jit = off
+as $$
+declare
+  v_zone text;
+  v_start timestamptz;
+  v_end timestamptz;
+  v_consents jsonb;
+  v_blocklist jsonb;
+  v_sent jsonb;
+  v_channels jsonb;
+  v_total_sent bigint;
+  v_total_unsub bigint;
+  v_total_complaints bigint;
+begin
+  if p_org is null or not app.is_admin(p_org) then
+    return jsonb_build_object('allowed', false);
+  end if;
+  if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 366 then
+    raise exception 'the period must be 1..367 days' using errcode = '22023', hint = 'report:days';
+  end if;
+  select coalesce(o.timezone, 'Asia/Jerusalem') into v_zone from public.organizations o where o.id = p_org;
+  v_start := p_from::timestamp at time zone v_zone;
+  v_end := (p_to + 1)::timestamp at time zone v_zone;
+
+  -- consents recorded in the period; a cancelling entry and an entry it cancelled are not counted
+  select coalesce(jsonb_agg(jsonb_build_object('channel', x.channel, 'state', x.state, 'source', x.source, 'count', x.n)
+                            order by x.channel, x.state, x.source), '[]'::jsonb)
+    into v_consents
+    from (select c.channel, c.state, c.source, count(*) as n
+            from public.consents c
+           where c.organization_id = p_org and c.created_at >= v_start and c.created_at < v_end
+             and c.cancels is null
+             and not exists (select 1 from public.consents x where x.organization_id = p_org and x.cancels = c.id)
+           group by c.channel, c.state, c.source) x;
+
+  select coalesce(jsonb_agg(jsonb_build_object('channel', x.channel, 'reason', x.reason, 'count', x.n)
+                            order by x.channel, x.reason), '[]'::jsonb)
+    into v_blocklist
+    from (select b.channel, b.reason, count(*) as n
+            from public.consent_blocklist b
+           where b.organization_id = p_org and b.created_at >= v_start and b.created_at < v_end
+           group by b.channel, b.reason) x;
+
+  select coalesce(jsonb_object_agg(x.channel, x.n), '{}'::jsonb), coalesce(sum(x.n), 0)
+    into v_sent, v_total_sent
+    from (select m.channel, count(*) as n
+            from public.messages m
+           where m.organization_id = p_org and m.direction = 'outbound'
+             and m.status in ('sent', 'delivered', 'read', 'unknown')
+             and m.occurred_at >= v_start and m.occurred_at < v_end
+           group by m.channel) x;
+
+  select count(*) filter (where b.reason in ('unsubscribe_link', 'sms_reply', 'whatsapp_reply')),
+         count(*) filter (where b.reason = 'complaint')
+    into v_total_unsub, v_total_complaints
+    from public.consent_blocklist b
+   where b.organization_id = p_org and b.created_at >= v_start and b.created_at < v_end;
+
+  -- per sending channel: what went out, the customers' unsubscribes on it (an email entry counts for email, a phone
+  -- entry's channel as written; 'all' counts in the total only) and the rate
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'channel', ch,
+           'sent', coalesce((v_sent ->> ch)::bigint, 0),
+           'unsubscribes', u.n,
+           'complaints', u.c,
+           'unsubscribe_rate', case when coalesce((v_sent ->> ch)::bigint, 0) > 0
+                                    then round(u.n * 100.0 / (v_sent ->> ch)::bigint, 2) end) order by ch), '[]'::jsonb)
+    into v_channels
+    from unnest(array['email', 'sms', 'whatsapp']) as ch
+    cross join lateral (
+      select count(*) filter (where b.reason in ('unsubscribe_link', 'sms_reply', 'whatsapp_reply')) as n,
+             count(*) filter (where b.reason = 'complaint') as c
+        from public.consent_blocklist b
+       where b.organization_id = p_org and b.created_at >= v_start and b.created_at < v_end and b.channel = ch) u;
+
+  return jsonb_build_object(
+    'allowed', true,
+    'from', p_from,
+    'to', p_to,
+    'consents', v_consents,
+    'blocklist', v_blocklist,
+    'channels', v_channels,
+    'totals', jsonb_build_object(
+      'sent', v_total_sent,
+      'unsubscribes', v_total_unsub,
+      'complaints', v_total_complaints,
+      'unsubscribe_rate', case when v_total_sent > 0 then round(v_total_unsub * 100.0 / v_total_sent, 2) end,
+      'complaint_rate', case when v_total_sent > 0 then round(v_total_complaints * 100.0 / v_total_sent, 2) end));
+end;
+$$;
+revoke all on function public.report_consents(uuid, date, date) from public, anon;
+grant execute on function public.report_consents(uuid, date, date) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- The platform's alert
+-- ----------------------------------------------------------------------------
+-- the bar a business must pass to be flagged; percentages of the messages that went out
+create or replace function app.consent_alert_thresholds() returns jsonb
+language sql immutable
+set search_path = ''
+as $$
+  select '{"min_sent": 100, "unsubscribe_rate": 2.0, "complaint_rate": 0.1, "min_complaints": 3}'::jsonb
+$$;
+revoke all on function app.consent_alert_thresholds() from public, anon, authenticated, service_role;
+
+create or replace function public.platform_consent_alerts(p_days integer default 30) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+set jit = off
+as $$
+declare
+  v_days integer := coalesce(p_days, 30);
+  v_since timestamptz;
+  v_bar jsonb := app.consent_alert_thresholds();
+  v_rows jsonb;
+begin
+  perform app.require_platform(array['support', 'readonly']);
+  if v_days < 7 or v_days > 90 then
+    raise exception 'days must be 7..90' using errcode = '22023';
+  end if;
+  v_since := now() - make_interval(days => v_days);
+  perform app.log_platform('consents.alerts_read', null, jsonb_build_object('days', v_days));
+
+  with drops as (
+    select b.organization_id,
+           count(*) filter (where b.reason in ('unsubscribe_link', 'sms_reply', 'whatsapp_reply')) as unsubscribes,
+           count(*) filter (where b.reason = 'complaint') as complaints
+      from public.consent_blocklist b
+     where b.created_at >= v_since and b.reason in ('unsubscribe_link', 'sms_reply', 'whatsapp_reply', 'complaint')
+     group by b.organization_id
+  ), counted as (
+    select d.organization_id, d.unsubscribes, d.complaints,
+           (select count(*) from public.messages m
+             where m.organization_id = d.organization_id and m.direction = 'outbound'
+               and m.status in ('sent', 'delivered', 'read', 'unknown') and m.occurred_at >= v_since) as sent
+      from drops d
+  ), judged as (
+    select c.*,
+           case when c.sent > 0 then round(c.unsubscribes * 100.0 / c.sent, 2) end as unsubscribe_rate,
+           case when c.sent > 0 then round(c.complaints * 100.0 / c.sent, 2) end as complaint_rate
+      from counted c
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'organization_id', j.organization_id,
+           'name', o.name,
+           'sent', j.sent,
+           'unsubscribes', j.unsubscribes,
+           'complaints', j.complaints,
+           'unsubscribe_rate', j.unsubscribe_rate,
+           'complaint_rate', j.complaint_rate,
+           'held', app.platform_sending_held(j.organization_id))
+         order by j.complaints desc, j.unsubscribe_rate desc nulls last, j.organization_id), '[]'::jsonb)
+    into v_rows
+    from (select * from judged x
+           where x.complaints >= (v_bar ->> 'min_complaints')::integer
+              or (x.sent >= (v_bar ->> 'min_sent')::integer
+                  and (x.unsubscribe_rate >= (v_bar ->> 'unsubscribe_rate')::numeric
+                       or x.complaint_rate >= (v_bar ->> 'complaint_rate')::numeric))
+           order by x.complaints desc, x.unsubscribe_rate desc nulls last
+           limit 200) j
+    join public.organizations o on o.id = j.organization_id;
+
+  return jsonb_build_object('days', v_days, 'thresholds', v_bar, 'businesses', v_rows);
+end;
+$$;
+revoke all on function public.platform_consent_alerts(integer) from public, anon;
+grant execute on function public.platform_consent_alerts(integer) to authenticated;
 
 notify pgrst, 'reload schema';
