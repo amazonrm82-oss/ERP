@@ -90,6 +90,16 @@ const texts = {
   },
   orderDoc: {
     heading: "אישור הזמנה",
+    // ORD-07: the order's deliveries on the customer's page
+    deliveriesTitle: "משלוחים",
+    deliveryNumber: (n: string) => `משלוח ${n}`,
+    deliveryStatus: { pending: "בהכנה", shipped: "נשלח", delivered: "נמסר", returned: "הוחזר" } as Record<string, string>,
+    carrier: (c: string) => `חברת משלוחים: ${c}`,
+    tracking: (n: string) => `מספר מעקב: ${n}`,
+    trackLink: "מעקב אחרי המשלוח",
+    trackNewWindow: " (נפתח בחלון חדש, באתר של חברת המשלוחים)",
+    shippedOn: (d: string) => `נשלח ב-${d}`,
+    deliveredOn: (d: string) => `נמסר ב-${d}`,
     notTaxInvoice: "אינו חשבונית מס",
     delivery: (d: string) => `מועד אספקה: ${d}`,
     details: "פרטי ההזמנה",

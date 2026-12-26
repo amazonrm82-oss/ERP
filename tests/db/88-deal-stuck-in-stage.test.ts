@@ -656,6 +656,8 @@ const RERUN = [
   // QUO-21: plan_key_defaults and the quote page, answer, fingerprint, version and duplicate last, then the validation
   migrationFile("_quote_alternatives.sql"),
   migrationFile("_quote_alternatives_validate.sql"),
+  // ORD-07: plan_key_defaults and order_public last
+  migrationFile("_order_deliveries.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

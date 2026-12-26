@@ -7,6 +7,7 @@ import { BILLINGS } from "@/features/products/schema";
 import { bankFromSnapshot } from "@/features/quotes/bank";
 import { quoteColor, type DocumentCustomer, type QuoteDesign } from "@/features/quotes/design";
 import type { DocumentBusiness } from "@/features/quotes/design-server";
+import { shownTrackingUrl } from "@/features/order-deliveries/model";
 import type { ScheduleRow } from "@/features/quotes/schedule";
 
 import type { Order, OrderLine } from "./queries";
@@ -80,6 +81,20 @@ const answerSchema = z.object({
   pdf: z.boolean().optional(),
   // LNK-06: the provider's page of the newest pending payment link of this order (absent before 021337)
   pay_url: z.string().nullish(),
+  // ORD-07: the order's deliveries (absent before 021663; null while the plan lacks the key or there are none)
+  deliveries: z
+    .array(
+      z.object({
+        number: text,
+        status: z.string(),
+        carrier: text,
+        tracking_number: text,
+        tracking_url: text,
+        shipped_on: text,
+        delivered_on: text,
+      }),
+    )
+    .nullish(),
 });
 
 export type PublicOrder = {
@@ -102,13 +117,26 @@ export type PublicOrder = {
   hasPdf: boolean;
   // LNK-06: the "לתשלום" button's address (https only), or null
   payUrl: string | null;
+  // ORD-07: the order's deliveries as the customer sees them
+  deliveries: PublicDelivery[];
+};
+
+export type PublicDelivery = {
+  key: string;
+  number: string | null;
+  status: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  shippedOn: string | null;
+  deliveredOn: string | null;
 };
 
 /** The answer as the page needs it, or null when it does not have the expected shape. */
 export function publicOrderFrom(raw: unknown): PublicOrder | null {
   const parsed = answerSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { order: o, customer, lines, schedule, business, design, brand, built_with, decision, fingerprint, bank, pdf, pay_url } = parsed.data;
+  const { order: o, customer, lines, schedule, business, design, brand, built_with, decision, fingerprint, bank, pdf, pay_url, deliveries } = parsed.data;
   const pageDesign: QuoteDesign = {
     headerText: design.header_text,
     footerText: design.footer_text,
@@ -196,6 +224,16 @@ export function publicOrderFrom(raw: unknown): PublicOrder | null {
     fingerprint,
     hasPdf: pdf === true,
     payUrl: sendablePayUrl(pay_url ?? null),
+    deliveries: (deliveries ?? []).map((d, index) => ({
+      key: `delivery-${index + 1}`,
+      number: d.number,
+      status: d.status,
+      carrier: d.carrier,
+      trackingNumber: d.tracking_number,
+      trackingUrl: shownTrackingUrl(d.tracking_url),
+      shippedOn: d.shipped_on,
+      deliveredOn: d.delivered_on,
+    })),
   };
 }
 

@@ -35,6 +35,8 @@ import { RecipientLineControl } from "@/features/punch-cards/components/recipien
 import { getRecipientSetup } from "@/features/punch-cards/recipient-server";
 import { orgHasFeature, orgPdfQuotaZero } from "@/features/settings/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
+import { OrderDeliveriesCard } from "@/features/order-deliveries/components/order-deliveries-card";
+import { listOrderDeliveries } from "@/features/order-deliveries/queries";
 import { must } from "@/lib/db-read";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { isUuid, paths } from "@/lib/paths";
@@ -66,7 +68,7 @@ export default async function OrderPage({ params }: Props) {
       : order.companyId
         ? supabase.from("companies").select("owner_id, deleted_at").eq("organization_id", orgId).eq("id", order.companyId).maybeSingle()
         : null;
-  const [lines, parties, parent, schedule, linkStatus, decision, terms, money, hasDocuments, hasPayments] = await Promise.all([
+  const [lines, parties, parent, schedule, linkStatus, decision, terms, money, hasDocuments, hasPayments, hasDelivery, deliveries] = await Promise.all([
     listOrderLines(orgId, order.id),
     getOrderParties(orgId, order),
     parentQuery,
@@ -80,6 +82,9 @@ export default async function OrderPage({ params }: Props) {
     order.status === "draft" ? Promise.resolve(null) : getOrderMoney(orgId, [order.id]).then((map) => map.get(order.id) ?? null),
     orgHasFeature(orgId, "documents"),
     orgHasFeature(orgId, "payments"),
+    // ORD-07
+    orgHasFeature(orgId, "order_delivery"),
+    order.status === "draft" ? Promise.resolve([]) : listOrderDeliveries(orgId, order.id),
   ]);
   const parentRow = parent ? must(parent, "order parent") : null;
   const mayEdit = parentRow !== null && parentRow.deleted_at === null && canEditRecordHint(context, parentRow.owner_id);
@@ -365,6 +370,17 @@ export default async function OrderPage({ params }: Props) {
         {/* ORD-04: the payment schedule (a quote's order carries the accepted quote's, locked); built while a draft */}
         <PaymentScheduleCard orgId={orgId} ownerId={order.id} kind="order" steps={schedule} totalAgorot={order.totalAgorot} canEdit={mayEdit && editing.lines} />
         {money && (hasDocuments || hasPayments) ? <OrderMoneyCard money={money} schedule={schedule} billing={hasDocuments} payments={hasPayments} /> : null}
+        {/* ORD-07: deliveries and their delivery notes (a numbered order; shown while the plan holds the key or deliveries exist) */}
+        {order.status !== "draft" && (hasDelivery || deliveries.length > 0) ? (
+          <OrderDeliveriesCard
+            orgId={orgId}
+            orderId={order.id}
+            items={lines.map((line) => ({ id: line.id, kind: line.kind, name: line.name, quantity: line.quantity, unitName: line.unitName }))}
+            deliveries={deliveries}
+            canEdit={hasDelivery && mayEdit && order.status !== "cancelled"}
+            timeZone={context.org.timeZone}
+          />
+        ) : null}
         {/* ORD-06 part two: the order's documents and payments (a numbered order only; each card shows with its plan key) */}
         {order.status !== "draft" ? (
           <>

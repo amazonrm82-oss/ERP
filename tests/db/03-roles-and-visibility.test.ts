@@ -412,6 +412,60 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("an order's deliveries and their lines follow the order: its editors write, readers only read (ORD-07)", async () => {
+    // a business of its own: numbering an order makes the business's order series, which later tests here expect absent
+    const own = await createUser("ord07-owner");
+    const o = await createOrg(own.id);
+    const oAdmin = await addMember(o, own.id, "admin", "ord07-admin");
+    const oM1 = await addMember(o, own.id, "member", "ord07-m1");
+    const oM2 = await addMember(o, own.id, "member", "ord07-m2");
+    const oViewer = await addMember(o, own.id, "viewer", "ord07-viewer");
+    const visibility = (v: "org" | "own") => asUser(own.id, (q) => q("update public.organizations set record_visibility = $1 where id = $2", [v, o]));
+    await visibility("own");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"orders\": true, \"order_delivery\": true}' where organization_id = $1", [o]));
+    await asAdmin((q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do nothing", [o]));
+    const pipe = (await asAdmin((q) => q<{ id: string }>("select id from public.pipelines where organization_id = $1 limit 1", [o]))).rows[0].id;
+    const stage = (await asAdmin((q) => q<{ id: string }>("select id from public.stages where pipeline_id = $1 order by position limit 1", [pipe]))).rows[0].id;
+    const { order, line } = await asUser(oM1.id, async (q) => {
+      const deal = (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה למשלוח', $2, $3) returning id", [o, pipe, stage])).rows[0].id;
+      const contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח למשלוח') returning id", [o])).rows[0].id;
+      const order = (await q<{ id: string }>("insert into public.orders (organization_id, deal_id, contact_id) values ($1, $2, $3) returning id", [o, deal, contact])).rows[0].id;
+      const line = (await q<{ id: string }>("insert into public.order_lines (organization_id, order_id, name, unit_price_agorot, quantity) values ($1, $2, 'שורה', 100, 4) returning id", [o, order])).rows[0].id;
+      await q("select public.order_confirm($1, $2)", [o, order]);
+      return { order, line };
+    });
+    const delivery = await asUser(oM1.id, async (q) =>
+      (await q<{ id: string }>("insert into public.order_deliveries (organization_id, order_id) values ($1, $2) returning id", [o, order])).rows[0].id,
+    );
+    const dline = await asUser(oM1.id, async (q) =>
+      (await q<{ id: string }>("insert into public.order_delivery_lines (organization_id, delivery_id, order_line_id, quantity) values ($1, $2, $3, 1) returning id", [o, delivery, line])).rows[0].id,
+    );
+    const seen = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.order_deliveries where id = $1", [delivery]));
+    const seenLine = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.order_delivery_lines where id = $1", [dline]));
+    const edits = (u: U) => asUser(u.id, async (q) => (await q("update public.order_deliveries set carrier = 'דואר' where id = $1", [delivery])).rowCount);
+    const editsLine = (u: U) => asUser(u.id, async (q) => (await q("update public.order_delivery_lines set quantity = 1 where id = $1", [dline])).rowCount);
+    for (const u of [own, oAdmin, oM1]) {
+      expect(await seen(u), u.email).toBe(1);
+      expect(await seenLine(u), u.email).toBe(1);
+      expect(await edits(u), u.email).toBe(1);
+      expect(await editsLine(u), u.email).toBe(1);
+    }
+    for (const u of [oM2, oViewer]) {
+      expect(await seen(u), u.email).toBe(0);
+      expect(await seenLine(u), u.email).toBe(0);
+    }
+    await visibility("org");
+    for (const u of [oM2, oViewer]) {
+      expect(await seen(u), u.email).toBe(1);
+      expect(await seenLine(u), u.email).toBe(1);
+      expect(await edits(u), u.email).toBe(0);
+      expect(await editsLine(u), u.email).toBe(0);
+      expect(await asUser(u.id, async (q) => (await q("delete from public.order_delivery_lines where id = $1", [dline])).rowCount), u.email).toBe(0);
+      expect(await asUser(u.id, async (q) => (await q("delete from public.order_deliveries where id = $1", [delivery])).rowCount), u.email).toBe(0);
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.order_deliveries (organization_id, order_id) values ($1, $2)", [o, order])))).code, u.email).toBe("42501");
+    }
+  });
+
   it("a customer hold follows its contact; owners, admins and managers set and lift it, members and viewers only read (COL-05)", async () => {
     await setVisibility("own");
     const contact = await asUser(m1.id, async (q) =>

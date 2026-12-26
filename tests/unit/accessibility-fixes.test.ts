@@ -55,7 +55,7 @@ describe("FXA-09 accessibility fixes", () => {
       for (const match of source.matchAll(/target=(?:"_blank"|\{[^}]*"_blank"[^}]*\})/g)) {
         const element = elementAt(source, match.index);
         // HEB-07: a customer page's link says it through its dictionary entry (checked in both languages below)
-        if (!element.includes("נפתח בחלון חדש") && !/\.payNewWindow\}/.test(element)) {
+        if (!element.includes("נפתח בחלון חדש") && !/\.(payNewWindow|trackNewWindow)\}/.test(element)) {
           missing.push(`${file.slice(process.cwd().length + 1)}:${source.slice(0, match.index).split("\n").length}`);
         }
       }
@@ -63,5 +63,8 @@ describe("FXA-09 accessibility fixes", () => {
     expect(missing).toEqual([]);
     expect(CUSTOMER_TEXTS.he.common.payNewWindow).toContain("נפתח בחלון חדש");
     expect(CUSTOMER_TEXTS.en.common.payNewWindow).toContain("opens in a new window");
+    // ORD-07: the tracking link on the customer's order page
+    expect(CUSTOMER_TEXTS.he.orderDoc.trackNewWindow).toContain("נפתח בחלון חדש");
+    expect(CUSTOMER_TEXTS.en.orderDoc.trackNewWindow).toContain("opens in a new window");
   });
 });

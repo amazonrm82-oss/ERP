@@ -547,7 +547,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     // HEB-07 (675) ב (customer_locale_kept): only the `locale` value changed: app.customer_locale_kept also reads the language
     // the link kept when the customer is gone; every not-found, unavailable and rate-limited branch is unchanged (rechecked
     // 10 December 2026 against the matrix above)
-    "public.order_public(text,text)": "c6d9dee21b25d98b041ad948e99d0c25",
+    // ORD-07 (order_deliveries) adds only `deliveries` (number, status, carrier, tracking and days, while the plan holds
+    // `order_delivery`) to the full page; the status page and every not-found, unavailable and rate-limited branch are
+    // unchanged (rechecked 26 December 2026 against the matrix above)
+    "public.order_public(text,text)": "76230808728a26c525606d7f3ff2da08",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)
     // BRN-02 (branch_answers, owner (546) א) adds only `branch` (name, address, working hours of the page's active branch,

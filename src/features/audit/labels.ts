@@ -147,6 +147,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   orders: "הזמנה",
   order_lines: "שורה בהזמנה",
   order_payment_steps: "תשלום בלוח התשלומים של הזמנה",
+  // ORD-07
+  order_deliveries: "משלוח של הזמנה",
+  order_delivery_lines: "פריט במשלוח של הזמנה",
   accounting_documents: "מסמך חשבונאי",
   // ADS-06
   ad_report_links: "קישור לדוח איכות הלידים",

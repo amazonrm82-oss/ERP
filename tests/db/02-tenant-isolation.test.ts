@@ -434,11 +434,24 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"orders\": true}' where organization_id = any($1::uuid[])", [[orgA, orgB]]),
     );
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"order_delivery\": true}' where organization_id = any($1::uuid[])", [[orgA, orgB]]),
+    );
     await asUser(a.id, async (q) => {
       ids.orderA = (await q<{ id: string }>("insert into public.orders (organization_id, deal_id, contact_id, notes) values ($1, $2, $3, 'הזמנה של א') returning id", [orgA, ids.dealA, ids.contactA])).rows[0].id;
       await q("insert into public.order_lines (organization_id, order_id, name, unit_price_agorot) values ($1, $2, 'שורה של א', 1000)", [orgA, ids.orderA]);
       // ORD-04
       await q("insert into public.order_payment_steps (organization_id, order_id, name, percent_bp, milestone) values ($1, $2, 'מקדמה', 3000, 'באישור')", [orgA, ids.orderA]);
+      // ORD-07: a numbered order of A with a delivery and its line
+      ids.shippedOrderA = (await q<{ id: string }>("insert into public.orders (organization_id, deal_id, contact_id) values ($1, $2, $3) returning id", [orgA, ids.dealA, ids.contactA])).rows[0].id;
+      ids.shippedOrderLineA = (
+        await q<{ id: string }>("insert into public.order_lines (organization_id, order_id, name, unit_price_agorot, quantity) values ($1, $2, 'שורה למשלוח', 1000, 5) returning id", [orgA, ids.shippedOrderA])
+      ).rows[0].id;
+      await q("select public.order_confirm($1, $2)", [orgA, ids.shippedOrderA]);
+      ids.deliveryA = (
+        await q<{ id: string }>("insert into public.order_deliveries (organization_id, order_id, carrier) values ($1, $2, 'שליחים א') returning id", [orgA, ids.shippedOrderA])
+      ).rows[0].id;
+      await q("insert into public.order_delivery_lines (organization_id, delivery_id, order_line_id, quantity) values ($1, $2, $3, 2)", [orgA, ids.deliveryA, ids.shippedOrderLineA]);
       // DOC-01
       ids.documentA = (
         await q<{ id: string }>("insert into public.accounting_documents (organization_id, deal_id, doc_type, number, amount_agorot) values ($1, $2, 'receipt', 'A-1', 1000) returning id", [
@@ -809,6 +822,9 @@ describe("tenant isolation", () => {
     "order_lines",
     // ORD-04
     "order_payment_steps",
+    // ORD-07
+    "order_deliveries",
+    "order_delivery_lines",
     // PAY-01
     "payments",
     // COL-05
@@ -1138,6 +1154,8 @@ describe("tenant isolation", () => {
       orders: "notes = notes",
       order_lines: "name = name",
       order_payment_steps: "name = name",
+      order_deliveries: "carrier = carrier",
+      order_delivery_lines: "quantity = quantity",
       // no delete grant at all (cancelled, never deleted): a permission error is the expected outcome for the delete
       payments: "note = note",
       // no delete grant at all (lifted, never deleted): a permission error is the expected outcome for the delete
@@ -1392,6 +1410,8 @@ describe("tenant isolation", () => {
       ["insert into public.orders (organization_id, deal_id) values ($1, $2)", [orgA, ids.dealA]],
       ["insert into public.order_lines (organization_id, order_id, name) values ($1, $2, 'x')", [orgA, ids.orderA]],
       ["insert into public.order_payment_steps (organization_id, order_id, name, percent_bp, milestone) values ($1, $2, 'x', 1, 'x')", [orgA, ids.orderA]],
+      ["insert into public.order_deliveries (organization_id, order_id) values ($1, $2)", [orgA, ids.shippedOrderA]],
+      ["insert into public.order_delivery_lines (organization_id, delivery_id, order_line_id, quantity) values ($1, $2, $3, 1)", [orgA, ids.deliveryA, ids.shippedOrderLineA]],
       ["insert into public.payments (organization_id, contact_id, amount_agorot, method) values ($1, $2, 1, 'cash')", [orgA, ids.contactA]],
       ["insert into public.customer_holds (organization_id, company_id, reason) values ($1, $2, 'x')", [orgA, ids.companyA]],
       ["insert into public.customer_prices (organization_id, product_id, company_id, price_agorot) values ($1, $2, $3, 1)", [orgA, ids.productA, ids.companyA]],
@@ -1589,6 +1609,8 @@ describe("tenant isolation", () => {
       ["orders", "notes = 'HACKED'", "notes = 'HACKED'"],
       ["order_lines", "name = 'HACKED'", "name = 'HACKED'"],
       ["order_payment_steps", "name = 'HACKED'", "name = 'HACKED'"],
+      ["order_deliveries", "carrier = 'HACKED'", "carrier = 'HACKED'"],
+      ["order_delivery_lines", "quantity = 3", "quantity = 3"],
       ["payments", "note = 'HACKED'", "note = 'HACKED'"],
       ["customer_holds", "cleared_at = now()", "cleared_at = now()"],
       ["customer_prices", "price_agorot = 777", "price_agorot = 777"],
@@ -1962,6 +1984,13 @@ describe("tenant isolation", () => {
       asUser(b.id, (q) => q("insert into public.order_payment_steps (organization_id, order_id, name, percent_bp, milestone) values ($1, $2, 'x', 1, 'x')", [orgB, ids.orderA])),
     );
     expect(["42501", "23503"]).toContain(viaOrderStep.code);
+    // ORD-07: nor a delivery to A's order, nor a line of A's order in B's own delivery
+    const viaDelivery = await pgError(asUser(b.id, (q) => q("insert into public.order_deliveries (organization_id, order_id) values ($1, $2)", [orgB, ids.shippedOrderA])));
+    expect(["42501", "23503"]).toContain(viaDelivery.code);
+    const viaDeliveryLine = await pgError(
+      asUser(b.id, (q) => q("insert into public.order_delivery_lines (organization_id, delivery_id, order_line_id, quantity) values ($1, $2, $3, 1)", [orgB, ids.deliveryA, ids.shippedOrderLineA])),
+    );
+    expect(["42501", "23503"]).toContain(viaDeliveryLine.code);
     expect((await pgError(asUser(b.id, (q) => q("select public.order_from_deal($1, $2)", [orgA, ids.dealA])))).code).toBe("42501");
     expect((await pgError(asUser(b.id, (q) => q("select public.order_from_quote($1, $2)", [orgA, ids.quoteA])))).code).toBe("42501");
     expect((await pgError(asUser(b.id, (q) => q("select public.order_confirm($1, $2)", [orgA, ids.orderA])))).code).toBe("42501");

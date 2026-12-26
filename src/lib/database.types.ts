@@ -3707,6 +3707,35 @@ export type OrderPaymentStepRow = {
   updated_at: string;
 };
 
+// ORD-07: a delivery of a numbered order (migration order_deliveries); seq, number_display, shipped_at, delivered_at and
+// created_by are the server's
+export type OrderDeliveryRow = {
+  id: string;
+  organization_id: string;
+  order_id: string;
+  seq: number;
+  number_display: string | null;
+  status: string;
+  carrier: string | null;
+  tracking_number: string | null;
+  tracking_url: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+// ORD-07: what a delivery holds, one row per order item line
+export type OrderDeliveryLineRow = {
+  id: string;
+  organization_id: string;
+  delivery_id: string;
+  order_line_id: string;
+  quantity: number;
+  created_at: string;
+  updated_at: string;
+};
+
 // QUO-09: the customer's decision on a quote (migration quote_decisions); written only by public.quote_public_decide, read
 // only by owners and admins. ip and user_agent are kept in full (owner, 18 October 2026); a privacy erasure empties them.
 export type QuoteDecisionRow = {
@@ -5476,6 +5505,13 @@ export type Database = {
         { organization_id: string; credit_document_id: string; document_id: string; amount_agorot: number; currency?: string },
         { amount_agorot?: number; removed_at?: string | null }
       >;
+      // ORD-07: column grants; the server numbers and stamps a delivery
+      order_deliveries: Table<
+        OrderDeliveryRow,
+        { organization_id: string; order_id: string; status?: string; carrier?: string | null; tracking_number?: string | null; tracking_url?: string | null },
+        { status?: string; carrier?: string | null; tracking_number?: string | null; tracking_url?: string | null }
+      >;
+      order_delivery_lines: Table<OrderDeliveryLineRow, { organization_id: string; delivery_id: string; order_line_id: string; quantity: number }, { quantity?: number }>;
       // ORD-04: column grants; the order is fixed once inserted
       order_payment_steps: Table<
         OrderPaymentStepRow,

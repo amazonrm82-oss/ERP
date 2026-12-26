@@ -1472,6 +1472,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // quote_new_version and quote_duplicate last, then validates its three checks
       "_quote_alternatives.sql",
       "_quote_alternatives_validate.sql",
+      // ORD-07 redefines plan_key_defaults and order_public last
+      "_order_deliveries.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

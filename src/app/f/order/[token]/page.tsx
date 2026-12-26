@@ -1,5 +1,6 @@
 import "@/features/print/print.css";
 
+import { PublicDeliveries } from "@/features/order-deliveries/components/public-deliveries";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { cache } from "react";
@@ -176,6 +177,8 @@ export default async function PublicOrderPage({ params, searchParams }: Props) {
             }}
             locale={locale}
           />
+          {/* ORD-07: the order's deliveries and their tracking, while the business's plan holds the key */}
+          <PublicDeliveries deliveries={page.deliveries} locale={locale} />
           {/* a new order waits for one answer, bound to what the page shows (its fingerprint) */}
           {page.fingerprint ? (
             <>
