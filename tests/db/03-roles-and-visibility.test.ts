@@ -4291,3 +4291,49 @@ describe("Support tickets and the knowledge base by role (TKT-01, TKT-04)", () =
     expect(await asUser(people.manager.id, async (q) => (await q("delete from public.kb_articles where id = $1", [published])).rowCount)).toBe(1);
   });
 });
+
+// CMP-01: campaigns are read and drafted by owners, admins and managers; only owners and admins approve and cancel; members
+// and viewers see none of it (the rest is in 557-campaigns)
+describe("campaigns by role (CMP-01)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("cmprole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `cmprole-${role}`);
+    }
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"campaigns\": true}' where organization_id = $1", [org]),
+    );
+  });
+
+  it("owners, admins and managers draft and read; members and viewers neither; only owners and admins approve or cancel", async () => {
+    const writers = ["owner", "admin", "manager"];
+    for (const [role, user] of Object.entries(people)) {
+      const insert = asUser(user.id, (q) =>
+        q("insert into public.campaigns (organization_id, name, channel) values ($1, $2, 'email')", [org, `של ${role}`]),
+      );
+      if (writers.includes(role)) await insert;
+      else expect((await pgError(insert)).code, role).toBe("42501");
+    }
+    for (const [role, user] of Object.entries(people)) {
+      const seen = await asUser(user.id, (q) => count(q, "select 1 from public.campaigns where organization_id = $1", [org]));
+      expect(seen, role).toBe(writers.includes(role) ? 3 : 0);
+      const renamed = await asUser(user.id, async (q) => (await q("update public.campaigns set name = name where organization_id = $1", [org])).rowCount);
+      expect(renamed, role).toBe(writers.includes(role) ? 3 : 0);
+    }
+    const id = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.campaigns where organization_id = $1 limit 1", [org])).rows[0].id);
+    for (const [role, user] of Object.entries(people)) {
+      const approve = await pgError(asUser(user.id, (q) => q("select public.campaign_approve($1, $2, 0)", [org, id])));
+      // owners and admins pass the right and stop on the missing preparation; everyone else is refused first
+      if (role === "owner" || role === "admin") expect(approve.hint, role).toBe("campaign:not_prepared");
+      else expect(approve.code, role).toBe("42501");
+      const cancel = await pgError(asUser(user.id, (q) => q("select public.campaign_cancel($1, $2)", [org, id])));
+      if (role === "owner" || role === "admin") expect(cancel.hint, role).toBe("campaign:not_cancellable");
+      else expect(cancel.code, role).toBe("42501");
+    }
+  });
+});

@@ -579,6 +579,63 @@ export type SegmentInsert = {
   filter?: Json | null;
 };
 
+// CMP-01 / MSG-08: a marketing campaign to a segment (status and approval are the server's)
+export type CampaignRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  channel: string;
+  segment_id: string | null;
+  message_template_id: string | null;
+  whatsapp_template_id: string | null;
+  whatsapp_fields: string[] | null;
+  scheduled_at: string | null;
+  attribution_days: number;
+  status: string;
+  recipients_prepared_at: string | null;
+  recipients_prepared_by: string | null;
+  recipient_count: number;
+  estimate: Json | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  last_batch_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CampaignWrite = {
+  name?: string;
+  channel?: string;
+  segment_id?: string | null;
+  message_template_id?: string | null;
+  whatsapp_template_id?: string | null;
+  whatsapp_fields?: string[] | null;
+  scheduled_at?: string | null;
+  attribution_days?: number;
+};
+
+export type CampaignInsert = CampaignWrite & { organization_id: string; name: string; channel: string };
+
+// CMP-01: one lead or contact a campaign is for (written by the server only)
+export type CampaignRecipientRow = {
+  id: string;
+  organization_id: string;
+  campaign_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  status: string;
+  skip_reason: string | null;
+  job_id: string | null;
+  queued_at: string | null;
+  created_at: string;
+};
+
 // SEG-03: a campaign cost entered by hand (a source and/or a campaign name, a month's first day, agorot in ILS)
 // ADS-02 .. ADS-04 (migration ad_platforms): the business's two switches (off by default; owners/admins write)
 export type AdPlatformSettingsRow = {
@@ -5995,6 +6052,8 @@ export type Database = {
       booking_team_optouts: Table<BookingTeamOptoutRow, BookingTeamOptoutInsert, Record<string, never>>;
       segments: Table<SegmentRow, SegmentInsert, { name?: string; filter?: Json | null }>;
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
+      campaigns: Table<CampaignRow, CampaignInsert, CampaignWrite>;
+      campaign_recipients: ReadOnlyTable<CampaignRecipientRow>;
       // SEG-03: owners, admins and managers write; everyone in the business reads; column grants
       // LIB-01: the content library (kind is set on insert only)
       expense_categories: Table<ExpenseCategoryRow, ExpenseCategoryWrite & { organization_id: string; name: string }, ExpenseCategoryWrite>;
@@ -6541,6 +6600,14 @@ export type Database = {
       };
       // CAL-07: the personal calendar link (migration 0102); calendar_feed_events is service_role only
       calendar_feed_status: { Args: { p_org: string }; Returns: Json };
+      // CMP-01 / CMP-03: campaigns
+      campaign_set_recipients: {
+        Args: { p_org: string; p_campaign: string; p_ids: string[]; p_first: boolean; p_last: boolean };
+        Returns: Json;
+      };
+      campaign_estimate: { Args: { p_org: string; p_campaign: string }; Returns: Json };
+      campaign_approve: { Args: { p_org: string; p_campaign: string; p_seen_eligible: number }; Returns: Json };
+      campaign_cancel: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       calendar_feed_create: { Args: { p_org: string }; Returns: string };
       calendar_feed_revoke: { Args: { p_org: string }; Returns: undefined };
       calendar_feed_events: { Args: { p_token: string }; Returns: Json };

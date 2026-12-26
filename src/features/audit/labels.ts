@@ -43,6 +43,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   booking_pages: "דף קביעת תור",
   booking_team_optouts: "יציאה מדפי קביעת תור של צוותים",
   segments: "סגמנט",
+  // CMP-01
+  campaigns: "קמפיין",
   // SEG-03
   campaign_costs: "עלות קמפיין",
   ad_platform_settings: "הגדרות פלטפורמות פרסום",

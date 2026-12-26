@@ -78,6 +78,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "recurring_auto_charge", label: "חיוב אוטומטי בכרטיס אשראי לחיובים חוזרים, עם ניסיונות חוזרים", built: true },
   // SEG-01
   { feature: "segments", label: "סגמנטים של לידים ואנשי קשר", built: true },
+  // CMP-01..03, MSG-08, WA-07 bulk (owner (902) ב, (905) א): off in every plan until the owner assigns it
+  { feature: "campaigns", label: "קמפיינים: שליחה המונית לסגמנט באימייל, SMS ו-WhatsApp, עם הערכת עלות ואישור", built: true },
   { feature: "auto_reassign", label: "העברה אוטומטית של ליד לנציג הבא", built: true },
   // CAP-08
   { feature: "lead_distribution", label: "חלוקת לידים לפי משקל, עומס וכללים", built: true },

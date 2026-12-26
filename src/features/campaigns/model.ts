@@ -1,0 +1,143 @@
+import { z } from "zod";
+
+import type { MembershipRole } from "@/lib/database.types";
+
+// CMP-01 / MSG-08: campaigns (owner (905) א). The rules live in the database (migration campaigns); this file holds the
+// labels, the form schema and the pure helpers the screens share.
+
+export const CAMPAIGN_CHANNELS = ["email", "sms", "whatsapp"] as const;
+export type CampaignChannel = (typeof CAMPAIGN_CHANNELS)[number];
+export const CAMPAIGN_CHANNEL_LABELS: Record<CampaignChannel, string> = { email: "אימייל", sms: "SMS", whatsapp: "WhatsApp" };
+
+export const CAMPAIGN_STATUSES = ["draft", "approved", "sending", "done", "cancelled"] as const;
+export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  draft: "טיוטה",
+  approved: "אושר, ממתין למועד",
+  sending: "בשליחה",
+  done: "נשלח",
+  cancelled: "בוטל",
+};
+
+export const STATUS_TONES: Record<CampaignStatus, "neutral" | "accent" | "success" | "warning" | "danger"> = {
+  draft: "neutral",
+  approved: "accent",
+  sending: "warning",
+  done: "success",
+  cancelled: "danger",
+};
+
+// WA's closed field list without deal_name (a campaign has no deal) = app.campaign_whatsapp_field_keys()
+export const CAMPAIGN_WHATSAPP_FIELDS = ["first_name", "full_name", "business_name", "business_phone", "owner_name", "today"] as const;
+export type CampaignWhatsappField = (typeof CAMPAIGN_WHATSAPP_FIELDS)[number];
+export const CAMPAIGN_WHATSAPP_FIELD_LABELS: Record<CampaignWhatsappField, string> = {
+  first_name: "שם פרטי של הלקוח",
+  full_name: "שם מלא של הלקוח",
+  business_name: "שם העסק",
+  business_phone: "טלפון העסק",
+  owner_name: "האחראי על הרשומה",
+  today: "תאריך היום",
+};
+
+export const CAMPAIGN_RECIPIENTS_MAX = 10000;
+// ids per call of public.campaign_set_recipients
+export const CAMPAIGN_RECIPIENTS_CHUNK = 1000;
+
+export const CAMPAIGNS_NOT_IN_PLAN = "קמפיינים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את החבילה ב\"הגדרות > חבילה ושימוש\".";
+
+/** Who sees and drafts campaigns: owners, admins and managers (app.campaigns_readable / _writable). */
+export function canReadCampaigns(role: MembershipRole): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
+export function canWriteCampaigns(role: MembershipRole, canWrite: boolean): boolean {
+  return canWrite && canReadCampaigns(role);
+}
+/** Who approves and cancels: owners and admins only. */
+export function canApproveCampaigns(role: MembershipRole): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export function isCampaignStatus(value: unknown): value is CampaignStatus {
+  return typeof value === "string" && (CAMPAIGN_STATUSES as readonly string[]).includes(value);
+}
+export function isCampaignChannel(value: unknown): value is CampaignChannel {
+  return typeof value === "string" && (CAMPAIGN_CHANNELS as readonly string[]).includes(value);
+}
+
+const optionalId = z.preprocess((v) => (v === "" || v === undefined ? null : v), z.guid().nullable());
+
+export const campaignSchema = z
+  .object({
+    name: z.string().trim().min(1, "שם הקמפיין הוא שדה חובה.").max(120, "עד 120 תווים."),
+    channel: z.enum(CAMPAIGN_CHANNELS, { error: "בחרו ערוץ." }),
+    segment_id: optionalId,
+    template_id: optionalId,
+    // a datetime-local value (the business zone is applied by the action)
+    scheduled_at: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "מועד לא תקין.").nullable()),
+    attribution_days: z.coerce.number().int("מספר שלם.").min(1, "בין 1 ל-365.").max(365, "בין 1 ל-365."),
+    whatsapp_fields: z.array(z.enum(CAMPAIGN_WHATSAPP_FIELDS)).max(3),
+  })
+  .strict();
+export type CampaignInput = z.infer<typeof campaignSchema>;
+
+export type CampaignCost = {
+  unit?: string;
+  per_message?: number | null;
+  total?: number | null;
+  balance?: number | null;
+  enough?: boolean;
+  cap?: number | null;
+  used?: number | null;
+  left?: number | null;
+  day_cap?: number | null;
+};
+export type CampaignEstimate = {
+  recipients: number;
+  eligible: number;
+  no_address: number;
+  no_consent: number;
+  channel: string;
+  cost: CampaignCost;
+  paused: boolean;
+};
+
+export function readEstimate(raw: unknown): CampaignEstimate | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  if (typeof r.eligible !== "number") return null;
+  const cost = r.cost && typeof r.cost === "object" ? (r.cost as CampaignCost) : {};
+  return {
+    recipients: num(r.recipients),
+    eligible: num(r.eligible),
+    no_address: num(r.no_address),
+    no_consent: num(r.no_consent),
+    channel: typeof r.channel === "string" ? r.channel : "",
+    cost,
+    paused: r.paused === true,
+  };
+}
+
+const shekels = (agorot: number) => `${(agorot / 100).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₪`;
+const n = (v: number) => v.toLocaleString("he-IL");
+
+/** One line per cost fact of the estimate, in plain Hebrew. */
+export function costLines(estimate: CampaignEstimate): string[] {
+  const c = estimate.cost;
+  const lines: string[] = [];
+  if (c.unit === "sms_segments") {
+    lines.push(`כ-${n(c.per_message ?? 1)} מקטעים להודעה, כ-${n(c.total ?? 0)} מקטעים בסך הכל (הערכה; החיוב לפי הטקסט שנשלח בפועל).`);
+    lines.push(c.balance === null || c.balance === undefined ? "יתרת ה-SMS לא נטענה." : `יתרת SMS: ${n(c.balance)} מקטעים.`);
+  } else if (c.unit === "agorot") {
+    if (c.per_message === null || c.per_message === undefined) lines.push("אין מחיר להודעת שיווק ב-WhatsApp, ולכן לא תישלח אף הודעה.");
+    else lines.push(`${shekels(Number(c.per_message))} להודעה, כ-${shekels(c.total ?? 0)} בסך הכל.`);
+    lines.push(c.balance === null || c.balance === undefined ? "ארנק ה-WhatsApp לא נטען." : `יתרת הארנק: ${shekels(c.balance)}.`);
+  } else if (c.unit === "emails") {
+    lines.push(`${n(c.total ?? 0)} אימיילים.`);
+    if (c.cap !== null && c.cap !== undefined) lines.push(`נשארו החודש ${n(c.left ?? 0)} מתוך תקרה של ${n(c.cap)} אימיילים שיווקיים.`);
+    if (c.day_cap !== null && c.day_cap !== undefined) lines.push(`החבילה שולחת עד ${n(c.day_cap)} אימיילים שיווקיים ביום; השאר יישלחו בימים הבאים.`);
+  }
+  if (c.enough === false) lines.push("היתרה או התקרה לא מספיקות לכל ההודעות: חלק מהן ימתינו עד שתיטען יתרה או שהתקרה תוגדל.");
+  if (estimate.paused) lines.push("השליחה ללקוחות עצורה עכשיו: ההודעות ימתינו עד שתחודש.");
+  return lines;
+}

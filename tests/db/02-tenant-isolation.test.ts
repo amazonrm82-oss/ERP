@@ -407,6 +407,15 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("insert into public.messages (organization_id, contact_id, channel, direction, status) values ($1, $2, 'sms', 'outbound', 'sent')", [orgA, ids.contactA]),
     );
+    // CMP-01: a campaign of A to its static segment, with A's lead as a recipient (the plan key is off in every plan, so the
+    // server writes them; recipients have no client write grant at all)
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"campaigns\": true}' where organization_id = any($1::uuid[])", [[orgA, orgB]]);
+      ids.campaignA = (
+        await q<{ id: string }>("insert into public.campaigns (organization_id, name, channel, segment_id) values ($1, 'קמפיין של א', 'email', $2) returning id", [orgA, ids.segmentA])
+      ).rows[0].id;
+      await q("insert into public.campaign_recipients (organization_id, campaign_id, lead_id) values ($1, $2, $3)", [orgA, ids.campaignA, ids.leadA]);
+    });
     // WA-03: the text of a WhatsApp message from A's contact (written by the server only)
     await asAdmin(async (q) => {
       const message = (
@@ -787,6 +796,9 @@ describe("tenant isolation", () => {
     // SEG-01
     "segments",
     "segment_members",
+    // CMP-01
+    "campaigns",
+    "campaign_recipients",
     // RPT-03
     "report_schedules",
     "report_schedule_recipients",
@@ -1165,6 +1177,9 @@ describe("tenant isolation", () => {
       segments: "name = name",
       // no update grant at all: a permission error is the expected outcome
       segment_members: "lead_id = lead_id",
+      campaigns: "name = name",
+      // no client update grant at all: a permission error is the expected outcome
+      campaign_recipients: "status = status",
       report_schedules: "send_at = send_at",
       // no update grant at all: a permission error is the expected outcome
       report_schedule_recipients: "user_id = user_id",
@@ -1441,6 +1456,8 @@ describe("tenant isolation", () => {
       ["insert into public.booking_pages (organization_id, user_id, title) values ($1, $2, 'x')", [orgA, a.id]],
       ["insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'x')", [orgA]],
       ["insert into public.segment_members (organization_id, segment_id, contact_id) values ($1, $2, $3)", [orgA, ids.segmentA, ids.contactA]],
+      ["insert into public.campaigns (organization_id, name, channel) values ($1, 'x', 'sms')", [orgA]],
+      ["insert into public.campaign_recipients (organization_id, campaign_id, contact_id) values ($1, $2, $3)", [orgA, ids.campaignA, ids.contactA]],
       ["insert into public.report_schedules (organization_id, report_key, period) values ($1, 'revenue', 'last_7')", [orgA]],
       ["insert into public.report_schedule_recipients (organization_id, schedule_id, user_id) values ($1, $2, $3)", [orgA, ids.reportScheduleA, a.id]],
       [`insert into public.custom_reports (organization_id, name, spec) values ($1, 'x', '{"object": "deal"}')`, [orgA]],
@@ -1653,6 +1670,8 @@ describe("tenant isolation", () => {
       ["booking_pages", "title = 'HACKED'", "title = 'HACKED'"],
       ["segments", "name = 'HACKED'", "name = 'HACKED'"],
       ["segment_members", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
+      ["campaigns", "name = 'HACKED'", "name = 'HACKED'"],
+      ["campaign_recipients", "status = 'removed'", "status = 'removed'"],
       ["report_schedules", "send_at = '21:45'", "send_at = '21:45'"],
       ["report_schedule_recipients", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["custom_reports", "name = 'HACKED'", "name = 'HACKED'"],
@@ -1830,6 +1849,8 @@ describe("tenant isolation", () => {
       // LNK-02: a payment link of org B on org A's contact, quote, order or document
       ["insert into public.payment_links (organization_id, contact_id, amount_agorot, expires_on, provider) values ($1, $2, 1, current_date + 1, 'fake')", [orgB, ids.contactA]],
       ["insert into public.payment_links (organization_id, accounting_document_id, amount_agorot, expires_on, provider) values ($1, $2, 1, current_date + 1, 'fake')", [orgB, ids.invoiceA]],
+      // CMP-01: a campaign of org B on org A's segment
+      ["insert into public.campaigns (organization_id, name, channel, segment_id) values ($1, 'x', 'email', $2)", [orgB, ids.segmentA]],
     ] as [string, unknown[]][]) {
       expect(["23503", "42501"], sql).toContain((await pgError(asUser(b.id, (q) => q(sql, params)))).code);
     }
