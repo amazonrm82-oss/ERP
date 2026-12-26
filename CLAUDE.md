@@ -5812,6 +5812,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   has no such column, even inside an `if` for another table. Nest the reference under its own `if`,
   or write one function per table.
 
+- Expenses (EXP-01..EXP-03, owner (903) ג; migrations 021651-021654, 021651 applied by the courier in two statement-boundary parts
+  and 021652-021654 by the lead, md5 checked (18 functions) 26 December 2026; an independent review and a delta review; questions
+  910-913 built as (א)): plan key `expenses` (off in every plan and in `app.plan_key_defaults`; `plans_public` lists it) and the module
+  switch `org_modules.expenses_enabled` (off by default; switching on needs the key; the menu entry shows only with both,
+  `withExpensesPlan`). `public.expense_categories` (managed list, 8 seeded, 50, owners/admins) and `public.expenses` (date, category,
+  supplier = a company, a contact or a free name, amount in agorot with its VAT part, document number, description, a deal link):
+  read and written only by `app.can_view_costs` in a writable business (`app.expense_writable`); a new or changed expense needs the
+  key. Receipts are `files` rows with `expense_id` (PDF or image, several per expense, the one upload path; `files_one_subject` counts
+  eleven columns, added not valid in 021651 and validated with `files_expense_shape` in 021654). A merge moves a duplicate's expenses
+  (`app.merge_expenses`); `app.sample_untouched`, `app.import_record_worked`, `app.files_before_insert`, `public.confirm_file_upload`,
+  `app.reconcile_pending_files`, the files policies and storage `record_files_delete` were last redefined in 021651. EXP-02:
+  `app.deal_profit_rows` (invoker; revenue by `report_gross_profit`'s rule, else the deal's amount; less kept line costs; less the
+  deal's expenses, before VAT unless the business is known not to charge VAT, as `report_gross_profit`), `public.deal_profit_report`
+  and `public.deal_profitability` (invoker, `{allowed:false}` without cost rights or the key; the deal card catches a failed read).
+  EXP-03: `/o/[org]/expenses/export?month=` (one Excel file, the user's own session); `public.log_list_export` (last redefined in 021653)
+  takes `accountant_month` (export right, cost rights, the key; logs the month and rows per sheet before any byte).
+
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
