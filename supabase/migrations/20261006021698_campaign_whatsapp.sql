@@ -4,7 +4,7 @@
 -- Owner's answer (905) א: WhatsApp is included through the same queue, only with approved templates. The out-of-hours
 -- auto-reply and the routing menu of WA-07 are not built here.
 --
--- * app.campaign_enqueue_one (021762's body plus one branch): a WhatsApp recipient gets one `message.send` job (ids only:
+-- * app.campaign_enqueue_one (021697's body plus one branch): a WhatsApp recipient gets one `message.send` job (ids only:
 --   {channel 'whatsapp', message_type 'marketing', lead_id | contact_id, campaign_id, campaign_recipient_id}) and one send row
 --   in app.whatsapp_sends marked automatic 'campaign' with no sender: kind template, category marketing, the campaign's
 --   template and its values filled now by app.whatsapp_automation_field_values from the campaign's field keys (WA's closed
@@ -15,7 +15,7 @@
 --   is judged as every template send (the business, HEB-09, the key, the record and its current number, the template still
 --   approved and of the row's category, the marketing envelope, the kept values against the template's variable count, the
 --   marketing consent of the number: no opt-out and a recorded grant) and charged to the wallet at the marketing price
---   (WA-06). The campaign's own state is judged first by the send check (app.campaign_job_refusal, 021762).
+--   (WA-06). The campaign's own state is judged first by the send check (app.campaign_job_refusal, 021697).
 -- * whatsapp_sends_automatic_shape takes the new kind (a marketing template, no notice kind, no sender); added not valid here
 --   and validated in the next migration file.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
@@ -35,7 +35,7 @@ alter table app.whatsapp_sends add constraint whatsapp_sends_automatic_shape
              and sent_by is null)) not valid;
 
 -- ----------------------------------------------------------------------------
--- One recipient into the queue: 021762's body plus the WhatsApp branch
+-- One recipient into the queue: 021697's body plus the WhatsApp branch
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_enqueue_one(p_campaign public.campaigns, p_recipient public.campaign_recipients)
 returns text

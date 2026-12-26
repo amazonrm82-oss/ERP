@@ -1,10 +1,10 @@
 -- =============================================================================
 -- CMP-01: the delta review of lane/w5-i: a prepared list changed by anyone but its own fresh preparation is unprepared
 -- =============================================================================
--- public.campaign_set_recipients (021761's body plus one block): a call on a prepared list by a person other than
+-- public.campaign_set_recipients (021696's body plus one block): a call on a prepared list by a person other than
 -- recipients_prepared_by, or any call without p_first, clears recipients_prepared_at (and the count and the stored
 -- estimate). public.campaign_approve then refuses ('campaign:not_prepared') until the list is prepared again, and a list
--- prepared again by someone else stays refused by 021766's 'campaign:list_changed'. Only the preparer's own run of calls
+-- prepared again by someone else stays refused by 021701's 'campaign:list_changed'. Only the preparer's own run of calls
 -- (p_first, then the rest, then p_last) leaves a prepared list behind.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
 

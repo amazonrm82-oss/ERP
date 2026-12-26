@@ -32,7 +32,7 @@ alter policy campaign_recipients_select on public.campaign_recipients
                                                       where c.organization_id = campaign_recipients.organization_id and c.id = campaign_recipients.contact_id))));
 
 -- ----------------------------------------------------------------------------
--- The campaign's own refusal at send time: 021762's body, by uuid, plus the template's kind
+-- The campaign's own refusal at send time: 021697's body, by uuid, plus the template's kind
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_job_refusal(p_job app.jobs) returns text
 language plpgsql stable security definer
@@ -333,7 +333,7 @@ revoke all on function public.campaign_approve(uuid, uuid, integer) from public,
 grant execute on function public.campaign_approve(uuid, uuid, integer) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- The report: 021765's body, the revenue as two semi-joins (finding 5)
+-- The report: 021700's body, the revenue as two semi-joins (finding 5)
 -- ----------------------------------------------------------------------------
 create or replace function public.campaign_report(p_org uuid, p_campaign uuid) returns jsonb
 language plpgsql stable security invoker

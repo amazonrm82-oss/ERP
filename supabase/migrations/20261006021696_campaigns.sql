@@ -62,11 +62,13 @@ update public.plans p
    set features = jsonb_build_object('campaigns', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'campaigns');
 
--- app.plan_key_defaults: 021616's body plus "campaigns": false
-create or replace function app.plan_key_defaults() returns jsonb
-language sql immutable
-set search_path = ''
-as $$
+-- app.plan_key_defaults: 021691's body (the latest) plus "campaigns": false
+CREATE OR REPLACE FUNCTION app.plan_key_defaults()
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
   select $json$
 {
   "features": {
@@ -124,6 +126,23 @@ as $$
     "recurring_auto_charge": false,
     "email_tracking": false,
     "accountant_access": false,
+    "expenses": false,
+    "customer_prices": false,
+    "bulk_price_update": false,
+    "coupons": false,
+    "stage_checklists": false,
+    "call_scripts": false,
+    "forecast_categories": false,
+    "hebrew_dates": false,
+    "nps_surveys": false,
+    "referral_links": false,
+    "quote_alternatives": false,
+    "order_delivery": false,
+    "commissions": false,
+    "projects": false,
+    "time_tracking": false,
+    "tickets": false,
+    "knowledge_base": false,
     "campaigns": false
   },
   "limits": {
@@ -155,18 +174,17 @@ as $$
   }
 }
 $json$::jsonb
-$$;
+$function$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
--- public.plans_public: 021616's body plus 'campaigns' in the closed landing list after 'segments'
+-- public.plans_public: 021691's body (the latest) plus 'campaigns' in the closed landing list after 'segments'
 -- (built, non-core, PLAN_CAPABILITIES; test 344's pin)
-create or replace function public.plans_public()
-returns jsonb
-language sql
-stable
-security definer
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION public.plans_public()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
   select coalesce(
     jsonb_agg(
       jsonb_build_object(
@@ -187,13 +205,13 @@ as $$
           select coalesce(jsonb_agg(c.key order by c.n), '[]'::jsonb)
             from unnest(array[
               -- landing-capabilities: built, non-core keys of PLAN_CAPABILITIES (unit test compares)
-              'products', 'discounts', 'quotes', 'quote_reminders', 'documents', 'payments', 'collection', 'balances',
+              'products', 'discounts', 'customer_prices', 'bulk_price_update', 'coupons', 'quotes', 'quote_reminders', 'documents', 'payments', 'collection', 'balances',
               'booking_page', 'booking_team_pages', 'business_card', 'public_page', 'prefill_links', 'qr_codes', 'site_widget', 'money_waiting',
               'daily_digest',
-              'instant_reply', 'goals', 'campaign_costs', 'punch_cards', 'recurring_billing', 'recurring_auto_charge', 'segments', 'campaigns', 'auto_reassign',
-              'lead_distribution', 'meta_leads', 'email_inbound', 'email_tracking', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'orders', 'webhook_intake', 'api_access',
+              'instant_reply', 'goals', 'campaign_costs', 'punch_cards', 'recurring_billing', 'recurring_auto_charge', 'segments', 'campaigns', 'auto_reassign', 'lead_distribution', 'meta_leads', 'email_inbound', 'email_tracking', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'hebrew_dates', 'nps_surveys', 'referral_links', 'orders', 'projects', 'time_tracking', 'webhook_intake', 'api_access',
+              'lead_distribution', 'meta_leads', 'email_inbound', 'email_tracking', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'hebrew_dates', 'nps_surveys', 'referral_links', 'orders', 'projects', 'time_tracking', 'webhook_intake', 'api_access',
               'custom_reports', 'dashboards',
-              'goals_per_rep', 'custom_roles', 'record_sharing', 'accountant_access', 'granular_permissions', 'validation_rules', 'computed_fields', 'approvals', 'branches', 'automation_flows', 'view_seats', 'remove_built_with'
+              'goals_per_rep', 'custom_roles', 'record_sharing', 'accountant_access', 'expenses', 'commissions', 'tickets', 'knowledge_base', 'granular_permissions', 'validation_rules', 'computed_fields', 'approvals', 'branches', 'automation_flows', 'view_seats', 'remove_built_with'
               -- end landing-capabilities
             ]::text[]) with ordinality c(key, n)
            where jsonb_typeof(p.features) = 'object'
@@ -206,7 +224,7 @@ as $$
   )
   from public.plans p
   where p.availability in ('available', 'coming_soon')
-$$;
+$function$;
 revoke all on function public.plans_public() from public, anon, authenticated, service_role;
 grant execute on function public.plans_public() to anon, authenticated;
 

@@ -25,7 +25,7 @@
 --   app.campaign_job_refusal before anything is counted, unless the campaign is sending or done (cancelled =
 --   'campaign_cancelled'), the business holds the key, the job's channel is the campaign's, an email or SMS job names the
 --   campaign's template, and the recipient row is this job's, still queued, of the same record.
--- * public.campaign_cancel (CMP-01) refuses the campaign's waiting jobs through app.campaign_cancel_jobs (021761).
+-- * public.campaign_cancel (CMP-01) refuses the campaign's waiting jobs through app.campaign_cancel_jobs (021696).
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
 
 

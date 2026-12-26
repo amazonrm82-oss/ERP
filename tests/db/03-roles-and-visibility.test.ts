@@ -4293,7 +4293,7 @@ describe("Support tickets and the knowledge base by role (TKT-01, TKT-04)", () =
 });
 
 // CMP-01: campaigns are read and drafted by owners, admins and managers; only owners and admins approve and cancel; members
-// and viewers see none of it (the rest is in 557-campaigns)
+// and viewers see none of it (the rest is in 575-campaigns)
 describe("campaigns by role (CMP-01)", () => {
   let org: string;
   const people: Record<string, { id: string; email: string }> = {};
