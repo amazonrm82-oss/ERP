@@ -1449,6 +1449,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_customer_prices_work.sql",
       // PL-05 review redefines app.price_bulk_new(), public.price_bulk_preview() and price_bulk_apply() of _bulk_price_update.sql last
       "_bulk_price_review.sql",
+      // PLB-01, PLB-02, GOL-05 redefine app.plan_key_defaults() of _coupons.sql last (the three wave 5 keys)
+      "_stage_checklists.sql",
+      "_call_scripts.sql",
+      "_forecast_categories.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

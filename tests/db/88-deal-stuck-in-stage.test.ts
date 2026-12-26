@@ -638,6 +638,10 @@ const RERUN = [
   migrationFile("_customer_prices_work.sql"),
   // PL-05 review: app.price_bulk_new and the preview/apply fingerprint last
   migrationFile("_bulk_price_review.sql"),
+  // PLB-01, PLB-02, GOL-05: app.plan_key_defaults() last (the stage_checklists, call_scripts and forecast_categories keys)
+  migrationFile("_stage_checklists.sql"),
+  migrationFile("_call_scripts.sql"),
+  migrationFile("_forecast_categories.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

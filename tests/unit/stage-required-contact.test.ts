@@ -64,7 +64,7 @@ describe("the required contact of a stage (DEAL-05 review)", () => {
   it("a contact the person reads is accepted, however old; another business's or a binned one is refused", async () => {
     const { requiredForMove } = await import("@/features/custom-fields/required-server");
     const accepted = await requiredForMove(ORG, "deal", DEAL, { "builtin:stage": STAGE }, sendContact(OLD));
-    expect(accepted).toEqual({ ok: true, merge: undefined, columns: { contact_id: OLD } });
+    expect(accepted).toEqual({ ok: true, merge: undefined, columns: { contact_id: OLD }, checks: [] });
     for (const id of [FOREIGN, BINNED]) {
       const refused = await requiredForMove(ORG, "deal", DEAL, { "builtin:stage": STAGE }, sendContact(id));
       expect(refused.ok, id).toBe(false);

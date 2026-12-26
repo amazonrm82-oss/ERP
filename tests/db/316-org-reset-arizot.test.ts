@@ -46,6 +46,9 @@ const KEPT = new Set([
   "public.prefill_forms",
   // EXP-01 (after the script): the expense categories are a seeded managed list, kept like the other lists
   "public.expense_categories",
+  // PLB-01 / PLB-02 (after the script): a stage's checklist items and the call scripts are settings, kept with the stages; the
+  // ticks go with the removed deals by the foreign key's cascade
+  "public.stage_checklist_items", "public.call_scripts",
   "public.lead_distribution_settings", "public.lead_response_settings", "public.lead_routing_rules", "public.lead_score_rules",
   "public.lead_sources", "public.lead_statuses", "public.library_categories", "public.library_items", "public.meeting_types",
   "public.message_templates", "public.meta_lead_forms", "public.number_sequences", "public.org_bank_details",

@@ -64,6 +64,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   integrations: "חיבור לספק",
   meta_lead_forms: "טופס לידים של פייסבוק",
   checklist_templates: "תבנית רשימת תיוג",
+  // PLB-01, PLB-02
+  stage_checklist_items: "פריט ברשימת התיוג של שלב",
+  call_scripts: "תסריט שיחה",
   // WA-01
   whatsapp_templates: "תבנית WhatsApp",
   whatsapp_cloud_templates: "תבנית WhatsApp לשליחה מהמספר",
@@ -428,6 +431,11 @@ export const FIELD_LABELS: Record<string, string> = {
   assigned_to: "נציג",
   team_id: "צוות",
   stage_id: "שלב",
+  // GOL-05
+  forecast_category: "קטגוריית תחזית",
+  // PLB-01
+  label: "תיאור",
+  is_required: "חובה",
   pipeline_id: "תהליך מכירה",
   amount_agorot: "סכום",
   status: "מצב",
