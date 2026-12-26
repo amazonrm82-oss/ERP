@@ -300,6 +300,7 @@ export const ACTION_LABELS: Record<string, string> = {
   in_person_decline: "דחייה במקום",
   // BAL-04: the customer's statement link on a contact or company (created / revoked; never the token)
   statement_link: "קישור לדף חשבון",
+  portal_link: "קישור לאזור אישי",
   document_link: "קישור ללקוח למסמך",
   // ADS-06: a shared snapshot of the lead quality report (created / revoked; never the token)
   ad_report_link: "קישור לדוח איכות הלידים",

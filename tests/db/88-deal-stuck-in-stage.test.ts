@@ -706,6 +706,8 @@ const RERUN = [
   migrationFile("_consent_hold_episode.sql"),
   // CNS-11 second delta review: app.message_move_waiting and public.job_message_may_send last (the first due time)
   migrationFile("_consent_hold_first_due.sql"),
+  // PTL-02..PTL-04: app.plan_key_defaults() last (the customer_portal key)
+  migrationFile("_customer_portal.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

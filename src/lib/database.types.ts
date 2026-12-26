@@ -7113,6 +7113,11 @@ export type Database = {
       consent_preferences_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       consent_preferences_submit: { Args: { p_token: string; p_mode: string; p_choices?: Json | null; p_ip_hash?: string | null }; Returns: Json };
       // BAL-04: the customer's statement link (migration statement_links)
+      portal_link_create: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: string };
+      portal_link_revoke: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: boolean };
+      portal_link_status: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: Json };
+      portal_open: { Args: { p_token: string; p_ref: string; p_ip_hash?: string | null }; Returns: Json };
+      portal_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       statement_link_create: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: string };
       statement_link_revoke: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: boolean };
       statement_link_status: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: Json };

@@ -89,6 +89,7 @@ import { DebtSummary } from "@/features/balances/components/debt-summary";
 import { CustomerStatusSummary } from "@/features/customer-status/components/customer-status-summary";
 import { LedgerCard } from "@/features/balances/components/ledger-card";
 import { StatementLinkCard } from "@/features/statements/components/statement-link-card";
+import { PortalLinkCard } from "@/features/customer-portal/components/portal-link-card";
 import { orgHasFeature } from "@/features/settings/queries";
 import { withHebrewDate } from "@/features/custom-fields/values";
 import { NpsScoreCard } from "@/features/nps/components/nps-score-card";
@@ -416,6 +417,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
             company={contact.company_id ? { id: contact.company_id, name: contact.companyName } : null}
             recipient={{ name, phoneE164: contact.phone_e164, email: contact.email }}
           />
+          {/* PTL-02..PTL-04: the customer's portal link (owners and admins, plan key customer_portal) */}
+          <PortalLinkCard orgId={orgId} customer={{ kind: "contact", id: contact.id }} recipient={{ name, phoneE164: contact.phone_e164, email: contact.email }} />
 
           <RelatedDealsCard
             orgId={orgId}

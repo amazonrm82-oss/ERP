@@ -321,6 +321,21 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: PAGE_TEXT,
     sender: "first",
   },
+  // PTL-02..PTL-04 (owner (904) ב)
+  "/f/portal/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "portal_public"],
+    limit: SENDER + "120 views per link and 60 per sender (keyed IP hash, scope portal, re-scoped per link) in 10 min, after the lookup, shared with the opener; a preview bot gets a generic page and no read",
+    refusal: PAGE_TEXT,
+    sender: "first",
+  },
+  "/f/portal/[token]/go/[ref]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "portal_open"],
+    limit: SENDER + "a view of the portal (the page's counters); a preview bot or a prefetch reads nothing (204)",
+    refusal: TEXT_429,
+    sender: "first",
+  },
   "/api/forms/doc/[token]/file": {
     guard: "database",
     functions: ["public_sender_check", "public_sender_miss", "document_public_file"],

@@ -1,0 +1,93 @@
+import { z } from "zod";
+
+import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+import { sendablePayUrl } from "@/features/payment-links/share";
+
+// PTL-02..PTL-04 (owner (904) ב): the customer's portal page, from public.portal_public(token, ip_hash) (service_role only).
+// The answer holds no ids: the business's display name and brand, the customer's name, and per section (null while the
+// business lacks that section's plan key) the newest 50 items with public fields only. A quote, document or signature item
+// carries an opaque `ref` that opens it only through this portal (GET /f/portal/<token>/go/<ref>).
+
+/** The customer's link: 64 base64url characters (only its SHA-256 is kept). */
+export const PORTAL_LINK_TOKEN = /^[A-Za-z0-9_-]{64}$/;
+/** An item's reference on one portal link. */
+export const PORTAL_ITEM_REF = /^[0-9a-f]{32}$/;
+
+export const publicPortalPath = (token: string) => `/f/portal/${token}`;
+export const portalOpenPath = (token: string, ref: string) => `/f/portal/${token}/go/${ref}`;
+
+/** The item pages an opened item may lead to, and nothing else (the database answers the path). */
+export const PORTAL_ITEM_PATH = /^\/f\/(quote|doc|sign)\/[A-Za-z0-9_-]{64}$/;
+
+const money = z.coerce.number().int();
+const text = z.string().nullable();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const ref = z.string().regex(PORTAL_ITEM_REF);
+const more = z.coerce.number().int().min(0);
+
+const section = <T extends z.ZodTypeAny>(item: T) => z.object({ items: z.array(item), more }).nullable();
+
+const answerSchema = z.object({
+  business: z.object({ name: z.string() }),
+  brand: z.object({ logo: text, color: text }),
+  customer: z.object({ name: text }),
+  currency: z.literal("ILS"),
+  quotes: section(z.object({ number: text, title: text, total_agorot: money, valid_until: day.nullable(), ref })),
+  documents: section(z.object({ type: z.string(), number: text, doc_date: day, amount_agorot: money, ref })),
+  signatures: section(z.object({ title: text, sent_at: z.string().nullable(), expires_at: z.string().nullable(), ref })),
+  payment_links: section(z.object({ title: text, amount_agorot: money, expires_on: day.nullable(), url: z.string() })),
+  built_with: z.boolean(),
+});
+
+export type PortalQuote = { number: string | null; title: string | null; totalAgorot: number; validUntil: string | null; ref: string };
+export type PortalDocument = { typeLabel: string; number: string | null; docDate: string; amountAgorot: number; ref: string };
+export type PortalSignature = { title: string | null; sentAt: string | null; expiresAt: string | null; ref: string };
+export type PortalPayment = { title: string | null; amountAgorot: number; expiresOn: string | null; url: string };
+type Section<T> = { items: T[]; more: number } | null;
+
+export type PublicPortal = {
+  businessName: string;
+  logoPath: string | null;
+  color: string | null;
+  customerName: string | null;
+  quotes: Section<PortalQuote>;
+  documents: Section<PortalDocument>;
+  signatures: Section<PortalSignature>;
+  payments: Section<PortalPayment>;
+  builtWith: boolean;
+};
+
+/** The page's answer, or null for any other shape (an error, never "not found"). */
+export function publicPortalFrom(data: unknown): PublicPortal | null {
+  const parsed = answerSchema.safeParse(data);
+  if (!parsed.success) return null;
+  const a = parsed.data;
+  const map = <I, O>(s: { items: I[]; more: number } | null, fn: (item: I) => O | null): Section<O> =>
+    s ? { items: s.items.map(fn).filter((x): x is O => x !== null), more: s.more } : null;
+  return {
+    businessName: a.business.name,
+    logoPath: a.brand.logo,
+    color: a.brand.color,
+    customerName: a.customer.name,
+    quotes: map(a.quotes, (q) => ({ number: q.number, title: q.title, totalAgorot: q.total_agorot, validUntil: q.valid_until, ref: q.ref })),
+    documents: map(a.documents, (d) => ({
+      typeLabel: DOCUMENT_TYPE_LABELS[d.type as keyof typeof DOCUMENT_TYPE_LABELS] ?? "מסמך",
+      number: d.number,
+      docDate: d.doc_date,
+      amountAgorot: d.amount_agorot,
+      ref: d.ref,
+    })),
+    signatures: map(a.signatures, (s) => ({ title: s.title, sentAt: s.sent_at, expiresAt: s.expires_at, ref: s.ref })),
+    // only a provider's https page is ever shown
+    payments: map(a.payment_links, (p) => {
+      const url = sendablePayUrl(p.url);
+      return url ? { title: p.title, amountAgorot: p.amount_agorot, expiresOn: p.expires_on, url } : null;
+    }),
+    builtWith: a.built_with,
+  };
+}
+
+/** True when nothing is waiting for the customer in any section the business has. */
+export function portalEmpty(p: PublicPortal): boolean {
+  return [p.quotes, p.documents, p.signatures, p.payments].every((s) => !s || s.items.length === 0);
+}

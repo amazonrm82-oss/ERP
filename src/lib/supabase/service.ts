@@ -131,6 +131,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *   - the customer's page of one accounting document and its PDF (DOC-15, owner 18 November 2026, answer (414) א)
  *     (src/features/document-links/public-server.ts): public.document_public() and document_public_file() only, and a
  *     download of the one Storage object the latter answers;
+ *   - the customer portal (PTL-02..PTL-04, owner 26 December 2026, answer (904) ב)
+ *     (src/features/customer-portal/public-server.ts): public.portal_public() and portal_open() only;
  *   - the shared lead quality report (ADS-06, owner's answer (790) א: one function for service_role, numbers only)
  *     (src/features/ad-report-links/public-server.ts): public.ad_report_public() only;
  *   - the public business page (BIZ-01, owner 11 November 2026, answer (271) ב)

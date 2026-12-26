@@ -49,6 +49,7 @@ import { DebtSummary } from "@/features/balances/components/debt-summary";
 import { CustomerStatusSummary } from "@/features/customer-status/components/customer-status-summary";
 import { LedgerCard } from "@/features/balances/components/ledger-card";
 import { StatementLinkCard } from "@/features/statements/components/statement-link-card";
+import { PortalLinkCard } from "@/features/customer-portal/components/portal-link-card";
 import { listRelatedDeals } from "@/features/deals/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
 import { TagPicker } from "@/features/tags/components/tag-picker";
@@ -260,6 +261,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             customer={{ kind: "company", id: company.id }}
             recipient={{ name: company.name, phoneE164: company.phone_e164, email: company.email }}
           />
+          {/* PTL-02..PTL-04: the customer's portal link (owners and admins, plan key customer_portal) */}
+          <PortalLinkCard orgId={orgId} customer={{ kind: "company", id: company.id }} recipient={{ name: company.name, phoneE164: company.phone_e164, email: company.email }} />
 
         </div>
       </div>
