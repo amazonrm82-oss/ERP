@@ -333,3 +333,134 @@ describe("campaign sending (CMP-02)", () => {
     }
   });
 });
+
+/**
+ * WA-07 (bulk part): a WhatsApp campaign sends an approved marketing Cloud template through the same queue: one job with ids
+ * only and one send row marked automatic 'campaign' with the values filled from the campaign's fields; the unchanged composer
+ * judges it as a template send and charges the wallet.
+ */
+describe("WhatsApp campaign (WA-07)", () => {
+  let owner: U;
+  let org: string;
+  let lead: string, noConsent: string;
+  let segment: string, tpl: string;
+  let savedPrices: Record<string, unknown>[] = [];
+
+  beforeAll(async () => {
+    await asAdmin((q) =>
+      q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [KEY]),
+    );
+    owner = await createUser("cmpw-owner");
+    org = await createOrg(owner.id, "עסק הוואטסאפ");
+    await allow(org, { segments: true, campaigns: true, whatsapp_inbox: true });
+    lead = await insertLead(owner.id, org, { full_name: "דנה כהן", phone: "0521234001", owner_id: owner.id });
+    noConsent = await insertLead(owner.id, org, { full_name: "בלי הסכמה", phone: "0521234002", owner_id: owner.id });
+    await consent(org, lead, "whatsapp", "granted");
+    segment = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'ווטסאפ') returning id", [org])).rows[0].id,
+    );
+    for (const l of [lead, noConsent]) {
+      await asUser(owner.id, (q) => q("insert into public.segment_members (organization_id, segment_id, lead_id) values ($1, $2, $3)", [org, segment, l]));
+    }
+    const conn = await asUser(owner.id, async (q) => {
+      const made = (
+        await q<{ id: string }>(
+          "insert into public.integrations (organization_id, provider, external_id, name, config) values ($1, 'whatsapp_cloud', $2, 'המספר', '{}') returning id",
+          [org, String(300000000000 + (process.pid % 100000))],
+        )
+      ).rows[0].id;
+      await q("select public.integration_secret_set($1, $2, $3, 1)", [org, made, `ps1.1.AAAAAAAAAAAAAAAA.VG9rZW4${org.slice(0, 4)}.BBBBBBBBBBBBBBBBBBBBBB`]);
+      return made;
+    });
+    await asAdmin(async (q) => {
+      await q("update public.integrations set verified_at = now() where id = $1", [conn]);
+      savedPrices = (await q<Record<string, unknown>>("select category, meta_cost_agorot, price_agorot from app.whatsapp_prices")).rows;
+      await q(
+        `insert into app.whatsapp_prices (category, meta_cost_agorot, price_agorot) values ('marketing', 50, 50)
+         on conflict (category) do update set price_agorot = excluded.price_agorot`,
+      );
+      await q("select app.whatsapp_balance_move($1, 'grant', 10000, null, null, null, null)", [org]);
+    });
+    tpl = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'promo_spring', 'he', 'marketing', $2) returning id",
+          [org, 'פרסומת: שלום {{1}}, מבצע אביב ב{{2}}. להסרה השיבו "הסר"'],
+        )
+      ).rows[0].id,
+    );
+    await asAdmin((q) => q("update public.whatsapp_cloud_templates set status = 'approved' where id = $1", [tpl]));
+    await anyHour(org);
+  });
+  afterAll(async () => {
+    await asAdmin(async (q) => {
+      await q("delete from app.whatsapp_prices");
+      for (const p of savedPrices) {
+        await q("insert into app.whatsapp_prices (category, meta_cost_agorot, price_agorot) values ($1, $2, $3)", [p.category, p.meta_cost_agorot, p.price_agorot]);
+      }
+    });
+  });
+
+  it("queues the consented recipient with a campaign send row and the composer sends the template with its values", async () => {
+    const id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          `insert into public.campaigns (organization_id, name, channel, segment_id, whatsapp_template_id, whatsapp_fields)
+           values ($1, 'אביב', 'whatsapp', $2, $3, $4) returning id`,
+          [org, segment, tpl, ["first_name", "business_name"]],
+        )
+      ).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [lead, noConsent]]));
+    const estimate = await asUser(owner.id, async (q) => (await q<{ r: Record<string, unknown> }>("select public.campaign_estimate($1, $2) as r", [org, id])).rows[0].r);
+    expect(estimate).toMatchObject({ eligible: 1 });
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]));
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    await asAdmin((q) => q("select app.run_campaigns(20000)"));
+    const rows = await asAdmin(async (q) =>
+      (await q<{ lead_id: string; status: string; skip_reason: string | null; job_id: string | null }>("select lead_id, status, skip_reason, job_id from public.campaign_recipients where campaign_id = $1", [id])).rows,
+    );
+    expect(rows.find((r) => r.lead_id === noConsent)).toMatchObject({ status: "skipped", skip_reason: "consent" });
+    const job = rows.find((r) => r.lead_id === lead)!.job_id!;
+    expect(job).toBeTruthy();
+    const send = await asAdmin(async (q) =>
+      (await q<Record<string, unknown>>("select kind, category, automatic, sent_by, variables, template_id from app.whatsapp_sends where job_id = $1", [job])).rows[0],
+    );
+    expect(send).toEqual({ kind: "template", category: "marketing", automatic: "campaign", sent_by: null, variables: ["דנה", "עסק הוואטסאפ"], template_id: tpl });
+    const payload = await asAdmin(async (q) => (await q<{ p: Record<string, unknown> }>("select payload as p from app.jobs where id = $1", [job])).rows[0].p);
+    expect(Object.keys(payload).sort()).toEqual(["campaign_id", "campaign_recipient_id", "channel", "lead_id", "message_type"]);
+
+    const claimed = await asService(async (q) => (await q<{ r: { id: string; lease: string }[] }>("select public.claim_jobs(array['message.send'], 100, 120, array['whatsapp']) as r")).rows[0].r);
+    const held = claimed.find((j) => j.id === job)!;
+    expect(held).toBeDefined();
+    const check = await asService(async (q) => (await q<{ r: { may_send: boolean } }>("select public.job_message_may_send($1, $2) as r", [held.id, held.lease])).rows[0].r);
+    expect(check.may_send).toBe(true);
+    const answer = await asService(async (q) => (await q<{ r: Record<string, unknown> }>("select public.whatsapp_job_compose($1, $2) as r", [held.id, held.lease])).rows[0].r);
+    expect(answer).toMatchObject({ kind: "template", template_name: "promo_spring", variables: ["דנה", "עסק הוואטסאפ"] });
+    expect(await asAdmin(async (q) => Number((await q<{ b: string }>("select balance_agorot as b from app.whatsapp_balances where organization_id = $1", [org])).rows[0].b))).toBe(9950);
+  });
+
+  it("skips WhatsApp recipients while the business cannot send WhatsApp", async () => {
+    const id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          `insert into public.campaigns (organization_id, name, channel, segment_id, whatsapp_template_id, whatsapp_fields)
+           values ($1, 'בלי ארנק', 'whatsapp', $2, $3, $4) returning id`,
+          [org, segment, tpl, ["first_name", "business_name"]],
+        )
+      ).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [lead]]));
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]));
+    await allow(org, { segments: true, campaigns: true, whatsapp_inbox: false });
+    try {
+      await asAdmin((q) => q("select app.run_campaigns(20000)"));
+      expect(await asAdmin(async (q) => (await q<{ s: string; r: string }>("select status as s, skip_reason as r from public.campaign_recipients where campaign_id = $1", [id])).rows[0])).toEqual({
+        s: "skipped",
+        r: "whatsapp_unavailable",
+      });
+    } finally {
+      await allow(org, { segments: true, campaigns: true, whatsapp_inbox: true });
+    }
+  });
+});

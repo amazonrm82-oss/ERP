@@ -688,6 +688,11 @@ const RERUN = [
   migrationFile("_tickets_review_followups.sql"),
   // review 3: app.escalate_tickets last
   migrationFile("_tickets_review_recipients.sql"),
+  // CMP-01..CMP-02, WA-07: the plan key, the campaign jobs' payload and send check, then the WhatsApp send row's constraint
+  migrationFile("_campaigns.sql"),
+  migrationFile("_campaign_sending.sql"),
+  migrationFile("_campaign_whatsapp.sql"),
+  migrationFile("_campaign_whatsapp_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

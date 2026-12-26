@@ -1507,6 +1507,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_tickets_review_followups.sql",
       // review 3 redefines app.escalate_tickets() of _tickets_review_followups.sql last
       "_tickets_review_recipients.sql",
+      // CMP-01..CMP-02, WA-07: app.plan_key_defaults and plans_public (campaigns), app.job_payload_ok and job_message_may_send
+      // (campaign jobs) last, then the WhatsApp campaign send row's constraint and its validation
+      "_campaigns.sql",
+      "_campaign_sending.sql",
+      "_campaign_whatsapp.sql",
+      "_campaign_whatsapp_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
