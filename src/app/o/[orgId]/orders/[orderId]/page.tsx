@@ -1,3 +1,4 @@
+import { DocumentCouponCard } from "@/features/coupons/components/document-coupon-card";
 import type { Metadata } from "next";
 import { CustomerHoldWarning } from "@/features/customer-holds/components/customer-hold-warning";
 import { ApprovalCard } from "@/features/approvals/components/quote-approval-card";
@@ -359,6 +360,8 @@ export default async function OrderPage({ params }: Props) {
           </CardBody>
         </Card>
 
+        {/* DSC-03: a coupon code on the draft */}
+        <DocumentCouponCard orgId={orgId} kind="order" documentId={order.id} canEdit={mayEdit && order.status === "draft"} />
         {/* ORD-04: the payment schedule (a quote's order carries the accepted quote's, locked); built while a draft */}
         <PaymentScheduleCard orgId={orgId} ownerId={order.id} kind="order" steps={schedule} totalAgorot={order.totalAgorot} canEdit={mayEdit && editing.lines} />
         {money && (hasDocuments || hasPayments) ? <OrderMoneyCard money={money} schedule={schedule} billing={hasDocuments} payments={hasPayments} /> : null}

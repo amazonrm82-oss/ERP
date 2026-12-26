@@ -467,6 +467,26 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("coupons: every member reads them; owners, admins and catalog editors write them (DSC-03)", async () => {
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"coupons\": true}' where organization_id = $1", [org]));
+    try {
+      expect((await pgError(asUser(manager.id, (q) => q("insert into public.coupons (organization_id, code, name, discount_bp) values ($1, 'MGR', 'x', 100)", [org])))).code).toBe("42501");
+      const coupon = await asUser(admin.id, async (q) =>
+        (await q<{ id: string }>("insert into public.coupons (organization_id, code, name, discount_bp) values ($1, 'ROLES5', 'חמישה', 500) returning id", [org])).rows[0].id,
+      );
+      for (const u of [owner, admin, manager, m1, m2, viewer]) {
+        expect(await asUser(u.id, (q) => count(q, "select 1 from public.coupons where id = $1", [coupon])), u.email).toBe(1);
+      }
+      for (const u of [manager, m1, viewer]) {
+        expect(await asUser(u.id, async (q) => (await q("update public.coupons set name = 'x' where id = $1", [coupon])).rowCount), u.email).toBe(0);
+        expect(await asUser(u.id, async (q) => (await q("delete from public.coupons where id = $1", [coupon])).rowCount), u.email).toBe(0);
+      }
+      expect(await asUser(owner.id, async (q) => (await q("delete from public.coupons where id = $1", [coupon])).rowCount)).toBe(1);
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides - 'coupons' where organization_id = $1", [org]));
+    }
+  });
+
   it("a document's lines follow the document; recorders write them only with it, nobody changes them (DOC-02)", async () => {
     await setVisibility("own");
     const contact = await asUser(m1.id, async (q) =>

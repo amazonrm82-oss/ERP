@@ -123,6 +123,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   // PL-02
   price_list_lines: "מחיר במחירון",
   customer_prices: "מחיר מיוחד ללקוח",
+  coupons: "קופון",
   // PRD-09
   product_bundle_items: "רכיב בחבילה",
   // DLI-01

@@ -1,3 +1,4 @@
+import { DocumentCouponCard } from "@/features/coupons/components/document-coupon-card";
 import type { Metadata } from "next";
 import { CustomerHoldWarning } from "@/features/customer-holds/components/customer-hold-warning";
 import { QuoteApprovalCard } from "@/features/approvals/components/quote-approval-card";
@@ -581,6 +582,8 @@ export default async function QuotePage({ params, searchParams }: Props) {
           canSave={hasQuotes && context.canWrite && isAdminRole(context.role)}
         />
       </div>
+      {/* DSC-03: a coupon code on the draft */}
+      <DocumentCouponCard orgId={orgId} kind="quote" documentId={quote.id} canEdit={canEdit} />
       <QuoteEditor
         orgId={orgId}
         // TAX-02 (review M1): the bank snapshot stays on the server; the editor (a client component) never renders it

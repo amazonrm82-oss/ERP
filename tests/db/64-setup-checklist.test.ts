@@ -1441,6 +1441,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_customer_prices.sql",
       // PL-05 redefines app.plan_key_defaults() and public.plans_public() of _customer_prices.sql last (bulk_price_update)
       "_bulk_price_update.sql",
+      // DSC-03 redefines app.plan_key_defaults() and public.plans_public() of _bulk_price_update.sql last (coupons)
+      "_coupons.sql",
+      "_coupons_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

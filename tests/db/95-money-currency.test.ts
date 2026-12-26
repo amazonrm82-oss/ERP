@@ -146,6 +146,10 @@ describe("currency next to every amount", () => {
         const contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח מיוחד') returning id", [org])).rows[0].id;
         await q("insert into public.customer_prices (organization_id, product_id, contact_id, price_agorot) values ($1, $2, $3, 1000)", [org, product, contact]);
       },
+      // DSC-03: a coupon of a fixed amount
+      coupons: async (q) => {
+        await q("insert into public.coupons (organization_id, code, name, discount_agorot) values ($1, 'CUR10', 'קופון', 1000)", [org]);
+      },
       product_costs: async (q) => {
         const product = (await q<{ id: string }>("insert into public.products (organization_id, name) values ($1, 'מוצר עם עלות') returning id", [org])).rows[0].id;
         await q("insert into public.product_costs (organization_id, product_id, cost_agorot) values ($1, $2, 500)", [org, product]);
@@ -315,9 +319,9 @@ describe("currency next to every amount", () => {
       await q("set local session_replication_role = replica");
       for (const table of tables) await SAMPLE_ROWS[table](q);
     });
-    // PL-04: the plan check of the table' triggers runs before the CHECK; give the keys so the CHECK is what refuses
+    // PL-04 / DSC-03: the plan check of those tables' triggers runs before the CHECK; give the keys so the CHECK is what refuses
     await asAdmin((q) =>
-      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true}'::jsonb where organization_id = $1", [org]),
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true, \"coupons\": true}'::jsonb where organization_id = $1", [org]),
     );
     for (const table of tables) {
       const error = await pgError(

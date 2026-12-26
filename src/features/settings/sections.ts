@@ -32,6 +32,7 @@ import { branchesPath } from "@/features/branches/paths";
 import { customRolesPath } from "@/features/custom-roles/paths";
 import { pipelineAccessPath } from "@/features/pipeline-access/paths";
 import { approvalRulesPath } from "@/features/approvals/paths";
+import { couponsPath } from "@/features/coupons/paths";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
 import { personalDataAccessLogPath, privacyCenterPath, privacyReportPath } from "@/features/privacy-center/paths";
@@ -184,6 +185,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: quoteDesignPath(orgId), label: "עיצוב הצעת מחיר", description: "לוגו, צבע, כותרות, פרטי העסק ופרטי הבנק בהצעה, בהזמנה ובדף החשבון ללקוח", icon: FormIcon },
         // APR-01 / DSC-02: everyone reads the rules; owners and admins change them
         { href: approvalRulesPath(orgId), label: "אישורים", description: "מתי הצעת מחיר צריכה אישור מנהל לפני שליחה, ומי מאשר", icon: CheckSquareIcon },
+        // DSC-03: everyone reads the coupons; owners, admins and catalog editors manage them
+        { href: couponsPath(orgId), label: "קופונים", description: "קודי הנחה ללקוחות, שנכנסים כהנחה על הצעת מחיר או הזמנה", icon: TagIcon },
         // PL-01: everyone reads the price lists; owners and admins edit them. Hidden without the capability.
         // QUO-07: kept quotes whose deal and contact were purged; owners, admins and managers by role read them
         ...(access.keptQuotes ?? access.admin

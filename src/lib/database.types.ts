@@ -2927,6 +2927,8 @@ type QuoteTemplateLineWrite = {
 export type QuoteRow = {
   id: string;
   organization_id: string;
+  // DSC-03: the coupon the document discount came from (server only)
+  coupon_id: string | null;
   title: string;
   status: string;
   deal_id: string | null;
@@ -2977,6 +2979,8 @@ export type OrderStatus = "draft" | "new" | "in_progress" | "partly_delivered" |
 export type OrderRow = {
   id: string;
   organization_id: string;
+  // DSC-03: the coupon the document discount came from (server only)
+  coupon_id: string | null;
   status: string;
   source: string;
   number: number | null;
@@ -3135,6 +3139,35 @@ type CustomerPriceWrite = {
   price_includes_vat?: boolean;
   valid_from?: string | null;
   valid_to?: string | null;
+  note?: string | null;
+};
+
+// DSC-03: a business's coupon / discount code (migration coupons): a document discount of one kind
+export type CouponRow = {
+  id: string;
+  organization_id: string;
+  code: string;
+  name: string;
+  discount_bp: number | null;
+  discount_agorot: number | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  max_uses: number | null;
+  is_active: boolean;
+  note: string | null;
+  currency: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+type CouponWrite = {
+  name?: string;
+  discount_bp?: number | null;
+  discount_agorot?: number | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  max_uses?: number | null;
+  is_active?: boolean;
   note?: string | null;
 };
 
@@ -5103,6 +5136,8 @@ export type Database = {
         { organization_id: string; contact_id?: string | null; company_id?: string | null; reason: string },
         { cleared_at?: string | null }
       >;
+      // DSC-03: column grants; the code is fixed once inserted
+      coupons: Table<CouponRow, CouponWrite & { organization_id: string; code: string; name: string; currency?: string }, CouponWrite>;
       // PL-04: column grants; the customer and the product are fixed once inserted
       customer_prices: Table<
         CustomerPriceRow,
@@ -5875,6 +5910,10 @@ export type Database = {
       money_customer_credit: { Args: { p_org: string; p_deal: string | null; p_contact: string | null; p_company: string | null }; Returns: Json };
       // PAY-03: allocates the same customer's credit to a document, oldest payment first (invoker)
       money_apply_credit: { Args: { p_org: string; p_document: string; p_max?: number | null }; Returns: Json };
+      // DSC-03: a coupon on a draft quote or order (definer), and the uses of the business's coupons
+      coupon_apply: { Args: { p_org: string; p_kind: string; p_document: string; p_code: string }; Returns: Json };
+      coupon_remove: { Args: { p_org: string; p_kind: string; p_document: string }; Returns: Json };
+      coupon_use_counts: { Args: { p_org: string }; Returns: Json };
       // PL-05: a bulk price update by percent (invoker): the preview and the update
       price_bulk_preview: {
         Args: { p_org: string; p_target: string; p_target_id: string; p_percent_bp: number; p_rounding: string };

@@ -85,7 +85,9 @@ afterAll(closePool);
 // PL-05 (migration 20261006021652_bulk_price_update.sql; 1eee4a59b0e654cf193e9830202dd8ca before, 021651's body):
 // 'bulk_price_update' added after 'customer_prices' (built, off in every plan until the owner assigns it); rechecked:
 // nothing else changed (no new field, table, argument or grant; the grants re-asserted).
-const REVIEWED_BODY_MD5 = "9522ca0c3a90fbd628b12fd3a5bf38e0";
+// DSC-03 (migration 20261006021653_coupons.sql; 9522ca0c3a90fbd628b12fd3a5bf38e0 before, 021652's body): 'coupons' added
+// after 'bulk_price_update' (built, off in every plan until the owner assigns it); rechecked: nothing else changed.
+const REVIEWED_BODY_MD5 = "23262d4c9a68da9e38b8780b064ae48a";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 
