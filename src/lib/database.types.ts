@@ -2729,6 +2729,20 @@ export type DealStageCheckRow = {
   created_at: string;
 };
 
+// PLB-02: a call script or an objection answer (none = every stage)
+export type CallScriptRow = {
+  id: string;
+  organization_id: string;
+  stage_id: string | null;
+  kind: string;
+  title: string;
+  body: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 // TASK-06: a managed list of named step lists
 export type ChecklistTemplateRow = {
   id: string;
@@ -4969,6 +4983,12 @@ export type Database = {
       >;
       // PLB-01: no update (untick = delete)
       deal_stage_checks: Table<DealStageCheckRow, { organization_id: string; deal_id: string; item_id: string }, Record<string, never>>;
+      // PLB-02: column grants
+      call_scripts: Table<
+        CallScriptRow,
+        { organization_id: string; stage_id?: string | null; kind?: "script" | "objection"; title: string; body: string; position?: number; is_active?: boolean },
+        { stage_id?: string | null; kind?: "script" | "objection"; title?: string; body?: string; position?: number; is_active?: boolean }
+      >;
       checklist_templates: Table<
         ChecklistTemplateRow,
         { organization_id: string; name: string; steps: string[]; position?: number },

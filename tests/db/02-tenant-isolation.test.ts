@@ -769,6 +769,8 @@ describe("tenant isolation", () => {
     // PLB-01
     "stage_checklist_items",
     "deal_stage_checks",
+    // PLB-02, seeded for every new organization
+    "call_scripts",
     // GOL-01
     "goals",
     // PRD-04, seeded for every new organization
@@ -1041,6 +1043,7 @@ describe("tenant isolation", () => {
       task_checklist_items: "title = title",
       checklist_templates: "name = name",
       stage_checklist_items: "label = label",
+      call_scripts: "title = title",
       // PLB-01: no update grant at all (untick = delete): a permission error is the expected outcome
       deal_stage_checks: "created_at = created_at",
       // no update grant at all: a permission error is the expected outcome
@@ -1304,6 +1307,7 @@ describe("tenant isolation", () => {
       ["insert into public.checklist_templates (organization_id, name, steps) values ($1, 'x', '{x}')", [orgA]],
       ["insert into public.stage_checklist_items (organization_id, stage_id, label) values ($1, $2, 'x')", [orgA, ids.dealStageA]],
       ["insert into public.deal_stage_checks (organization_id, deal_id, item_id) values ($1, $2, $3)", [orgA, ids.dealA, ids.checklistItem2A]],
+      ["insert into public.call_scripts (organization_id, title, body) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.contact_relations (organization_id, contact_id, related_contact_id, type_id) values ($1, $3, $2, $4)", [orgA, ids.contactA, ids.contact2A, ids.parentTypeA]],
       ["insert into public.contact_relations (organization_id, lead_id, related_contact_id, type_id) values ($1, $2, $3, $4)", [orgA, ids.leadA, ids.contactA, ids.referralTypeA]],
       ["insert into public.plan_waitlist (organization_id, plan_key) values ($1, 'business')", [orgA]],
@@ -1558,6 +1562,7 @@ describe("tenant isolation", () => {
       ["task_checklist_items", "done = true", "done"],
       ["checklist_templates", "name = 'HACKED'", "name = 'HACKED'"],
       ["stage_checklist_items", "label = 'HACKED'", "label = 'HACKED'"],
+      ["call_scripts", "title = 'HACKED'", "title = 'HACKED'"],
       ["goals", "target = 777", "target = 777"],
       ["product_categories", "position = 777", "position = 777"],
       ["product_units", "position = 777", "position = 777"],

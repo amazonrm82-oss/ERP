@@ -94,6 +94,7 @@ import { getQuoteNumberDisplay } from "@/features/quotes/queries";
 import { getDealPricing, listDealLines } from "@/features/deal-lines/queries";
 import { orgHasFeature } from "@/features/settings/queries";
 import { DealChecklistSection } from "@/features/stage-checklists/components/deal-checklist-section";
+import { DealScriptsSection } from "@/features/call-scripts/components/deal-scripts-section";
 import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
@@ -446,6 +447,12 @@ export default async function DealPage({ params, searchParams }: Props) {
           {stage && stage.kind === "open" && deal.status === "open" ? (
             <Suspense fallback={null}>
               <DealChecklistSection orgId={orgId} dealId={deal.id} stageId={stage.id} stageName={stage.name} canEdit={canEdit && context.canWrite} />
+            </Suspense>
+          ) : null}
+          {/* PLB-02: the call scripts and objection answers of the current stage (only with the plan key) */}
+          {stage && deal.status === "open" ? (
+            <Suspense fallback={null}>
+              <DealScriptsSection orgId={orgId} stageId={stage.id} stageName={stage.name} />
             </Suspense>
           ) : null}
           {/* DQL-01: what is still missing matters while the deal is open */}
