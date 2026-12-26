@@ -28,7 +28,11 @@ export function CancellationPolicyForm({ orgId, policy, inPlan }: { orgId: strin
             label="המדיניות פועלת"
             defaultChecked={v ? v.enabled === "on" : policy.enabled}
             disabled={!inPlan && !policy.enabled}
-            hint={inPlan ? "כשהמדיניות כבויה, ביטול ואי-הגעה לא מורידים כניסה ולא יוצרים דמי ביטול." : "מדיניות ביטול אינה כלולה בחבילה. אפשר לשמור את ההגדרות כבויות."}
+            hint={
+              inPlan
+                ? "המדיניות חלה על ביטול של הלקוח בקישור האישי שלו ועל אי-הגעה. ביטול שעושה מישהו מהעסק לא מוריד כניסה ולא יוצר דמי ביטול."
+                : "מדיניות ביטול אינה כלולה בחבילה. אפשר לשמור את ההגדרות כבויות."
+            }
           />
           <TextField
             label="ביטול נחשב מאוחר כשהוא פחות מ (שעות לפני הפגישה)"
@@ -44,7 +48,7 @@ export function CancellationPolicyForm({ orgId, policy, inPlan }: { orgId: strin
             defaultValue={v?.late_hours ?? String(policy.lateHours)}
             error={errors.late_hours}
           />
-          <SelectField label="בביטול מאוחר" name="late_cancel_action" className="max-w-md" defaultValue={v?.late_cancel_action ?? policy.lateCancelAction} error={errors.late_cancel_action}>
+          <SelectField label="כשהלקוח מבטל מאוחר" name="late_cancel_action" className="max-w-md" defaultValue={v?.late_cancel_action ?? policy.lateCancelAction} error={errors.late_cancel_action}>
             {POLICY_ACTIONS.map((a) => (
               <option key={a} value={a}>
                 {POLICY_ACTION_LABELS[a]}

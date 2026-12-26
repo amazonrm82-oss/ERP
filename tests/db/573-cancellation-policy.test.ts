@@ -34,6 +34,8 @@ describe("cancellation policy (PKG-04)", () => {
       ).rows[0].id,
     );
   const setStatus = (id: string, status: string, by: U = rep) => asUser(by.id, (q) => q("update public.meetings set status = $2 where id = $1", [id, status]));
+  // the customer's own cancel arrives with no session (the personal booking link's server route)
+  const customerCancel = (id: string) => asAdmin((q) => q("update public.meetings set status = 'cancelled' where id = $1", [id]));
   const events = (id: string) =>
     asAdmin(async (q) => (await q<R>("select kind, action, punch_card_use_id, fee_agorot, deposit_kept, task_id, note, waived_at, ended_at from public.meeting_policy_events where meeting_id = $1 order by created_at", [id])).rows);
   const liveUses = () => asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from public.punch_card_uses where card_id = $1 and returned_at is null", [card])).rows[0].n);
@@ -100,7 +102,7 @@ describe("cancellation policy (PKG-04)", () => {
 
   it("a late cancel uses an entry; moving back gives it back", async () => {
     const m = await meeting(inHours(5));
-    await setStatus(m, "cancelled");
+    await customerCancel(m);
     expect(await liveUses()).toBe(1);
     const [e] = await events(m);
     expect(e).toMatchObject({ kind: "late_cancel", action: "use_entry", note: null });
@@ -114,7 +116,7 @@ describe("cancellation policy (PKG-04)", () => {
 
   it("a cancel in time does nothing; a no-show makes a fee task", async () => {
     const early = await meeting(inHours(48));
-    await setStatus(early, "cancelled");
+    await customerCancel(early);
     expect(await events(early)).toEqual([]);
     const m = await meeting(inHours(-2));
     await setStatus(m, "no_show");
@@ -139,7 +141,7 @@ describe("cancellation policy (PKG-04)", () => {
 
   it("a waive: owners, admins and managers who read the meeting; a reason; once", async () => {
     const m = await meeting(inHours(1));
-    await setStatus(m, "cancelled");
+    await customerCancel(m);
     const id = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.meeting_policy_events where meeting_id = $1", [m])).rows[0].id);
     expect((await pgError(asUser(rep.id, (q) => q("select public.meeting_policy_waive($1, $2, 'לקוח קבוע')", [org, id])))).code).toBe("42501");
     expect((await pgError(asUser(outsider.id, (q) => q("select public.meeting_policy_waive($1, $2, 'x')", [org, id])))).code).toBe("42501");
@@ -178,14 +180,104 @@ describe("cancellation policy (PKG-04)", () => {
     });
     // a late cancel: the fee is the kept deposit (no task)
     await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'fee' where organization_id = $1", [org]));
-    await setStatus(late, "cancelled");
+    await customerCancel(late);
     expect((await events(late))[0]).toMatchObject({ kind: "late_cancel", action: "fee", deposit_kept: true, fee_agorot: 5000, task_id: null });
     // in time: a refund task
-    await setStatus(early, "cancelled");
+    await customerCancel(early);
     const [e] = await events(early);
     expect(e).toMatchObject({ kind: "early_cancel", action: "refund_deposit", fee_agorot: 5000 });
     const title = await asAdmin(async (q) => (await q<{ title: string }>("select title from public.tasks where id = $1", [e.task_id])).rows[0].title);
     expect(title).toBe('להחזיר מקדמה: 50 ש"ח');
+  });
+
+  it("a staff cancel records nothing automatic; with a paid deposit it gets a refund task (review item 2)", async () => {
+    await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'use_entry' where organization_id = $1", [org]));
+    const before = await liveUses();
+    const late = await meeting(inHours(2));
+    await setStatus(late, "cancelled");
+    expect(await events(late)).toEqual([]);
+    expect(await liveUses()).toBe(before);
+    // a paid deposit on a meeting the business cancels late: refunded, never kept
+    const paid = await meeting(inHours(2));
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      const id = (
+        await q<{ id: string }>(
+          "insert into public.payment_links (organization_id, contact_id, amount_agorot, max_installments, expires_on, expires_at, provider, status, status_at) values ($1, $2, 4000, 1, current_date + 5, now() + interval '5 days', 'fake', 'paid', now()) returning id",
+          [org, contact],
+        )
+      ).rows[0].id;
+      await q("update public.meetings set deposit_link_id = $2 where id = $1", [paid, id]);
+    });
+    await setStatus(paid, "cancelled", owner);
+    const [e] = await events(paid);
+    expect(e).toMatchObject({ kind: "staff_cancel", action: "refund_deposit", fee_agorot: 4000, deposit_kept: false });
+    expect(await liveUses()).toBe(before);
+    await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'fee' where organization_id = $1", [org]));
+  });
+
+  it("a deposit link still pending is cancelled when the meeting is cancelled or missed, by anyone (review item 3)", async () => {
+    const pendingLink = async (m: string) =>
+      asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        const id = (
+          await q<{ id: string }>(
+            "insert into public.payment_links (organization_id, contact_id, amount_agorot, max_installments, expires_on, expires_at, provider, status) values ($1, $2, 4000, 1, current_date + 5, now() + interval '5 days', 'fake', 'pending') returning id",
+            [org, contact],
+          )
+        ).rows[0].id;
+        await q("update public.meetings set deposit_link_id = $2 where id = $1", [m, id]);
+        return id;
+      });
+    const link = (id: string) =>
+      asAdmin(async (q) => (await q<{ status: string; closed_reason: string | null; cancelled_by: string | null }>("select status, closed_reason, cancelled_by from public.payment_links where id = $1", [id])).rows[0]);
+    const byStaff = await meeting(inHours(72));
+    const l1 = await pendingLink(byStaff);
+    await setStatus(byStaff, "cancelled");
+    expect(await link(l1)).toEqual({ status: "cancelled", closed_reason: "source_closed", cancelled_by: null });
+    const byCustomer = await meeting(inHours(72));
+    const l2 = await pendingLink(byCustomer);
+    await customerCancel(byCustomer);
+    expect((await link(l2)).status).toBe("cancelled");
+    const missed = await meeting(inHours(-2));
+    const l3 = await pendingLink(missed);
+    await setStatus(missed, "no_show");
+    expect((await link(l3)).status).toBe("cancelled");
+    // a held meeting keeps its link payable
+    const held = await meeting(inHours(-2));
+    const l4 = await pendingLink(held);
+    await setStatus(held, "held");
+    expect((await link(l4)).status).toBe("pending");
+  });
+
+  it("conversion and merge move the events' person (review item 6)", async () => {
+    const lead = await asUser(rep.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.leads (organization_id, status_id, full_name) select $1, s.id, 'ליד עם מדיניות' from public.lead_statuses s where s.organization_id = $1 order by s.is_default desc, s.position limit 1 returning id",
+          [org],
+        )
+      ).rows[0].id,
+    );
+    const m = await asUser(rep.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.meetings (organization_id, title, starts_at, ends_at, lead_id, meeting_type_id) values ($1, 'פגישה', now() - interval '2 hours', now() - interval '1 hour', $2, $3) returning id",
+          [org, lead, type],
+        )
+      ).rows[0].id,
+    );
+    await setStatus(m, "no_show");
+    expect((await events(m)).length).toBe(1);
+    const contactId = await asUser(rep.id, async (q) => (await q<{ r: { contact_id: string } }>("select public.convert_lead($1, false) r", [lead])).rows[0].r.contact_id);
+    const moved = await asAdmin(async (q) => (await q<{ lead_id: string | null; contact_id: string | null }>("select lead_id, contact_id from public.meeting_policy_events where meeting_id = $1", [m])).rows[0]);
+    expect(moved).toEqual({ lead_id: null, contact_id: contactId });
+    // a merge into another contact moves it on, through the merged entry
+    await asAdmin((q) =>
+      q("insert into public.activities (organization_id, type, contact_id, body, metadata) values ($1, 'system', $2, 'מוזג', jsonb_build_object('merged_id', $3::text))", [org, contact, contactId]),
+    );
+    const merged = await asAdmin(async (q) => (await q<{ contact_id: string }>("select contact_id from public.meeting_policy_events where meeting_id = $1", [m])).rows[0].contact_id);
+    expect(merged).toBe(contact);
   });
 
   it("the public pages show the policy; the helpers are the server's only", async () => {

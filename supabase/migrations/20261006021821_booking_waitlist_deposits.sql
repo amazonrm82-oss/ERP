@@ -19,9 +19,10 @@
 -- * public.booking_waitlist_entries: one person (a lead or a contact, exactly one; composite FKs CASCADE, so a purge takes the
 --   entry and nothing personal is kept on it: the name and phone live on the record) waiting for a day of one page.
 --   status waiting | booked | removed. Made only by booking_submit (no client insert or delete grant); read by whoever reads
---   the page; the page's managers (booking_pages_update's rule) close an entry (status only, column grant; waiting ->
+--   the page and the person (activities_select's rule); the page's managers (booking_pages_update's rule) close an entry (status only, column grant; waiting ->
 --   booked | removed, judged by an invoker trigger for a person's write, which stamps closed_at / closed_by). Audited.
---   One waiting entry per person, page and day; at most 200 waiting entries a page (hint-less answer 'waitlist_full').
+--   One waiting entry per person, page and day; at most 200 waiting entries a page and at most 30 new ones a page an hour
+--   (app.booking_waitlist_hour_cap(), counted under the page lock; both answer 'waitlist_full', counted for the sender only).
 -- * public.booking_submit takes `waitlist_on` (YYYY-MM-DD) in its payload with no time (p_starts_at null): the same token,
 --   closure, sender limit (5 in 10 minutes; a waitlist request is kept as outcome 'invalid', which counts for the sender
 --   only and never toward a page's closure, so the outcome check is unchanged), spam path, name/phone/email/answers checks
@@ -44,7 +45,10 @@
 --   owners and admins), last day = the meeting's day in the business zone (today .. +90). The business's payment-link lock
 --   is TRIED first (never waited on, QUO-19's rule); busy, an open lead with no contact, or any refusal = no link, the
 --   meeting is still booked and its rep is told once ("collect the deposit by hand"). meetings.deposit_link_id (server
---   only; composite FK set null) names the link; a change through the personal link carries it to the new meeting.
+--   only; composite FK set null) names the link; a change through the personal link carries it to the new meeting and
+--   clears it on the old one, and marks the old meeting in the transaction-local `app.booking_move_from` (honoured only
+--   without a session), so the move is no cancel: no cancellation policy (021823), no closing of the link, no waitlist
+--   "time freed" notice (review of 26 December 2026).
 -- * booking_submit answers `deposit {amount_agorot, state}`; booking_manage_public answers `deposit {amount_agorot, state,
 --   pay_url}` (state paid | pending | preparing | closed; pay_url = the provider's page only while the link is pending,
 --   before its end and the meeting is planned) through app.booking_manage_extras, appended to the found answer only.
@@ -306,7 +310,9 @@ begin
     create policy booking_waitlist_entries_select on public.booking_waitlist_entries for select to authenticated
       using (app.is_member(organization_id)
              and exists (select 1 from public.booking_pages b
-                          where b.organization_id = booking_waitlist_entries.organization_id and b.id = booking_waitlist_entries.page_id));
+                          where b.organization_id = booking_waitlist_entries.organization_id and b.id = booking_waitlist_entries.page_id)
+             -- review (26 December 2026): and the person, by the rule of activities_select, so no unreadable id shows
+             and app.can_read_activity_subject(lead_id, contact_id, null, null));
   end if;
   -- the page's managers (booking_pages_update's rule) close an entry
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'booking_waitlist_entries' and policyname = 'booking_waitlist_entries_update') then
@@ -479,6 +485,16 @@ end;
 $$;
 revoke all on function app.booking_deposit_link(public.booking_pages, uuid, integer, timestamptz, text, uuid) from public, anon, authenticated, service_role;
 -- public.booking_submit: 021436's body (021461's statement_timeout kept) plus the CAL-16 lines (waitlist mode, deposit)
+-- The waitlist's page-wide cap of new entries an hour (30). A transaction may only lower it (tests), through the setting
+-- app.booking_waitlist_hour_cap; never raised above 30.
+create or replace function app.booking_waitlist_hour_cap() returns integer
+language sql stable
+set search_path = ''
+as $$
+  select least(30, greatest(0, coalesce(nullif(current_setting('app.booking_waitlist_hour_cap', true), '')::integer, 30)))
+$$;
+revoke all on function app.booking_waitlist_hour_cap() from public, anon, authenticated, service_role;
+
 create or replace function public.booking_submit(
   p_token      text,
   p_starts_at  timestamptz,
@@ -601,6 +617,15 @@ begin
     end if;
     if (select count(*) from public.booking_waitlist_entries e
          where e.organization_id = v_page.organization_id and e.page_id = v_page.id and e.status = 'waiting') >= 200 then
+      insert into app.booking_requests (page_id, organization_id, ip_hash, outcome)
+      values (v_page.id, v_page.organization_id, p_ip_hash, 'invalid');
+      return jsonb_build_object('status', 'waitlist_full');
+    end if;
+    -- review (26 December 2026): at most app.booking_waitlist_hour_cap() new entries a page an hour, counted under the page
+    -- lock; over it the answer counts for the sender only and never closes the page
+    if (select count(*) from public.booking_waitlist_entries e
+         where e.organization_id = v_page.organization_id and e.page_id = v_page.id
+           and e.created_at > now() - interval '1 hour') >= app.booking_waitlist_hour_cap() then
       insert into app.booking_requests (page_id, organization_id, ip_hash, outcome)
       values (v_page.id, v_page.organization_id, p_ip_hash, 'invalid');
       return jsonb_build_object('status', 'waitlist_full');
@@ -792,6 +817,7 @@ revoke all on function public.booking_submit(text, timestamptz, jsonb, text, tex
 grant execute on function public.booking_submit(text, timestamptz, jsonb, text, text, boolean) to service_role;
 
 -- public.booking_manage_change: 021436's body (021461's statement_timeout kept); CAL-16: the deposit's link moves to the new meeting
+-- (cleared on the old one) and the old meeting is marked as moved while it is cancelled
 create or replace function public.booking_manage_change(p_token text, p_starts_at timestamptz, p_ip_hash text default null)
 returns jsonb
 language plpgsql volatile security definer
@@ -843,6 +869,9 @@ begin
   end if;
   v_ends_at := p_starts_at + make_interval(mins => v_type.duration_minutes);
 
+  -- review (26 December 2026): a move is not a cancel; the cancellation policy, the deposit link's closing and the waitlist's
+  -- "time freed" notice skip the old meeting while this transaction-local mark names it (honoured only without a session)
+  perform set_config('app.booking_move_from', v_old.id::text, true);
   perform app.booking_manage_cancel_meeting(v_old, p_starts_at, v_rep_id);
   -- the "moved" notice above is the only one: no meeting_scheduled for the new meeting or its participants
   perform set_config('app.booking_moving', 'on', true);
@@ -854,12 +883,17 @@ begin
                || to_char(v_old.starts_at at time zone v_zone, 'DD.MM.YYYY HH24:MI') || '.', 5000),
           v_rep_id, v_old.lead_id, v_old.contact_id, v_old.deposit_link_id)
   returning id into v_meeting;
+  -- the deposit link belongs to the new meeting only
+  if v_old.deposit_link_id is not null then
+    update public.meetings m set deposit_link_id = null where m.organization_id = v_old.organization_id and m.id = v_old.id;
+  end if;
   -- the participants come along (the new organizer is not their own participant)
   insert into public.meeting_participants (organization_id, meeting_id, user_id, created_by)
   select mp.organization_id, v_meeting, mp.user_id, mp.created_by
     from public.meeting_participants mp
    where mp.organization_id = v_old.organization_id and mp.meeting_id = v_old.id and mp.user_id <> v_rep_id;
   perform set_config('app.booking_moving', '', true);
+  perform set_config('app.booking_move_from', '', true);
   insert into app.booking_requests (page_id, organization_id, ip_hash, outcome)
   values (v_page.id, v_page.organization_id, v_begin.sender, 'changed');
 
@@ -1103,6 +1137,10 @@ declare
   v_tell uuid[];
 begin
   if old.status <> 'planned' or new.status <> 'cancelled' or new.is_block then
+    return null;
+  end if;
+  -- a customer's move frees no time (the person takes another one): the move marks the old meeting, without a session only
+  if auth.uid() is null and current_setting('app.booking_move_from', true) = new.id::text then
     return null;
   end if;
   select b.* into v_page

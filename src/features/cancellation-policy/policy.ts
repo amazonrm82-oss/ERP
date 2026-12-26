@@ -78,7 +78,7 @@ export function policyText(policy: Pick<CancellationPolicy, "lateHours" | "lateC
 /** What one policy event did (meeting_policy_events), for the meeting's card. */
 export type PolicyEvent = {
   id: string;
-  kind: "late_cancel" | "no_show" | "early_cancel";
+  kind: "late_cancel" | "no_show" | "early_cancel" | "staff_cancel";
   action: "use_entry" | "fee" | "refund_deposit";
   feeAgorot: number | null;
   depositKept: boolean;
@@ -89,7 +89,8 @@ export type PolicyEvent = {
 };
 
 export function policyEventText(event: PolicyEvent, money: (agorot: number) => string): string {
-  const when = event.kind === "no_show" ? "אי-הגעה" : event.kind === "late_cancel" ? "ביטול מאוחר" : "ביטול בזמן";
+  const when =
+    event.kind === "no_show" ? "אי-הגעה" : event.kind === "late_cancel" ? "ביטול מאוחר" : event.kind === "staff_cancel" ? "ביטול על ידי העסק" : "ביטול בזמן";
   if (event.action === "refund_deposit") return `${when}: להחזיר ללקוח את המקדמה (${money(event.feeAgorot ?? 0)}).`;
   if (event.action === "use_entry") {
     if (event.note === "no_card") return `${when}: לפי מדיניות הביטול הייתה צריכה לרדת כניסה, אבל אין לאיש הקשר כרטיסייה מתאימה עם כניסות.`;

@@ -175,6 +175,54 @@ describe("booking waitlist and deposit (CAL-16)", () => {
     expect(e).toEqual([{ lead_id: null, contact_id: contact }]);
   });
 
+  it("at most app.booking_waitlist_hour_cap() new entries a page an hour; over it the sender is counted, the page never closes (review item 4)", async () => {
+    const target = dayAhead(4);
+    const already = await asAdmin(async (q) =>
+      (await q<{ n: number }>("select count(*)::int n from public.booking_waitlist_entries where page_id = $1 and created_at > now() - interval '1 hour'", [pageId])).rows[0].n,
+    );
+    const rowsBefore = await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from app.booking_requests where page_id = $1 and outcome = 'invalid' and ip_hash is not null", [pageId])).rows[0].n);
+    const replies = await asService(async (q) => {
+      // a transaction may only lower the cap (30): one more entry, then the cap
+      await q("select set_config('app.booking_waitlist_hour_cap', $1, true)", [String(already + 1)]);
+      const out: R[] = [];
+      for (const n of ["21", "22"]) {
+        out.push((await q<{ r: R }>("select public.booking_submit($1, null, $2, $3, null, false) as r", [token, JSON.stringify({ ...person(n), waitlist_on: target }), `cap-sender-${n}`])).rows[0].r);
+      }
+      return out;
+    });
+    expect(replies.map((r) => r.status)).toEqual(["waitlisted", "waitlist_full"]);
+    // both were counted for their senders (outcome invalid: the request and the refusal), never as a race that closes a page
+    const rowsAfter = await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from app.booking_requests where page_id = $1 and outcome = 'invalid' and ip_hash is not null", [pageId])).rows[0].n);
+    expect(rowsAfter - rowsBefore).toBe(2);
+    expect(await asAdmin(async (q) => (await q("select 1 from app.booking_page_closures where page_id = $1 and closed_until > now()", [pageId])).rowCount)).toBe(0);
+    // the cap is never raised above 30
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select set_config('app.booking_waitlist_hour_cap', '500', true), app.booking_waitlist_hour_cap() n")).rows[0].n)).toBe(30);
+  });
+
+  it("an entry of a person the reader cannot read never shows (review item 8)", async () => {
+    // a lead the owner holds, waiting on rep's page; with records visible to their owners only, rep reads the page, not the lead
+    const lead = await asAdmin(async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.leads (organization_id, status_id, full_name, owner_id) select $1, s.id, 'ליד של הבעלים', $2 from public.lead_statuses s where s.organization_id = $1 order by s.is_default desc, s.position limit 1 returning id",
+          [org, owner.id],
+        )
+      ).rows[0].id,
+    );
+    const entry = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) values ($1, $2, current_date + 3, $3) returning id", [org, pageId, lead])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      expect(await asUser(rep.id, async (q) => (await q("select 1 from public.booking_pages where id = $1", [pageId])).rowCount)).toBe(1);
+      expect(await asUser(rep.id, async (q) => (await q("select 1 from public.leads where id = $1", [lead])).rowCount)).toBe(0);
+      expect(await asUser(rep.id, async (q) => (await q("select 1 from public.booking_waitlist_entries where id = $1", [entry])).rowCount)).toBe(0);
+      expect(await asUser(owner.id, async (q) => (await q("select 1 from public.booking_waitlist_entries where id = $1", [entry])).rowCount)).toBe(1);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
+  });
+
   it("a deposit page books on a contact and makes one payment link; the personal page offers it", async () => {
     await setFeatures(org, { booking_deposits: true, payments: true, payment_links: true });
     await asUser(rep.id, (q) => q("update public.booking_pages set deposit_agorot = 5000 where id = $1", [pageId]));

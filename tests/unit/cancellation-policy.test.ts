@@ -14,7 +14,8 @@ const dir = path.join(process.cwd(), "supabase/migrations");
 const migration = readFileSync(path.join(dir, readdirSync(dir).find((f) => f.endsWith("_cancellation_policy.sql")) as string), "utf8");
 
 describe("PKG-04: the cancellation policy", () => {
-  it("the actions mirror the table's check constraints", () => {
+  it("the event kinds and the actions mirror the table's check constraints", () => {
+    expect(migration).toContain("check (kind in ('late_cancel', 'no_show', 'early_cancel', 'staff_cancel'))");
     const list = POLICY_ACTIONS.map((a) => `'${a}'`).join(", ");
     expect(migration).toContain(`late_cancel_action  text not null default 'none' check (late_cancel_action in (${list}))`);
     expect(migration).toContain(`no_show_action      text not null default 'none' check (no_show_action in (${list}))`);
@@ -42,6 +43,8 @@ describe("PKG-04: the cancellation policy", () => {
     expect(policyEventText(event, money)).toContain("אין לאיש הקשר כרטיסייה מתאימה");
     expect(policyEventText({ ...event, action: "fee", note: null, feeAgorot: 5000, depositKept: true }, money)).toContain("המקדמה ששולמה");
     expect(policyEventText({ ...event, kind: "early_cancel", action: "refund_deposit", note: null, feeAgorot: 5000 }, money)).toContain("להחזיר ללקוח");
+    // review item 2: a cancel by the business only ever returns a paid deposit
+    expect(policyEventText({ ...event, kind: "staff_cancel", action: "refund_deposit", note: null, feeAgorot: 5000 }, money)).toBe("ביטול על ידי העסק: להחזיר ללקוח את המקדמה (50 ש\"ח).");
   });
 
   it("the public pages read only a well-formed policy", () => {

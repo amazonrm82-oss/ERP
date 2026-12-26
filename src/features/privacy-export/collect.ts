@@ -132,6 +132,14 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const bookingWaitlist = await readLinked(supabase, orgId, "booking_waitlist_entries", "*", personOnly);
   // PKG-05: the classes the person was enrolled on
   const classEnrollments = await readLinked(supabase, orgId, "class_enrollments", "*", personOnly);
+  // PKG-04: what the cancellation policy did to the person's meetings (the staff's waive reason left out)
+  const policyEvents = await readLinked(
+    supabase,
+    orgId,
+    "meeting_policy_events",
+    "id, meeting_id, enrollment_id, kind, action, contact_id, lead_id, fee_agorot, currency, deposit_kept, note, waived_at, ended_at, created_at",
+    personOnly,
+  );
   const quoteFilter = [
     contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null,
     ids.deal.length ? `deal_id.in.(${ids.deal.join(",")})` : null,
@@ -376,6 +384,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     referral_links: referralLinks,
     booking_waitlist_entries: bookingWaitlist,
     class_enrollments: classEnrollments,
+    meeting_policy_events: policyEvents,
     form_submissions: submissions,
     lookups: {
       users: Object.fromEntries(userNames),

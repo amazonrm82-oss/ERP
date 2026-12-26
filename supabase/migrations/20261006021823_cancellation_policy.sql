@@ -12,27 +12,36 @@
 --   with VAT; required while an action is fee). Switching it on, or changing its rules while on, needs the key (hint
 --   feature:cancellation_policy); switching off never does.
 -- * public.meeting_policy_events: what the policy did to one meeting (server written; read by whoever reads the meeting;
---   audited): kind late_cancel | no_show | early_cancel, action use_entry | fee | refund_deposit, the entry it used
+--   audited): kind late_cancel | no_show | early_cancel | staff_cancel, action use_entry | fee | refund_deposit, the entry it used
 --   (punch_card_uses.policy_kind marks it), the fee, whether a paid deposit was kept instead, the task it made, and a
 --   closed code note (no_card | no_person). One live event per meeting.
 -- * Trigger meetings_cancellation_policy (definer, after update of status on meetings; named to run BEFORE
 --   meetings_punch_card_use, so a meeting that leaves no_show for held gives the policy's entry back first and PKG-02 then
 --   uses its own). A planned meeting (not a block) with a contact or a lead, in a writable business with the key and the
---   policy on:
---   - becomes cancelled at or after starts_at - late_hours: late_cancel_action; becomes no_show: no_show_action.
+--   policy on (lead's choice, review of 26 December 2026; owner question to follow):
+--   - the CUSTOMER's cancel (no session: the personal booking link) at or after starts_at - late_hours runs
+--     late_cancel_action; any no-show runs no_show_action. A cancel by a signed-in person (staff) records nothing
+--     automatic.
 --     use_entry: one entry of the meeting's contact's card, by PKG-02's own choice of card (active, activated by the
 --     meeting's day, not expired then, covering the meeting's type, with an entry left; the card ending first; the contact's
 --     active cards locked first); no card = an event with note no_card and nothing used.
 --     fee: when the meeting's CAL-16 deposit was paid, the deposit is kept as the fee (deposit_kept, no task); else one task
 --     for the meeting's owner (active non-viewer, else unowned) "דמי ביטול מאוחר / דמי אי-הגעה: <amount>" due today, on
 --     the meeting's contact or lead. The business collects it its own way (a payment link from the record, PAY-01).
---   - a cancel that is not late (or with the policy off) of a meeting whose deposit was paid, while the business holds
---     booking_deposits: an early_cancel event and one task "להחזיר מקדמה: <amount>" (owners/admins refund it through LNK-07).
+--   - the customer's cancel that is not late (or with the policy off), or any staff cancel, of a meeting whose deposit was
+--     paid, while the business holds booking_deposits: an early_cancel / staff_cancel event and one task "להחזיר מקדמה:
+--     <amount>" (owners/admins refund it through LNK-07).
+--   - a cancelled or no-show meeting whose deposit link is still pending gets the link cancelled (closed_reason
+--     source_closed, the payment links' server path, the person's claims set aside), so it cannot be paid later.
+--   - a customer's MOVE through the personal link (booking_manage_change, 021821) is none of these: it marks the old meeting
+--     in the transaction-local `app.booking_move_from`, honoured only without a session, and the deposit link moves to the
+--     new meeting.
 --   - a meeting that leaves cancelled or no_show ends its live event: the entry is given back (return_kind 'meeting') and
 --     an open task the policy made is cancelled.
 -- * public.meeting_policy_waive(org, event, reason) (definer): owners, admins and managers (by role) of a writable business
 --   who read the meeting waive a live event with a reason (1..500): the entry is given back ('manual', the reason), the
 --   open task is cancelled. Audited through the event's row.
+-- * Conversion and merge move the events' lead or contact (app.leads_policy_events_convert, app.merge_policy_events).
 -- * The booking page and the personal page show the policy (app.booking_page_extras / app.booking_manage_extras, 021821's
 --   bodies plus `policy`; the personal page also `policy_late_now`).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
@@ -267,7 +276,7 @@ create table if not exists public.meeting_policy_events (
   id                 uuid primary key default gen_random_uuid(),
   organization_id    uuid not null references public.organizations (id) on delete cascade,
   meeting_id         uuid not null,
-  kind               text not null check (kind in ('late_cancel', 'no_show', 'early_cancel')),
+  kind               text not null check (kind in ('late_cancel', 'no_show', 'early_cancel', 'staff_cancel')),
   action             text not null check (action in ('use_entry', 'fee', 'refund_deposit')),
   contact_id         uuid,
   lead_id            uuid,
@@ -286,10 +295,11 @@ create table if not exists public.meeting_policy_events (
   unique (organization_id, id),
   constraint meeting_policy_events_meeting_fk foreign key (organization_id, meeting_id)
     references public.meetings (organization_id, id) on delete cascade,
+  -- the event is about the person: it goes with them when they are purged, so its delete entry names them for an erasure
   constraint meeting_policy_events_contact_fk foreign key (organization_id, contact_id)
-    references public.contacts (organization_id, id) on delete set null (contact_id),
+    references public.contacts (organization_id, id) on delete cascade,
   constraint meeting_policy_events_lead_fk foreign key (organization_id, lead_id)
-    references public.leads (organization_id, id) on delete set null (lead_id),
+    references public.leads (organization_id, id) on delete cascade,
   constraint meeting_policy_events_use_fk foreign key (organization_id, punch_card_use_id)
     references public.punch_card_uses (organization_id, id) on delete set null (punch_card_use_id),
   constraint meeting_policy_events_task_fk foreign key (organization_id, task_id)
@@ -461,8 +471,15 @@ declare
   v_kept boolean := false;
   v_zone text;
   v_when text;
+  v_claims text;
+  v_claim_sub text;
 begin
   if new.status is not distinct from old.status then
+    return null;
+  end if;
+  -- a customer's move through the personal link (booking_manage_change) is not a cancel: nothing here. The mark names the old
+  -- meeting and is honoured only without a session (the service route); a signed-in person never carries it.
+  if auth.uid() is null and current_setting('app.booking_move_from', true) = new.id::text then
     return null;
   end if;
   -- leaving cancelled or no_show: the live event ends (its entry back, its open task cancelled)
@@ -473,18 +490,57 @@ begin
       perform app.meeting_policy_event_end(v_event, null);
     end loop;
   end if;
-  if old.status <> 'planned' or new.is_block or new.status not in ('cancelled', 'no_show')
-     or not app.org_writable(new.organization_id) then
+  if old.status <> 'planned' or new.is_block or new.status not in ('cancelled', 'no_show') then
+    return null;
+  end if;
+
+  -- a deposit still waiting for payment cannot be paid once the meeting is cancelled or missed: the link is cancelled through
+  -- the payment links' server path (closed_reason source_closed), as the server with no person
+  if new.deposit_link_id is not null then
+    select * into v_deposit from public.payment_links l
+     where l.organization_id = new.organization_id and l.id = new.deposit_link_id;
+    if v_deposit.status = 'pending' then
+      v_claims := current_setting('request.jwt.claims', true);
+      v_claim_sub := current_setting('request.jwt.claim.sub', true);
+      if v_claims is not null then
+        perform set_config('request.jwt.claims', '', true);
+      end if;
+      if v_claim_sub is not null then
+        perform set_config('request.jwt.claim.sub', '', true);
+      end if;
+      perform set_config('app.payment_link_server', 'on', true);
+      begin
+        update public.payment_links l set status = 'cancelled'
+         where l.organization_id = new.organization_id and l.id = new.deposit_link_id and l.status = 'pending';
+      exception when others then
+        if sqlstate in ('40P01', '40001', '55P03') then
+          raise;
+        end if;
+        raise warning 'PKG-04: the deposit link of meeting % was not cancelled: % (%)', new.id, sqlerrm, sqlstate;
+      end;
+      perform set_config('app.payment_link_server', '', true);
+      if v_claims is not null then
+        perform set_config('request.jwt.claims', v_claims, true);
+      end if;
+      if v_claim_sub is not null then
+        perform set_config('request.jwt.claim.sub', v_claim_sub, true);
+      end if;
+    end if;
+    if v_deposit.status is distinct from 'paid' then
+      v_deposit := null;
+    end if;
+  end if;
+
+  if not app.org_writable(new.organization_id) then
     return null;
   end if;
   v_policy := app.cancellation_policy_of(new.organization_id);
-  if new.deposit_link_id is not null then
-    select * into v_deposit from public.payment_links l
-     where l.organization_id = new.organization_id and l.id = new.deposit_link_id and l.status = 'paid';
-  end if;
-  -- the kind of the move
+  -- the kind of the move. The policy acts by itself only on the customer's cancel (no session: the personal booking link) and on
+  -- a no-show; a cancel by a signed-in person records nothing automatic, but a paid deposit still gets a refund task
   if new.status = 'no_show' then
     v_kind := 'no_show';
+  elsif auth.uid() is not null then
+    v_kind := 'staff_cancel';
   elsif v_policy.id is not null and now() >= new.starts_at - make_interval(hours => v_policy.late_hours) then
     v_kind := 'late_cancel';
   else
@@ -493,16 +549,21 @@ begin
   v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = new.organization_id));
   v_when := to_char(new.starts_at at time zone v_zone, 'DD.MM.YYYY HH24:MI');
 
-  if v_kind = 'early_cancel' then
-    -- a paid deposit of a meeting cancelled in time goes back to the customer: a task for the meeting's owner
-    if v_deposit.id is null or not coalesce(app.org_has_feature(new.organization_id, 'booking_deposits'), false) then
+  if v_kind in ('early_cancel', 'staff_cancel') then
+    -- a paid deposit of a meeting cancelled in time, or by the business, goes back to the customer: a task for the meeting's owner
+    if v_deposit.id is null or not coalesce(app.org_has_feature(new.organization_id, 'booking_deposits'), false)
+       or exists (select 1 from public.meeting_policy_events e
+                   where e.organization_id = new.organization_id and e.meeting_id = new.id and e.enrollment_id is null
+                     and e.waived_at is null and e.ended_at is null) then
       return null;
     end if;
     v_task := app.cancellation_policy_task(new.organization_id, new.owner_id, new.contact_id, new.lead_id,
                 'להחזיר מקדמה: ' || app.policy_amount_text(v_deposit.amount_agorot::integer),
-                'הפגישה מ-' || v_when || ' בוטלה בזמן, ולפי מדיניות הביטול המקדמה מוחזרת ללקוח. ההחזר נעשה מכרטיס התשלום.');
+                'הפגישה מ-' || v_when
+                  || case when v_kind = 'staff_cancel' then ' בוטלה על ידי העסק' else ' בוטלה בזמן' end
+                  || ', ולפי מדיניות הביטול המקדמה מוחזרת ללקוח. ההחזר נעשה מכרטיס התשלום.');
     insert into public.meeting_policy_events (organization_id, meeting_id, kind, action, contact_id, lead_id, fee_agorot, task_id)
-    values (new.organization_id, new.id, 'early_cancel', 'refund_deposit', new.contact_id, new.lead_id,
+    values (new.organization_id, new.id, v_kind, 'refund_deposit', new.contact_id, new.lead_id,
             v_deposit.amount_agorot::integer, v_task);
     return null;
   end if;
@@ -679,5 +740,53 @@ begin
 end;
 $$;
 revoke all on function app.booking_manage_extras(public.meetings) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- Conversion and merge move the events' person (review of 26 December 2026), as the waitlist and the enrollments
+-- ----------------------------------------------------------------------------
+create or replace function app.leads_policy_events_convert() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  update public.meeting_policy_events e set lead_id = null, contact_id = new.converted_contact_id
+   where e.organization_id = new.organization_id and e.lead_id = new.id;
+  return null;
+end;
+$$;
+revoke all on function app.leads_policy_events_convert() from public, anon, authenticated, service_role;
+
+create or replace trigger leads_policy_events_convert after update of converted_contact_id on public.leads
+  for each row
+  when (new.converted_contact_id is not null and old.converted_contact_id is distinct from new.converted_contact_id)
+  execute function app.leads_policy_events_convert();
+
+create or replace function app.merge_policy_events() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_merged uuid;
+begin
+  if (new.metadata ->> 'merged_id') !~ '^[0-9a-fA-F-]{36}$' then
+    return null;
+  end if;
+  v_merged := (new.metadata ->> 'merged_id')::uuid;
+  if new.contact_id is not null and v_merged <> new.contact_id then
+    update public.meeting_policy_events e set contact_id = new.contact_id
+     where e.organization_id = new.organization_id and e.contact_id = v_merged;
+  elsif new.contact_id is null and new.lead_id is not null and v_merged <> new.lead_id then
+    update public.meeting_policy_events e set lead_id = new.lead_id
+     where e.organization_id = new.organization_id and e.lead_id = v_merged;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.merge_policy_events() from public, anon, authenticated, service_role;
+
+create or replace trigger activities_merge_policy_events after insert on public.activities
+  for each row
+  when (new.type = 'system' and new.metadata ? 'merged_id')
+  execute function app.merge_policy_events();
 
 notify pgrst, 'reload schema';

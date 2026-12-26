@@ -131,8 +131,12 @@ describe("group classes (PKG-05)", () => {
     const m = await newClass(inHours(3), 5);
     const a = await enroll(m, contacts[0]);
     const b = await enroll(m, contacts[1]);
-    // a late cancel (3 hours ahead, the policy says 24): a fee task for the class's owner on the contact
-    await set(b.id, "status = 'cancelled'");
+    const c = await enroll(m, contacts[2]);
+    // a staff member's late cancel records nothing automatic (review item 2)
+    await set(c.id, "status = 'cancelled'");
+    expect(await asAdmin(async (q) => (await q("select 1 from public.meeting_policy_events where enrollment_id = $1", [c.id])).rowCount)).toBe(0);
+    // the customer's own late cancel (no session; 3 hours ahead, the policy says 24): a fee task for the class's owner
+    await asAdmin((q) => q("update public.class_enrollments set status = 'cancelled' where id = $1", [b.id]));
     const fee = await asAdmin(async (q) => (await q<R>("select kind, action, fee_agorot, task_id from public.meeting_policy_events where enrollment_id = $1", [b.id])).rows);
     expect(fee).toHaveLength(1);
     expect(fee[0]).toMatchObject({ kind: "late_cancel", action: "fee", fee_agorot: 6000 });
@@ -179,6 +183,80 @@ describe("group classes (PKG-05)", () => {
     const past = await newClass(inHours(4), 5);
     await asAdmin((q) => q("update public.meetings set starts_at = now() - interval '3 hours', ends_at = now() - interval '2 hours' where id = $1", [past]));
     expect((await pgError(enroll(past, contacts[0]))).hint).toBe("class:closed");
+  });
+
+  it("attendance in a business that cannot write uses no entry (review item 7)", async () => {
+    const m = await newClass(inHours(3), 5);
+    const e = await enroll(m, contacts[0]);
+    await asAdmin((q) => q("update public.meetings set starts_at = now() - interval '10 minutes', ends_at = now() + interval '50 minutes' where id = $1", [m]));
+    const status = await asAdmin(async (q) => (await q<{ status: string }>("select status from public.organizations where id = $1", [org])).rows[0].status);
+    const before = await liveUses();
+    await asAdmin(async (q) => {
+      await q("update public.organizations set status = 'read_only' where id = $1", [org]);
+      await q("update public.class_enrollments set attendance = 'attended' where id = $1", [e.id]);
+      await q("update public.organizations set status = $2 where id = $1", [org, status]);
+    });
+    expect(await liveUses()).toBe(before);
+    expect((await row(e.id)).punch_card_use_id).toBeNull();
+  });
+
+  it("a roster never shows a person the reader cannot read (review item 8)", async () => {
+    const m = await newClass(inHours(120), 5);
+    const e = await enroll(m, contacts[1]);
+    // `other` takes part in the class (reads it) but, with records visible to their owners only, not rep's contact
+    await asUser(rep.id, (q) => q("insert into public.meeting_participants (organization_id, meeting_id, user_id) values ($1, $2, $3)", [org, m, other.id]));
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      expect(await asUser(other.id, async (q) => (await q("select 1 from public.meetings where id = $1", [m])).rowCount)).toBe(1);
+      expect(await asUser(other.id, async (q) => (await q("select 1 from public.contacts where id = $1", [contacts[1]])).rowCount)).toBe(0);
+      expect(await asUser(other.id, async (q) => (await q("select 1 from public.class_enrollments where id = $1", [e.id])).rowCount)).toBe(0);
+      expect(await asUser(rep.id, async (q) => (await q("select 1 from public.class_enrollments where id = $1", [e.id])).rowCount)).toBe(1);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
+  });
+
+  it("a person's erasure erases their waitlist entries', enrollments' and policy events' entries and the waive reason (review item 5)", async () => {
+    const lead = await asUser(rep.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.leads (organization_id, status_id, full_name) select $1, s.id, 'ליד למחיקה' from public.lead_statuses s where s.organization_id = $1 order by s.is_default desc, s.position limit 1 returning id",
+          [org],
+        )
+      ).rows[0].id,
+    );
+    const m = await newClass(inHours(3), 5);
+    const e = await asUser(rep.id, async (q) =>
+      (await q<{ id: string }>("insert into public.class_enrollments (organization_id, meeting_id, lead_id) values ($1, $2, $3) returning id", [org, m, lead])).rows[0].id,
+    );
+    await asAdmin((q) => q("update public.meetings set starts_at = now() - interval '10 minutes', ends_at = now() + interval '50 minutes' where id = $1", [m]));
+    // absent: the policy's no-show (use_entry; a lead holds no card, so an event with note no_person)
+    await set(e, "attendance = 'absent'");
+    const event = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.meeting_policy_events where enrollment_id = $1", [e])).rows[0].id);
+    await asUser(owner.id, (q) => q("select public.meeting_policy_waive($1, $2, 'ליד למחיקה ביקש')", [org, event]));
+    const page = await asUser(rep.id, async (q) =>
+      (await q<{ id: string }>("insert into public.booking_pages (organization_id, user_id, title, meeting_type_id, is_active) values ($1, $2, 'דף', $3, false) returning id", [org, rep.id, type])).rows[0].id,
+    );
+    const entry = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) values ($1, $2, current_date + 2, $3) returning id", [org, page, lead])).rows[0].id,
+    );
+    await asAdmin(async (q) => {
+      await q("delete from public.leads where id = $1", [lead]);
+      await q("select app.audit_erase_core($1, 'leads', $2, null)", [org, lead]);
+    });
+    const left = await asAdmin(async (q) =>
+      (
+        await q<{ entity_type: string }>(
+          "select entity_type from public.audit_log where organization_id = $1 and entity_id = any($2::uuid[]) and changes is distinct from '{\"erased\": true}'::jsonb",
+          [org, [e, event, entry]],
+        )
+      ).rows,
+    );
+    expect(left).toEqual([]);
+    const total = await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from public.audit_log where organization_id = $1 and entity_id = any($2::uuid[])", [org, [e, event, entry]])).rows[0].n);
+    expect(total).toBeGreaterThan(2);
+    // the event went with the person (cascade): nothing of it, its waive reason included, is left outside erased entries
+    expect(await asAdmin(async (q) => (await q("select 1 from public.meeting_policy_events where id = $1", [event])).rowCount)).toBe(0);
   });
 
   it("conversion moves a lead's enrollment to its contact; the helpers are the server's only", async () => {

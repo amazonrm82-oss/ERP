@@ -111,6 +111,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - referral_links: קישורי ההפניה האישיים שלו (חבר מביא חבר)
 - booking_waitlist_entries: הימים שביקש לחכות להם ברשימת ההמתנה של דף קביעת תור
 - class_enrollments: השיעורים הקבוצתיים שנרשם אליהם, ההמתנה והנוכחות
+- meeting_policy_events: מה עשתה מדיניות הביטול בפגישות שלו (כניסה שירדה, דמי ביטול, מקדמה)
 - form_submissions: פניות מטפסים
 - lookups: שמות של סטטוסים, מקורות, שלבים, סגמנטים, משתמשים ושדות, כדי לקרוא את המזהים
 
@@ -179,13 +180,13 @@ export const PERSON_EXPORT_TABLES = [
   "referral_links",
   "booking_waitlist_entries",
   "class_enrollments",
+  "meeting_policy_events",
   "form_submissions",
 ] as const;
 
 /** Tables of the full export that reach a person but stay out of the person's export, and why. */
 export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   cancellation_policies: "PKG-04: the business's own policy settings, not the person's data",
-  meeting_policy_events: "PKG-04: what the cancellation policy did to a meeting (an entry used, a fee task); the meetings, punch card uses and tasks are in",
   deal_stage_checks: "PLB-01: which checklist items of the stage the staff ticked on a deal (ids and the staff member), not the person's data",
   order_deliveries: "ORD-07: a delivery's status, carrier and tracking number; no personal detail (the orders are in)",
   order_delivery_lines: "ORD-07: ids and quantities of what a delivery held; the order lines are in",
