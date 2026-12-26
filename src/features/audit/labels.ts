@@ -52,6 +52,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   // EXP-01..03
   expense_categories: "קטגוריית הוצאה",
   expenses: "הוצאה",
+  accountant_month: "קובץ חודשי לרואה החשבון",
   library_items: "פריט בספריית התוכן",
   business_cards: "כרטיס ביקור",
   business_pages: "דף העסק",

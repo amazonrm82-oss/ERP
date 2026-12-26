@@ -2,17 +2,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { getExpensesAccess } from "@/features/expenses/access";
 import { ExpenseActions, ExpenseCategories, NewExpense, RemoveReceiptButton } from "@/features/expenses/components/expense-forms";
 import { monthTitle, parseMonth, shiftMonth } from "@/features/expenses/month";
-import { expenseProfitPath, expensesPath } from "@/features/expenses/paths";
+import { accountantMonthExportPath, expenseProfitPath, expensesPath } from "@/features/expenses/paths";
 import { listExpenseCategories, listMonthExpenses, type Expense } from "@/features/expenses/queries";
 import { formatBytes, opensInBrowser } from "@/features/files/types";
 import { ModuleOff } from "@/features/modules/components/module-off";
+import { getMyPermissions } from "@/features/permissions/queries";
+import { canExport } from "@/features/reports/request";
 import { getOrgContext } from "@/features/shell/queries";
 import { getTaxSettings } from "@/features/tax/queries";
 import { chargesVat } from "@/features/tax/status";
@@ -56,6 +58,7 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
       </>
     );
   }
+  const mayExport = canExport(context.role, await getMyPermissions(orgId));
   const today = zoneDate(new Date(), context.org.timeZone);
   const month = parseMonth(monthParam) ?? today.slice(0, 7);
   const [categories, tax] = await Promise.all([listExpenseCategories(orgId), getTaxSettings(orgId)]);
@@ -76,6 +79,12 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
         actions={
           <span className="flex flex-wrap gap-2">
             {access.writer ? <NewExpense orgId={orgId} categories={categoryOptions} defaults={defaults} /> : null}
+            {/* EXP-03: the month's documents, payments and expenses in one Excel file, for whoever may export */}
+            {mayExport ? (
+              <a href={accountantMonthExportPath(orgId, month)} className={buttonClasses("secondary", "md")} download>
+                קובץ לרואה החשבון
+              </a>
+            ) : null}
             {/* EXP-02 */}
             <ButtonLink href={expenseProfitPath(orgId)} variant="secondary">
               רווחיות עסקאות
