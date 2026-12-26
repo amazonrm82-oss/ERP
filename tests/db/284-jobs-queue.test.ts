@@ -74,8 +74,31 @@ const REVIEWED_MD5 = {
   // sending-hours window is also skipped for a WhatsApp free-text reply (app.whatsapp_reply_exempt: a message.send job on
   // channel whatsapp whose send row is free text; the composer judges the 24-hour window again). Rates, consent, the pause and
   // every other line unchanged. Reviewed 15 December 2026 (independent review and delta reviews of 021498).
-  // CMP-02 + CNS-11: combined in the wave 5 merge; REPIN
-  job_message_may_send: "REPIN",
+  // CMP-02 (_campaign_sending.sql, was 5668b591…): 021498's body plus one block: a job naming a campaign is refused, before any
+  // count, by app.campaign_job_refusal (campaign sending or done, the key, the channel and template, the recipient row still
+  // this job's); every other line unchanged, rechecked by a diff of the bodies (d5abffc95febbcf2ca7f232db720b6a2).
+  // CNS-11 (_consent_report_sending_hold.sql): one line, rechecked by its writer against 021498's body: the pause's start is
+  // app.customer_sending_paused_since (the earlier of the business's own pause and the platform's hold, null when neither
+  // holds), so a platform hold over 24 hours cancels like a long pause and an old resumed pause never makes a fresh hold look
+  // old. Every other line unchanged.
+  // CNS-11 review (_consent_hold_review.sql): rechecked by its writer against 021704's body: the "(52) ג after the resume"
+  // branch cancels only a job made before the business's resume (created_at <= resumed_at, then a waiting mark or due by
+  // the resume), so a job marked waiting during a later short platform hold is not cancelled by an old long pause; and the
+  // same rule after the platform released a hold of more than 24 hours (app.platform_sending_holds.released_at). Every other
+  // line unchanged. Reviewed with 021704 and 021705 (independent review and a delta review).
+  // CNS-11 delta review (_consent_hold_episode.sql): rechecked by its writer against 021705's body: in both after-the-episode
+  // branches the waiting mark counts only when set during that episode (next_run_at <= the resume or release + 5 minutes);
+  // a comment line says two overlapping episodes each under 24 hours are not summed (accepted, latest-only). Every other line
+  // unchanged. Delta review found the mark rule could be moved past it by a later short episode (was 2b0908af…).
+  // CNS-11 second delta review (_consent_hold_first_due.sql): rechecked by its writer against 021706's body: the two
+  // after-the-episode checks move BEFORE the wait branch (new local v_waited_long) and are judged by
+  // app.job_waited_through (made by the episode's end and due by it, the due time being app.jobs.pause_due_at, the one the
+  // job had when a pause first held it, else next_run_at; 021706's mark rule only for a job without pause_due_at); the
+  // job's own wait keeps pause_due_at (coalesce). Every other line unchanged; its delta review is the lane's last commit.
+  // Wave 5 merge (lane I, CMP-02, then lane J, CNS-11; renumbered 021761-767 to 021696-702 and 021781-785 to 021703-707):
+  // each of lane J's four bodies (021704-021707) is the lane's change on top of 021697's (CMP-02's campaign check kept after
+  // the pause checks); rechecked by a diff of 021697 against 021704: only CNS-11's pause-start line differs.
+  job_message_may_send: "fdfaf83db78e3dc2194c84a09d49d751",
 };
 
 // MSG-03: the trigger function that writes public.messages from the worker's path (see its test below)
@@ -889,7 +912,9 @@ describe("background job queue (OPS-04)", () => {
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.queue_scheduled_reports": "2909ca88ef8cf2fd861799382824c25a",
       // TKT review (_tickets_review.sql): also refuses the tickets report while org_modules.tickets_enabled is off
-      "app.scheduled_report_available": "e41969f6469c23150ddec8206b3099da",
+      // Wave 5 merge (021721-728 renumbered to 021688-695): only the migration number in the body's comment changed (was
+      // e41969f6…); rechecked: the lane's body with its numbers mapped equals this one
+      "app.scheduled_report_available": "675fe9a1a450a7e1d53404376ed5ae2a",
       // TKT-06 (report_tickets): the catalog gained the row 'tickets' (plan key tickets, not restricted); rechecked that
       // scheduled_report_available judges its features generically and the email still holds only the name and a link
       // TKT review: the tickets row names module 'tickets'

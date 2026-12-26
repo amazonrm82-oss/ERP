@@ -67,7 +67,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // body: the hours, rate and cap moves also skip jobs covered by a finished platform hold of more than 24 hours, and both
   // coverage checks use app.job_waited_through (made by the end, first due time by the end); a pause move keeps
   // app.jobs.pause_due_at; the WhatsApp reply line and every other line unchanged. NEEDS its delta review.
-  "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "0ae8f08c8a17fe889f6af5e66d37eac8",
+  // Wave 5 merge (021781-785 renumbered to 021703-707): only the migration numbers in the body's comments changed (was
+  // 0ae8f08c…); rechecked: the lane's body with its numbers mapped equals this one
+  "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "da054d537e59476674a6968e1a687f2b",
   // owner (773) ג: the automatic punch card send (new; reviewed 15 December 2026, 021500's reviews)
   "app.punch_card_whatsapp_enqueue(uuid,uuid,uuid,text,uuid,text)": "6cfbee36379452633478cbdc04ada064",
   "app.punch_card_whatsapp_values(uuid,uuid,uuid,text,text)": "15d448b5ededd882e9e9510a49df618c",

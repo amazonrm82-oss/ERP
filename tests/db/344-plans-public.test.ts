@@ -119,7 +119,12 @@ afterAll(closePool);
 // CMP-01 (migration 20261006021696_campaigns.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body): 'campaigns'
 // added after 'segments' (a built capability of PLAN_CAPABILITIES, off in every plan); rechecked: nothing else changed (no new
 // field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "ff58efab511a2d6962eb47d40cbc7985";
+// Wave 5 merge (lanes F, G, I after the commissions lane; renumbered 021701-709 to 021679-687, 021721-728 to 021688-695 and
+// 021761-767 to 021696-702): each lane wrote its words on 021616's body; the merge rebuilt 021679 on 021675's body, then each
+// later body on the one before it (021683, 021688, 021691, 021696), so every earlier word is kept; 'tickets' and
+// 'knowledge_base' now follow 'commissions'. Rechecked by a diff of each pair of bodies: only the lane's words added (no new
+// field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "0e792dfdbef4547c8317d36d3ae62d04";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 
