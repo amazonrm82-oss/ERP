@@ -35,7 +35,8 @@ export default async function NpsReportPage({ params }: Props) {
       <h1 className="text-xl font-semibold">דוח סקר המלצה (NPS)</h1>
       <Card aria-labelledby="nps-totals-title">
         <CardHeader id="nps-totals-title" title={`12 החודשים האחרונים (${formatDate(from)} עד ${formatDate(to)})`} />
-        <CardBody>
+        <CardBody className="space-y-3">
+          {report.partial ? <p className="text-sm text-ink-soft">לפי הלקוחות שאתם רואים.</p> : null}
           <dl className="grid gap-x-3 gap-y-1 text-md sm:grid-cols-[auto_1fr]">
             <dt className="font-medium">NPS</dt>
             <dd>{npsText(report.nps)}</dd>

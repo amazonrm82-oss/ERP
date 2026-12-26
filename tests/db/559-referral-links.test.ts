@@ -129,6 +129,55 @@ describe("referral links (RET-04)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and full_name = 'בלי מפתח' and referral_link_id is not null", [org]))).toBe(0);
   });
 
+  it("with leads off the new contact is marked through its later utm update and gets the relation (review 1)", async () => {
+    await keyOn(org, true);
+    const org2 = await createOrg(owner.id, "עסק בלי לידים");
+    await keyOn(org2, true);
+    await asAdmin((q) => q("insert into public.org_modules (organization_id, leads_enabled) values ($1, false)", [org2]));
+    const form2 = (await asUser(owner.id, (q) => q<{ id: string; token: string }>("insert into public.forms (organization_id, name) values ($1, 'טופס') returning id, token", [org2]))).rows[0];
+    const referrer = await contact("ממליץ בלי לידים", org2);
+    const link = await makeLink(owner, referrer, form2.id, org2);
+    const res = await submit(form2.token, { full_name: "חבר בלי לידים", phone: "050-3332211", attribution: { utm_source: "referral", utm_id: link.code } });
+    expect(res.contact_id).toBeTruthy();
+    expect(await asAdmin(async (q) => (await q<{ r: string | null }>("select referral_link_id as r from public.contacts where id = $1", [res.contact_id])).rows[0].r)).toBe(link.id);
+    expect(
+      await asAdmin((q) =>
+        count(q, "select 1 from public.contact_relations r join public.contact_relation_types t on t.id = r.type_id and t.key = 'referral' where r.contact_id = $1 and r.related_contact_id = $2", [referrer, res.contact_id]),
+      ),
+    ).toBe(1);
+    // a later server update of an older contact's utm never marks it
+    const older = await contact("ישן", org2);
+    await asAdmin((q) => q("update public.contacts set created_at = now() - interval '1 day' where id = $1", [older]));
+    await asService((q) => q("update public.contacts set utm = jsonb_build_object('utm_source', 'referral', 'extra', jsonb_build_object('utm_id', $2::text)) where id = $1", [older, link.code]));
+    expect(await asAdmin(async (q) => (await q<{ r: string | null }>("select referral_link_id as r from public.contacts where id = $1", [older])).rows[0].r)).toBeNull();
+  });
+
+  it("intake_submit keeps utm in its leads insert (the insert mark reads it)", async () => {
+    const src = await asAdmin(async (q) => (await q<{ s: string }>("select prosrc as s from pg_proc where oid = 'public.intake_submit'::regproc")).rows[0].s);
+    expect(src).toMatch(/insert into public\.leads \([^)]*\butm\b[^)]*\)/);
+  });
+
+  it("the server's referral relation is not held back by CON-06's 50 a contact (review 2); a binned referrer marks nothing", async () => {
+    await keyOn(org, true);
+    const referrer = await contact("ממליץ עמוס");
+    const type = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.contact_relation_types where organization_id = $1 and key = 'family'", [org])).rows[0].id);
+    await asAdmin(async (q) => {
+      for (let i = 0; i < 50; i++) {
+        const other = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, $2, $3) returning id", [org, `קרוב ${i}`, owner.id])).rows[0].id;
+        await q("insert into public.contact_relations (organization_id, contact_id, related_contact_id, type_id) values ($1, $2, $3, $4)", [org, referrer, other, type]);
+      }
+    });
+    const link = await makeLink(owner, referrer, form.id);
+    const res = await submit(form.token, { full_name: "חבר ה-51", phone: "050-4445566", attribution: { utm_source: "referral", utm_id: link.code } });
+    const leadId = res.lead_id ?? (await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where full_name = 'חבר ה-51'")).rows[0].id));
+    await asUser(owner.id, (q) => q("select public.convert_lead($1, false)", [leadId]));
+    expect(await asAdmin((q) => count(q, "select 1 from public.contact_relations where organization_id = $1 and contact_id = $2", [org, referrer]))).toBe(51);
+    // binned referrer: nothing is marked
+    await asAdmin((q) => q("update public.contacts set deleted_at = now() where id = $1", [referrer]));
+    await submit(form.token, { full_name: "אחרי סל", phone: "050-4445567", attribution: { utm_source: "referral", utm_id: link.code } });
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where full_name = 'אחרי סל' and referral_link_id is not null"))).toBe(0);
+  });
+
   it("a merge moves the links to the kept contact", async () => {
     await keyOn(org, true);
     const keep = await contact("נשאר");

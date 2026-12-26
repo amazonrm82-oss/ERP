@@ -17,6 +17,7 @@ const deputy = "נבחר ממלא מקום על ידי דנה: יוסי, מ-01.1
 
 // one stored text per pattern (written as the database writes it), and how it reads in each set of words
 const CASES: Case[] = [
+  { pattern: "nps_due", field: "title", row: row("system", "סקר המלצה: 4 אנשי קשר שהגיע זמנם לסקר"), masculine: "סקר המלצה: 4 לקוחות שהגיע זמנם לסקר", feminine: "סקר המלצה: 4 מטופלים שהגיע זמנם לסקר" },
   { pattern: "lead_assigned", field: "title", row: row("lead_new", "ליד חדש הוקצה לכם"), masculine: "מתעניין חדש הוקצה לכם", feminine: "פנייה חדשה הוקצתה לכם" },
   { pattern: "lead_assigned", field: "title", row: row("assigned", "ליד חדש הוקצה לך"), masculine: "מתעניין חדש הוקצה לך", feminine: "פנייה חדשה הוקצתה לך" },
   { pattern: "deal_assigned", field: "title", row: row("assigned", "עסקה הוקצתה לכם"), masculine: "תיק הוקצה לכם", feminine: "הזדמנות הוקצתה לכם" },

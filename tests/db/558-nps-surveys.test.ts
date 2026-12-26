@@ -136,6 +136,24 @@ describe("NPS surveys (RET-03)", () => {
     expect(await asUser(stranger.id, (q) => count(q, "select 1 from public.nps_responses where organization_id = $1", [org]))).toBe(0);
   });
 
+  it("a score not dated takes the business's today; the report says when the caller sees only part (review 5, 6)", async () => {
+    await keyOn(org, true);
+    await asAdmin((q) => q("update public.organizations set timezone = 'Pacific/Kiritimati' where id = $1", [org]));
+    const c = await contact("ציון ביום העסק");
+    const row = await asUser(owner.id, async (q) =>
+      (await q<{ d: string; t: string }>("insert into public.nps_responses (organization_id, contact_id, score) values ($1, $2, 8) returning to_char(responded_on, 'YYYY-MM-DD') as d, to_char((now() at time zone 'Pacific/Kiritimati')::date, 'YYYY-MM-DD') as t", [org, c])).rows[0],
+    );
+    expect(row.d).toBe(row.t);
+    await asAdmin((q) => q("update public.organizations set timezone = 'Asia/Jerusalem' where id = $1", [org]));
+    // a member who reads only their own contacts sees part of the scores
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const asMember = await asUser(member.id, async (q) => (await q<{ r: { partial: boolean } }>("select public.nps_report($1, current_date - 30, current_date + 1) as r", [org])).rows[0].r);
+    const asOwner = await asUser(owner.id, async (q) => (await q<{ r: { partial: boolean } }>("select public.nps_report($1, current_date - 30, current_date + 1) as r", [org])).rows[0].r);
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    expect(asMember.partial).toBe(true);
+    expect(asOwner.partial).toBe(false);
+  });
+
   it("a merge moves the scores to the kept contact", async () => {
     await keyOn(org, true);
     const keep = await contact("נשאר");
@@ -153,7 +171,7 @@ describe("NPS surveys (RET-03)", () => {
       (await q<{ user_id: string; title: string }>("select user_id, title from public.notifications where organization_id = $1 and entity_type = 'nps'", [org])).rows,
     );
     expect(notes.map((n) => n.user_id).sort()).toEqual([owner.id, admin.id].sort());
-    expect(notes[0].title).toMatch(/^סקר המלצה: \d+ לקוחות שהגיע זמנם לסקר$/);
+    expect(notes[0].title).toMatch(/^סקר המלצה: \d+ אנשי קשר שהגיע זמנם לסקר$/);
     await asAdmin((q) => q("select app.send_nps_reminders()"));
     expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and entity_type = 'nps'", [org]))).toBe(2);
   });

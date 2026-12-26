@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { hebrewAnniversary, hebrewDate, hebrewDateText, hebrewYearNumeral } from "@/features/calendar-days/holidays";
 import { withHebrewDate } from "@/features/custom-fields/values";
-import { dateTriggerConfig, dateTriggerDraft, describeDateTrigger, HEBREW_DATES_MISSING } from "@/features/automations/date-trigger";
+import { BIRTH_DATE_HEBREW_ONLY, dateTriggerChoices, dateTriggerConfig, dateTriggerDraft, describeDateTrigger, HEBREW_DATES_MISSING } from "@/features/automations/date-trigger";
 
 const FIXTURE = JSON.parse(readFileSync(join(__dirname, "fixtures/hebrew-anniversary.json"), "utf8")) as Array<{
   day: string;
@@ -58,7 +58,11 @@ describe("Hebrew dates (HEB-04)", () => {
       calendar: "hebrew",
     });
     expect(dateTriggerConfig("contact", { field: "birth_date", direction: "on", calendar: "hebrew" }, { fields: {} })).toBe(HEBREW_DATES_MISSING);
-    expect(dateTriggerConfig("contact", { field: "birth_date", direction: "on" }, { fields: {} })).toEqual({ field: "birth_date", days: 0, direction: "after" });
+    // a Gregorian birth date rule is the birthday trigger's (review 4)
+    expect(dateTriggerConfig("contact", { field: "birth_date", direction: "on" }, lookups)).toBe(BIRTH_DATE_HEBREW_ONLY);
+    expect(dateTriggerChoices("contact", lookups, { hebrew: false }).map((c) => c.key)).not.toContain("birth_date");
+    expect(dateTriggerChoices("contact", lookups, { hebrew: true }).map((c) => c.key)).toContain("birth_date");
+    expect(dateTriggerConfig("contact", { field: "created_at", direction: "on" }, { fields: {} })).toEqual({ field: "created_at", days: 0, direction: "after" });
     expect(dateTriggerDraft({ field: "birth_date", days: 3, direction: "before", calendar: "hebrew" })).toMatchObject({ hebrew: true, direction: "before" });
     expect(describeDateTrigger("contact", { field: "birth_date", days: 0, direction: "after", calendar: "hebrew" }, lookups)).toBe(
       "ביום תאריך הלידה (לפי התאריך העברי, כל שנה)",

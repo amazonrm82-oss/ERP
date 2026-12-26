@@ -104,8 +104,9 @@ describe("Hebrew dates (HEB-04)", () => {
     await keyOn(org, false);
     await asUser(owner.id, (q) => q("update public.automations set is_active = false, name = 'כבוי' where id = $1", [id]));
     expect((await pgError(asUser(owner.id, (q) => q("update public.automations set is_active = true where id = $1", [id])))).hint).toBe("feature:hebrew_dates");
-    // a Gregorian rule is untouched by the key
-    await rule({ field: "birth_date", days: 0, direction: "after" }, false);
+    // a Gregorian rule is untouched by the key; a Gregorian rule on the birth date is refused (the birthday trigger's)
+    await rule({ field: "created_at", days: 0, direction: "after" }, false);
+    expect((await pgError(rule({ field: "birth_date", days: 0, direction: "after" }, false))).hint).toBe("automation:birth_date_hebrew");
     // an outsider gets RLS's own refusal
     expect((await pgError(rule({ field: "birth_date", days: 0, direction: "after", calendar: "hebrew" }, true, stranger))).code).toBe("42501");
     await asUser(owner.id, (q) => q("delete from public.automations where id = $1", [id]));
@@ -140,6 +141,41 @@ describe("Hebrew dates (HEB-04)", () => {
       (await q<{ f: { day: string } }>("select app.automation_run_facts('date_reached', '{}'::jsonb, 'contact', $1, $2, $3) as f", [org, due, runs[0].run_key])).rows[0].f,
     );
     expect(facts).toEqual({ day: born });
+  });
+
+  it("a retry of a Hebrew rule's run ends feature_off without the key (review 3)", async () => {
+    await keyOn(org, true);
+    const id = await rule({ field: "birth_date", days: 0, direction: "after", calendar: "hebrew" }, false);
+    const c = await contact("ריצה לניסיון חוזר", "1990-01-01");
+    const run = await asAdmin(async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.automation_runs (organization_id, automation_id, entity_type, entity_id, run_key, status, next_retry_at, retry_count) values ($1, $2, 'contact', $3, 'hdate:x', 'failed', now() - interval '1 minute', 0) returning id",
+          [org, id, c],
+        )
+      ).rows[0].id,
+    );
+    await keyOn(org, false);
+    const result = await asAdmin(async (q) => (await q<{ r: string }>("select app.retry_automation_run($1) as r", [run])).rows[0].r);
+    expect(result).toBe("ended");
+    expect(await asAdmin(async (q) => (await q<{ n: string }>("select retry_note as n from public.automation_runs where id = $1", [run])).rows[0].n)).toBe("feature_off");
+    await keyOn(org, true);
+  });
+
+  it("perf bound: a Hebrew scan over 2,000 contacts with birth dates stays within a few seconds", async () => {
+    await keyOn(org, true);
+    const perfOrg = await createOrg(owner.id, "עסק מדידה");
+    await keyOn(perfOrg, true);
+    await asAdmin((q) =>
+      q(
+        "insert into public.contacts (organization_id, first_name, owner_id, birth_date) select $1, 'איש ' || g, $2, date '1950-01-01' + (g * 7) from generate_series(1, 2000) g",
+        [perfOrg, owner.id],
+      ),
+    );
+    await rule({ field: "birth_date", days: 0, direction: "after", calendar: "hebrew" }, true, owner, perfOrg);
+    const started = Date.now();
+    await runDates();
+    expect(Date.now() - started).toBeLessThan(20_000);
   });
 
   it("days before the Hebrew anniversary, on a custom date field", async () => {

@@ -1465,6 +1465,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // (the referral_links key; a link keeps a sample contact), and validates its two foreign keys
       "_referral_links.sql",
       "_referral_links_validate.sql",
+      // the lane D review redefines app.import_record_worked() of _record_share_reach.sql, app.retry_automation_run() of
+      // _automation_chaining.sql and the HEB-04 / RET-03 / RET-04 functions last
+      "_lane_d_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

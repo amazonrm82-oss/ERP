@@ -58,6 +58,8 @@ export function parseNpsSummary(value: unknown): NpsSummary {
 
 export type NpsReport = {
   allowed: boolean;
+  // the caller reads fewer scores than the business holds
+  partial: boolean;
   total: number;
   promoters: number;
   passives: number;
@@ -75,6 +77,7 @@ export function parseNpsReport(value: unknown): NpsReport {
   const months = Array.isArray(v.by_month) ? v.by_month : [];
   return {
     allowed: v.allowed === true,
+    partial: v.partial === true,
     total: num(v.total) ?? 0,
     promoters: num(v.promoters) ?? 0,
     passives: num(v.passives) ?? 0,

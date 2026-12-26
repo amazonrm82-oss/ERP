@@ -195,6 +195,15 @@ export const NOTIFICATION_PATTERNS: readonly Pattern[] = [
     literals: ["התקבלה תשובה באימייל, ליד: ", "התקבלה תשובה באימייל, איש קשר: ", "ליד", "איש קשר"],
   },
   {
+    // app.send_nps_reminders (RET-03): the monthly count of contacts due for the recommendation survey
+    id: "nps_due",
+    field: "title",
+    types: ["system"],
+    re: /^סקר המלצה: (\d+) אנשי קשר שהגיע זמנם לסקר$/,
+    render: (m, t) => `סקר המלצה: ${m[1]} ${t.contact.plural} שהגיע זמנם לסקר`,
+    literals: [" אנשי קשר שהגיע זמנם לסקר"],
+  },
+  {
     // app.suspended_lead_arrived (BIL-09): the first lead of a closed business, to its owner
     id: "suspended_first_lead",
     field: "title",

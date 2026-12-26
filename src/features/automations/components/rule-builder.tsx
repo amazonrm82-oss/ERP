@@ -374,7 +374,7 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
               <div className="grid gap-3 sm:grid-cols-3">
                 <SelectField label="שדה התאריך" value={dateField} onChange={(e) => setDateField(e.target.value)}>
                   <option value="">בחירת שדה</option>
-                  {dateTriggerChoices(entity, lookups).map((choice) => (
+                  {dateTriggerChoices(entity, lookups, { hebrew: dateHebrew }).map((choice) => (
                     <option key={choice.key} value={choice.key}>
                       {choice.label}
                     </option>
