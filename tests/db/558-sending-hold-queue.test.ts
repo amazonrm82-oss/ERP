@@ -41,6 +41,13 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
   let org: string;
   let lead: string;
   const hold = (held: boolean) => asMfaUser(platformOwner.id, (q) => q("select public.platform_set_sending_hold($1, $2, 'שיעור הסרות חריג')", [org, held]));
+  const backdateBusinessPause = (pausedAgo: string, resumedAgo: string) =>
+    asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.org_sending_pauses set paused_at = now() - $2::interval, resumed_at = now() - $3::interval where organization_id = $1", [org, pausedAgo, resumedAgo]);
+    });
+  const setJob = (id: string, createdAgo: string, runAgo: string) =>
+    asAdmin((q) => q("update app.jobs set created_at = now() - $2::interval, next_run_at = now() - $3::interval where id = $1", [id, createdAgo, runAgo]));
   const backdateHold = (by: string) => asAdmin((q) => q("update app.platform_sending_holds set held_at = now() - $2::interval where organization_id = $1", [org, by]));
 
   beforeAll(async () => {
@@ -107,13 +114,54 @@ describe("the platform's sending hold in the send check (CNS-11)", () => {
       q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'אבל') on conflict (organization_id) do update set paused = true, reason = 'אבל'", [org]),
     );
     await asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
-    // the business's pause lasted 3 days and ended 2 days ago
-    await asAdmin((q) => q("update public.org_sending_pauses set paused_at = now() - interval '5 days', resumed_at = now() - interval '2 days' where organization_id = $1", [org]));
+    // the business's pause lasted 3 days and ended 2 days ago (the stamps are server-kept: triggers off for this write)
+    await backdateBusinessPause("5 days", "2 days");
     await hold(true);
     const id = await enqueue(org, { channel: "email", lead_id: lead });
     const [job] = await claim();
     expect(await maySend(org, job)).toMatchObject({ reason: "sending_paused" });
     await hold(false);
+    await due(id);
+    const [again] = await claim();
+    expect(await maySend(org, again)).toEqual({ may_send: true });
+  });
+
+  it("021784: a job made during a long business pause for after it, then marked by a short platform hold, is not cancelled", async () => {
+    await asUser(owner.id, (q) =>
+      q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'אבל') on conflict (organization_id) do update set paused = true, reason = 'אבל'", [org]),
+    );
+    const id = await enqueue(org, { channel: "email", lead_id: lead });
+    await asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
+    // the pause lasted 28 hours and ended 2 hours ago; the job was made during it for an hour after the resume
+    await backdateBusinessPause("30 hours", "2 hours");
+    await setJob(id, "29 hours", "1 hour");
+    // a short platform hold marks it waiting, then is released
+    await hold(true);
+    const [job] = await claim();
+    expect(job.id).toBe(id);
+    expect(await maySend(org, job)).toMatchObject({ reason: "sending_paused" });
+    expect(await jobOf(id)).toMatchObject({ last_error: "waiting:sending_paused" });
+    await hold(false);
+    await due(id);
+    const [again] = await claim();
+    expect(await maySend(org, again)).toEqual({ may_send: true });
+  });
+
+  it("021784 mirror: a job made during a long platform hold for after it, then marked by a short business pause, is not cancelled", async () => {
+    await hold(true);
+    const id = await enqueue(org, { channel: "email", lead_id: lead });
+    await hold(false);
+    // the hold lasted 28 hours and was released 2 hours ago; the job was made during it for an hour after the release
+    await asAdmin((q) => q("update app.platform_sending_holds set held_at = now() - interval '30 hours', released_at = now() - interval '2 hours' where organization_id = $1", [org]));
+    await setJob(id, "29 hours", "1 hour");
+    // a short pause of the business marks it waiting, then is resumed
+    await asUser(owner.id, (q) =>
+      q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'קצר') on conflict (organization_id) do update set paused = true, reason = 'קצר'", [org]),
+    );
+    const [job] = await claim();
+    expect(job.id).toBe(id);
+    expect(await maySend(org, job)).toMatchObject({ reason: "sending_paused" });
+    await asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
     await due(id);
     const [again] = await claim();
     expect(await maySend(org, again)).toEqual({ may_send: true });

@@ -1523,6 +1523,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_consent_report_sending_hold.sql",
       // CNS-11 review redefines platform_set_sending_hold, platform_consent_alerts and job_message_may_send last
       "_consent_hold_review.sql",
+      // CNS-11 delta review redefines public.job_message_may_send last (the waiting mark tied to its episode)
+      "_consent_hold_episode.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
