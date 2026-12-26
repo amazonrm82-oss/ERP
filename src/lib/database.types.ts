@@ -650,6 +650,58 @@ export type CampaignCostWrite = {
   note?: string | null;
 };
 
+// EXP-01 (migration expenses): the expense categories, a managed list (seeded; owners/admins write)
+export type ExpenseCategoryRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ExpenseCategoryWrite = {
+  name?: string;
+  position?: number;
+  is_active?: boolean;
+};
+
+// EXP-01 (migration expenses): one expense (read and written by the cost rights; receipts are files rows with expense_id)
+export type ExpenseRow = {
+  id: string;
+  organization_id: string;
+  spent_on: string;
+  category_id: string | null;
+  supplier_company_id: string | null;
+  supplier_contact_id: string | null;
+  supplier_name: string | null;
+  // the amount paid, agorot, VAT included; vat_agorot is its VAT part (0 = none)
+  amount_agorot: number;
+  vat_agorot: number;
+  currency: string;
+  description: string | null;
+  reference: string | null;
+  deal_id: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ExpenseWrite = {
+  spent_on?: string;
+  category_id?: string | null;
+  supplier_company_id?: string | null;
+  supplier_contact_id?: string | null;
+  supplier_name?: string | null;
+  amount_agorot?: number;
+  vat_agorot?: number;
+  description?: string | null;
+  reference?: string | null;
+  deal_id?: string | null;
+};
+
 // LIB-01 (migration content_library): the content library's managed list of categories (seeded; owners/admins write)
 export type LibraryCategoryRow = {
   id: string;
@@ -1163,6 +1215,8 @@ export type OrgModulesRow = {
   orders_enabled: boolean;
   // ORD-01: when an owner or admin closed the one-time offer to switch orders on
   orders_offer_closed_at: string | null;
+  // EXP-01: off by default; turned on only while the plan has the `expenses` key
+  expenses_enabled: boolean;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -2202,6 +2256,8 @@ export type FileRow = {
   // HEB-07 owner (690) ב (migration pdf_locale_stored): the language a quote, order or signed-document PDF was made in
   // ('he' | 'en'; server only, written by the PDF writers; null = made before it, read as Hebrew)
   pdf_locale: string | null;
+  // EXP-01 (migration expenses): the expense whose receipt this is; null on every other file
+  expense_id: string | null;
 };
 
 // REC-03 (migration 0104): one row per user and followed record; user_id comes from the session
@@ -4725,6 +4781,7 @@ export type Database = {
           payment_id?: string | null;
           custom_field_key?: string | null;
           library_item_id?: string | null;
+          expense_id?: string | null;
         },
         Record<string, never>
       >;
@@ -4909,8 +4966,8 @@ export type Database = {
       // LEAD-08: column grants; no delete (a module is switched back on, the row stays)
       org_modules: Table<
         OrgModulesRow,
-        { organization_id: string; leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null },
-        { leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null }
+        { organization_id: string; leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean },
+        { leads_enabled?: boolean; companies_enabled?: boolean; orders_enabled?: boolean; orders_offer_closed_at?: string | null; expenses_enabled?: boolean }
       >;
       // CON-11: column grants (the two thresholds); no delete
       customer_status_settings: Table<
@@ -5373,6 +5430,8 @@ export type Database = {
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
       // SEG-03: owners, admins and managers write; everyone in the business reads; column grants
       // LIB-01: the content library (kind is set on insert only)
+      expense_categories: Table<ExpenseCategoryRow, ExpenseCategoryWrite & { organization_id: string; name: string }, ExpenseCategoryWrite>;
+      expenses: Table<ExpenseRow, ExpenseWrite & { organization_id: string; spent_on: string; amount_agorot: number; currency?: string }, ExpenseWrite>;
       library_categories: Table<LibraryCategoryRow, LibraryCategoryWrite & { organization_id: string; name: string }, LibraryCategoryWrite>;
       library_items: Table<LibraryItemRow, LibraryItemWrite & { organization_id: string; kind: LibraryItemKind; title: string }, LibraryItemWrite>;
       ad_platform_settings: Table<AdPlatformSettingsRow, AdPlatformSettingsWrite & { organization_id: string }, AdPlatformSettingsWrite>;

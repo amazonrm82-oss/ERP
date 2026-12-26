@@ -49,6 +49,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   ad_event_mappings: "מיפוי אירוע פרסום",
   // LIB-01
   library_categories: "קטגוריה בספריית התוכן",
+  // EXP-01..03
+  expense_categories: "קטגוריית הוצאה",
+  expenses: "הוצאה",
   library_items: "פריט בספריית התוכן",
   business_cards: "כרטיס ביקור",
   business_pages: "דף העסק",

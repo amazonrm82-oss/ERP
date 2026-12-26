@@ -33,6 +33,10 @@ describe("tenant isolation", () => {
     orgB = await createOrg(b.id, "ארגון ב");
     // LNK-02: the fake payment provider is on only where app.settings says so (the local test database)
     await asAdmin((q) => q("insert into app.settings (key, value) values ('payment_links_fake', 'on') on conflict (key) do update set value = excluded.value"));
+    // EXP-01: A holds the expenses key (off in every plan), so its expense and receipt below can be written
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"expenses\": true}'::jsonb where organization_id = $1", [orgA]),
+    );
 
     const pipe = await defaultPipeline(orgA);
     ids.pipelineA = pipe.pipelineId;
@@ -213,6 +217,15 @@ describe("tenant isolation", () => {
         ids.libraryCategoryA,
       ]);
       ids.libraryFileA = (await q<{ id: string }>("insert into public.library_items (organization_id, kind, title) values ($1, 'file', 'מצגת של א') returning id", [orgA])).rows[0].id;
+      // EXP-01: an expense of A on A's deal, supplied by A's company, with its receipt (the categories are seeded)
+      ids.expenseCategoryA = (await q<{ id: string }>("select id from public.expense_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
+      ids.expenseA = (
+        await q<{ id: string }>(
+          "insert into public.expenses (organization_id, spent_on, category_id, supplier_company_id, amount_agorot, vat_agorot, deal_id) values ($1, '2026-12-01', $2, $3, 11800, 1800, $4) returning id",
+          [orgA, ids.expenseCategoryA, ids.companyA, ids.dealA],
+        )
+      ).rows[0].id;
+      await q("insert into public.files (organization_id, expense_id, name, mime_type, size_bytes) values ($1, $2, 'קבלה.pdf', 'application/pdf', 10)", [orgA, ids.expenseA]);
       await q("insert into public.files (organization_id, library_item_id, name, mime_type, size_bytes) values ($1, $2, 'מצגת.pdf', 'application/pdf', 1000)", [
         orgA,
         ids.libraryFileA,
@@ -701,6 +714,9 @@ describe("tenant isolation", () => {
     "campaign_costs",
     // LIB-01, the categories seeded
     "library_categories",
+    // EXP-01, the categories seeded
+    "expense_categories",
+    "expenses",
     "library_items",
     // BIZ-02
     "business_cards",
@@ -1038,6 +1054,8 @@ describe("tenant isolation", () => {
       dashboard_widgets: "position = position",
       campaign_costs: "note = note",
       library_categories: "name = name",
+      expense_categories: "name = name",
+      expenses: "description = description",
       library_items: "title = title",
       business_cards: "job_title = job_title",
       // BIZ-01: no delete grant at all (switching off takes the page down): a permission error is the expected outcome
@@ -1287,6 +1305,10 @@ describe("tenant isolation", () => {
       ["insert into public.dashboard_widgets (organization_id, dashboard_id, report_id) values ($1, $2, $3)", [orgA, ids.dashboardA, ids.customReportA]],
       ["insert into public.campaign_costs (organization_id, campaign, month, amount_agorot) values ($1, 'x', '2026-10-01', 100)", [orgA]],
       ["insert into public.library_categories (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.expense_categories (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.expenses (organization_id, spent_on, amount_agorot) values ($1, '2026-12-01', 100)", [orgA]],
+      // EXP-01: a receipt on A's expense
+      ["insert into public.files (organization_id, expense_id, name, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 1)", [orgA, ids.expenseA]],
       ["insert into public.library_items (organization_id, kind, title, url) values ($1, 'link', 'x', 'https://example.com/')", [orgA]],
       // LIB-01: a file on A's library item
       ["insert into public.files (organization_id, library_item_id, name, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 1)", [orgA, ids.libraryFileA]],
@@ -1480,6 +1502,8 @@ describe("tenant isolation", () => {
       ["dashboard_widgets", "position = 777", "position = 777"],
       ["campaign_costs", "amount_agorot = 777", "amount_agorot = 777"],
       ["library_categories", "position = 777", "position = 777"],
+      ["expense_categories", "position = 777", "position = 777"],
+      ["expenses", "amount_agorot = 777", "amount_agorot = 777"],
       ["library_items", "description = 'HACKED'", "description = 'HACKED'"],
       ["business_cards", "job_title = 'HACKED'", "job_title = 'HACKED'"],
       ["business_pages", "about = 'HACKED'", "about = 'HACKED'"],
@@ -1824,6 +1848,17 @@ describe("tenant isolation", () => {
       asUser(b.id, (q) => q("insert into public.product_bundle_items (organization_id, bundle_id, component_id) values ($1, $2, $3)", [orgB, ids.bundleA, productB])),
     );
     expect(viaBundleOf.code).toBe("23503");
+    // EXP-01: an expense in B's organization cannot point at A's deal, company, contact or category (B holds the key, so the
+    // refusal is the link's, not the plan's)
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"expenses\": true}'::jsonb where organization_id = $1", [orgB]),
+    );
+    for (const [col, id] of [["deal_id", ids.dealA], ["supplier_company_id", ids.companyA], ["supplier_contact_id", ids.contactA], ["category_id", ids.expenseCategoryA]] as const) {
+      const viaExpense = await pgError(
+        asUser(b.id, (q) => q(`insert into public.expenses (organization_id, spent_on, amount_agorot, ${col}) values ($1, '2026-12-01', 100, $2)`, [orgB, id])),
+      );
+      expect(["42501", "23503"], col).toContain(viaExpense.code);
+    }
     // PRD-06: a cost in B's organization cannot point at A's product
     const viaCostProduct = await pgError(
       asUser(b.id, (q) => q("insert into public.product_costs (organization_id, product_id, cost_agorot) values ($1, $2, 1)", [orgB, ids.productA])),

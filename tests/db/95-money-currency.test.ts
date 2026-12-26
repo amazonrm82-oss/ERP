@@ -121,6 +121,10 @@ describe("currency next to every amount", () => {
       ad_spend_days: async (q) => {
         await q("insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', '2026-10-01', 'c-cur', 'קמפיין', 1000)", [org]);
       },
+      // EXP-01
+      expenses: async (q) => {
+        await q("insert into public.expenses (organization_id, spent_on, amount_agorot) values ($1, '2026-12-01', 1000)", [org]);
+      },
       // SEG-03
       campaign_costs: async (q) => {
         await q("insert into public.campaign_costs (organization_id, campaign, month, amount_agorot) values ($1, 'קמפיין', '2026-10-01', 1000)", [org]);

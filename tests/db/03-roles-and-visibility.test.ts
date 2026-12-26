@@ -3961,3 +3961,60 @@ describe("Outgoing webhooks by role (API-04)", () => {
     await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and organization_id = $1 and status = 'queued'", [org]));
   });
 });
+
+// EXP-01: expenses follow the cost rights: owners, admins and managers by role, or a member with the PRM-01 grant
+// view_costs, read and write them in a writable business; a member without it and a viewer see nothing. The categories
+// are a managed list: every member reads, owners and admins write (the rest is in 557-expenses)
+describe("expenses by role", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("exprole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `exprole-${role}`);
+    }
+    people.granted = await addMember(org, owner.id, "member", "exprole-granted");
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, people.granted.id, ["view_costs"]]));
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"expenses\": true}'::jsonb where organization_id = $1", [org]),
+    );
+  });
+
+  it("owners, admins, managers and the view_costs grant read and write; a member without it and a viewer neither", async () => {
+    const allowed = ["owner", "admin", "manager", "granted"];
+    for (const [role, user] of Object.entries(people)) {
+      const insert = asUser(user.id, (q) =>
+        q("insert into public.expenses (organization_id, spent_on, amount_agorot, supplier_name) values ($1, '2026-12-01', 1000, $2)", [org, `של ${role}`]),
+      );
+      if (allowed.includes(role)) await insert;
+      else expect((await pgError(insert)).code, role).toBe("42501");
+    }
+    for (const [role, user] of Object.entries(people)) {
+      const seen = await asUser(user.id, (q) => count(q, "select 1 from public.expenses where organization_id = $1", [org]));
+      expect(seen, role).toBe(allowed.includes(role) ? 4 : 0);
+      const changed = await asUser(user.id, async (q) => (await q("update public.expenses set description = description where organization_id = $1", [org])).rowCount);
+      expect(changed, role).toBe(allowed.includes(role) ? 4 : 0);
+    }
+    for (const role of ["member", "viewer"]) {
+      expect(await asUser(people[role].id, async (q) => (await q("delete from public.expenses where organization_id = $1", [org])).rowCount), role).toBe(0);
+    }
+    expect(await asUser(people.manager.id, async (q) => (await q("delete from public.expenses where organization_id = $1 and supplier_name = 'של owner'", [org])).rowCount)).toBe(1);
+  });
+
+  it("every member reads the categories; only owners and admins add, change or delete them", async () => {
+    for (const [role, user] of Object.entries(people)) {
+      expect(await asUser(user.id, (q) => count(q, "select 1 from public.expense_categories where organization_id = $1", [org])), role).toBe(8);
+    }
+    for (const role of ["manager", "member", "granted", "viewer"]) {
+      const insert = asUser(people[role].id, (q) => q("insert into public.expense_categories (organization_id, name) values ($1, $2)", [org, `של ${role}`]));
+      expect((await pgError(insert)).code, role).toBe("42501");
+      const renamed = await asUser(people[role].id, async (q) => (await q("update public.expense_categories set name = name where organization_id = $1", [org])).rowCount);
+      expect(renamed, role).toBe(0);
+    }
+    await asUser(people.admin.id, (q) => q("insert into public.expense_categories (organization_id, name) values ($1, 'של המנהל')", [org]));
+    expect(await asUser(people.owner.id, async (q) => (await q("delete from public.expense_categories where organization_id = $1 and name = 'של המנהל'", [org])).rowCount)).toBe(1);
+  });
+});

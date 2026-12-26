@@ -10,7 +10,7 @@ import { dbErrorMessage } from "@/lib/errors";
 
 const NOT_ADMIN = "רק בעלים ומנהלי מערכת יכולים להפעיל ולכבות מודולים.";
 
-type ModuleValues = { leads_enabled: boolean; companies_enabled: boolean; orders_enabled?: boolean };
+type ModuleValues = { leads_enabled: boolean; companies_enabled: boolean; orders_enabled?: boolean; expenses_enabled?: boolean };
 
 /**
  * LEAD-08: saves the module switches with the user's session (owners and admins of a writable business). ORD-01: the
@@ -22,6 +22,8 @@ export async function saveModulesAction(orgId: string, _prev: FormState, formDat
   // a checkbox that is not ticked is not sent at all: absent = off
   const values: ModuleValues = { leads_enabled: formData.get("leads_enabled") === "on", companies_enabled: formData.get("companies_enabled") === "on" };
   if (formData.get("orders_shown") === "1") values.orders_enabled = formData.get("orders_enabled") === "on";
+  // EXP-01: likewise the expenses switch, shown only while the plan has the `expenses` key
+  if (formData.get("expenses_shown") === "1") values.expenses_enabled = formData.get("expenses_enabled") === "on";
   const supabase = context.supabase;
   const result = await saveTerms<ModuleValues>(
     {

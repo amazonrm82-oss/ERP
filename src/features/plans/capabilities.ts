@@ -105,6 +105,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "record_sharing", label: "שיתוף רשומה עם משתמש מסוים, לצפייה או לעריכה", built: true },
   // CHN-03 (owner (529) ב; 18.12: basic and up)
   { feature: "accountant_access", label: "חשבון רואה חשבון: צפייה במסמכים, בתשלומים ובכרטסת, בלי לידים ועסקאות", built: true },
+  // EXP-01..03 (owner (903) ג): expenses with receipts, deal profitability and the accountant's monthly file
+  { feature: "expenses", label: "הוצאות עם קבלות, רווחיות עסקה וקובץ חודשי לרואה החשבון", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

@@ -1432,6 +1432,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.run_old_rows_purge and the Google/TikTok lead functions last, and validates the grants' revoke check
       "_review_1225.sql",
       "_review_1225_validate.sql",
+      // EXP-01 redefines app.sample_untouched(), app.import_record_worked(), app.files_before_insert(),
+      // public.confirm_file_upload(), app.reconcile_pending_files(), app.plan_key_defaults() and public.plans_public() last
+      "_expenses.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

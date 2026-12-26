@@ -180,6 +180,8 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   approval_requests:
     "APR-02: a staff member's internal request to approve a draft quote's discount or amount (ids, amounts, staff notes); the quote itself is in",
   branches: "the business's branches (BRN-01); not about any customer (a record's branch id is in its row)",
+  expenses:
+    "EXP-01: the business's own costs paid to a supplier (amounts, category, the supplier's document number), visible only to whoever sees costs; a supplier contact's own row is in (owner question)",
   member_default_branches: "a staff member's default branch (BRN-01); not about any customer",
   invoice_document_inbox:
     "DOC-11: an open row is linked to no record (it matched no one); its customer details are kept until it is handled, cleared when assigned (the document itself is in) or dismissed, and when a contact holding the same tax id, email or phone is purged",

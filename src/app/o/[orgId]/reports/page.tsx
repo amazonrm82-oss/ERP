@@ -16,6 +16,8 @@ import { customReportsPath } from "@/features/report-builder/paths";
 import { reportSchedulesPath } from "@/features/report-schedules/paths";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { withReportShape } from "@/features/reports/schemas";
+import { getExpensesAccess } from "@/features/expenses/access";
+import { expensesPath } from "@/features/expenses/paths";
 import { canViewCosts } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -57,6 +59,8 @@ export default async function ReportsPage({
     // RPT-04: the report builder and the saved reports
     orgHasFeature(orgId, "custom_reports"),
   ]);
+  // EXP-01: the expenses screen (plan key, module switch, cost rights)
+  const expenses = await getExpensesAccess(orgId);
   // LEAD-08: a leads-only report is left out while the leads module is off (the page itself still opens from a saved link)
   const modules = await getOrgModules(orgId);
   // FLD-10: report titles in the business's words
@@ -112,6 +116,13 @@ export default async function ReportsPage({
             {hasPayments ? (
               <ButtonLink href={paymentsPath(orgId)} variant="secondary" size="sm">
                 תשלומים
+              </ButtonLink>
+            ) : null}
+            {/* EXP-01: the expenses, while the plan holds them, the module is on and the person sees costs (the menu entry
+                waits for the app shell) */}
+            {expenses.on && expenses.seesCosts ? (
+              <ButtonLink href={expensesPath(orgId)} variant="secondary" size="sm">
+                הוצאות
               </ButtonLink>
             ) : null}
             <ScreenHelp orgId={orgId} screen="reports" />

@@ -4,20 +4,22 @@
 // ORD-01 (owner, 19 October 2026): orders are the opposite: off by default, switched on only while the plan has the
 // `orders` key (the database refuses it otherwise, hint feature:orders). `ordersOfferClosed`: the one-time offer to
 // switch them on, shown when a quote is accepted, was closed by an owner or admin.
-export type OrgModules = { leads: boolean; companies: boolean; orders: boolean; ordersOfferClosed: boolean };
+// EXP-01 (owner (903) ג): expenses work like orders: off by default, switched on only while the plan has `expenses`.
+export type OrgModules = { leads: boolean; companies: boolean; orders: boolean; ordersOfferClosed: boolean; expenses: boolean };
 
 /** No row, or a failed read: leads and companies on, orders off, as every business had before. */
-export const DEFAULT_MODULES: OrgModules = { leads: true, companies: true, orders: false, ordersOfferClosed: false };
+export const DEFAULT_MODULES: OrgModules = { leads: true, companies: true, orders: false, ordersOfferClosed: false, expenses: false };
 
-export type ModuleKey = "leads" | "companies" | "orders";
+export type ModuleKey = "leads" | "companies" | "orders" | "expenses";
 
-export const MODULE_LABELS: Record<ModuleKey, string> = { leads: "לידים", companies: "חברות", orders: "הזמנות" };
+export const MODULE_LABELS: Record<ModuleKey, string> = { leads: "לידים", companies: "חברות", orders: "הזמנות", expenses: "הוצאות" };
 
 type ModulesRow = {
   leads_enabled?: boolean | null;
   companies_enabled?: boolean | null;
   orders_enabled?: boolean | null;
   orders_offer_closed_at?: string | null;
+  expenses_enabled?: boolean | null;
 };
 
 /** The stored row as the app's switches; leads and companies are on unless stored off, orders only when stored on. */
@@ -27,6 +29,7 @@ export function modulesFromRow(row: ModulesRow | null): OrgModules {
     companies: row?.companies_enabled !== false,
     orders: row?.orders_enabled === true,
     ordersOfferClosed: Boolean(row?.orders_offer_closed_at),
+    expenses: row?.expenses_enabled === true,
   };
 }
 

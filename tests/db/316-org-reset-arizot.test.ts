@@ -44,6 +44,8 @@ const KEPT = new Set([
   "public.integration_events",
   // BIZ-05 (after the script): the prefill form templates are settings, kept like the document templates
   "public.prefill_forms",
+  // EXP-01 (after the script): the expense categories are a seeded managed list, kept like the other lists
+  "public.expense_categories",
   "public.lead_distribution_settings", "public.lead_response_settings", "public.lead_routing_rules", "public.lead_score_rules",
   "public.lead_sources", "public.lead_statuses", "public.library_categories", "public.library_items", "public.meeting_types",
   "public.message_templates", "public.meta_lead_forms", "public.number_sequences", "public.org_bank_details",

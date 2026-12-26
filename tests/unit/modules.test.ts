@@ -15,7 +15,7 @@ import { dbErrorMessage } from "@/lib/errors";
 describe("module switches (LEAD-08)", () => {
   it("no row, or a missing value, is on; the stored row is read as it is", () => {
     expect(modulesFromRow(null)).toEqual(DEFAULT_MODULES);
-    expect(modulesFromRow({})).toEqual({ leads: true, companies: true, orders: false, ordersOfferClosed: false });
+    expect(modulesFromRow({})).toEqual({ leads: true, companies: true, orders: false, ordersOfferClosed: false, expenses: false });
     expect(modulesFromRow({ leads_enabled: false, companies_enabled: true })).toMatchObject({ leads: false, companies: true });
     expect(modulesFromRow({ leads_enabled: true, companies_enabled: false })).toMatchObject({ leads: true, companies: false });
   });

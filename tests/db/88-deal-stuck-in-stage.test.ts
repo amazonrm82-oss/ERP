@@ -623,6 +623,8 @@ const RERUN = [
   // Google/TikTok lead functions last, then the validation of the grants' revoke check
   migrationFile("_review_1225.sql"),
   migrationFile("_review_1225_validate.sql"),
+  // EXP-01 redefines app.sample_untouched() and app.import_record_worked() last
+  migrationFile("_expenses.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
