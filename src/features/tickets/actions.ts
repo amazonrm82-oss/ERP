@@ -13,6 +13,7 @@ import { dbErrorMessage } from "@/lib/errors";
 import { textSearchFilter } from "@/lib/search";
 import { pick } from "@/lib/validation";
 
+import { getTicketsAccess } from "./access";
 import { TICKET_STATUSES } from "./model";
 import { ticketPath, ticketSettingsPath, ticketsPath } from "./paths";
 import { TICKET_FIELDS, ticketCategorySchema, ticketSchema } from "./schema";
@@ -21,6 +22,13 @@ import { TICKET_FIELDS, ticketCategorySchema, ticketSchema } from "./schema";
 // whoever may edit it changes it; owners and admins manage the categories, the targets and the canned replies.
 
 const CANNOT_WRITE = "אין לכם הרשאה לשנות את הפנייה הזו.";
+// TKT review 2: without the plan key tickets are read-only (the database refuses too, hint feature:tickets)
+const NOT_IN_PLAN = "פניות שירות לא כלולות בחבילה של העסק, ולכן אי אפשר לפתוח או לשנות פניות. כדי לחזור לעבוד עם פניות, שדרגו את החבילה.";
+
+async function inPlan(orgId: string): Promise<boolean> {
+  return (await getTicketsAccess(orgId)).inPlan;
+}
+
 const CANNOT_SETTINGS = "את הגדרות פניות השירות מנהלים בעלים ומנהלי מערכת.";
 
 function refresh(orgId: string, ticketId?: string) {
@@ -32,6 +40,7 @@ function refresh(orgId: string, ticketId?: string) {
 export async function createTicketAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const context = await actionContext(orgId);
   if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN, { values: formValues(formData) });
   const parsed = ticketSchema.safeParse(pick(formData, TICKET_FIELDS));
   if (!parsed.success) return invalid(parsed.error, formData);
   const values = parsed.data;
@@ -53,6 +62,7 @@ export async function createTicketAction(orgId: string, _prev: FormState, formDa
 export async function updateTicketAction(orgId: string, ticketId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const context = await actionContext(orgId, ticketId);
   if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN, { values: formValues(formData) });
   const parsed = ticketSchema.safeParse(pick(formData, TICKET_FIELDS));
   if (!parsed.success) return invalid(parsed.error, formData);
   const { data, error } = await context.supabase
@@ -72,6 +82,7 @@ export async function setTicketStatusAction(orgId: string, ticketId: string, sta
   if (!validArg(z.enum(TICKET_STATUSES), status)) return fail(INVALID_ARGS);
   const context = await actionContext(orgId, ticketId);
   if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN);
   const { data, error } = await context.supabase.from("tickets").update({ status }).eq("organization_id", orgId).eq("id", ticketId).select("id");
   if (error) return fail(dbErrorMessage(error));
   if (data.length === 0) return fail(CANNOT_WRITE);
@@ -83,6 +94,7 @@ export async function setTicketStatusAction(orgId: string, ticketId: string, sta
 export async function deleteTicketAction(orgId: string, ticketId: string): Promise<ActionResult> {
   const context = await actionContext(orgId, ticketId);
   if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN);
   const { data, error } = await context.supabase.from("tickets").delete().eq("organization_id", orgId).eq("id", ticketId).select("id");
   if (error) return fail(dbErrorMessage(error));
   if (data.length === 0) return fail("רק בעלים, מנהלי מערכת ומנהלי הצוות יכולים למחוק פנייה.");

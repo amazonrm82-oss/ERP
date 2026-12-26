@@ -190,8 +190,13 @@ describe("support tickets (TKT-01 .. TKT-06)", () => {
     await asUser(owner.id, (q) => q("select public.log_export($1, 'report', 'tickets', 3)", [org]));
     await grantKeys(org, { tickets: false });
     expect(await pgError(asUser(owner.id, (q) => q("select public.log_export($1, 'report', 'tickets', 3)", [org])))).toMatchObject({ hint: "feature:tickets" });
-    // a business that lost the key keeps working its tickets
-    expect(await asUser(owner.id, async (q) => (await q("update public.tickets set priority = 'high' where organization_id = $1", [org])).rowCount)).toBeGreaterThan(0);
+    // TKT review 2: a business that lost the key reads its tickets and changes or deletes none of them
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.tickets where organization_id = $1", [org]))).toBeGreaterThan(0);
+    expect(await pgError(asUser(owner.id, (q) => q("update public.tickets set priority = 'high' where organization_id = $1", [org])))).toMatchObject({ hint: "feature:tickets" });
+    expect(await pgError(asUser(owner.id, (q) => q("delete from public.tickets where organization_id = $1", [org])))).toMatchObject({ hint: "feature:tickets" });
+    // an outsider gets the plain refusal (nothing seen, nothing about the plan)
+    const outsider = await createUser("tk-outsider");
+    expect(await asUser(outsider.id, async (q) => (await q("update public.tickets set priority = 'high' where organization_id = $1", [org])).rowCount)).toBe(0);
     await grantKeys(org, { tickets: true });
   });
 });
@@ -376,5 +381,111 @@ describe("support tickets: the write policies on their own", () => {
     await asUser(owner.id, (q) => q("update public.contacts set owner_id = $2 where id = $1", [contact, member.id]));
     await asUser(member.id, (q) => q("update public.tickets set priority = 'low'"));
     expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and priority = 'low'", [id]))).toBe(1);
+  });
+});
+
+// Delta review (migration tickets_review_followups): a ticket a purge left without a customer is for owners, admins,
+// managers and its owner; a reopening counts the resolution from the reopening; the erasure reaches a deleted ticket's
+// entries and a company's tickets, also in a business without the key.
+describe("support tickets: review follow-ups", () => {
+  let owner: U;
+  let manager: U;
+  let member: U;
+  let rep: U;
+  let org: string;
+
+  beforeAll(async () => {
+    owner = await createUser("tkf-owner");
+    org = await createOrg(owner.id);
+    manager = await addMember(org, owner.id, "manager", "tkf-manager");
+    member = await addMember(org, owner.id, "member", "tkf-member");
+    rep = await addMember(org, owner.id, "member", "tkf-rep");
+    await grantKeys(org, { tickets: true });
+  });
+
+  const purge = (table: "contacts" | "companies", id: string) =>
+    asUser(owner.id, async (q) => {
+      await q(`update public.${table} set deleted_at = now() where id = $1`, [id]);
+      await q(`delete from public.${table} where id = $1`, [id]);
+    });
+
+  it("a ticket left without a customer by a purge is read only by owners, admins, managers and its owner", async () => {
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'יוסי') returning id", [org])).rows[0].id);
+    // the member created it (so may change it) and holds its team's manager flag while a member by role (deleting stays with
+    // owners, admins and managers by role, tickets_delete)
+    const team = await asAdmin(async (q) => {
+      const id = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'תמיכה') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, id, member.id]);
+      return id;
+    });
+    const ticket = await asUser(member.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, owner_id, team_id) values ($1, 'של יוסי', $2, $3, $4) returning id", [org, contact, rep.id, team])).rows[0].id);
+    const sees = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.tickets where id = $1", [ticket]));
+    expect(await sees(member)).toBe(1);
+    await purge("contacts", contact);
+    expect(await sees(member)).toBe(0);
+    // with no WHERE clause only the write policies are asked: still nothing changed or deleted
+    await asUser(member.id, (q) => q("update public.tickets set priority = 'low'"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and priority = 'normal'", [ticket]))).toBe(1);
+    await asUser(member.id, (q) => q("delete from public.tickets"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1", [ticket]))).toBe(1);
+    expect(await sees(rep)).toBe(1);
+    expect(await sees(manager)).toBe(1);
+    expect(await sees(owner)).toBe(1);
+  });
+
+  it("a reopening and a priority change in one write count the resolution from the reopening, and so does a later change", async () => {
+    const id = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.tickets (organization_id, subject, priority) values ($1, 'חוזרת', 'low') returning id", [org])).rows[0].id);
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'resolved' where id = $1", [id]));
+    // the ticket is old and its resolution was escalated
+    await asAdmin((q) => q("update public.tickets set created_at = now() - interval '60 days', resolve_escalated_at = now() where id = $1", [id]));
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open', priority = 'urgent' where id = $1", [id]));
+    const read = () =>
+      asAdmin(async (q) => (await q<{ reopened: boolean; ok: boolean; esc: string | null }>(
+        `select reopened_at is not null as reopened,
+                resolve_due_at = app.response_deadline(organization_id, reopened_at, 480) as ok,
+                resolve_escalated_at as esc
+           from public.tickets where id = $1`, [id])).rows[0]);
+    expect(await read()).toEqual({ reopened: true, ok: true, esc: null });
+    await asAdmin((q) => q("update public.tickets set resolve_escalated_at = now() where id = $1", [id]));
+    await asUser(owner.id, (q) => q("update public.tickets set priority = 'high' where id = $1", [id]));
+    const later = await asAdmin(async (q) => (await q<{ ok: boolean; esc: string | null }>(
+      "select resolve_due_at = app.response_deadline(organization_id, reopened_at, 1440) as ok, resolve_escalated_at as esc from public.tickets where id = $1", [id])).rows[0]);
+    expect(later).toEqual({ ok: true, esc: null });
+    // a person cannot write the reopening time
+    expect((await pgError(asUser(owner.id, (q) => q("update public.tickets set reopened_at = null where id = $1", [id])))).code).toBe("42501");
+  });
+
+  it("erasing a contact reaches the entries of its ticket that was deleted before", async () => {
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'רונית') returning id", [org])).rows[0].id);
+    const ticket = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id) values ($1, 'רונית לא מצליחה', $2) returning id", [org, contact])).rows[0].id);
+    await asUser(owner.id, (q) => q("delete from public.tickets where id = $1", [ticket]));
+    await purge("contacts", contact);
+    await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, contact]));
+    const entries = await asAdmin(async (q) => (await q<{ t: string; n: number }>(
+      "select coalesce(string_agg(changes::text, ' '), '') as t, count(*)::int as n from public.audit_log where entity_type = 'tickets' and entity_id = $1", [ticket])).rows[0]);
+    expect(entries.n).toBeGreaterThan(0);
+    expect(entries.t).not.toContain("רונית");
+  });
+
+  it("erasing a company empties its tickets, also in a business that lost the key", async () => {
+    const company = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.companies (organization_id, name) values ($1, 'מאפיית אבי') returning id", [org])).rows[0].id);
+    const ticket = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, description, company_id, owner_id) values ($1, 'מאפיית אבי', 'הזמנה של מאפיית אבי', $2, $3) returning id", [org, company, member.id])).rows[0].id);
+    await grantKeys(org, { tickets: false });
+    await purge("companies", company);
+    const detached = await asAdmin(async (q) => (await q<{ f: string; d: string | null }>("select former_company_id as f, customer_deleted_at as d from public.tickets where id = $1", [ticket])).rows[0]);
+    expect(detached.f).toBe(company);
+    expect(detached.d).not.toBeNull();
+    await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'companies', $2)", [org, company]));
+    const row = await asAdmin(async (q) => (await q<{ subject: string; description: string | null }>("select subject, description from public.tickets where id = $1", [ticket])).rows[0]);
+    expect(row).toEqual({ subject: "פנייה (פרטי הלקוח נמחקו)", description: null });
+    const entries = await asAdmin(async (q) => (await q<{ t: string }>("select coalesce(string_agg(changes::text, ' '), '') as t from public.audit_log where entity_type = 'tickets' and entity_id = $1", [ticket])).rows[0].t);
+    expect(entries).not.toContain("אבי");
+    const bodies = await asAdmin(async (q) => (await q<{ b: string | null }>("select body as b from public.notifications where entity_type = 'ticket' and entity_id = $1", [ticket])).rows);
+    expect(bodies.length).toBeGreaterThan(0);
+    for (const n of bodies) expect(n.b).toBeNull();
+    await grantKeys(org, { tickets: true });
   });
 });

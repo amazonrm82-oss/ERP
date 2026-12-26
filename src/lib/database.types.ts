@@ -4791,6 +4791,8 @@ export type TicketRow = {
   former_contact_id: string | null;
   former_company_id: string | null;
   customer_deleted_at: string | null;
+  // TKT review 2: server only, the last time a resolved or closed ticket was opened again
+  reopened_at: string | null;
 };
 
 // TKT-03: one row per business and priority (working minutes; null = no target)

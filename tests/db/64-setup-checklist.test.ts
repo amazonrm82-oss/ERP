@@ -1503,6 +1503,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _review_1217.sql, app.scheduled_report_available() of _scheduled_reports.sql, app.scheduled_report_catalog() of
       // _report_tickets.sql and app.tickets_check() / app.tickets_notify_owner() of _tickets.sql last
       "_tickets_review.sql",
+      // its follow-ups redefine app.tickets_due(), app.tickets_erase() and app.escalate_tickets() of _tickets_review.sql last
+      "_tickets_review_followups.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
