@@ -1486,6 +1486,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_projects_sample_work.sql",
       // PRJ-04: app.plan_key_defaults and public.plans_public (time_tracking) last
       "_time_entries.sql",
+      // PRJ review: app.time_entry_access and app.time_entries_guard, then app.audit_erase_core (projects) last
+      "_projects_review.sql",
+      "_projects_erase.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

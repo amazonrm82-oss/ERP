@@ -670,6 +670,9 @@ const RERUN = [
   migrationFile("_projects_sample_work.sql"),
   // PRJ-04: app.plan_key_defaults and public.plans_public (time_tracking) last
   migrationFile("_time_entries.sql"),
+  // PRJ review: app.time_entry_access and app.time_entries_guard, then app.audit_erase_core (projects) last
+  migrationFile("_projects_review.sql"),
+  migrationFile("_projects_erase.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
