@@ -5846,6 +5846,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.referral_links` (a code on an existing public web form; the server marks a lead or contact and makes the CON-06 relation).
   `app.sample_untouched`, `app.import_record_worked` and `app.audit_erase_core` were last redefined in 021659/021668. The advisor's
   findings on `coupon_apply`, `coupon_remove`, `coupon_use_counts`, `referral_forms` and `app.nps_reminder_months` are expected.
+- Wave 5 documents and commissions (QUO-21, ORD-07, CMS-01..CMS-05; migrations 021671-021678, 021671 and 021676 applied by the courier
+  in statement-boundary parts and 021673-021678 by the courier, 021672 by the lead, md5 checked (45 functions) 26 December 2026; an
+  independent review and delta reviews per lane). New plan keys, OFF in every plan and in `app.plan_key_defaults` until the owner assigns
+  them (902 ב): `quote_alternatives` and `order_delivery` (not in `plans_public`), `commissions` (listed by `plans_public` after
+  `expenses`, test 344's pin). QUO-21: a quote's 2..3 alternatives (`quotes.alternative_names`) are groups of its optional item lines
+  (`quote_lines.alternative`); the first is preselected while a draft; sent only whole (hint `quote_alternative:incomplete`); the
+  customer's and the rep's acceptance take exactly one whole alternative (`app.quote_choice_alternative`; kept server-only on
+  `quote_decisions.alternative`); the fingerprint covers them only when present; frozen once sent. ORD-07: `public.order_deliveries`
+  (a numbered, not cancelled order; number `<order>/<seq>` from `app.order_delivery_counters`, never reused; status pending|shipped|
+  delivered|returned|cancelled, a left delivery never returns to pending; carrier, tracking number, https tracking link by the QR rule)
+  and `public.order_delivery_lines` (never above the line's quantity across deliveries that are not cancelled); rights follow the order;
+  the order's status is not moved; `public.order_public` answers the deliveries while the key holds, no link while `app.qr_external_off`
+  (test 253's pin). CMS-01..05 (908 א): `public.commission_plans` (basis won_deal|document|payment; percent of revenue or profit, fixed
+  per deal, tiers), `commission_plan_rules` (per product or category), `commission_plan_members` (one plan a person), `commission_splits`
+  (shares of a deal; the rest to its owner) and `commission_statements` (approved months only, stored amounts and `deal_shares`; offsets
+  of later changes go to the next month). Amounts are worked out when read by definer `app.commission_month_items`, which never reads a
+  cost table: profit plans take the line costs the INVOKER wrappers read under the caller's RLS (`app.commission_costs_complete`; partial
+  = no amounts, approval refused, hints `commission:costs|costs_partial`); the store refuses a changed line set (`commission:changed`,
+  40001). A rep sees their own, a manager their teams', owners/admins all (`app.commission_may_see`); a profit plan's rate and profit are
+  never shown to the rep. No one approves their own month (an owner/admin only when no other exists). The advisor's findings on
+  `public.commission_statement_export_log` and `app.order_delivery_counters` are expected.
 
 ### Checklist for every new table (the tests enforce most of it)
 
