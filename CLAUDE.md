@@ -184,6 +184,10 @@ and build this CRM here instead. The old code is preserved on the branch
    `_whatsapp_automatic_answers.sql`, `_whatsapp_automatic_answers_validate.sql`. Accepted (review): an exact copy of a
    collection step a lead rule already stores passes the save check (it can never send: a lead holds no documents, and the line is
    written once a day); a definer restore of a rule skips the save trigger, as before.
+   Owner, 26 December 2026, answer (904) ב (approved, not built yet; its own "In use" line once built, database tests and an independent
+   review): the customer portal (PTL-02..PTL-04) is ONE secret-link page under this rule's approved pattern (service_role definer only,
+   rate limits, never framed, no-referrer, no cookies), gathering that customer's quotes, documents, signature documents and payment
+   links; no sign-in, no portal users, no one-time codes (PTL-01/05 not in wave 5).
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
