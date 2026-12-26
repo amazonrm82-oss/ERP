@@ -42,6 +42,7 @@ import { CompanyCreditCard } from "@/features/allocations/components/company-cre
 import { CompanyOpeningCard } from "@/features/documents/components/company-opening-card";
 import { CompanyDocumentsCard } from "@/features/documents/components/company-documents-card";
 import { CustomerHoldCard } from "@/features/customer-holds/components/customer-hold-card";
+import { CustomerPricesCard } from "@/features/customer-prices/components/customer-prices-card";
 import { RecurringBillingsCard } from "@/features/recurring-billing/components/recurring-billings-card";
 import { CustomerPromiseCard } from "@/features/collection/components/customer-promise-card";
 import { DebtSummary } from "@/features/balances/components/debt-summary";
@@ -236,6 +237,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           <RecurringBillingsCard orgId={orgId} customer={{ kind: "company", id: company.id }} timeZone={context.org.timeZone} />
           {/* COL-05: "לא למכור עד הסדרת חוב" */}
           <CustomerHoldCard orgId={orgId} subject={{ kind: "company", id: company.id }} />
+          <CustomerPricesCard orgId={orgId} subject={{ kind: "company", id: company.id }} />
           {/* COL-03 answer (8) ב: the customer's payment promise */}
           <CustomerPromiseCard orgId={orgId} customer={{ kind: "company", id: company.id }} name={company.name} />
           {/* PAY-03: the company's credit balance */}

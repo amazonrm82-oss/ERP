@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { priceListTiers, readPricedProduct } from "@/features/deal-lines/queries";
+import { customerSpecialPrices, priceListTiers, readPricedProduct } from "@/features/deal-lines/queries";
 import { lineTotal, priceOnEdit, pulledPrice } from "@/features/deal-lines/pricing";
 import { totalsErrorMessage } from "@/features/tax/calc";
 import { actionContext } from "@/lib/action-context";
@@ -199,12 +199,16 @@ export async function deleteQuoteAction(orgId: string, quoteId: string): Promise
 
 // QUO-02: lines ---------------------------------------------------------------
 
-async function automaticPrice(context: Ctx, orgId: string, pricing: QuotePricing, productId: string, quantity: number) {
+async function automaticPrice(context: Ctx, orgId: string, pricing: QuotePricing, quote: Quote, productId: string, quantity: number) {
   const product = await readPricedProduct(context.supabase, orgId, productId);
   if (!product) return null;
-  const tiers = pricing.list ? await priceListTiers(context.supabase, orgId, pricing.list.id, [product.id]) : [];
+  const [tiers, special] = await Promise.all([
+    pricing.list ? priceListTiers(context.supabase, orgId, pricing.list.id, [product.id]) : Promise.resolve([]),
+    // PL-04: a special price for the customer wins over the price list
+    customerSpecialPrices(context.supabase, orgId, { contactId: quote.contactId, companyId: quote.companyId }, product.id),
+  ]);
   const list = pricing.list ? { ...pricing.list, lines: tiers } : null;
-  return pulledPrice(product, list, quantity, pricing.day, pricing.includesVat, pricing.rateBp);
+  return pulledPrice(product, list, quantity, pricing.day, pricing.includesVat, pricing.rateBp, special);
 }
 
 function checkAmounts(
@@ -238,7 +242,7 @@ async function addLine(orgId: string, quoteId: string, formData: FormData): Prom
     if (!product || !product.offerable) return fail(PRODUCT_GONE, { fieldErrors: { product_id: PRODUCT_GONE }, values });
     if (!description && product.description) description = product.description.slice(0, QUOTE_LINE_DESCRIPTION_MAX);
     if (input.unitPriceAgorot === null) {
-      const pulled = await automaticPrice(context, orgId, pricing, product.id, input.quantity);
+      const pulled = await automaticPrice(context, orgId, pricing, quote, product.id, input.quantity);
       if (!pulled) return fail(PRODUCT_GONE, { values });
       price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
     } else {
@@ -302,7 +306,7 @@ async function updateLine(orgId: string, quoteId: string, lineId: string, formDa
     patch = { unit_price_agorot: input.unitPriceAgorot, price_source: "manual", price_list_id: null };
   } else if (decision === "pull" && stored.productId) {
     const pricing = await readQuotePricing(context.supabase, orgId, quote);
-    const pulled = await automaticPrice(context, orgId, pricing, stored.productId, input.quantity);
+    const pulled = await automaticPrice(context, orgId, pricing, quote, stored.productId, input.quantity);
     if (!pulled) return fail(PRODUCT_GONE, { values });
     patch = { unit_price_agorot: pulled.priceAgorot, price_source: pulled.source, price_list_id: pulled.priceListId };
   }

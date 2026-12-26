@@ -1437,6 +1437,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_expenses.sql",
       // and validates the two checks on public.files it adds not valid
       "_expenses_files_validate.sql",
+      // PL-04 redefines app.plan_key_defaults() and public.plans_public() of _accountant_access.sql last (customer_prices)
+      "_customer_prices.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

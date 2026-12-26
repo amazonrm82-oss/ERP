@@ -3113,6 +3113,31 @@ export type CustomerHoldRow = {
   updated_at: string;
 };
 
+// PL-04: a special price for a customer (contact or company) on one product (migration customer_prices).
+export type CustomerPriceRow = {
+  id: string;
+  organization_id: string;
+  product_id: string;
+  contact_id: string | null;
+  company_id: string | null;
+  price_agorot: number;
+  price_includes_vat: boolean;
+  valid_from: string | null;
+  valid_to: string | null;
+  note: string | null;
+  currency: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+type CustomerPriceWrite = {
+  price_agorot?: number;
+  price_includes_vat?: boolean;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  note?: string | null;
+};
+
 // COL-03: a payment promise on an open debt document: the promised date and a collection note (migration payment_promises).
 // SUB-01..05: a customer's recurring billing (migration recurring_billing)
 export type RecurringBillingRow = {
@@ -5077,6 +5102,12 @@ export type Database = {
         CustomerHoldRow,
         { organization_id: string; contact_id?: string | null; company_id?: string | null; reason: string },
         { cleared_at?: string | null }
+      >;
+      // PL-04: column grants; the customer and the product are fixed once inserted
+      customer_prices: Table<
+        CustomerPriceRow,
+        CustomerPriceWrite & { organization_id: string; product_id: string; contact_id?: string | null; company_id?: string | null; currency?: string },
+        CustomerPriceWrite
       >;
       // COL-03: server only (no client write grant)
       payment_promise_documents: ReadOnlyTable<PaymentPromiseDocumentRow>;

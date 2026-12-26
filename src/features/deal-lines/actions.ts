@@ -15,7 +15,7 @@ import { isUuid, paths } from "@/lib/paths";
 import { textSearchFilter } from "@/lib/search";
 import { pick } from "@/lib/validation";
 
-import { priceListTiers, readDealLines, readDealPricing, readPricedProduct, type DealPricing } from "./queries";
+import { customerSpecialPrices, priceListTiers, readDealLines, readDealPricing, readPricedProduct, type DealPricing } from "./queries";
 import { lineTotal, priceOnEdit, pulledPrice, type PulledPrice } from "./pricing";
 import { isBilling } from "./recurring";
 import { DEAL_LINE_FIELD_NAMES, DEAL_LINES_MAX, dealLineSchema, QUICK_PRODUCT_FIELD_NAMES, quickProductSchema } from "./schema";
@@ -54,12 +54,23 @@ async function readDeal(context: Ctx, orgId: string, dealId: string) {
 }
 
 /** PL-03: the automatic unit price of a product on this deal, in the deal's mode. */
-async function automaticPrice(context: Ctx, orgId: string, pricing: DealPricing, productId: string, quantity: number): Promise<PulledPrice | null> {
+async function automaticPrice(
+  context: Ctx,
+  orgId: string,
+  pricing: DealPricing,
+  customer: { contactId: string | null; companyId: string | null },
+  productId: string,
+  quantity: number,
+): Promise<PulledPrice | null> {
   const product = await readPricedProduct(context.supabase, orgId, productId);
   if (!product) return null;
-  const tiers = pricing.list ? await priceListTiers(context.supabase, orgId, pricing.list.id, [product.id]) : [];
+  const [tiers, special] = await Promise.all([
+    pricing.list ? priceListTiers(context.supabase, orgId, pricing.list.id, [product.id]) : Promise.resolve([]),
+    // PL-04: a special price for the customer wins over the price list
+    customerSpecialPrices(context.supabase, orgId, customer, product.id),
+  ]);
   const list = pricing.list ? { ...pricing.list, lines: tiers } : null;
-  return pulledPrice(product, list, quantity, pricing.day, pricing.includesVat, pricing.rateBp);
+  return pulledPrice(product, list, quantity, pricing.day, pricing.includesVat, pricing.rateBp, special);
 }
 
 function checkAmounts(
@@ -89,13 +100,15 @@ async function addLine(orgId: string, dealId: string, formData: FormData): Promi
   const pricing = await readDealPricing(context.supabase, orgId, read.deal, lines, read.timeZone);
 
   let price: { agorot: number; source: "product" | "price_list" | "manual"; listId: string | null };
+  let special = false;
   if (input.productId) {
     const product = await readPricedProduct(context.supabase, orgId, input.productId);
     if (!product || !product.offerable) return fail(PRODUCT_GONE, { fieldErrors: { product_id: PRODUCT_GONE }, values });
     if (input.unitPriceAgorot === null) {
-      const pulled = await automaticPrice(context, orgId, pricing, product.id, input.quantity);
+      const pulled = await automaticPrice(context, orgId, pricing, read.deal, product.id, input.quantity);
       if (!pulled) return fail(PRODUCT_GONE, { values });
       price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
+      special = pulled.special;
     } else {
       price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
     }
@@ -128,7 +141,7 @@ async function addLine(orgId: string, dealId: string, formData: FormData): Promi
   });
   if (error) return fail(writeError(error), { values });
   revalidateDeal(orgId, dealId);
-  return ok(undefined, "השורה נוספה.");
+  return ok(undefined, special ? "השורה נוספה במחיר המיוחד של הלקוח." : "השורה נוספה.");
 }
 
 /**
@@ -169,7 +182,7 @@ async function updateLine(orgId: string, dealId: string, lineId: string, formDat
     if (read.error) return fail(dbErrorMessage(read.error), { values });
     if (!read.deal) return fail(NOT_FOUND_OR_FORBIDDEN, { values });
     const pricing = await readDealPricing(context.supabase, orgId, read.deal, lines, read.timeZone);
-    const pulled = await automaticPrice(context, orgId, pricing, stored.productId, input.quantity);
+    const pulled = await automaticPrice(context, orgId, pricing, read.deal, stored.productId, input.quantity);
     if (!pulled) return fail(PRODUCT_GONE, { values });
     patch = { unit_price_agorot: pulled.priceAgorot, price_source: pulled.source, price_list_id: pulled.priceListId };
   }

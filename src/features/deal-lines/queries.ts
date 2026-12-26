@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { SpecialPrice } from "@/features/price-lists/customer-price";
 import type { PriceListLineRule, PricedProduct } from "@/features/price-lists/price";
 import { isBundleDisplay, type BundleDisplay, type BundlePartSnapshot } from "@/features/products/bundle";
 import { readBundleSnapshots, withBundleDefaults } from "@/features/products/bundle-server";
@@ -154,6 +155,58 @@ export async function customerPriceList(
     order.map((id) => (id ? (lists.find((list) => list.id === id) ?? null) : null)),
     day,
   );
+}
+
+/**
+ * PL-04: the special prices of one product for a document's customer, in pickSpecialPrice()'s order: the
+ * contact's own, that contact's company's, the document's own company's (null where there is none). Read
+ * with the user's session: a customer or price they cannot read counts as none. Without the plan key
+ * 'customer_prices' none is used.
+ */
+export async function customerSpecialPrices(
+  supabase: Client,
+  orgId: string,
+  customer: { contactId: string | null; companyId: string | null },
+  productId: string,
+): Promise<Array<SpecialPrice | null>> {
+  if (!(await orgHasFeature(orgId, "customer_prices"))) return [];
+  let contactCompany: string | null = null;
+  if (customer.contactId) {
+    const contact = must(
+      await supabase.from("contacts").select("company_id").eq("organization_id", orgId).eq("id", customer.contactId).maybeSingle(),
+      "contacts",
+    );
+    contactCompany = contact?.company_id ?? null;
+  }
+  const companyIds = [...new Set([contactCompany, customer.companyId].filter((id): id is string => id !== null))];
+  if (!customer.contactId && companyIds.length === 0) return [];
+  const filters = [
+    ...(customer.contactId ? [`contact_id.eq.${customer.contactId}`] : []),
+    ...(companyIds.length > 0 ? [`company_id.in.(${companyIds.join(",")})`] : []),
+  ];
+  const rows = must(
+    await supabase
+      .from("customer_prices")
+      .select("id, product_id, contact_id, company_id, price_agorot, price_includes_vat, valid_from, valid_to")
+      .eq("organization_id", orgId)
+      .eq("product_id", productId)
+      .or(filters.join(",")),
+    "customer_prices",
+  ).map(
+    (row): SpecialPrice => ({
+      id: row.id,
+      productId: row.product_id,
+      contactId: row.contact_id,
+      companyId: row.company_id,
+      priceAgorot: Number(row.price_agorot),
+      priceIncludesVat: row.price_includes_vat,
+      validFrom: row.valid_from,
+      validTo: row.valid_to,
+    }),
+  );
+  const ofContact = customer.contactId ? (rows.find((r) => r.contactId === customer.contactId) ?? null) : null;
+  const ofCompany = (companyId: string | null) => (companyId ? (rows.find((r) => r.companyId === companyId) ?? null) : null);
+  return [ofContact, ofCompany(contactCompany), ofCompany(customer.companyId)];
 }
 
 /** The tiers of a price list for some products (at most 20 per product, price_list_lines_check). */

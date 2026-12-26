@@ -81,6 +81,7 @@ import { RecordDocumentsCard } from "@/features/documents/components/record-docu
 import { RecordPaymentsCard } from "@/features/payments/components/record-payments-card";
 import { PaymentLinksCard } from "@/features/payment-links/components/payment-links-card";
 import { CustomerHoldCard } from "@/features/customer-holds/components/customer-hold-card";
+import { CustomerPricesCard } from "@/features/customer-prices/components/customer-prices-card";
 import { PunchCardsCard } from "@/features/punch-cards/components/punch-cards-card";
 import { RecurringBillingsCard } from "@/features/recurring-billing/components/recurring-billings-card";
 import { CustomerPromiseCard } from "@/features/collection/components/customer-promise-card";
@@ -355,6 +356,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
           <RecurringBillingsCard orgId={orgId} customer={{ kind: "contact", id: contact.id }} timeZone={context.org.timeZone} />
           {/* COL-05: "לא למכור עד הסדרת חוב" */}
           <CustomerHoldCard orgId={orgId} subject={{ kind: "contact", id: contact.id }} />
+          <CustomerPricesCard orgId={orgId} subject={{ kind: "contact", id: contact.id }} />
           {/* COL-03 answer (8) ב: the customer's payment promise (a contact of a company: on the company's card) */}
           <CustomerPromiseCard
             orgId={orgId}

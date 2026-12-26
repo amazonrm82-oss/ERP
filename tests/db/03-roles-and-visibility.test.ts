@@ -433,6 +433,40 @@ describe("roles and record visibility", () => {
     expect(await asUser(admin.id, async (q) => (await q("update public.customer_holds set cleared_at = now() where id = $1", [hold])).rowCount)).toBe(1);
   });
 
+  it("a special price follows its customer; owners, admins and catalog editors write it, others only read (PL-04)", async () => {
+    await setVisibility("own");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true}' where organization_id = $1", [org]));
+    try {
+      const contact = await asUser(m1.id, async (q) =>
+        (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח מחיר מיוחד') returning id", [org])).rows[0].id,
+      );
+      const product = await asUser(admin.id, async (q) =>
+        (await q<{ id: string }>("insert into public.products (organization_id, name, price_agorot) values ($1, 'מוצר מחיר מיוחד', 10000) returning id", [org])).rows[0].id,
+      );
+      // m1 reads the contact but may not edit the catalog: refused
+      expect(
+        (await pgError(asUser(m1.id, (q) => q("insert into public.customer_prices (organization_id, product_id, contact_id, price_agorot) values ($1, $2, $3, 1)", [org, product, contact])))).code,
+      ).toBe("42501");
+      const price = await asUser(admin.id, async (q) =>
+        (await q<{ id: string }>("insert into public.customer_prices (organization_id, product_id, contact_id, price_agorot) values ($1, $2, $3, 9000) returning id", [org, product, contact])).rows[0].id,
+      );
+      const seen = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.customer_prices where id = $1", [price]));
+      for (const u of [owner, admin, manager, m1]) expect(await seen(u), u.email).toBe(1);
+      for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(0);
+      for (const u of [manager, m1]) {
+        expect(await asUser(u.id, async (q) => (await q("update public.customer_prices set price_agorot = 1 where id = $1", [price])).rowCount), u.email).toBe(0);
+        expect(await asUser(u.id, async (q) => (await q("delete from public.customer_prices where id = $1", [price])).rowCount), u.email).toBe(0);
+      }
+      // a catalog editor (PRM-01 edit_catalog) writes it
+      await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, m1.id, ["edit_catalog"]]));
+      expect(await asUser(m1.id, async (q) => (await q("update public.customer_prices set price_agorot = 8500 where id = $1", [price])).rowCount)).toBe(1);
+      await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, m1.id, []]));
+      expect(await asUser(owner.id, async (q) => (await q("delete from public.customer_prices where id = $1", [price])).rowCount)).toBe(1);
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides - 'customer_prices' where organization_id = $1", [org]));
+    }
+  });
+
   it("a document's lines follow the document; recorders write them only with it, nobody changes them (DOC-02)", async () => {
     await setVisibility("own");
     const contact = await asUser(m1.id, async (q) =>

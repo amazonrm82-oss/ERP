@@ -105,13 +105,13 @@ describe("the price a product gets on a deal line (PL-03)", () => {
   });
 
   it("no list, or no fitting tier: the product's own price", () => {
-    expect(pulledPrice(product, null, 3, "2026-10-14", false, 1800)).toEqual({ priceAgorot: 10000, source: "product", priceListId: null, priceListName: null });
+    expect(pulledPrice(product, null, 3, "2026-10-14", false, 1800)).toEqual({ priceAgorot: 10000, source: "product", priceListId: null, priceListName: null, special: false });
     expect(pulledPrice(product, list([tier(10, 8000, null)]), 3, "2026-10-14", false, 1800).source).toBe("product");
   });
 
   it("quantity tiers of a list that is in force", () => {
     const l = list([tier(0, 9500, null), tier(10, null, 2000)]);
-    expect(pulledPrice(product, l, 3, "2026-10-14", false, 1800)).toEqual({ priceAgorot: 9500, source: "price_list", priceListId: "l1", priceListName: "סיטונאי" });
+    expect(pulledPrice(product, l, 3, "2026-10-14", false, 1800)).toEqual({ priceAgorot: 9500, source: "price_list", priceListId: "l1", priceListName: "סיטונאי", special: false });
     expect(pulledPrice(product, l, 10, "2026-10-14", false, 1800).priceAgorot).toBe(8000);
   });
 

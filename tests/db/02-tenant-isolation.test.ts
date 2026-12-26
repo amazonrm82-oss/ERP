@@ -496,6 +496,13 @@ describe("tenant isolation", () => {
       // COL-03 (1) ג: a promise on the whole company, covering its open documents (the server writes the covered set)
       await q("insert into public.payment_promises (organization_id, company_id, promised_date) values ($1, $2, current_date + 9)", [orgA, ids.companyA]);
     });
+    // PL-04: a special price of A's contact on A's product (the plan key is off in every plan; turned on here)
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true}' where organization_id = any($1::uuid[])", [[orgA, orgB]]),
+    );
+    await asUser(a.id, (q) =>
+      q("insert into public.customer_prices (organization_id, product_id, contact_id, price_agorot) values ($1, $2, $3, 900)", [orgA, ids.productA, ids.contactA]),
+    );
     // SUB-01..05: a recurring billing of A's contact with a line, a cycle (server written) and its history (written by triggers)
     await asAdmin((q) =>
       q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"recurring_billing\": true}' where organization_id = any($1::uuid[])", [[orgA, orgB]]),
@@ -775,6 +782,8 @@ describe("tenant isolation", () => {
     "payments",
     // COL-05
     "customer_holds",
+    // PL-04
+    "customer_prices",
     // COL-03
     "payment_promises",
     "payment_promise_documents",
@@ -1096,6 +1105,7 @@ describe("tenant isolation", () => {
       payments: "note = note",
       // no delete grant at all (lifted, never deleted): a permission error is the expected outcome for the delete
       customer_holds: "cleared_at = cleared_at",
+      customer_prices: "note = note",
       payment_promises: "note = note",
       // SUB-01: no delete grant on billings or cycles, no write grant on events: a permission error is the expected outcome
       recurring_billings: "name = name",
@@ -1343,6 +1353,7 @@ describe("tenant isolation", () => {
       ["insert into public.order_payment_steps (organization_id, order_id, name, percent_bp, milestone) values ($1, $2, 'x', 1, 'x')", [orgA, ids.orderA]],
       ["insert into public.payments (organization_id, contact_id, amount_agorot, method) values ($1, $2, 1, 'cash')", [orgA, ids.contactA]],
       ["insert into public.customer_holds (organization_id, company_id, reason) values ($1, $2, 'x')", [orgA, ids.companyA]],
+      ["insert into public.customer_prices (organization_id, product_id, company_id, price_agorot) values ($1, $2, $3, 1)", [orgA, ids.productA, ids.companyA]],
       ["insert into public.payment_promises (organization_id, document_id, promised_date) values ($1, $2, current_date + 1)", [orgA, ids.contactInvoiceA]],
       ["insert into public.payment_promises (organization_id, company_id, promised_date) values ($1, $2, current_date + 1)", [orgA, ids.company2A]],
       ["insert into public.recurring_billings (organization_id, contact_id, name, cycle, start_date, billing_day) values ($1, $2, 'x', 'monthly', current_date, 1)", [orgA, ids.contactA]],
@@ -1536,6 +1547,7 @@ describe("tenant isolation", () => {
       ["order_payment_steps", "name = 'HACKED'", "name = 'HACKED'"],
       ["payments", "note = 'HACKED'", "note = 'HACKED'"],
       ["customer_holds", "cleared_at = now()", "cleared_at = now()"],
+      ["customer_prices", "price_agorot = 777", "price_agorot = 777"],
       ["payment_promises", "note = 'HACKED'", "note = 'HACKED'"],
       ["recurring_billings", "name = 'HACKED'", "name = 'HACKED'"],
       ["recurring_billing_lines", "description = 'HACKED'", "description = 'HACKED'"],

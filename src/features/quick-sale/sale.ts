@@ -90,7 +90,8 @@ export function priceSale(items: readonly QuickSaleItem[], products: ReadonlyMap
       name: product.name,
       quantity: item.quantity,
       unitPriceAgorot: price.priceAgorot,
-      source: price.source,
+      // quick sale never passes special prices (PL-04): its price is derived again in SQL, list or product only
+      source: price.source === "price_list" ? "price_list" : "product",
       priceListId: price.priceListId,
       vatExempt: product.vatKind !== "taxable",
     });

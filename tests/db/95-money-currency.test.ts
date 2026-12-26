@@ -140,6 +140,12 @@ describe("currency next to every amount", () => {
         const list = (await q<{ id: string }>("insert into public.price_lists (organization_id, name, prices_include_vat) values ($1, 'מחירון לבדיקה', false) returning id", [org])).rows[0].id;
         await q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, 1000)", [org, list, product]);
       },
+      // PL-04: a special price for a customer
+      customer_prices: async (q) => {
+        const product = (await q<{ id: string }>("insert into public.products (organization_id, name) values ($1, 'מוצר במחיר מיוחד') returning id", [org])).rows[0].id;
+        const contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח מיוחד') returning id", [org])).rows[0].id;
+        await q("insert into public.customer_prices (organization_id, product_id, contact_id, price_agorot) values ($1, $2, $3, 1000)", [org, product, contact]);
+      },
       product_costs: async (q) => {
         const product = (await q<{ id: string }>("insert into public.products (organization_id, name) values ($1, 'מוצר עם עלות') returning id", [org])).rows[0].id;
         await q("insert into public.product_costs (organization_id, product_id, cost_agorot) values ($1, $2, 500)", [org, product]);
@@ -309,6 +315,10 @@ describe("currency next to every amount", () => {
       await q("set local session_replication_role = replica");
       for (const table of tables) await SAMPLE_ROWS[table](q);
     });
+    // PL-04: the plan check of the table' triggers runs before the CHECK; give the keys so the CHECK is what refuses
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true}'::jsonb where organization_id = $1", [org]),
+    );
     for (const table of tables) {
       const error = await pgError(
         asAdmin(async (q) => {

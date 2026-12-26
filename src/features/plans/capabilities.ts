@@ -28,6 +28,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "products", label: "קטלוג מוצרים, מחירונים, מוצר מבוקש בליד ושורות מוצר בעסקה", built: true },
   // DSC-01 (line part): a discount on a deal line (owner, 14 October 2026)
   { feature: "discounts", label: "הנחה בשורה", built: true },
+  // PL-04 (wave 5): off in every plan until the owner assigns it (owner question 902)
+  { feature: "customer_prices", label: "מחיר מיוחד ללקוח למוצר", built: true },
   // QUO-01..17
   { feature: "quotes", label: "הצעות מחיר וחתימה", built: true },
   // QUO-18 (owner, 16 November 2026, answer (384) ב): basic and up

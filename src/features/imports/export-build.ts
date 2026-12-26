@@ -135,6 +135,7 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "price_lists", file: "price_lists.csv" },
   // PL-02
   { table: "price_list_lines", file: "price_list_lines.csv" },
+  { table: "customer_prices", file: "customer_prices.csv" },
   // PRD-09: the parts of each bundle
   { table: "product_bundle_items", file: "product_bundle_items.csv" },
   // DLI-01

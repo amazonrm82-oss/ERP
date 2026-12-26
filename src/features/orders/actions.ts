@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
-import { priceListTiers, readPricedProduct } from "@/features/deal-lines/queries";
+import { customerSpecialPrices, priceListTiers, readPricedProduct } from "@/features/deal-lines/queries";
 import { lineTotal, pulledPrice } from "@/features/deal-lines/pricing";
 import { totalsErrorMessage } from "@/features/tax/calc";
 import { fail, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
@@ -187,8 +187,12 @@ async function addLine(orgId: string, orderId: string, formData: FormData): Prom
     if (!description && product.description) description = product.description.slice(0, ORDER_LINE_DESCRIPTION_MAX);
     if (input.unitPriceAgorot === null) {
       const pricing = await readOrderPricing(supabase, orgId, order);
-      const tiers = pricing.list ? await priceListTiers(supabase, orgId, pricing.list.id, [product.id]) : [];
-      const pulled = pulledPrice(product, pricing.list ? { ...pricing.list, lines: tiers } : null, input.quantity, pricing.day, pricing.includesVat, pricing.rateBp);
+      const [tiers, special] = await Promise.all([
+        pricing.list ? priceListTiers(supabase, orgId, pricing.list.id, [product.id]) : Promise.resolve([]),
+        // PL-04: a special price for the customer wins over the price list
+        customerSpecialPrices(supabase, orgId, { contactId: order.contactId, companyId: order.companyId }, product.id),
+      ]);
+      const pulled = pulledPrice(product, pricing.list ? { ...pricing.list, lines: tiers } : null, input.quantity, pricing.day, pricing.includesVat, pricing.rateBp, special);
       price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
     } else {
       price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
