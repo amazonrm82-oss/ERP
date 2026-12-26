@@ -692,6 +692,10 @@ begin
   if v_event.waived_at is not null or v_event.ended_at is not null then
     raise exception 'the event already ended' using errcode = 'P0001', hint = 'meeting_policy:ended';
   end if;
+  -- a refund of a paid deposit is the customer's money: it is never waived (a waive would cancel the refund task)
+  if v_event.action = 'refund_deposit' then
+    raise exception 'a deposit refund is not waived' using errcode = 'P0001', hint = 'meeting_policy:refund';
+  end if;
   perform app.meeting_policy_event_end(v_event, v_reason);
 end;
 $$;

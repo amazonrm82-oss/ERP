@@ -145,7 +145,7 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
           text={policyEventText(event, formatMoney)}
           waived={event.waivedAt !== null}
           waiveReason={event.waiveReason}
-          canWaive={canWaive}
+          canWaive={canWaive && event.action !== "refund_deposit"}
           meetingPath={recordPath}
         />
       ))}

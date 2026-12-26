@@ -188,6 +188,10 @@ describe("cancellation policy (PKG-04)", () => {
     expect(e).toMatchObject({ kind: "early_cancel", action: "refund_deposit", fee_agorot: 5000 });
     const title = await asAdmin(async (q) => (await q<{ title: string }>("select title from public.tasks where id = $1", [e.task_id])).rows[0].title);
     expect(title).toBe('להחזיר מקדמה: 50 ש"ח');
+    // a refund is never waived (its task stays open)
+    const earlyId = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.meeting_policy_events where meeting_id = $1", [early])).rows[0].id);
+    expect((await pgError(asUser(owner.id, (q) => q("select public.meeting_policy_waive($1, $2, 'מחווה')", [org, earlyId])))).hint).toBe("meeting_policy:refund");
+    expect(await asAdmin(async (q) => (await q<{ status: string }>("select status from public.tasks where id = $1", [e.task_id])).rows[0].status)).toBe("open");
   });
 
   it("a staff cancel records nothing automatic; with a paid deposit it gets a refund task (review item 2)", async () => {
@@ -212,6 +216,8 @@ describe("cancellation policy (PKG-04)", () => {
     await setStatus(paid, "cancelled", owner);
     const [e] = await events(paid);
     expect(e).toMatchObject({ kind: "staff_cancel", action: "refund_deposit", fee_agorot: 4000, deposit_kept: false });
+    const staffId = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.meeting_policy_events where meeting_id = $1", [paid])).rows[0].id);
+    expect((await pgError(asUser(owner.id, (q) => q("select public.meeting_policy_waive($1, $2, 'מחווה')", [org, staffId])))).hint).toBe("meeting_policy:refund");
     expect(await liveUses()).toBe(before);
     await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'fee' where organization_id = $1", [org]));
   });
@@ -244,6 +250,9 @@ describe("cancellation policy (PKG-04)", () => {
     expect(n).toMatchObject({ kind: "late_cancel", action: "refund_deposit", fee_agorot: 3000, deposit_kept: false });
     expect(await refundOf(none)).toEqual({ deposit_refund_agorot: 3000, refund_task_id: null });
     expect((await taskTitle(n.task_id as string)).title).toBe('להחזיר מקדמה: 30 ש"ח');
+    const noneId = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.meeting_policy_events where meeting_id = $1", [none])).rows[0].id);
+    expect((await pgError(asUser(manager.id, (q) => q("select public.meeting_policy_waive($1, $2, 'מחווה')", [org, noneId])))).hint).toBe("meeting_policy:refund");
+    expect((await taskTitle(n.task_id as string)).status).toBe("open");
 
     // an entry: the entry is used AND the deposit goes back (the customer never loses both)
     await asUser(owner.id, (q) => q("update public.cancellation_policies set late_cancel_action = 'use_entry' where organization_id = $1", [org]));
