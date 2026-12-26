@@ -115,17 +115,20 @@ describe("campaigns (CMP-01)", () => {
     const id = await newCampaign(manager, { name: "של המנהל" });
     // the manager reads only his own lead (visibility 'own'); another business's lead and a non-member are dropped
     const r = await prepare(manager, id, [leadGranted, leadManager, leadOutside]);
-    expect(r).toEqual({ added: 1, total: 1 });
+    expect(r).toMatchObject({ added: 1, total: 1 });
     const id2 = await newCampaign(owner, { name: "של הבעלים" });
-    expect(await prepare(owner, id2, [leadGranted, leadNoEmail], true, false)).toEqual({ added: 2, total: 2 });
-    expect(await prepare(owner, id2, [leadNoConsent, leadManager, leadOutside], false, true)).toEqual({ added: 2, total: 4 });
+    expect(await prepare(owner, id2, [leadGranted, leadNoEmail], true, false)).toMatchObject({ added: 2, total: 2 });
+    expect(await prepare(owner, id2, [leadNoConsent, leadManager, leadOutside], false, true)).toMatchObject({ added: 2, total: 4 });
     expect(await asAdmin(async (q) => (await q<{ n: number }>("select recipient_count as n from public.campaigns where id = $1", [id2])).rows[0].n)).toBe(4);
+    // review finding 6: the owner reads every recipient row; the manager (visibility 'own') only the row of his own lead
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.campaign_recipients where campaign_id = $1 and status = 'pending'", [id2]))).toBe(4);
+    expect(await asUser(manager.id, (q) => count(q, "select 1 from public.campaign_recipients where campaign_id = $1 and status = 'pending'", [id2]))).toBe(1);
     // a new preparation marks the old rows removed (never a delete)
-    expect(await prepare(owner, id2, [leadGranted])).toEqual({ added: 1, total: 1 });
+    expect(await prepare(owner, id2, [leadGranted])).toMatchObject({ added: 1, total: 1 });
     expect(await asAdmin((q) => count(q, "select 1 from public.campaign_recipients where campaign_id = $1 and status = 'removed'", [id2]))).toBe(3);
     // a static segment's members only
     await asUser(owner.id, (q) => q("update public.campaigns set segment_id = $2 where id = $1", [id2, otherSegment]));
-    expect(await prepare(owner, id2, [leadGranted])).toEqual({ added: 0, total: 0 });
+    expect(await prepare(owner, id2, [leadGranted])).toMatchObject({ added: 0, total: 0 });
     // members and viewers neither prepare nor read recipients
     expect((await pgError(prepare(member, id2, [leadGranted]))).code).toBe("42501");
     expect(await asUser(member.id, (q) => count(q, "select 1 from public.campaign_recipients where organization_id = $1", [org]))).toBe(0);
@@ -157,6 +160,12 @@ describe("campaigns (CMP-01)", () => {
     await prepare(owner, id, [leadGranted, leadNoConsent]);
     expect((await pgError(asUser(manager.id, (q) => q("select public.campaign_approve($1, $2, 5)", [org, id])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 0)", [org, id]))))).toMatchObject({ hint: "campaign:estimate_changed" });
+    // review finding 4: only the list the approver prepared: a list someone else prepared again in between is refused
+    await prepare(manager, id, [leadGranted, leadNoConsent]);
+    expect((await pgError(asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]))))).toMatchObject({
+      hint: "campaign:list_changed",
+    });
+    await prepare(owner, id, [leadGranted, leadNoConsent]);
     const approved = await asUser(owner.id, async (q) => (await q<{ r: { eligible: number } }>("select public.campaign_approve($1, $2, 1) as r", [org, id])).rows[0].r);
     expect(approved.eligible).toBe(1);
     const row = await asAdmin(async (q) => (await q<{ status: string; approved_by: string; estimate: { eligible: number } }>("select status, approved_by, estimate from public.campaigns where id = $1", [id])).rows[0]);
@@ -581,5 +590,232 @@ describe("campaign report (CMP-03)", () => {
     expect((await report(manager)).allowed).toBe(true);
     expect(await report(member)).toEqual({ allowed: false });
     expect(await asUser(member.id, async (q) => (await q<{ r: unknown }>("select app.campaign_send_counts($1, $2) as r", [org, id])).rows[0].r)).toBeNull();
+  });
+});
+
+/**
+ * Review finding 3: the estimate (and the approval, which computes it again) over the largest list, 10,000 recipients,
+ * stays well inside the 8 s a person's statement may run on hosted.
+ */
+describe("campaign estimate speed (CMP-01)", () => {
+  let owner: U;
+  let org: string, id: string;
+
+  beforeAll(async () => {
+    await asAdmin((q) =>
+      q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [KEY]),
+    );
+    owner = await createUser("cmpp-owner");
+    org = await createOrg(owner.id, "עסק גדול");
+    await allow(org, { segments: true, campaigns: true });
+    const tpl = await template(org, "email", "marketing");
+    const segment = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'כולם') returning id", [org])).rows[0].id,
+    );
+    id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.campaigns (organization_id, name, channel, segment_id, message_template_id) values ($1, 'גדול', 'email', $2, $3) returning id",
+          [org, segment, tpl],
+        )
+      ).rows[0].id,
+    );
+    await asAdmin(async (q) => {
+      const status = (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 order by position limit 1", [org])).rows[0].id;
+      await q(
+        `insert into public.leads (organization_id, full_name, email, owner_id, status_id)
+         select $1, 'נמען ' || g, 'big' || g || '@example.test', $2, $3 from generate_series(1, 10000) g`,
+        [org, owner.id, status],
+      );
+      // half have a recorded grant (hashed as the consents trigger does)
+      await q(
+        `insert into public.consents (organization_id, lead_id, channel, state, source, method)
+         select l.organization_id, l.id, 'email', 'granted', 'manual', 'בשיחה'
+           from public.leads l where l.organization_id = $1 and right(l.full_name, 1) in ('0', '2', '4', '6', '8')`,
+        [org],
+      );
+      await q(
+        `insert into public.campaign_recipients (organization_id, campaign_id, lead_id, status)
+         select l.organization_id, $2, l.id, 'pending' from public.leads l where l.organization_id = $1`,
+        [org, id],
+      );
+      await q("update public.campaigns set recipients_prepared_at = now(), recipients_prepared_by = $2, recipient_count = 10000 where id = $1", [id, owner.id]);
+    });
+  }, 120_000);
+
+  it("estimates 10,000 recipients in under 3 seconds", async () => {
+    const started = Date.now();
+    const estimate = await asUser(owner.id, async (q) => (await q<{ r: Record<string, number> }>("select public.campaign_estimate($1, $2) as r", [org, id])).rows[0].r);
+    const took = Date.now() - started;
+    expect(estimate).toMatchObject({ recipients: 10000, eligible: 5000, no_consent: 5000 });
+    expect(took, `${took} ms`).toBeLessThan(3000);
+  }, 60_000);
+});
+
+/**
+ * Review finding 3: the set-based estimate copies the register walk's fold; it must count exactly the addresses the queue
+ * would send to (app.campaign_consent_ok = app.consent_suppressed false and app.consent_granted true), whatever the history.
+ */
+describe("campaign estimate equals the queue's consent rule (CMP-01)", () => {
+  it("counts the same addresses as app.campaign_consent_ok over mixed histories", async () => {
+    await asAdmin((q) =>
+      q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [KEY]),
+    );
+    const owner = await createUser("cmpq-owner");
+    const org = await createOrg(owner.id, "עסק ההשוואה");
+    await allow(org, { segments: true, campaigns: true });
+    const lead = (name: string, email: string) => insertLead(owner.id, org, { full_name: name, email, owner_id: owner.id });
+    const add = (l: string, state: string, source = "manual") =>
+      asAdmin((q) =>
+        q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'email', $3, $4, 'בדיקה')", [org, l, state, source]),
+      );
+    const granted = await lead("הסכים", "q1@example.test");
+    await add(granted, "granted");
+    const withdrew = await lead("הסכים וחזר בו", "q2@example.test");
+    await add(withdrew, "granted");
+    await add(withdrew, "withdrawn");
+    const denied = await lead("סירב", "q3@example.test");
+    await add(denied, "denied");
+    const formBack = await lead("חזר בטופס", "q4@example.test");
+    await add(formBack, "withdrawn");
+    await add(formBack, "granted", "form");
+    const listed = await lead("ברשימה החסומה", "q5@example.test");
+    await add(listed, "granted");
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'all', array[$2], 'other')", [org, "q5@example.test"]));
+    // the address is business-wide: a second record of a granted address counts too, and an address with no entry does not
+    const sameAddress = await lead("אותה כתובת", "q1@example.test");
+    const nothing = await lead("בלי כלום", "q6@example.test");
+    const all = [granted, withdrew, denied, formBack, listed, sameAddress, nothing];
+
+    const segment = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'השוואה') returning id", [org])).rows[0].id,
+    );
+    for (const l of all) await asUser(owner.id, (q) => q("insert into public.segment_members (organization_id, segment_id, lead_id) values ($1, $2, $3)", [org, segment, l]));
+    const tpl = await template(org, "email", "marketing");
+    const id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>("insert into public.campaigns (organization_id, name, channel, segment_id, message_template_id) values ($1, 'ה', 'email', $2, $3) returning id", [
+          org,
+          segment,
+          tpl,
+        ])
+      ).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, all]));
+    const byRule = await asAdmin(async (q) =>
+      Number(
+        (
+          await q<{ n: string }>(
+            `select count(*) filter (where app.campaign_consent_ok($1, 'email', app.campaign_recipient_address($1, 'email', r.lead_id, r.contact_id))) as n
+               from public.campaign_recipients r where r.campaign_id = $2 and r.status = 'pending'`,
+            [org, id],
+          )
+        ).rows[0].n,
+      ),
+    );
+    const estimate = await asUser(owner.id, async (q) => (await q<{ r: { eligible: number } }>("select public.campaign_estimate($1, $2) as r", [org, id])).rows[0].r);
+    expect(byRule).toBe(3);
+    expect(estimate.eligible).toBe(byRule);
+    // review finding 7: the estimate is kept on the draft only for a person who may write campaigns (a read-only business:
+    // nobody writes)
+    await asAdmin((q) => q("update public.campaigns set estimate = null where id = $1", [id]));
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    try {
+      await asUser(owner.id, (q) => q("select public.campaign_estimate($1, $2)", [org, id]));
+      expect(await asAdmin(async (q) => (await q<{ e: unknown }>("select estimate as e from public.campaigns where id = $1", [id])).rows[0].e)).toBeNull();
+    } finally {
+      await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    }
+    await asUser(owner.id, (q) => q("select public.campaign_estimate($1, $2)", [org, id]));
+    expect(await asAdmin(async (q) => (await q<{ e: { eligible: number } }>("select estimate as e from public.campaigns where id = $1", [id])).rows[0].e)).toMatchObject({ eligible: 3 });
+  });
+});
+
+/**
+ * Review findings 8 and 10: a campaign's email and SMS go through the existing composers, which add the marketing envelope
+ * and a live unsubscribe link of the recipient; a template that stopped being a marketing template is refused at the send
+ * check.
+ */
+describe("campaign messages through the composers (CMP-02)", () => {
+  const SITE = "https://mexuz.test";
+  let owner: U;
+  let org: string, contact: string, segment: string;
+
+  beforeAll(async () => {
+    await asAdmin((q) =>
+      q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [KEY]),
+    );
+    owner = await createUser("cmpc-owner");
+    org = await createOrg(owner.id, "עסק המעטפה");
+    await allow(org, { segments: true, campaigns: true, sms: true });
+    await asAdmin(async (q) => {
+      await q("update public.organizations set phone = '03-5550000' where id = $1", [org]);
+      await q(
+        "insert into public.org_document_settings (organization_id, address_line, city) values ($1, 'הרצל 1', 'תל אביב') on conflict (organization_id) do update set address_line = excluded.address_line, city = excluded.city",
+        [org],
+      );
+      contact = (
+        await q<{ id: string }>(
+          "insert into public.contacts (organization_id, first_name, last_name, email, phone, owner_id) values ($1, 'דנה', 'כהן', 'dana.c@example.test', '052-2220077', $2) returning id",
+          [org, owner.id],
+        )
+      ).rows[0].id;
+      for (const channel of ["email", "sms"]) {
+        await q("insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, $3, 'granted', 'manual', 'בשיחה')", [org, contact, channel]);
+      }
+    });
+    segment = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'contact', 'static', 'לקוחות') returning id", [org])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("insert into public.segment_members (organization_id, segment_id, contact_id) values ($1, $2, $3)", [org, segment, contact]));
+    await anyHour(org);
+  });
+
+  /** One campaign of the channel approved and swept; its job claimed and passed the send check as the worker holds it. */
+  const queued = async (channel: "email" | "sms", body: string) => {
+    const tpl = await template(org, channel, "marketing", body);
+    const id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>("insert into public.campaigns (organization_id, name, channel, segment_id, message_template_id) values ($1, $2, $3, $4, $5) returning id", [
+          org,
+          `קמפיין ${channel}`,
+          channel,
+          segment,
+          tpl,
+        ])
+      ).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [contact]]));
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]));
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    await asAdmin((q) => q("select app.run_campaigns(20000)"));
+    const jobId = await asAdmin(async (q) => (await q<{ j: string }>("select job_id as j from public.campaign_recipients where campaign_id = $1", [id])).rows[0].j);
+    const rows = await asService(async (q) => (await q<{ r: { id: string; lease: string }[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r);
+    const job = rows.find((r) => r.id === jobId)!;
+    expect(job, "claimed").toBeDefined();
+    await asAdmin((q) => q("update app.jobs set send_checked_lease = lease_id, usage_counted = true where id = $1", [jobId]));
+    return { tpl, job };
+  };
+
+  it("an email campaign's message carries the marketing subject, the envelope and the one-click unsubscribe", async () => {
+    const { job } = await queued("email", "שלום {שם פרטי}, יש חדש.");
+    const answer = await asService(async (q) => (await q<{ r: Record<string, unknown> }>("select public.email_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).rows[0].r);
+    expect(String(answer.subject)).toMatch(/^פרסומת: /);
+    expect(String(answer.text)).toMatch(/^שלום דנה, יש חדש\.\n\nעסק המעטפה · 03-5550000 · הרצל 1, תל אביב\nלהסרה מרשימת התפוצה: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/);
+    expect(String(answer.list_unsubscribe)).toMatch(/^https:\/\/mexuz\.test\/api\/forms\/unsub\/[A-Za-z0-9_-]{64}$/);
+  });
+
+  it("an SMS campaign's message carries the envelope and the unsubscribe link", async () => {
+    const { job } = await queued("sms", "שלום {שם פרטי}, יש חדש.");
+    const answer = await asService(async (q) => (await q<{ r: Record<string, unknown> }>("select public.sms_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).rows[0].r);
+    expect(answer.to).toBe("+972522220077");
+    expect(String(answer.text)).toMatch(/^פרסומת: שלום דנה, יש חדש\.\n\nעסק המעטפה · 03-5550000 · הרצל 1, תל אביב\nלהסרה מרשימת התפוצה: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/);
+  });
+
+  it("refuses at the send check a job whose template is no longer a marketing template (finding 8)", async () => {
+    const { tpl, job } = await queued("email", "שלום {שם פרטי}, עדכון.");
+    await asAdmin((q) => q("update public.message_templates set message_type = 'requested_document' where id = $1", [tpl]));
+    const answer = await asService(async (q) => (await q<{ r: { may_send: boolean; reason: string } }>("select public.job_message_may_send($1, $2) as r", [job.id, job.lease])).rows[0].r);
+    expect(answer).toMatchObject({ may_send: false, reason: "template_changed" });
   });
 });

@@ -198,7 +198,8 @@ export async function prepareCampaignAction(orgId: string, campaignId: string): 
 
 /**
  * The approval (owners and admins): the recipients are prepared again with the approver's own session right before, and
- * the database refuses when more recipients may get the message than the approver saw.
+ * the database refuses when more recipients may get the message than the approver saw, or when someone else prepared the
+ * list again in between (campaign:list_changed).
  */
 export async function approveCampaignAction(orgId: string, campaignId: string, seenEligible: number): Promise<ActionResult<CampaignEstimate>> {
   const context = await actionContext(orgId, campaignId);

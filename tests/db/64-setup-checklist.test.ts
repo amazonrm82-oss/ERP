@@ -1513,6 +1513,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_sending.sql",
       "_campaign_whatsapp.sql",
       "_campaign_whatsapp_validate.sql",
+      // the review of lane/w5-i redefines the refusal, the estimate, the approval and the report last
+      "_campaign_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
