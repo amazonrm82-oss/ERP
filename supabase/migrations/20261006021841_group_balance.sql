@@ -8,7 +8,8 @@
 -- Design (lead's choices):
 -- * The group = the company and every company under it through companies.parent_company_id (CON-07; at most 10 levels
 --   below it). Companies in the recycle bin below the root are walked through but left out themselves (their own rows
---   too), so a live company under a binned one still counts (review item 2).
+--   too), so a live company under a binned one still counts (review item 2); its parent_id in the answer is its nearest
+--   live ancestor in the group, so the card nests it there.
 -- * Each company's scope is BAL-01's (public.customer_ledger; keep in step): the company's own documents, and the documents
 --   and payments of its contacts (primary company) and of its deals. The group's scope is the union, so a document or
 --   payment is counted once. Debt = BAL-02's rule (public.customer_debt_summary; keep in step): active tax invoices,
@@ -184,13 +185,16 @@ begin
   if p_org is null or p_company is null or not app.can_record_payments(p_org) then
     return null;
   end if;
-  -- only for a root the caller reads (companies_select's rule: the record rule, a deputy's reading, a live share)
+  -- only for a root the caller reads (companies_select's rule: the record rule, a deputy's reading, a live share; and the
+  -- PRM-03 custom-role limit)
   if not exists (
     select 1 from public.companies c
      where c.organization_id = p_org and c.id = p_company
        and (app.can_read_record(p_org, c.owner_id, c.team_id)
             or (c.organization_id, c.id) in (select r.organization_id, r.id from app.deputy_readable('company') r)
-            or (c.organization_id, c.id) in (select s.organization_id, s.id from app.my_shares('company', 'view') s))) then
+            or (c.organization_id, c.id) in (select s.organization_id, s.id from app.my_shares('company', 'view') s))
+       -- PRM-03: the custom role's view scope (the restrictive companies_role_limit_select's rule)
+       and app.my_record_scope_ok(p_org, 'company', 'view', c.owner_id, c.team_id, c.created_by, null)) then
     return null;
   end if;
   -- the group without RLS: the walk goes through companies in the bin (so live companies under them count), the group is
@@ -237,6 +241,7 @@ declare
   v_counts jsonb;
   v_full int;
   v_live uuid[];
+  v_parents uuid[];
   v_contacts uuid[];
   v_deals uuid[];
   v_docs uuid[];
@@ -267,14 +272,18 @@ begin
 
   -- the group as the caller reads it (a hidden company also hides what is under it; companies in the bin are walked
   -- through and left out)
-  with recursive fam(id, live, depth) as (
-    select c.id, true, 0 from public.companies c where c.organization_id = p_org and c.id = p_company
+  -- (each live company keeps its nearest live ancestor in the group as its parent, so the card nests it there)
+  with recursive fam(id, live, live_parent, depth) as (
+    select c.id, true, null::uuid, 0 from public.companies c where c.organization_id = p_org and c.id = p_company
     union
-    select k.id, k.deleted_at is null, f.depth + 1
+    select k.id, k.deleted_at is null, case when f.live then f.id else f.live_parent end, f.depth + 1
       from public.companies k join fam f on k.parent_company_id = f.id
      where k.organization_id = p_org and f.depth < 10
   )
-  select coalesce(array_agg(distinct id) filter (where live), '{}') into v_live from fam;
+  select coalesce(array_agg(id order by id) filter (where live), '{}'),
+         coalesce(array_agg(live_parent order by id) filter (where live), '{}')
+    into v_live, v_parents
+    from fam;
 
   if v_full > 200 then
     -- the number only to a caller who reads every company of the group
@@ -300,9 +309,10 @@ begin
       'allowed', true,
       'partial', true,
       'companies', coalesce((
-        select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'parent_id', c.parent_company_id)
+        select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'parent_id', lp.parent)
                          order by c.id = p_company desc, lower(c.name), c.id)
-          from public.companies c where c.organization_id = p_org and c.id = any (v_live)), '[]'::jsonb));
+          from unnest(v_live, v_parents) as lp(id, parent)
+          join public.companies c on c.organization_id = p_org and c.id = lp.id), '[]'::jsonb));
   end if;
 
   select (now() at time zone coalesce(o.timezone, 'Asia/Jerusalem'))::date into v_today
@@ -389,14 +399,14 @@ begin
     'credit', coalesce((select sum(k.credit) from credit_by k), 0)::bigint,
     'aging', jsonb_build_object('current', t.a_current, 'd1_30', t.a_30, 'd31_60', t.a_60, 'd61_90', t.a_90, 'd91_plus', t.a_more),
     'companies', coalesce((
-      select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'parent_id', c.parent_company_id,
+      select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'parent_id', lp.parent,
                                           'open_debt', coalesce(db.open_debt, 0), 'overdue_debt', coalesce(db.overdue_debt, 0),
                                           'credit', coalesce(cb.credit, 0))
                        order by c.id = p_company desc, lower(c.name), c.id)
-        from public.companies c
+        from unnest(v_live, v_parents) as lp(id, parent)
+        join public.companies c on c.organization_id = p_org and c.id = lp.id
         left join debt_by db on db.owner_company = c.id
-        left join credit_by cb on cb.owner_company = c.id
-       where c.organization_id = p_org and c.id = any (v_live)), '[]'::jsonb)
+        left join credit_by cb on cb.owner_company = c.id), '[]'::jsonb)
   ) into v_out
     from totals t;
   return v_out;

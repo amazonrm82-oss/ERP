@@ -34,7 +34,7 @@ describe("combined balance of a company group (BAL-05)", () => {
   let org: string;
   let pipelineId: string, stageId: string;
   let n = 0;
-  const FEATURES = { documents: true, payments: true, balances: true, granular_permissions: true, group_balance: true };
+  const FEATURES = { documents: true, payments: true, balances: true, granular_permissions: true, group_balance: true, custom_roles: true };
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
   const run = <T>(u: U, fn: (q: Query) => Promise<T>) => asUser(u.id, fn);
@@ -239,6 +239,34 @@ describe("combined balance of a company group (BAL-05)", () => {
     expect(g).toMatchObject({ allowed: true, partial: false, companies_count: 2 });
     expect(Number(g.open_debt)).toBe(2500);
     expect((g.companies ?? []).map((r) => r.id).sort()).toEqual([root, below].sort());
+    // the live company under the binned one is nested under its nearest live ancestor (review L1)
+    expect(g.companies?.find((r) => r.id === below)?.parent_id).toBe(root);
+    // two levels in the bin: still the nearest live ancestor
+    const deep = await company("אורן עמוק", below);
+    const deeper = await company("אורן עמוק יותר", deep);
+    await run(owner, (q) => q("update public.companies set deleted_at = now() where id = $1", [deep]));
+    const again = await group(owner, root);
+    expect(again.companies?.find((r) => r.id === deeper)?.parent_id).toBe(below);
+    expect(again.companies?.find((r) => r.id === root)?.parent_id).toBeNull();
+  });
+
+  it("a custom role whose company view scope leaves the root out gets nothing, and the counter answers null (review L2)", async () => {
+    const root = await company("קבוצת ערבה", null, owner.id);
+    const counts = (u: U) => run(u, async (q) => (await one<{ c: unknown }>(q, "select app.company_group_counts($1, $2) as c", [org, root])).c);
+    expect(await counts(keyHolder)).toEqual({ companies: 1, rows: 0 });
+    const role = await run(owner, async (q) => (await one<{ id: string }>(q,
+      "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'חברות שלי', 'member', $2, '{}') returning id",
+      [org, JSON.stringify({ company: { view: "own" } })])).id);
+    await run(owner, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, keyHolder.id, role]));
+    try {
+      expect(await counts(keyHolder)).toBeNull();
+      expect(await group(keyHolder, root)).toEqual({ allowed: false });
+      // a root of their own still answers
+      const own = await company("ערבה שלי", null, keyHolder.id);
+      expect((await group(keyHolder, own)).allowed).toBe(true);
+    } finally {
+      await run(owner, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, keyHolder.id]));
+    }
   });
 
   it("opening balances, a billed proforma, imported documents, credit invoices and invoice-receipts", async () => {
