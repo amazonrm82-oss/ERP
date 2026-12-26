@@ -58,7 +58,7 @@ export function alternativeTotals(quote: Totals, lines: readonly QuoteLine[], al
 export function cleanAlternativeNames(raw: readonly string[]): string[] | null {
   const names = raw.map((name) => name.trim()).filter((name) => name.length > 0);
   if (names.length < ALTERNATIVES_MIN || names.length > ALTERNATIVES_MAX) return null;
-  if (names.some((name) => name.length > ALTERNATIVE_NAME_MAX || /\p{Cc}/u.test(name))) return null;
+  if (names.some((name) => [...name].length > ALTERNATIVE_NAME_MAX || /\p{Cc}/u.test(name))) return null;
   if (new Set(names).size !== names.length) return null;
   return names;
 }

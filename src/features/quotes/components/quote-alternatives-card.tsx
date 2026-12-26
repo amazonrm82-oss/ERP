@@ -91,7 +91,7 @@ export function QuoteAlternativesCard({ orgId, quoteId, names, lines, canAdd, re
                 <TextField
                   key={index}
                   label={`חלופה ${index + 1}`}
-                  maxLength={ALTERNATIVE_NAME_MAX}
+                  maxLength={ALTERNATIVE_NAME_MAX * 2}
                   value={value}
                   required={index < 2}
                   onChange={(event) => setDraft((current) => current.map((item, i) => (i === index ? event.target.value : item)))}

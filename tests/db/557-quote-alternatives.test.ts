@@ -198,6 +198,36 @@ describe("quote alternatives (QUO-21)", () => {
     expect(lines.rows.map((r) => r.description)).toEqual(["הקמה", "מורחב", "תוספת"]);
   });
 
+  // review 7: the rep's in-person acceptance (SGN-07) takes the same rule as the customer's link
+  it("in person, a mixed or partial choice is refused; one whole alternative is accepted", async () => {
+    const { quote } = await draft(["בסיס", "מורחב"]);
+    await line(quote, 1, "הקמה", 50000, null);
+    await line(quote, 2, "בסיס א", 100000, 1);
+    await line(quote, 3, "בסיס ב", 10000, 1);
+    await line(quote, 4, "מורחב", 200000, 2);
+    await send(quote);
+    await linkOf(quote);
+    const fp = await asUser(member.id, async (q) => (await one<{ r: { fingerprint: string } }>(q, "select public.quote_in_person_open($1, $2) as r", [org, quote])).r.fingerprint);
+    const accept = (keys: number[], total: number) =>
+      asUser(member.id, async (q) =>
+        (
+          await one<{ r: { status: string } }>(
+            q,
+            `select public.quote_in_person_accept(p_org => $1, p_quote => $2, p_fingerprint => $3, p_signer_name => 'רון כהן',
+                     p_signature_kind => 'drawn', p_signature_image => $4, p_wording_version => 'draft-2026-10-18', p_agreed => true,
+                     p_user_agent => 'rep-tablet', p_optional_keys => $5::integer[], p_accepted_total_agorot => $6) as r`,
+            [org, quote, fp, PNG, keys, total],
+          )
+        ).r,
+      );
+    expect(await accept([2, 4], Number(await choiceTotal(quote, [2, 4])))).toMatchObject({ status: "invalid" });
+    expect(await accept([2], Number(await choiceTotal(quote, [2])))).toMatchObject({ status: "invalid" });
+    expect(await accept([], Number(await choiceTotal(quote, [])))).toMatchObject({ status: "invalid" });
+    expect(await accept([2, 3], Number(await choiceTotal(quote, [2, 3])))).toMatchObject({ status: "accepted" });
+    const decision = await asAdmin((q) => one<{ alternative: number }>(q, "select alternative from public.quote_decisions where quote_id = $1", [quote]));
+    expect(decision.alternative).toBe(1);
+  });
+
   it("a quote without alternatives keeps its fingerprint formula; a version keeps the alternatives", async () => {
     const plain = await draft(null);
     await line(plain.quote, 1, "פריט", 1000, null);

@@ -60,6 +60,9 @@ describe("quote alternatives (QUO-21)", () => {
   it("names: 2..3, trimmed, distinct, at most 60 characters", () => {
     expect(cleanAlternativeNames([" א ", "ב", ""])).toEqual(["א", "ב"]);
     expect(cleanAlternativeNames(["א"])).toBeNull();
+    // review 6: the length counts code points, as char_length in the database (an emoji is one, not two)
+    expect(cleanAlternativeNames(["😀".repeat(60), "ב"])).toEqual(["😀".repeat(60), "ב"]);
+    expect(cleanAlternativeNames(["😀".repeat(61), "ב"])).toBeNull();
     expect(cleanAlternativeNames(["א", "א"])).toBeNull();
     expect(cleanAlternativeNames(["א", "ב", "ג", "ד"])).toBeNull();
     expect(cleanAlternativeNames(["א", "x".repeat(61)])).toBeNull();
