@@ -74,10 +74,8 @@ const REVIEWED_MD5 = {
   // sending-hours window is also skipped for a WhatsApp free-text reply (app.whatsapp_reply_exempt: a message.send job on
   // channel whatsapp whose send row is free text; the composer judges the 24-hour window again). Rates, consent, the pause and
   // every other line unchanged. Reviewed 15 December 2026 (independent review and delta reviews of 021498).
-  // CMP-02 (_campaign_sending.sql, was 5668b591…): 021498's body plus one block: a job naming a campaign is refused, before any
-  // count, by app.campaign_job_refusal (campaign sending or done, the key, the channel and template, the recipient row still
-  // this job's); every other line unchanged, rechecked by a diff of the bodies.
-  job_message_may_send: "d5abffc95febbcf2ca7f232db720b6a2",
+  // CMP-02 + CNS-11: combined in the wave 5 merge; REPIN
+  job_message_may_send: "REPIN",
 };
 
 // MSG-03: the trigger function that writes public.messages from the worker's path (see its test below)

@@ -698,6 +698,8 @@ const RERUN = [
   migrationFile("_campaign_list_guard.sql"),
   // AI-07: app.ai_action_credits() last (list_filter)
   migrationFile("_ai_list_filter.sql"),
+  // CNS-11: app.customer_sending_paused and public.job_message_may_send last (the platform's hold)
+  migrationFile("_consent_report_sending_hold.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

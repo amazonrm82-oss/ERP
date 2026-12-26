@@ -6708,6 +6708,12 @@ export type Database = {
       // platform staff: the emergency switch for one business's external QR links (owner or support; logged)
       platform_qr_external_block: { Args: { p_org: string }; Returns: Json };
       platform_set_qr_external_block: { Args: { p_org: string; p_blocked: boolean; p_reason: string }; Returns: Json };
+      // CNS-11 (migration consent_report_sending_hold): the consents report, the platform's alert and sending hold
+      report_consents: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
+      platform_consent_alerts: { Args: { p_days?: number }; Returns: Json };
+      platform_set_sending_hold: { Args: { p_org: string; p_held: boolean; p_reason: string }; Returns: Json };
+      platform_sending_hold: { Args: { p_org: string }; Returns: Json };
+      sending_hold_for: { Args: { p_org: string }; Returns: Json };
       // SMS-01b: the platform's approval of a business's letter SMS sender name
       platform_set_sms_sender_approval: { Args: { p_org: string; p_name: string; p_approved: boolean }; Returns: Json };
       // SMS-06 (migration sms_packs)

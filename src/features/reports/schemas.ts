@@ -463,6 +463,20 @@ export const REPORT_SCHEMAS = {
       ),
     }),
   ]),
+  // CNS-11: consents recorded by channel, state and source, blocklist entries by channel and reason, the customers'
+  // unsubscribes and complaints, messages that went out and the unsubscribe rate (null with nothing sent); owners and admins
+  report_consents: z.union([
+    z.object({ allowed: z.literal(false) }),
+    z.object({
+      allowed: z.literal(true),
+      from: day,
+      to: day,
+      consents: z.array(z.object({ channel: z.string(), state: z.string(), source: z.string(), count })),
+      blocklist: z.array(z.object({ channel: z.string(), reason: z.string(), count })),
+      channels: z.array(z.object({ channel: z.string(), sent: count, unsubscribes: count, complaints: count, unsubscribe_rate: decimal })),
+      totals: z.object({ sent: count, unsubscribes: count, complaints: count, unsubscribe_rate: decimal, complaint_rate: decimal }),
+    }),
+  ]),
   // SEG-03: leads created, deals won (SEG-02's first-source rule) and the costs entered by hand, per first source and per
   // source and campaign; cost per lead and ROI are null without a cost (and cost per lead without leads)
   report_campaign_roi: z.union([

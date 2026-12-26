@@ -20,6 +20,8 @@ import {
 } from "@/features/platform/actions";
 import { billingHref } from "@/features/platform/billing-screen";
 import { PlatformForm } from "@/features/platform/components/platform-form";
+import { SendingHoldCard } from "@/features/consent-report/components/sending-hold-card";
+import { getPlatformSendingHold } from "@/features/consent-report/queries";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { ACTION_LABELS, canDo, ORG_STATUS_LABELS } from "@/features/platform/labels";
@@ -361,6 +363,9 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
             </ul>
           </CardBody>
         </Card>
+
+        {/* CNS-11: the platform owner's hold on the business's sending to customers */}
+        <SendingHoldCard orgId={orgId} hold={await getPlatformSendingHold(orgId)} canChange={me.role === "owner"} />
 
         {/* BIZ-03 (owner, 27 October 2026, answer (ה)): the emergency switch for the business's external QR links */}
         <Card aria-labelledby="qr-external">

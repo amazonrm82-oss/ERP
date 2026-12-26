@@ -1518,6 +1518,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_list_guard.sql",
       // AI-07 redefines app.ai_action_credits() of _ai_document_scan.sql last (list_filter)
       "_ai_list_filter.sql",
+      // CNS-11 redefines app.customer_sending_paused() of _customer_sending_pause.sql and public.job_message_may_send() of
+      // _whatsapp_outbound.sql last (the platform's hold)
+      "_consent_report_sending_hold.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

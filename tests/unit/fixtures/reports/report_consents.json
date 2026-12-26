@@ -1,0 +1,50 @@
+{
+  "to": "2026-12-27",
+  "from": "2026-12-25",
+  "totals": {
+    "sent": 0,
+    "complaints": 0,
+    "unsubscribes": 1,
+    "complaint_rate": null,
+    "unsubscribe_rate": null
+  },
+  "allowed": true,
+  "channels": [
+    {
+      "sent": 0,
+      "channel": "email",
+      "complaints": 0,
+      "unsubscribes": 1,
+      "unsubscribe_rate": null
+    },
+    {
+      "sent": 0,
+      "channel": "sms",
+      "complaints": 0,
+      "unsubscribes": 0,
+      "unsubscribe_rate": null
+    },
+    {
+      "sent": 0,
+      "channel": "whatsapp",
+      "complaints": 0,
+      "unsubscribes": 0,
+      "unsubscribe_rate": null
+    }
+  ],
+  "consents": [
+    {
+      "count": 1,
+      "state": "withdrawn",
+      "source": "unsubscribe",
+      "channel": "email"
+    }
+  ],
+  "blocklist": [
+    {
+      "count": 1,
+      "reason": "unsubscribe_link",
+      "channel": "email"
+    }
+  ]
+}

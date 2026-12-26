@@ -323,6 +323,15 @@ describe("report result shapes (FXC-12)", () => {
       await q("update public.tickets set status = 'resolved' where id = $1", [done]);
     });
 
+    // CNS-11: a customer's unsubscribe and a recorded consent (report_consents' lists)
+    await asAdmin(async (q) => {
+      await q("insert into public.consent_blocklist (organization_id, kind, channel, address_hash, reason) values ($1, 'email', 'email', repeat('c', 64), 'unsubscribe_link')", [org]);
+      await q(
+        "insert into public.consents (organization_id, contact_id, subject_type, subject_id, channel, state, source, hash_version) select $1, c.id, 'contact', c.id, 'email', 'withdrawn', 'unsubscribe', 0 from public.contacts c where c.organization_id = $1 limit 1",
+        [org],
+      );
+    });
+
     const range = [org, from(), to()];
     const calls: Record<ReportFunction, [string, unknown[]]> = {
       report_leads_by_source: ["public.report_leads_by_source($1, $2, $3)", range],
@@ -369,6 +378,10 @@ describe("report result shapes (FXC-12)", () => {
       report_monthly_summary: ["public.report_monthly_summary($1)", [org]],
       report_ad_performance: ["public.report_ad_performance($1, $2, $3)", range],
       report_tickets: ["public.report_tickets($1, $2, $3)", range],
+      report_consents: [
+        "public.report_consents($1, ((now() at time zone 'Asia/Jerusalem')::date - 1), ((now() at time zone 'Asia/Jerusalem')::date + 1))",
+        [org],
+      ],
     };
     for (const name of REPORT_FUNCTIONS) {
       const [sql, params] = calls[name];

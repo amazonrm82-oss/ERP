@@ -1,5 +1,8 @@
 import Link from "next/link";
 
+import { HOLD_BANNER_TEXT } from "@/features/consent-report/model";
+import { getSendingHoldQuiet } from "@/features/consent-report/queries";
+
 import { sendingPauseSettingsPath } from "../paths";
 import { pauseBannerText, pauseTimeText } from "../pause";
 import { getSendingPauseQuiet } from "../queries";
@@ -9,7 +12,17 @@ import { getSendingPauseQuiet } from "../queries";
  * Self-contained (reads its own row, a failed read shows nothing), so the layout only places it.
  */
 export async function SendingPauseBanner({ orgId, admin, timeZone }: { orgId: string; admin: boolean; timeZone: string }) {
-  const pause = await getSendingPauseQuiet(orgId);
+  const [pause, hold] = await Promise.all([getSendingPauseQuiet(orgId), getSendingHoldQuiet(orgId)]);
+  // CNS-11: the platform held the business's sending; the business cannot lift it, so no resume link
+  if (hold.held) {
+    const since = hold.since ? pauseTimeText(hold.since, timeZone) : "";
+    return (
+      <p role="status" className="border-b border-line bg-danger-soft px-4 py-2.5 text-sm break-words text-danger sm:px-6">
+        {HOLD_BANNER_TEXT}
+        {since ? ` (מאז ${since})` : ""}
+      </p>
+    );
+  }
   const text = pauseBannerText(pause, pause.pausedAt ? pauseTimeText(pause.pausedAt, timeZone) || null : null);
   if (!text) return null;
   return (

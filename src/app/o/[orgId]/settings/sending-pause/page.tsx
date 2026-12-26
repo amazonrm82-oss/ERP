@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { HOLD_BANNER_TEXT } from "@/features/consent-report/model";
+import { getSendingHoldQuiet } from "@/features/consent-report/queries";
 import { PauseSendingForm, ResumeSendingForm } from "@/features/sending-pause/components/sending-pause-form";
 import { pauseTimeText } from "@/features/sending-pause/pause";
 import { getSendingPause } from "@/features/sending-pause/queries";
@@ -15,7 +17,7 @@ type Props = { params: Promise<{ orgId: string }> };
 export default async function SendingPausePage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
-  const pause = await getSendingPause(orgId);
+  const [pause, hold] = await Promise.all([getSendingPause(orgId), getSendingHoldQuiet(orgId)]);
   const editable = isAdminRole(context.role);
   const names = await getUserNames([pause.pausedBy, pause.resumedBy]);
   const zone = context.org.timeZone;
@@ -26,6 +28,12 @@ export default async function SendingPausePage({ params }: Props) {
         ביום אבל או במצב חירום אפשר לעצור בלחיצה אחת כל שליחה אוטומטית ללקוחות: הודעות שיווק ותזכורות. השליחה לא חוזרת לבד, רק כשמחדשים אותה.
         התראות ומשימות לצוות ממשיכות כרגיל, וגם הודעה שנציג שולח בעצמו (למשל ב-WhatsApp).
       </p>
+      {hold.held ? (
+        // CNS-11: the platform's hold; resuming here clears only the business's own pause
+        <p role="status" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+          {HOLD_BANNER_TEXT} חידוש השליחה כאן מבטל רק עצירה של העסק עצמו.
+        </p>
+      ) : null}
       <Card aria-labelledby="sending-pause-title">
         <CardHeader id="sending-pause-title" title={pause.paused ? "השליחה ללקוחות מושהית" : "השליחה ללקוחות פעילה"} />
         <CardBody className="space-y-4">

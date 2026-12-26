@@ -5,6 +5,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { TextLink } from "@/components/ui/text-link";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { FIELD_OBJECTS, type FieldObject } from "@/features/custom-fields/types";
+import { consentReportPath } from "@/features/consent-report/paths";
 import { formatDayIn } from "@/features/lead-retention/model";
 import { getRetentionStatus } from "@/features/lead-retention/queries";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
@@ -229,6 +230,14 @@ export default async function PrivacyCenterPage({ params }: Props) {
         <CardHeader id="privacy-report" title="דוח פרטיות" />
         <CardBody className="text-md">
           <TextLink href={privacyReportPath(orgId)}>משתמשים שלא נכנסו זמן רב, משתמשים בלי אימות דו-שלבי, ייצואים, שמירה ובקשות פתוחות</TextLink>
+        </CardBody>
+      </Card>
+
+      {/* CNS-11 */}
+      <Card aria-labelledby="privacy-consents" className="print:hidden">
+        <CardHeader id="privacy-consents" title="דוח הסכמות והסרות" />
+        <CardBody className="text-md">
+          <TextLink href={consentReportPath(orgId)}>הסכמות שנרשמו לפי ערוץ ומקור, הסרות, תלונות ושיעור ההסרה מההודעות שנשלחו</TextLink>
         </CardBody>
       </Card>
 

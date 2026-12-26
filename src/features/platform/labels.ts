@@ -43,6 +43,10 @@ export const ACTION_LABELS: Record<string, string> = {
   "vat_rate.update": "תיקון שיעור מע\"מ עתידי",
   "vat_rate.remove": "הסרת שיעור מע\"מ עתידי",
   "qr_external.block": "כיבוי הקישורים החיצוניים בקודי QR",
+  // CNS-11: the platform owner's hold on a business's sending to customers, and staff's read of the alert
+  "sending_hold.set": "השעיית השליחה ללקוחות של העסק",
+  "sending_hold.release": "החזרת השליחה ללקוחות של העסק",
+  "consents.alerts_read": "צפייה בהתראת שיעורי הסרה ותלונות",
   // SMS-06: a prepaid SMS pack loaded by hand
   "sms.grant": "טעינת חבילת SMS",
   // BIL-03/04/07: Mexuz's billing of a business

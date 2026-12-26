@@ -8,6 +8,8 @@ import { consentHealthWarnings, getConsentHealth, getPlatformMetrics, platformRe
 import { emailKeyRefusedText } from "@/features/platform/email-health";
 import { getEmailHealth, getLandingMeasurement, getSupportRequestCounts } from "@/features/platform/support-queries";
 import { LandingMeasurementCard } from "@/features/platform/components/landing-measurement-card";
+import { ConsentAlertsSection } from "@/features/consent-report/components/consent-alerts-section";
+import { getConsentAlerts } from "@/features/consent-report/queries";
 import { paths } from "@/lib/paths";
 import { formatMoney, formatNumber } from "@/lib/format";
 
@@ -26,6 +28,8 @@ export default async function AdminHomePage() {
   const emailWarning = me.role === "owner" || me.role === "support" ? emailKeyRefusedText(await getEmailHealth()) : null;
   // LND-14 (owner (388) א): the landing page's counters (owner, support and readonly staff; the function refuses finance)
   const landing = me.role === "owner" || me.role === "support" || me.role === "readonly" ? await getLandingMeasurement() : null;
+  // CNS-11: abnormal unsubscribe or complaint rates (owner, support and readonly staff; the read is logged)
+  const consentAlerts = me.role === "owner" || me.role === "support" || me.role === "readonly" ? await getConsentAlerts(30) : null;
   const conversion = (m.trial_conversion ?? {}) as Obj;
   const health = (m.health ?? {}) as Obj;
   const ended = n(conversion.ended);
@@ -63,6 +67,7 @@ export default async function AdminHomePage() {
           </ul>
         </section>
       ) : null}
+      {consentAlerts ? <ConsentAlertsSection alerts={consentAlerts} /> : null}
       {emailWarning ? (
         <section role="alert" aria-labelledby="email-health" className="mb-5 rounded-lg border border-warning bg-warning-soft px-4 py-3 text-warning sm:px-5">
           <h2 id="email-health" className="font-semibold">
