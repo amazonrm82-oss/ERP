@@ -141,3 +141,76 @@ export function costLines(estimate: CampaignEstimate): string[] {
   if (estimate.paused) lines.push("השליחה ללקוחות עצורה עכשיו: ההודעות ימתינו עד שתחודש.");
   return lines;
 }
+
+/** CMP-03: the campaign report as public.campaign_report answers it (counts only). */
+export type CampaignReport = {
+  counts: {
+    recipients: number;
+    pending: number;
+    skipped: number;
+    cancelled: number;
+    queued: number;
+    waiting: number;
+    sent: number;
+    delivered: number;
+    failed: number;
+    skippedBy: Record<string, number>;
+    refusedBy: Record<string, number>;
+  };
+  tracked: boolean;
+  unsubscribed: number;
+  wonDeals: number;
+  revenueAgorot: number;
+  attributionDays: number;
+};
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v ?? 0) || 0);
+const countMap = (v: unknown): Record<string, number> => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+    if (/^[a-z_]{1,40}$/.test(k)) out[k] = num(n);
+  }
+  return out;
+};
+
+/** Reads the report's answer; null when the caller may not see it or the campaign is gone. */
+export function readReport(raw: unknown): CampaignReport | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.allowed !== true || r.found !== true) return null;
+  const c = (r.counts && typeof r.counts === "object" ? r.counts : {}) as Record<string, unknown>;
+  return {
+    counts: {
+      recipients: num(c.recipients),
+      pending: num(c.pending),
+      skipped: num(c.skipped),
+      cancelled: num(c.cancelled),
+      queued: num(c.queued),
+      waiting: num(c.waiting),
+      sent: num(c.sent),
+      delivered: num(c.delivered),
+      failed: num(c.failed),
+      skippedBy: countMap(c.skipped_by),
+      refusedBy: countMap(c.refused_by),
+    },
+    tracked: r.tracked === true,
+    unsubscribed: num(r.unsubscribed),
+    wonDeals: num(r.won_deals),
+    revenueAgorot: num(r.revenue_agorot),
+    attributionDays: num(r.attribution_days),
+  };
+}
+
+/** Why a recipient was skipped (app.campaign_enqueue_one's codes). */
+export const SKIP_REASON_LABELS: Record<string, string> = {
+  no_address: "אין כתובת בערוץ",
+  consent: "אין הסכמה לדיוור",
+  record_gone: "הרשומה נמחקה",
+  whatsapp_unavailable: "WhatsApp לא זמין בעסק",
+  template: "התבנית כבר לא מתאימה",
+  variables: "לא ניתן למלא את ערכי התבנית",
+  channel_unavailable: "הערוץ לא זמין",
+  error: "שגיאה",
+  other: "אחר",
+};

@@ -3,7 +3,7 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { isCampaignChannel, isCampaignStatus, readEstimate, type CampaignChannel, type CampaignEstimate, type CampaignStatus } from "./model";
+import { isCampaignChannel, isCampaignStatus, readEstimate, readReport, type CampaignChannel, type CampaignEstimate, type CampaignReport, type CampaignStatus } from "./model";
 
 export type Campaign = {
   id: string;
@@ -129,4 +129,11 @@ export async function campaignTemplateOptions(orgId: string): Promise<TemplateOp
     out.push({ value: t.id, label: `${t.name} (${t.language})`, channel: "whatsapp", variables: t.variables });
   }
   return out;
+}
+
+/** CMP-03: the report, read with the user's session (security invoker; counts only). */
+export async function getCampaignReport(orgId: string, campaignId: string): Promise<CampaignReport | null> {
+  const supabase = await createClient();
+  const data = must(await supabase.rpc("campaign_report", { p_org: orgId, p_campaign: campaignId }), "campaign report");
+  return readReport(data);
 }

@@ -6608,6 +6608,8 @@ export type Database = {
       campaign_estimate: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       campaign_approve: { Args: { p_org: string; p_campaign: string; p_seen_eligible: number }; Returns: Json };
       campaign_cancel: { Args: { p_org: string; p_campaign: string }; Returns: Json };
+      // CMP-03: the campaign report (invoker, counts only)
+      campaign_report: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       calendar_feed_create: { Args: { p_org: string }; Returns: string };
       calendar_feed_revoke: { Args: { p_org: string }; Returns: undefined };
       calendar_feed_events: { Args: { p_token: string }; Returns: Json };

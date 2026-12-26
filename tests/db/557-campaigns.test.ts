@@ -464,3 +464,122 @@ describe("WhatsApp campaign (WA-07)", () => {
     }
   });
 });
+
+/**
+ * CMP-03: the campaign report, counts only, for the campaign's readers: queued, sent, delivered, failed (with the queue's
+ * codes), skipped (with their codes), unsubscribed after the message, and the won deals of recipients within the window.
+ */
+describe("campaign report (CMP-03)", () => {
+  let owner: U, member: U, manager: U;
+  let org: string;
+  let leads: string[];
+  let segment: string, tpl: string, id: string;
+
+  beforeAll(async () => {
+    await asAdmin((q) =>
+      q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [KEY]),
+    );
+    owner = await createUser("cmpr-owner");
+    org = await createOrg(owner.id, "עסק הדוח");
+    member = await addMember(org, owner.id, "member", "cmpr-member");
+    manager = await addMember(org, owner.id, "manager", "cmpr-manager");
+    await allow(org, { segments: true, campaigns: true });
+    leads = [];
+    for (let i = 0; i < 4; i++) {
+      const lead = await insertLead(owner.id, org, { full_name: `נמען דוח ${i}`, email: `rep${i}@example.test`, owner_id: owner.id });
+      if (i < 3) await consent(org, lead, "email", "granted");
+      leads.push(lead);
+    }
+    segment = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'דוח') returning id", [org])).rows[0].id,
+    );
+    for (const l of leads) {
+      await asUser(owner.id, (q) => q("insert into public.segment_members (organization_id, segment_id, lead_id) values ($1, $2, $3)", [org, segment, l]));
+    }
+    tpl = await template(org, "email", "marketing");
+    await anyHour(org);
+    id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.campaigns (organization_id, name, channel, segment_id, message_template_id, attribution_days) values ($1, 'דוח', 'email', $2, $3, 14) returning id",
+          [org, segment, tpl],
+        )
+      ).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, leads]));
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 3)", [org, id]));
+    await asAdmin((q) => q("select app.run_campaigns(20000)"));
+  });
+
+  const report = (who: U) =>
+    asUser(who.id, async (q) => (await q<{ r: Record<string, unknown> }>("select public.campaign_report($1, $2) as r", [org, id])).rows[0].r);
+
+  it("counts what happened to each message, the opt-outs after it and the won deals of its recipients", async () => {
+    const jobs = await asAdmin(async (q) =>
+      (await q<{ lead_id: string; job_id: string }>("select lead_id, job_id from public.campaign_recipients where campaign_id = $1 and status = 'queued' order by lead_id", [id])).rows,
+    );
+    expect(jobs).toHaveLength(3);
+    // one delivered, one failed at the provider, one refused by the queue
+    await asAdmin(async (q) => {
+      await q(
+        `insert into public.messages (organization_id, lead_id, channel, direction, status, job_id, provider, sent_at)
+         values ($1, $2, 'email', 'outbound', 'delivered', $3, 'fake', now()), ($1, $4, 'email', 'outbound', 'failed', $5, 'fake', now())`,
+        [org, jobs[0].lead_id, jobs[0].job_id, jobs[1].lead_id, jobs[1].job_id],
+      );
+      await q("update app.jobs set status = 'done' where id = any($1::uuid[])", [[jobs[0].job_id, jobs[1].job_id]]);
+      await q("update app.jobs set status = 'refused', last_error = 'refused:consent_suppressed' where id = $1", [jobs[2].job_id]);
+    });
+    // the delivered recipient unsubscribed afterwards; a won deal of the first recipient's conversion inside the window
+    await asAdmin(async (q) => {
+      await q(
+        "insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'email', 'withdrawn', 'unsubscribe', 'קישור הסרה')",
+        [org, jobs[0].lead_id],
+      );
+    });
+    const deal = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          `insert into public.deals (organization_id, name, amount_agorot, pipeline_id, stage_id)
+           select $1, 'עסקה מהקמפיין', 50000, s.pipeline_id, s.id from public.stages s
+            where s.organization_id = $1 and s.kind = 'open' order by s.position limit 1 returning id`,
+          [org],
+        )
+      ).rows[0].id,
+    );
+    await asAdmin(async (q) => {
+      await q(
+        `update public.deals d set stage_id = s.id from public.stages s
+          where d.id = $1 and s.organization_id = d.organization_id and s.pipeline_id = d.pipeline_id and s.kind = 'won'`,
+        [deal],
+      );
+      await q("update public.leads set converted_deal_id = $2 where id = $1", [jobs[0].lead_id, deal]);
+    });
+    const r = await report(owner);
+    expect(r).toMatchObject({
+      allowed: true,
+      found: true,
+      tracked: false,
+      opened: null,
+      clicked: null,
+      unsubscribed: 1,
+      won_deals: 1,
+      revenue_agorot: 50000,
+      attribution_days: 14,
+    });
+    expect(r.counts).toMatchObject({
+      recipients: 4,
+      queued: 3,
+      skipped: 1,
+      sent: 1,
+      delivered: 1,
+      failed: 2,
+      waiting: 0,
+      skipped_by: { consent: 1 },
+      refused_by: { consent_suppressed: 1 },
+    });
+    // a manager reads it; a member gets nothing, and an outsider's business is not reachable
+    expect((await report(manager)).allowed).toBe(true);
+    expect(await report(member)).toEqual({ allowed: false });
+    expect(await asUser(member.id, async (q) => (await q<{ r: unknown }>("select app.campaign_send_counts($1, $2) as r", [org, id])).rows[0].r)).toBeNull();
+  });
+});

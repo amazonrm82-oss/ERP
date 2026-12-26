@@ -6,9 +6,10 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { CampaignControls, EstimateView } from "@/features/campaigns/components/campaign-controls";
 import { CampaignForm } from "@/features/campaigns/components/campaign-form";
+import { CampaignReportCard } from "@/features/campaigns/components/campaign-report";
 import { CAMPAIGN_CHANNEL_LABELS, CAMPAIGN_STATUS_LABELS, canApproveCampaigns, canReadCampaigns, canWriteCampaigns, STATUS_TONES } from "@/features/campaigns/model";
 import { campaignsPath } from "@/features/campaigns/paths";
-import { campaignTemplateOptions, getCampaign } from "@/features/campaigns/queries";
+import { campaignTemplateOptions, getCampaign, getCampaignReport } from "@/features/campaigns/queries";
 import { SEGMENT_OBJECT_LABELS } from "@/features/segments/model";
 import { listSegments } from "@/features/segments/queries";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -20,7 +21,7 @@ export const metadata: Metadata = { title: "קמפיין" };
 
 type Props = { params: Promise<{ orgId: string; campaignId: string }> };
 
-/** CMP-01: one campaign: its draft, the preparation and estimate, the approval and the cancel. */
+/** CMP-01: one campaign: its draft, the preparation and estimate, the approval and the cancel; CMP-03: its report. */
 export default async function CampaignPage({ params }: Props) {
   const { orgId, campaignId } = await params;
   if (!isUuid(campaignId)) notFound();
@@ -33,6 +34,7 @@ export default async function CampaignPage({ params }: Props) {
   const approver = canApproveCampaigns(context.role) && context.canWrite && inPlan;
   const draft = campaign.status === "draft";
   const [segments, templates] = draft && writer ? await Promise.all([listSegments(orgId), campaignTemplateOptions(orgId)]) : [[], []];
+  const report = draft ? null : await getCampaignReport(orgId, campaignId);
   const zone = context.org.timeZone;
   const scheduledLocal = campaign.scheduledAt
     ? `${zoneDate(new Date(campaign.scheduledAt), zone)}T${zoneTime(new Date(campaign.scheduledAt), zone)}`
@@ -68,6 +70,7 @@ export default async function CampaignPage({ params }: Props) {
             )}
           </CardBody>
         </Card>
+        {report ? <CampaignReportCard report={report} /> : null}
         {draft && writer ? (
           <Card aria-labelledby="campaign-edit">
             <CardHeader id="campaign-edit" title="פרטי הקמפיין" />
