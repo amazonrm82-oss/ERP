@@ -1,5 +1,5 @@
 -- =============================================================================
--- ORD-07 review fixes (an independent review of 021663)
+-- ORD-07 review fixes (an independent review of 021673)
 -- =============================================================================
 -- 1. A delivery that left (shipped, delivered, returned) never goes back to pending (hint order_delivery:status); before, the
 --    move cleared its stamps and reopened its lines.
@@ -11,7 +11,7 @@
 --    (app.qr_external_off), as the QR codes and library links (test 253's pin changed).
 -- 4. app.order_delivery_counters (RLS on, no grants; one row per order, cascades with it): the last number given, so a
 --    deleted pending delivery's number is never reused. Orders made before start from their highest seq on the next add.
--- app.order_deliveries_check is 021663's body with these lines. No destructive statement, no row removal, no escaped code
+-- app.order_deliveries_check is 021673's body with these lines. No destructive statement, no row removal, no escaped code
 -- point; every statement is safe to run twice.
 
 create table if not exists app.order_delivery_counters (
@@ -156,7 +156,7 @@ begin
 end;
 $$;
 
--- public.order_public: 021663's body; the tracking link is null while app.qr_external_off holds the business
+-- public.order_public: 021673's body; the tracking link is null while app.qr_external_off holds the business
 create or replace function public.order_public(p_token text, p_ip_hash text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql

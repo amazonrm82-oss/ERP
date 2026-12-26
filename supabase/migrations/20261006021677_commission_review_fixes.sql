@@ -26,11 +26,11 @@
 -- Accepted (review, recorded): a rep's statement shows the label (deal name) and revenue of every split deal, also one the
 --   rep cannot read; on a profit plan the profit can be inferred from an approved line's amount and the plan's rate when the
 --   rep knows the rate.
--- Redefined here (source): app.commission_may_approve (021742), app.commission_splits_writable (021741),
---   app.commission_month_items (021742; the 5-argument form retired as app.commission_month_items_021743_retired),
+-- Redefined here (source): app.commission_may_approve (021676), app.commission_splits_writable (021675),
+--   app.commission_month_items (021676; the 5-argument form retired as app.commission_month_items_021677_retired),
 --   app.commission_cost_lines, app.commission_statement_data, app.commission_statement_for_caller, app.commission_people,
---   app.commission_statement_store, public.commission_statement_approve (all 021742); policy commission_splits_select
---   (021741).
+--   app.commission_statement_store, public.commission_statement_approve (all 021676); policy commission_splits_select
+--   (021675).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -106,8 +106,8 @@ alter policy commission_splits_select on public.commission_splits
 do $$
 begin
   if to_regprocedure('app.commission_month_items(uuid, uuid, date, jsonb, jsonb)') is not null then
-    alter function app.commission_month_items(uuid, uuid, date, jsonb, jsonb) rename to commission_month_items_021743_retired;
-    revoke all on function app.commission_month_items_021743_retired(uuid, uuid, date, jsonb, jsonb)
+    alter function app.commission_month_items(uuid, uuid, date, jsonb, jsonb) rename to commission_month_items_021677_retired;
+    revoke all on function app.commission_month_items_021677_retired(uuid, uuid, date, jsonb, jsonb)
       from public, anon, authenticated, service_role;
   end if;
 end;
@@ -350,7 +350,7 @@ as $$
 $$;
 revoke all on function app.commission_month_shares(uuid, uuid, date, text) from public, anon, authenticated;
 
--- The cost lines: as 021742, with an approved month's stored shares
+-- The cost lines: as 021676, with an approved month's stored shares
 create or replace function app.commission_cost_lines(p_org uuid, p_user uuid, p_month date) returns uuid[]
 language plpgsql stable security definer
 set search_path = ''
@@ -554,6 +554,19 @@ grant execute on function app.commission_people(uuid, date) to authenticated;
 -- ----------------------------------------------------------------------------
 -- Approval: the shares kept (2), no plan but offsets (4), every cost read (1)
 -- ----------------------------------------------------------------------------
+-- A re-run of this file after 021678 (tests 64 and 88 re-run it, rerunClosure) must not leave a second store: 021678
+-- retires this boolean form as app.commission_statement_store_021678_retired, so a re-run first gives the retired copy its
+-- name back, the create below replaces it, and 021678's re-run retires it again (wave 5 merge; a fresh build skips this).
+do $$
+begin
+  if to_regprocedure('app.commission_statement_store_021678_retired(uuid, uuid, date, boolean, jsonb)') is not null
+     and to_regprocedure('app.commission_statement_store(uuid, uuid, date, boolean, jsonb)') is null then
+    alter function app.commission_statement_store_021678_retired(uuid, uuid, date, boolean, jsonb)
+      rename to commission_statement_store;
+  end if;
+end;
+$$;
+
 create or replace function app.commission_statement_store(p_org uuid, p_user uuid, p_month date, p_needs_costs boolean,
                                                           p_costs jsonb) returns jsonb
 language plpgsql volatile security definer

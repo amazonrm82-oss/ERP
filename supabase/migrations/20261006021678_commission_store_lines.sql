@@ -1,25 +1,25 @@
 -- =============================================================================
--- CMS review fix (delta review of 021743): the store judges the very cost lines the wrapper read
+-- CMS review fix (delta review of 021677): the store judges the very cost lines the wrapper read
 -- =============================================================================
 -- public.commission_statement_approve (INVOKER) works out the cost lines and reads their costs under the approver's RLS,
 -- then hands both to app.commission_statement_store (definer). The store used to work the line set out again in a later
 -- statement, so a deal line added in between would have been approved as uncosted. The store now takes the wrapper's line
 -- set (p_lines) and, under its per-person lock, refuses when its own set differs (hint commission:changed, SQLSTATE 40001,
--- try again). The 5-argument store (p_needs_costs boolean) is retired as app.commission_statement_store_021744_retired.
+-- try again). The 5-argument store (p_needs_costs boolean) is retired as app.commission_statement_store_021678_retired.
 -- The definers trust p_lines and p_costs only because schema app is not exposed through the API: their one caller is the
 -- invoker wrapper, which read them with the caller's own rights.
--- Redefined here (source): app.commission_statement_store, public.commission_statement_approve (both 021743).
+-- Redefined here (source): app.commission_statement_store, public.commission_statement_approve (both 021677).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 do $$
 begin
   if to_regprocedure('app.commission_statement_store(uuid, uuid, date, boolean, jsonb)') is not null then
-    if to_regprocedure('app.commission_statement_store_021744_retired(uuid, uuid, date, boolean, jsonb)') is null then
-      alter function app.commission_statement_store(uuid, uuid, date, boolean, jsonb) rename to commission_statement_store_021744_retired;
-      revoke all on function app.commission_statement_store_021744_retired(uuid, uuid, date, boolean, jsonb)
+    if to_regprocedure('app.commission_statement_store_021678_retired(uuid, uuid, date, boolean, jsonb)') is null then
+      alter function app.commission_statement_store(uuid, uuid, date, boolean, jsonb) rename to commission_statement_store_021678_retired;
+      revoke all on function app.commission_statement_store_021678_retired(uuid, uuid, date, boolean, jsonb)
         from public, anon, authenticated, service_role;
     else
-      -- a re-run of 021743 made the old form again while the retired copy exists: leave it without a grant
+      -- a re-run of 021677 made the old form again while the retired copy exists: leave it without a grant
       revoke all on function app.commission_statement_store(uuid, uuid, date, boolean, jsonb)
         from public, anon, authenticated, service_role;
     end if;

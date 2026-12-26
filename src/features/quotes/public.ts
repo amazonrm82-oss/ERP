@@ -69,11 +69,11 @@ const answerSchema = z.object({
       components: z.unknown().optional(),
       // PKG-06 (owner (156) א): a punch card line's service recipient, the name as sent; null on any other line
       recipient: z.string().nullable().optional(),
-      // QUO-21: the line's alternative (absent before 021661)
+      // QUO-21: the line's alternative (absent before 021671)
       alternative: z.number().int().min(1).max(3).nullable().optional(),
     }),
   ),
-  // QUO-21: the names of the quote's alternatives (absent before 021661)
+  // QUO-21: the names of the quote's alternatives (absent before 021671)
   alternatives: z.array(z.string()).nullable().optional(),
   business: z.object({
     name: z.string(),

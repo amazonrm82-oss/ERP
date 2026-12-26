@@ -550,7 +550,7 @@ describe("link previews for preview bots (WAB-05)", () => {
     // ORD-07 (order_deliveries) adds only `deliveries` (number, status, carrier, tracking and days, while the plan holds
     // `order_delivery`) to the full page; the status page and every not-found, unavailable and rate-limited branch are
     // unchanged (rechecked 26 December 2026 against the matrix above)
-    // ORD-07 review (021664): the tracking link is null while app.qr_external_off holds the business; rule rechecked
+    // ORD-07 review (021674): the tracking link is null while app.qr_external_off holds the business; rule rechecked
     "public.order_public(text,text)": "91beff1e4b8f96b4425f6997997d618e",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)

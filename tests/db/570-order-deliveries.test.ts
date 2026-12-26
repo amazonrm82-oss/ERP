@@ -154,7 +154,7 @@ describe("order deliveries (ORD-07)", () => {
     }
   });
 
-  // review of 021663
+  // review of 021673
   it("a delivery that left never goes back to preparation; a deleted pending delivery's number is not given again", async () => {
     const { order, line } = await numberedOrder();
     const d = await addDelivery(order);

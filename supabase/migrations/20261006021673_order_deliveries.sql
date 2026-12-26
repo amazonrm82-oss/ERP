@@ -44,11 +44,13 @@ update public.plans p
    set features = jsonb_build_object('order_delivery', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'order_delivery');
 
--- app.plan_key_defaults: 021661's body plus "order_delivery": false
-create or replace function app.plan_key_defaults() returns jsonb
-language sql immutable
-set search_path = ''
-as $$
+-- app.plan_key_defaults: 021671's body plus "order_delivery": false (wave 5 merge: main's latest body, then this lane's key)
+CREATE OR REPLACE FUNCTION app.plan_key_defaults()
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
   select $json$
 {
   "features": {
@@ -106,6 +108,16 @@ as $$
     "recurring_auto_charge": false,
     "email_tracking": false,
     "accountant_access": false,
+    "expenses": false,
+    "customer_prices": false,
+    "bulk_price_update": false,
+    "coupons": false,
+    "stage_checklists": false,
+    "call_scripts": false,
+    "forecast_categories": false,
+    "hebrew_dates": false,
+    "nps_surveys": false,
+    "referral_links": false,
     "quote_alternatives": false,
     "order_delivery": false
   },
@@ -138,7 +150,7 @@ as $$
   }
 }
 $json$::jsonb
-$$;
+$function$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------

@@ -1476,7 +1476,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_order_deliveries.sql",
       // its review redefines order_public, app.order_delivery_writable and app.order_deliveries_check last
       "_order_deliveries_review.sql",
-      // CMS-01 redefines app.plan_key_defaults() and public.plans_public() of _accountant_access.sql last (the commissions key)
+      // CMS-01 redefines app.plan_key_defaults() of _order_deliveries.sql and public.plans_public() of _referral_links.sql last (the commissions key)
       "_commissions.sql",
       // CMS review fixes redefine app.commission_splits_writable() of _commissions.sql last
       "_commission_review_fixes.sql",

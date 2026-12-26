@@ -81,7 +81,7 @@ const answerSchema = z.object({
   pdf: z.boolean().optional(),
   // LNK-06: the provider's page of the newest pending payment link of this order (absent before 021337)
   pay_url: z.string().nullish(),
-  // ORD-07: the order's deliveries (absent before 021663; null while the plan lacks the key or there are none)
+  // ORD-07: the order's deliveries (absent before 021673; null while the plan lacks the key or there are none)
   deliveries: z
     .array(
       z.object({

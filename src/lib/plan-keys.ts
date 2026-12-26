@@ -91,8 +91,6 @@ const PRO_UP = byPlan(false, false, true, true);
 // wave 5: a new capability is off in every plan until the owner assigns it (question 902)
 const NONE = byPlan(false, false, false, false);
 const BUSINESS = byPlan(false, false, false, true);
-// wave 5 (owner question 902 open): a new capability's key is off in every plan until the owner assigns it
-const NONE = byPlan(false, false, false, false);
 
 const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   // open in every plan
