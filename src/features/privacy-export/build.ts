@@ -109,6 +109,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - consents: הסכמות לדיוור והסרות
 - nps_responses: ציוני סקר ההמלצה שנרשמו לו (ציון ויום בלבד)
 - referral_links: קישורי ההפניה האישיים שלו (חבר מביא חבר)
+- booking_waitlist_entries: הימים שביקש לחכות להם ברשימת ההמתנה של דף קביעת תור
 - form_submissions: פניות מטפסים
 - lookups: שמות של סטטוסים, מקורות, שלבים, סגמנטים, משתמשים ושדות, כדי לקרוא את המזהים
 
@@ -175,6 +176,7 @@ export const PERSON_EXPORT_TABLES = [
   "consents",
   "nps_responses",
   "referral_links",
+  "booking_waitlist_entries",
   "form_submissions",
 ] as const;
 

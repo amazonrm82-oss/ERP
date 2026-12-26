@@ -141,6 +141,9 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   // PTL-02 .. PTL-04 (owner (904) ב): built, off in every plan until the owner assigns it, and not on the landing page's list
   // (public.plans_public is unchanged), so marked unbuilt here like ad_platforms
   { feature: "customer_portal", label: "אזור אישי ללקוח: הצעות, מסמכים ותשלומים בקישור אחד", built: false },
+  // CAL-16 (wave 5): built, off in every plan until the owner assigns them; not on the landing page's list yet
+  { feature: "booking_waitlist", label: "רשימת המתנה בדף קביעת התור", built: false },
+  { feature: "booking_deposits", label: "מקדמה בקביעת תור, בקישור תשלום", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

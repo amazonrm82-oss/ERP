@@ -34,6 +34,9 @@ export type BookingPageItem = {
   cancelNoticeHours: number;
   // BRN-02: meetings booked through the page get this branch
   branchId: string | null;
+  // CAL-16: the waitlist and the deposit (agorot)
+  waitlistEnabled: boolean;
+  depositAgorot: number | null;
   questions: BookingQuestion[];
   isActive: boolean;
 };
@@ -44,7 +47,7 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
   const rows = must(
     await supabase
       .from("booking_pages")
-      .select("id, token, user_id, team_id, title, intro, meeting_type_id, source_id, min_notice_minutes, max_days_ahead, slot_step_minutes, cancel_notice_hours, questions, is_active, created_at, branch_id")
+      .select("id, token, user_id, team_id, title, intro, meeting_type_id, source_id, min_notice_minutes, max_days_ahead, slot_step_minutes, cancel_notice_hours, questions, is_active, created_at, branch_id, waitlist_enabled, deposit_agorot")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true }),
@@ -80,6 +83,8 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
       maxDaysAhead: row.max_days_ahead,
       slotStepMinutes: row.slot_step_minutes,
       cancelNoticeHours: row.cancel_notice_hours,
+      waitlistEnabled: row.waitlist_enabled,
+      depositAgorot: row.deposit_agorot,
       branchId: row.branch_id,
       questions: readQuestions(row.questions),
       isActive: row.is_active,
@@ -189,4 +194,60 @@ export async function managedBookingReps(orgId: string, userId: string): Promise
   const memberRows = must(members, "team members");
   const managed = managedTeams(userId, must(teams, "teams"), memberRows);
   return new Set(memberRows.filter((m) => managed.has(m.team_id) && m.user_id !== userId).map((m) => m.user_id));
+}
+
+/** CAL-16: a waiting entry of a booking page, with the person's name and phone read under the user's own rights. */
+export type WaitlistEntryItem = {
+  id: string;
+  pageId: string;
+  pageTitle: string;
+  wantedOn: string;
+  kind: "lead" | "contact";
+  recordId: string;
+  name: string | null;
+  phone: string | null;
+};
+
+/** CAL-16: the waiting entries of the pages the user reads (RLS), from today in the business zone, oldest day first. */
+export async function listWaitlistEntries(orgId: string, today: string, pageTitles: Map<string, string>): Promise<WaitlistEntryItem[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("booking_waitlist_entries")
+      .select("id, page_id, wanted_on, lead_id, contact_id")
+      .eq("organization_id", orgId)
+      .eq("status", "waiting")
+      .gte("wanted_on", today)
+      .order("wanted_on", { ascending: true })
+      .order("created_at", { ascending: true })
+      .limit(200),
+    "booking waitlist",
+  );
+  const leadIds = rows.map((r) => r.lead_id).filter((id): id is string => id !== null);
+  const contactIds = rows.map((r) => r.contact_id).filter((id): id is string => id !== null);
+  const [leads, contacts] = await Promise.all([
+    leadIds.length > 0
+      ? supabase.from("leads").select("id, full_name, phone").eq("organization_id", orgId).in("id", leadIds).then((r) => must(r, "waitlist leads"))
+      : Promise.resolve([]),
+    contactIds.length > 0
+      ? supabase.from("contacts").select("id, first_name, last_name, phone").eq("organization_id", orgId).in("id", contactIds).then((r) => must(r, "waitlist contacts"))
+      : Promise.resolve([]),
+  ]);
+  const leadById = new Map(leads.map((l) => [l.id, l]));
+  const contactById = new Map(contacts.map((c) => [c.id, c]));
+  return rows.map((r) => {
+    const lead = r.lead_id ? leadById.get(r.lead_id) : undefined;
+    const contact = r.contact_id ? contactById.get(r.contact_id) : undefined;
+    return {
+      id: r.id,
+      pageId: r.page_id,
+      pageTitle: pageTitles.get(r.page_id) ?? "",
+      wantedOn: r.wanted_on,
+      kind: r.lead_id ? "lead" : "contact",
+      recordId: (r.lead_id ?? r.contact_id) as string,
+      // a record the user does not read shows no name (the page's manager still sees the entry)
+      name: lead ? lead.full_name : contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") || null : null,
+      phone: lead?.phone ?? contact?.phone ?? null,
+    };
+  });
 }

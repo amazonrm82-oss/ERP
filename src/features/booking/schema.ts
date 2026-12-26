@@ -61,6 +61,20 @@ export const BOOKING_FIELD_NAMES = [
   "is_active",
 ] as const;
 
+// CAL-16: the deposit field, in shekels (0 decimals or 2); empty = none. 1 ₪ .. 100,000 ₪ (booking_pages_deposit_range)
+export const DEPOSIT_MIN_AGOROT = 100;
+export const DEPOSIT_MAX_AGOROT = 10_000_000;
+
+/** CAL-16: "150" or "150.50" shekels as agorot; "" = null; anything else (or out of range) = undefined. */
+export function depositAgorotFrom(value: unknown): number | null | undefined {
+  const text = typeof value === "string" ? value.trim().replace(/,/g, "") : "";
+  if (text === "") return null;
+  const m = /^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(text);
+  if (!m) return undefined;
+  const agorot = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || "0");
+  return agorot >= DEPOSIT_MIN_AGOROT && agorot <= DEPOSIT_MAX_AGOROT ? agorot : undefined;
+}
+
 const fromList = <T extends readonly { value: string }[]>(options: T, fallback: string, message: string) =>
   z
     .preprocess((value) => (typeof value === "string" && value !== "" ? value : fallback), z.enum(options.map((o) => o.value) as [string, ...string[]], { error: message }))

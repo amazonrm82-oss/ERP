@@ -648,6 +648,10 @@ describe("tenant isolation", () => {
       q("select public.intake_submit($1, 'form', $2)", [ids.formTokenA, JSON.stringify({ full_name: "פונה מהאתר", phone: "050-7654321" })]),
     );
     await asAdmin((q) => q("select app.process_outbox(5000)"));
+    // CAL-16: a waitlist entry of A's lead on A's booking page (made by the server only)
+    await asAdmin((q) =>
+      q("insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) select $1, b.id, current_date, $2 from public.booking_pages b where b.organization_id = $1 limit 1", [orgA, ids.leadA]),
+    );
   });
 
   const tenantTables = [
@@ -793,6 +797,8 @@ describe("tenant isolation", () => {
     "meeting_types",
     // CAL-10
     "booking_pages",
+    // CAL-16
+    "booking_waitlist_entries",
     // SEG-01
     "segments",
     "segment_members",
@@ -1174,6 +1180,8 @@ describe("tenant isolation", () => {
       activity_types: "name = name",
       meeting_types: "name = name",
       booking_pages: "title = title",
+      booking_waitlist_entries: "status = status",
+
       segments: "name = name",
       // no update grant at all: a permission error is the expected outcome
       segment_members: "lead_id = lead_id",
@@ -1454,6 +1462,8 @@ describe("tenant isolation", () => {
       ["insert into public.activity_types (organization_id, base_type, name) values ($1, 'meeting', 'x')", [orgA]],
       ["insert into public.meeting_types (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.booking_pages (organization_id, user_id, title) values ($1, $2, 'x')", [orgA, a.id]],
+      // CAL-16: no client insert grant at all
+      ["insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) select $1, b.id, current_date, $2 from public.booking_pages b where b.organization_id = $1 limit 1", [orgA, ids.leadA]],
       ["insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'x')", [orgA]],
       ["insert into public.segment_members (organization_id, segment_id, contact_id) values ($1, $2, $3)", [orgA, ids.segmentA, ids.contactA]],
       ["insert into public.campaigns (organization_id, name, channel) values ($1, 'x', 'sms')", [orgA]],
@@ -1668,6 +1678,8 @@ describe("tenant isolation", () => {
       ["activity_types", "is_active = false", "not is_active"],
       ["meeting_types", "is_active = false", "not is_active"],
       ["booking_pages", "title = 'HACKED'", "title = 'HACKED'"],
+      ["booking_waitlist_entries", "status = 'removed'", "status = 'removed'"],
+
       ["segments", "name = 'HACKED'", "name = 'HACKED'"],
       ["segment_members", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["campaigns", "name = 'HACKED'", "name = 'HACKED'"],

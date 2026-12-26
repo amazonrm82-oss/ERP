@@ -7,7 +7,8 @@ import { CalendarIcon } from "@/components/ui/icons";
 import { AddBookingPageButton, BookingPageList } from "@/features/booking/components/booking-pages-editor";
 import { publicBookingPath } from "@/features/booking/paths";
 import { TEAM_PAGE_MAX_REPS } from "@/features/booking/schema";
-import { bookingPageTeams, listBookingPages, managedBookingReps, myTeamBookingOptOut, repHasHours } from "@/features/booking/queries";
+import { bookingPageTeams, listBookingPages, listWaitlistEntries, managedBookingReps, myTeamBookingOptOut, repHasHours } from "@/features/booking/queries";
+import { BookingWaitlist } from "@/features/booking/components/booking-waitlist";
 import { TeamBookingOptOut } from "@/features/booking/components/team-booking-opt-out";
 import { getLeadLookups } from "@/features/leads/queries";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
@@ -23,7 +24,7 @@ type Props = { params: Promise<{ orgId: string }> };
 /** CAL-10: public pages where customers book a meeting at a free time. Each person their own; owners and admins all; a team manager their people's. */
 export default async function BookingPagesPage({ params }: Props) {
   const { orgId } = await params;
-  const { role, canWrite, user } = await getOrgContext(orgId);
+  const { role, canWrite, user, org } = await getOrgContext(orgId);
   const admin = isAdminRole(role);
   const manager = role === "manager";
   const [pages, types, lookups, members, origin, allowed, branchPicker, teamPages] = await Promise.all([
@@ -38,6 +39,15 @@ export default async function BookingPagesPage({ params }: Props) {
     // CAL-15: team pages (plan key booking_team_pages)
     orgHasFeature(orgId, "booking_team_pages"),
   ]);
+  // CAL-16: the waitlist key, and the deposit's three keys
+  const [waitlistKey, depositKey, paymentsKey, linksKey] = await Promise.all([
+    orgHasFeature(orgId, "booking_waitlist"),
+    orgHasFeature(orgId, "booking_deposits"),
+    orgHasFeature(orgId, "payments"),
+    orgHasFeature(orgId, "payment_links"),
+  ]);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: org.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const waitlist = waitlistKey || pages.some((p) => p.waitlistEnabled) ? await listWaitlistEntries(orgId, today, new Map(pages.map((p) => [p.id, p.title]))) : [];
   const managed = manager ? await managedBookingReps(orgId, user.id) : null;
   const managedTeamList = admin || manager ? await bookingPageTeams(orgId, user.id, admin) : [];
   const teams = teamPages ? managedTeamList : [];
@@ -65,6 +75,8 @@ export default async function BookingPagesPage({ params }: Props) {
     branches: branchPicker.pick ? branchPicker.options : undefined,
     teams: teams.length > 0 ? teams : null,
     approximateReps: !admin,
+    waitlistAvailable: waitlistKey,
+    depositAvailable: depositKey && paymentsKey && linksKey,
   };
 
   return (
@@ -111,6 +123,7 @@ export default async function BookingPagesPage({ params }: Props) {
         </CardBody>
       ) : null}
     </Card>
+    {waitlistKey || waitlist.length > 0 ? <BookingWaitlist orgId={orgId} entries={waitlist} editable={canWrite} /> : null}
     {(manager && teamPages) || optedOut ? <TeamBookingOptOut orgId={orgId} optedOut={optedOut} manager={manager} /> : null}
     </>
   );

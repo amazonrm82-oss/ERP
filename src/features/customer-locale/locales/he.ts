@@ -287,6 +287,19 @@ const texts = {
     keepLink: "כדאי לשמור אותו: הוא מוצג רק עכשיו.",
     keepDetails: "כדאי לשמור את הפרטים. לשינוי או לביטול, פנו לעסק.",
     icsName: "פגישה.ics",
+    // CAL-16: the waitlist and the deposit
+    waitlistTitle: "לא מצאתם זמן מתאים?",
+    waitlistIntro: "אפשר להצטרף לרשימת ההמתנה ליום שתבחרו. כשיתפנה זמן, העסק יחזור אליכם.",
+    waitlistFor: (day: string) => `רשימת המתנה ל${day}`,
+    waitlistSubmit: "הצטרפות לרשימת ההמתנה",
+    waitlistSubmitting: "שולחים…",
+    waitlisted: "נרשמתם לרשימת ההמתנה",
+    waitlistedNote: "כשיתפנה זמן ביום הזה, העסק יחזור אליכם בטלפון.",
+    waitlistOtherDay: "בחירת יום אחר",
+    deposit: (amount: string) => `לקביעת התור נדרשת מקדמה של ${amount}.`,
+    depositNext: "את המקדמה משלמים בקישור האישי שיופיע אחרי הקביעה.",
+    depositPending: "קישור לתשלום המקדמה מחכה בקישור האישי.",
+    depositNotMade: "העסק יחזור אליכם לגבי תשלום המקדמה.",
     weekdays: WEEKDAYS as ReadonlyArray<{ key: string; label: string }>,
     // English replies by the route's answer; null = the route's own message
     replies: null as Record<string, string> | null,
@@ -323,6 +336,12 @@ const texts = {
     changeFailed: "משהו השתבש. נסו שוב בעוד רגע.",
     change: "העברת הפגישה לזמן הזה",
     changeNote: "הפגישה הקודמת תבוטל, והעסק יקבל הודעה.",
+    // CAL-16: the deposit
+    depositTitle: (amount: string) => `מקדמה: ${amount}`,
+    depositPay: "לתשלום המקדמה",
+    depositPaid: "המקדמה שולמה. תודה!",
+    depositPreparing: "דף התשלום בהכנה. נסו לרענן את הדף בעוד דקה.",
+    depositClosed: "הקישור לתשלום המקדמה כבר לא פעיל. לפרטים פנו לעסק.",
   },
   // CNS-09 / CNS-10: the unsubscribe and preferences pages (the Hebrew entries ARE the texts of src/features/preferences/model.ts)
   prefs: {

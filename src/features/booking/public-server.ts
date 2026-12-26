@@ -11,6 +11,7 @@ import {
   bookingManageFrom,
   confirmationFrom,
   MANAGE_TOKEN,
+  waitlistReplyFrom,
   publicBookingFrom,
   publicBookingNoRepsFrom,
   type BookingManage,
@@ -67,6 +68,10 @@ const MESSAGES = {
   badRequest: "לא הצלחנו לקרוא את הפרטים שנשלחו.",
   tooLarge: "הפרטים שנשלחו ארוכים מדי.",
   slotTaken: "הזמן הזה כבר לא פנוי. בחרו זמן אחר.",
+  // CAL-16: a waitlist request
+  waitlistClosed: "רשימת ההמתנה בדף הזה סגורה.",
+  waitlistFull: "רשימת ההמתנה בדף הזה מלאה כרגע.",
+  waitlistDay: "אי אפשר להצטרף לרשימת ההמתנה ליום הזה. בחרו יום אחר.",
   rateLimited: RATE_LIMITED_TEXT,
   closed: "קביעת התורים בדף הזה סגורה זמנית. נסו שוב בעוד שעה.",
   tooLate: "כבר אי אפשר לבטל או לשנות את הפגישה כאן. לביטול יש להתקשר לעסק.",
@@ -87,6 +92,7 @@ type BookingReplyCode = keyof typeof MESSAGES;
 
 export type BookingReply =
   | { ok: true; confirmation: ReturnType<typeof confirmationFrom> }
+  | { ok: true; waitlisted: { wantedOn: string } | null }
   | { ok: false; message: string; code?: BookingReplyCode; field?: string; slotTaken?: boolean };
 
 const json = (status: number, reply: BookingReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
@@ -112,8 +118,10 @@ export async function handleBooking(request: Request, token: string): Promise<Re
     return json(400, { ok: false, code: "badRequest", message: MESSAGES.badRequest });
   }
 
+  // CAL-16: a waitlist request names a day (YYYY-MM-DD) and no time
+  const waitlistOn = typeof body.waitlist_on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.waitlist_on) ? body.waitlist_on : null;
   const startsAt = text(body.starts_at, 40);
-  if (!startsAt || Number.isNaN(Date.parse(startsAt))) return json(400, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
+  if (!waitlistOn && (!startsAt || Number.isNaN(Date.parse(startsAt)))) return json(400, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
   const startedAt = Number(body[STARTED_AT_FIELD]);
   const isSpam = text(body[HONEYPOT_FIELD], 200) !== null || (Number.isFinite(startedAt) && startedAt > 0 && Date.now() - startedAt < MIN_FILL_MS);
   const answersIn = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : {};
@@ -130,11 +138,13 @@ export async function handleBooking(request: Request, token: string): Promise<Re
     answers,
     // CAP-02: the visit's campaign keys; the database keeps them on a new lead only
     attribution: parseAttribution(body),
+    ...(waitlistOn ? { waitlist_on: waitlistOn } : {}),
   };
 
   const { data, error } = await service.rpc("booking_submit", {
     p_token: token,
-    p_starts_at: new Date(startsAt).toISOString(),
+    // a waitlist request has no time (the generated types say string; the function takes null)
+    p_starts_at: (waitlistOn ? null : new Date(startsAt as string).toISOString()) as string,
     p_payload: payload as unknown as Json,
     p_ip_hash: keyedIpHash(clientIp(request.headers)),
     p_user_agent: request.headers.get("user-agent")?.slice(0, 300) ?? null,
@@ -153,6 +163,13 @@ export async function handleBooking(request: Request, token: string): Promise<Re
   }
   // a time taken meanwhile, or one the page never offered, is answered (not raised) so the attempt stays counted
   const status = data && typeof data === "object" && !Array.isArray(data) ? (data as { status?: unknown }).status : null;
+  if (waitlistOn) {
+    if (status === "waitlist_closed") return json(409, { ok: false, code: "waitlistClosed", message: MESSAGES.waitlistClosed });
+    if (status === "waitlist_full") return json(409, { ok: false, code: "waitlistFull", message: MESSAGES.waitlistFull });
+    if (status === "invalid_time") return json(409, { ok: false, code: "waitlistDay", message: MESSAGES.waitlistDay });
+    // spam is answered like a request, with nothing in it
+    return json(200, { ok: true, waitlisted: waitlistReplyFrom(data) });
+  }
   if (status === "slot_taken" || status === "invalid_time") {
     return json(409, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
   }

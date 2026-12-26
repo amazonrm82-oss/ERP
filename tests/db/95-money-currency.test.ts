@@ -320,6 +320,13 @@ describe("currency next to every amount", () => {
       commission_statements: async (q) => {
         await q("insert into public.commission_statements (organization_id, user_id, month, plan_snapshot, items_agorot, adjustments_agorot, total_agorot) values ($1, $2, '2026-01-01', '{}', 0, 0, 0)", [org, member.id]);
       },
+      // CAL-16: a booking page's deposit
+      booking_pages: async (q) => {
+        await q(
+          "insert into public.booking_pages (organization_id, user_id, title, meeting_type_id, is_active, deposit_agorot) select $1, $2, 'דף לבדיקת מטבע', t.id, false, 1000 from public.meeting_types t where t.organization_id = $1 order by t.position limit 1",
+          [org, member.id],
+        );
+      },
     };
     expect(tables.filter((table) => !(table in SAMPLE_ROWS)), "add a sample row for every table with a currency").toEqual([]);
     await asAdmin(async (q) => {

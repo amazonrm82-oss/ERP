@@ -1532,6 +1532,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_customer_portal.sql",
       // BAL-05 redefines app.plan_key_defaults() of _commissions.sql last (the group_balance key)
       "_group_balance.sql",
+      // CAL-16 redefines app.plan_key_defaults(), app.sample_untouched(), booking_submit, booking_manage_change,
+      // booking_page_public and booking_manage_public last, then validates its constraints
+      "_booking_waitlist_deposits.sql",
+      "_booking_waitlist_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

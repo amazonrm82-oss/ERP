@@ -117,6 +117,26 @@ export default async function BookingManagePage({ params, searchParams }: Props)
             {page.status === "past" ? <p className="mt-3 text-md text-ink-soft">{m.past}</p> : null}
           </div>
 
+          {page.deposit && page.status !== "cancelled" ? (
+            // CAL-16: the meeting's deposit; the provider's page opens in a new tab, without the referrer
+            <section aria-labelledby="manage-deposit" className="mt-4 space-y-2 rounded-lg border border-line bg-surface p-4">
+              <h2 id="manage-deposit" className="text-md font-semibold">
+                {m.depositTitle(f.money(page.deposit.amountAgorot))}
+              </h2>
+              {page.deposit.state === "paid" ? (
+                <p role="status" className="text-md">{m.depositPaid}</p>
+              ) : page.deposit.payUrl ? (
+                <a href={page.deposit.payUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses("primary", "md")}>
+                  {m.depositPay} <span className="sr-only">{tx.common.payNewWindow}</span>
+                </a>
+              ) : page.deposit.state === "closed" ? (
+                <p className="text-md text-ink-soft">{m.depositClosed}</p>
+              ) : (
+                <p className="text-md text-ink-soft">{m.depositPreparing}</p>
+              )}
+            </section>
+          ) : null}
+
           {page.status === "planned" && !meetingStarted(page.startsAt) ? (
             <div className="mt-6">
               <BookingManageConfirm token={token} locale={locale} />

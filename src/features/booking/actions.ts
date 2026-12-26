@@ -12,7 +12,7 @@ import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { pick } from "@/lib/validation";
 
 import { bookingPagesPath } from "./paths";
-import { BOOKING_FIELD_NAMES, bookingPageSchema, questionsFromForm } from "./schema";
+import { BOOKING_FIELD_NAMES, bookingPageSchema, depositAgorotFrom, questionsFromForm } from "./schema";
 
 // CAL-10: each person manages their own booking pages, owners and admins all of them (RLS decides; 0 rows / 42501).
 // CAL-15: a team page is managed by owners, admins and the team's manager.
@@ -40,7 +40,18 @@ function parsePage(formData: FormData, userId: string) {
   const { user_id, team_id, ...rest } = parsed.data;
   // CAL-15: a team page has no rep of its own
   const owner = team_id ? { user_id: null, team_id } : { user_id: user_id ?? userId, team_id: null };
-  const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, ...branch.patch, ...owner, questions: questions.questions as unknown as Json };
+  // CAL-16: the waitlist and the deposit, only when the form showed them (the database judges the plan keys)
+  const extras: Partial<Pick<BookingPageInsert, "waitlist_enabled" | "deposit_agorot">> = {};
+  if (formData.has("waitlist_shown")) extras.waitlist_enabled = formData.get("waitlist_enabled") === "on";
+  if (formData.has("deposit_shown")) {
+    const deposit = depositAgorotFrom(formData.get("deposit"));
+    if (deposit === undefined) {
+      const message = "יש לכתוב סכום מקדמה בין 1 ל-100,000 ש\"ח, או להשאיר ריק.";
+      return { ok: false as const, state: fail(message, { fieldErrors: { deposit: message }, values: formValues(formData) }) };
+    }
+    extras.deposit_agorot = deposit;
+  }
+  const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, ...branch.patch, ...owner, ...extras, questions: questions.questions as unknown as Json };
   return { ok: true as const, row };
 }
 
@@ -93,6 +104,35 @@ export async function deleteBookingPageAction(orgId: string, pageId: string): Pr
     return context;
   }
   const { data, error } = await context.supabase.from("booking_pages").delete().eq("organization_id", orgId).eq("id", pageId).select("id");
+  if (error) {
+    return fail(dbErrorMessage(error));
+  }
+  if (data.length === 0) {
+    return fail(NOT_FOUND_OR_FORBIDDEN);
+  }
+  revalidatePath(bookingPagesPath(orgId));
+  return ok();
+}
+
+/**
+ * CAL-16: the page's managers close a waitlist entry: a time was booked for the person, or they no longer wait.
+ * RLS decides who (booking_waitlist_entries_update: the page's managers); 0 rows = gone or not permitted.
+ */
+export async function closeWaitlistEntryAction(orgId: string, entryId: string, status: "booked" | "removed"): Promise<ActionResult> {
+  const context = await actionContext(orgId, entryId);
+  if (!context.ok) {
+    return context;
+  }
+  if (status !== "booked" && status !== "removed") {
+    return fail(NOT_FOUND_OR_FORBIDDEN);
+  }
+  const { data, error } = await context.supabase
+    .from("booking_waitlist_entries")
+    .update({ status })
+    .eq("organization_id", orgId)
+    .eq("id", entryId)
+    .eq("status", "waiting")
+    .select("id");
   if (error) {
     return fail(dbErrorMessage(error));
   }

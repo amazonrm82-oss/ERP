@@ -3219,6 +3219,29 @@ describe("roles and record visibility", () => {
     expect(await asUser(admin.id, async (q) => (await q("delete from public.booking_pages where id = $1", [byAdmin])).rowCount)).toBe(1);
   });
 
+  it("booking waitlist entries: read and closed by whoever manages the page; viewers and others neither (CAL-16)", async () => {
+    const type = await asAdmin(
+      async (q) => (await q<{ id: string }>("select id from public.meeting_types where organization_id = $1 order by position limit 1", [org])).rows[0].id,
+    );
+    const page = await asUser(m1.id, async (q) =>
+      (await q<{ id: string }>("insert into public.booking_pages (organization_id, user_id, title, meeting_type_id, is_active) values ($1, $2, 'דף המתנה', $3, false) returning id", [org, m1.id, type])).rows[0].id,
+    );
+    const lead = await asUser(m1.id, async (q) => (await q<{ id: string }>("insert into public.leads (organization_id, status_id, full_name) select $1, s.id, 'ממתין' from public.lead_statuses s where s.organization_id = $1 order by s.is_default desc, s.position limit 1 returning id", [org])).rows[0].id);
+    const entry = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) values ($1, $2, current_date + 1, $3) returning id", [org, page, lead])).rows[0].id,
+    );
+    const sees = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.booking_waitlist_entries where id = $1", [entry]));
+    for (const u of [m1, manager, admin, owner]) expect(await sees(u), u.email).toBe(1);
+    for (const u of [m2, viewer]) expect(await sees(u), u.email).toBe(0);
+    for (const u of [m2, viewer]) {
+      expect(await asUser(u.id, async (q) => (await q("update public.booking_waitlist_entries set status = 'removed' where id = $1", [entry])).rowCount), u.email).toBe(0);
+    }
+    expect((await pgError(asUser(m1.id, (q) => q("delete from public.booking_waitlist_entries where id = $1", [entry])))).code).toBe("42501");
+    expect(await asUser(manager.id, async (q) => (await q("update public.booking_waitlist_entries set status = 'booked' where id = $1", [entry])).rowCount)).toBe(1);
+    await asAdmin((q) => q("delete from public.booking_pages where id = $1", [page]));
+    await asAdmin((q) => q("delete from public.leads where id = $1", [lead]));
+  });
+
   it("team booking page opt-outs: only a manager, for themselves; read by themselves and owners/admins (CAL-15, owner (614) ב)", async () => {
     const optOut = (u: U, forId: string) => asUser(u.id, (q) => q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [org, forId]));
     // a member, a viewer, an admin and the owner may not; nobody may for someone else

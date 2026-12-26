@@ -566,13 +566,19 @@ describe("link previews for preview bots (WAB-05)", () => {
     // then the delta review (2 December 2026): the {no_reps} answer is counted in app.booking_view_counts like a found page
     // (60 per sender in 10 minutes, then {rate_limited}); {unavailable} stays uncounted; every not-found branch is
     // unchanged (rechecked 2 December 2026)
-    "public.booking_page_public(text,date,text)": "6aeb48701d429cf309470a060d5403c9",
+    // CAL-16 (booking_waitlist_deposits) appends only `|| app.booking_page_extras(v_page)` to the found answer (`waitlist`
+    // while the page's waitlist is on and the key holds, `deposit_agorot` while a deposit would be taken); the no_reps,
+    // not-found, unavailable and rate-limited branches are unchanged (rechecked 26 December 2026 against the matrix above)
+    "public.booking_page_public(text,date,text)": "88c91a47f74e0a607a23984c3cb350bd",
     // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the found answer (the meeting's
     // customer); every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
     // HEB-07 (675) ב (customer_locale_kept): only the `locale` value changed: app.customer_locale_kept also reads the language
     // the link kept when the customer is gone; every not-found, unavailable and rate-limited branch is unchanged (rechecked
     // 10 December 2026 against the matrix above)
-    "public.booking_manage_public(text,date,text)": "e978097a8e32bc05fb8bab293735eadd",
+    // CAL-16 (booking_waitlist_deposits) appends only `|| app.booking_manage_extras(v_meeting)` to the found answer (the
+    // meeting's `deposit`: amount, state and the provider's page while it may be paid); every not-found, unavailable and
+    // rate-limited branch is unchanged (rechecked 26 December 2026 against the matrix above)
+    "public.booking_manage_public(text,date,text)": "cbc176590fbe0ffe5955b3e5f4219899",
     "public.business_card_public(text,text)": "3ec340a7db5b5d5cf50f79bd49f8a1d4",
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)
     // review fix (12 November 2026): the page-wide view cap removed; the not-found branch is unchanged (rechecked)

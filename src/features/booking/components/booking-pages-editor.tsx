@@ -52,6 +52,9 @@ type Shared = {
   teams?: BookingOption[] | null;
   // CAL-15 review: a non-admin sees only their own opt-out row, so a team page's rep count and warnings are approximate
   approximateReps?: boolean;
+  // CAL-16: the business holds the waitlist key / the deposit keys (a page that already has one shows its field anyway)
+  waitlistAvailable?: boolean;
+  depositAvailable?: boolean;
 };
 
 /** CAL-10: the booking pages the user may see, each with its link. */
@@ -207,7 +210,7 @@ export function AddBookingPageButton(shared: Shared) {
   );
 }
 
-function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, onDone }: Shared & { page: BookingPageItem | null; onDone: () => void }) {
+function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, onDone, waitlistAvailable, depositAvailable }: Shared & { page: BookingPageItem | null; onDone: () => void }) {
   const action = page ? updateBookingPageAction.bind(null, orgId, page.id) : addBookingPageAction.bind(null, orgId);
   const [state, formAction] = useActionState<FormState, FormData>(action, null);
   const failure = state && !state.ok ? state : null;
@@ -372,6 +375,34 @@ function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, o
           </option>
         ))}
       </SelectField>
+      {waitlistAvailable || page?.waitlistEnabled ? (
+        // CAL-16: who finds no time may ask to wait for a day; a freed time tells the page's rep
+        <>
+          <input type="hidden" name="waitlist_shown" value="1" />
+          <Checkbox
+            name="waitlist_enabled"
+            label="רשימת המתנה"
+            hint="מי שלא מצא זמן מתאים משאיר שם וטלפון ליום שהוא רוצה. כשפגישה מהדף מתבטלת ביום כזה, הנציג מקבל הודעה."
+            defaultChecked={values ? values.waitlist_enabled === "on" : (page?.waitlistEnabled ?? false)}
+          />
+        </>
+      ) : null}
+      {depositAvailable || page?.depositAgorot != null ? (
+        // CAL-16: a deposit paid through a payment link on the personal page
+        <>
+          <input type="hidden" name="deposit_shown" value="1" />
+          <TextField
+            label="מקדמה בש״ח (לא חובה)"
+            name="deposit"
+            inputMode="decimal"
+            dir="ltr"
+            autoComplete="off"
+            hint="כולל מע״מ. מי שקובע מקבל קישור לתשלום בקישור האישי שלו. ריק = בלי מקדמה."
+            defaultValue={values?.deposit ?? (page?.depositAgorot != null ? String(page.depositAgorot / 100) : "")}
+            error={errors.deposit}
+          />
+        </>
+      ) : null}
       <fieldset className="space-y-3">
         <legend className="mb-1.5 text-sm font-medium">שאלות מקדימות (לא חובה)</legend>
         <p className="text-sm text-ink-soft">מי שקובע עונה עליהן, והתשובות נשמרות בתיאור הפגישה.</p>

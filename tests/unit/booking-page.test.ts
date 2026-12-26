@@ -148,6 +148,7 @@ describe("the calendar file of a booking (CAL-10)", () => {
     meeting: { name: "ייעוץ ראשון", format: "in_person", location: "רחוב הרצל 1, תל אביב" },
     rep: "דנה",
     manageToken: null,
+    deposit: null,
   };
 
   it("holds only the confirmation and the business name", () => {

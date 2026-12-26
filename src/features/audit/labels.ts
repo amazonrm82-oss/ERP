@@ -42,6 +42,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   // CAL-10
   booking_pages: "דף קביעת תור",
   booking_team_optouts: "יציאה מדפי קביעת תור של צוותים",
+  // CAL-16
+  booking_waitlist_entries: "בקשה ברשימת ההמתנה",
   segments: "סגמנט",
   // CMP-01
   campaigns: "קמפיין",
@@ -567,6 +569,13 @@ export const FIELD_LABELS: Record<string, string> = {
   buffer_after_minutes: "מרווח אחרי (דקות)",
   // GAP-07
   is_block: "זמן חסום",
+  // CAL-16
+  deposit_link_id: "קישור לתשלום המקדמה",
+  waitlist_enabled: "רשימת המתנה",
+  deposit_agorot: "מקדמה",
+  wanted_on: "היום המבוקש",
+  closed_by: "נסגר על ידי",
+  page_id: "דף קביעת תור",
   starts_at: "התחלה",
   ends_at: "סיום",
   location: "מיקום",

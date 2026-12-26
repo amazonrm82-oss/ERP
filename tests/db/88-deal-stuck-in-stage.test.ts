@@ -710,6 +710,9 @@ const RERUN = [
   migrationFile("_customer_portal.sql"),
   // BAL-05: app.plan_key_defaults() last (the group_balance key)
   migrationFile("_group_balance.sql"),
+  // CAL-16: app.plan_key_defaults(), app.sample_untouched() and the booking page functions last, then the validation
+  migrationFile("_booking_waitlist_deposits.sql"),
+  migrationFile("_booking_waitlist_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

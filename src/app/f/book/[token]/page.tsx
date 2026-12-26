@@ -113,6 +113,11 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
   const base = publicBookingPath(token);
   const weekHref = (from: string) => `${base}?from=${from}${langParam}`;
   const picked = typeof query.at === "string" && page.slots.includes(query.at) ? query.at : null;
+  // CAL-16: a waitlist request for a day of the page's window
+  const waitlistDay =
+    !picked && page.waitlist && typeof query.waitlist === "string" && /^\d{4}-\d{2}-\d{2}$/.test(query.waitlist) && query.waitlist >= page.today && query.waitlist <= page.lastDay
+      ? query.waitlist
+      : null;
   const days = slotsByDay(page);
   const prev = page.from > page.today ? (addDays(page.from, -7) < page.today ? page.today : addDays(page.from, -7)) : null;
   const next = addDays(page.from, 7) <= page.lastDay ? addDays(page.from, 7) : null;
@@ -155,8 +160,36 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
             </section>
           ) : null}
           {page.intro ? <p className="mt-3 whitespace-pre-wrap">{page.intro}</p> : null}
+          {page.depositAgorot !== null ? (
+            // CAL-16: the deposit this page takes
+            <p className="mt-3 rounded-md border border-line bg-surface px-3 py-2 text-sm">
+              {b.deposit(f.money(page.depositAgorot))} {b.depositNext}
+            </p>
+          ) : null}
 
-          {picked ? (
+          {waitlistDay ? (
+            <section aria-labelledby="booking-waitlist" className="mt-6 space-y-4">
+              <div className="rounded-lg border border-line bg-surface p-4">
+                <h2 id="booking-waitlist" className="text-lead font-semibold">
+                  {b.waitlistFor(f.longDay(waitlistDay))}
+                </h2>
+                <Link href={weekHref(page.from)} className="text-sm font-medium text-accent underline underline-offset-4">
+                  {b.waitlistOtherDay}
+                </Link>
+              </div>
+              <PublicBookingForm
+                token={token}
+                business={page.business}
+                startsAt=""
+                timeZone={page.timeZone}
+                questions={page.questions}
+                backHref={weekHref(page.from)}
+                locale={locale}
+                waitlistOn={waitlistDay}
+              />
+              <LocalePrivacyNotice locale={locale} contact={page.notice ?? { business: page.business || null, email: null, phone: null }} className="text-sm leading-relaxed text-ink-soft" />
+            </section>
+          ) : picked ? (
             <section aria-labelledby="booking-details" className="mt-6 space-y-4">
               <div className="rounded-lg border border-line bg-surface p-4">
                 <h2 id="booking-details" className="text-lead font-semibold">
@@ -214,6 +247,24 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
                 ) : null}
               </nav>
               <p className="text-sm text-ink-soft">{b.clock(page.timeZone)}</p>
+              {page.waitlist ? (
+                // CAL-16: a day of this week to wait for
+                <section aria-labelledby="booking-waitlist-days" className="space-y-2 rounded-lg border border-line bg-surface p-4">
+                  <h3 id="booking-waitlist-days" className="text-md font-semibold">
+                    {b.waitlistTitle}
+                  </h3>
+                  <p className="text-sm text-ink-soft">{b.waitlistIntro}</p>
+                  <ul className="flex flex-wrap gap-2">
+                    {days.map(({ day }) => (
+                      <li key={day}>
+                        <Link href={`${weekHref(page.from)}&waitlist=${day}`} className={buttonClasses("ghost", "sm")}>
+                          {f.longDay(day)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
             </section>
           )}
           <PublicPageFooter builtWith={page.builtWith} locale={locale} />

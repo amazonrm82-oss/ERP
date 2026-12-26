@@ -485,6 +485,8 @@ export type MeetingRow = {
   is_block: boolean;
   // CAL-12: server only; when a signed-in person last inserted, moved or changed the status of the meeting
   person_scheduled_at: string | null;
+  // CAL-16: server only; the payment link of the booking's deposit
+  deposit_link_id: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -1065,6 +1067,12 @@ export type BookingPageRow = {
   is_active: boolean;
   // CAL-10b: up to how many hours before the start the customer may cancel or change online (0..72)
   cancel_notice_hours: number;
+  // CAL-16: the page takes waitlist requests (key booking_waitlist to switch on)
+  waitlist_enabled: boolean;
+  // CAL-16: a deposit with VAT in agorot (100..10,000,000), paid through a payment link; null = none
+  deposit_agorot: number | null;
+  // TAX-06: ILS only, beside the deposit
+  currency: string;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -1088,6 +1096,25 @@ export type BookingPageInsert = {
   questions?: Json;
   is_active?: boolean;
   cancel_notice_hours?: number;
+  waitlist_enabled?: boolean;
+  deposit_agorot?: number | null;
+};
+
+// CAL-16: a lead or contact waiting for a day of a booking page (made by booking_submit; the page's managers close it)
+export type BookingWaitlistEntryRow = {
+  id: string;
+  organization_id: string;
+  page_id: string;
+  wanted_on: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  // waiting | booked | removed
+  status: string;
+  meeting_id: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 // CAL-15 (owner (614) ב): a manager who takes themselves out of team booking pages, per business
@@ -6049,6 +6076,8 @@ export type Database = {
       meetings: Table<MeetingRow, MeetingInsert, MeetingUpdate>;
       meeting_types: Table<MeetingTypeRow, MeetingTypeInsert, Partial<Omit<MeetingTypeInsert, "organization_id">>>;
       booking_pages: Table<BookingPageRow, BookingPageInsert, Partial<Omit<BookingPageInsert, "organization_id">>>;
+      booking_waitlist_entries: Table<BookingWaitlistEntryRow, Record<string, never>, { status?: string }>;
+
       booking_team_optouts: Table<BookingTeamOptoutRow, BookingTeamOptoutInsert, Record<string, never>>;
       segments: Table<SegmentRow, SegmentInsert, { name?: string; filter?: Json | null }>;
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;

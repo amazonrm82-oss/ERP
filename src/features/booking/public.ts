@@ -31,7 +31,16 @@ export type PublicBooking = {
   notice: PublicNoticeContact | null;
   // BRN-02 (546 א): the page's branch (name, address, weekly hours); null without one
   branch: { name: string; address: string | null; hours: WorkingHours | null } | null;
+  // CAL-16: the page takes waitlist requests; the deposit a booking takes now (agorot with VAT), else null
+  waitlist: boolean;
+  depositAgorot: number | null;
 };
+
+/** CAL-16: a booking's deposit as booking_submit answers it */
+export type BookingDeposit = { amountAgorot: number; state: "pending" | "not_made" };
+
+/** CAL-16: the deposit on the personal page */
+export type ManageDeposit = { amountAgorot: number; state: "paid" | "pending" | "preparing" | "closed"; payUrl: string | null };
 
 export type BookingConfirmation = {
   startsAt: string;
@@ -41,6 +50,8 @@ export type BookingConfirmation = {
   rep: string;
   // CAL-10b: the personal link's token (64 hex), answered once; null when none came back
   manageToken: string | null;
+  // CAL-16: the deposit, when the page takes one
+  deposit: BookingDeposit | null;
 };
 
 /** CAL-10b: the customer's personal page, from booking_manage_public(). */
@@ -62,6 +73,8 @@ export type BookingManage = {
   callPhone: string | null;
   // a change is possible: a week of free times (local dates in the business's zone)
   change: { today: string; lastDay: string; from: string; slots: string[] } | null;
+  // CAL-16: the meeting's deposit, when it has one
+  deposit: ManageDeposit | null;
 };
 
 export const MANAGE_TOKEN = /^[0-9a-f]{64}$/;
@@ -104,7 +117,37 @@ export function publicBookingFrom(data: unknown): PublicBooking | null {
     slots: Array.isArray(data.slots) ? data.slots.filter((s): s is string => typeof s === "string" && !Number.isNaN(Date.parse(s))) : [],
     notice: noticeContactFrom(data.notice),
     branch: branchFrom(data.branch),
+    waitlist: data.waitlist === true,
+    depositAgorot: isWholeAgorot(data.deposit_agorot) ? data.deposit_agorot : null,
   };
+}
+
+const isWholeAgorot = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+
+/** CAL-16: the deposit part of booking_submit's answer; null when none or malformed. */
+export function bookingDepositFrom(value: unknown): BookingDeposit | null {
+  if (!isObject(value)) return null;
+  const amount = typeof value.amount_agorot === "string" ? Number(value.amount_agorot) : value.amount_agorot;
+  if (!isWholeAgorot(amount)) return null;
+  if (value.state !== "pending" && value.state !== "not_made") return null;
+  return { amountAgorot: amount, state: value.state };
+}
+
+/** CAL-16: the deposit part of booking_manage_public's answer; only an https page is offered. */
+export function manageDepositFrom(value: unknown): ManageDeposit | null {
+  if (!isObject(value)) return null;
+  const amount = typeof value.amount_agorot === "string" ? Number(value.amount_agorot) : value.amount_agorot;
+  if (!isWholeAgorot(amount)) return null;
+  const state = value.state === "paid" || value.state === "pending" || value.state === "preparing" || value.state === "closed" ? value.state : null;
+  if (!state) return null;
+  const payUrl = state === "pending" && typeof value.pay_url === "string" && /^https:\/\/\S+$/.test(value.pay_url) ? value.pay_url : null;
+  return { amountAgorot: amount, state, payUrl };
+}
+
+/** CAL-16: the reply of booking_submit() to a waitlist request; null when it is not one. */
+export function waitlistReplyFrom(data: unknown): { wantedOn: string } | null {
+  if (!isObject(data) || data.status !== "waitlisted" || typeof data.wanted_on !== "string" || !DATE.test(data.wanted_on)) return null;
+  return { wantedOn: data.wanted_on };
 }
 
 /** BRN-02 (546 א): the page's branch as booking_page_public() answers it; null for none or a malformed one. */
@@ -129,6 +172,7 @@ export function confirmationFrom(data: unknown): BookingConfirmation | null {
     meeting: { name: text(data.meeting.name) ?? "", format: text(data.meeting.format) ?? "in_person", location: text(data.meeting.location) },
     rep: text(data.rep) ?? "",
     manageToken: typeof data.manage_token === "string" && MANAGE_TOKEN.test(data.manage_token) ? data.manage_token : null,
+    deposit: bookingDepositFrom(data.deposit),
   };
 }
 
@@ -166,6 +210,7 @@ export function bookingManageFrom(data: unknown): BookingManage | null {
             slots: Array.isArray(change.slots) ? change.slots.filter(isInstant) : [],
           }
         : null,
+    deposit: manageDepositFrom(data.deposit),
   };
 }
 

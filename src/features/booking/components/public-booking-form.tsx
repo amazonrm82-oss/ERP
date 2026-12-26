@@ -29,18 +29,23 @@ type Props = {
   backHref: string;
   // HEB-07: the customer's language (Hebrew = as before)
   locale?: CustomerLocale;
+  // CAL-16: a waitlist request for this local day (YYYY-MM-DD) instead of a booking of `startsAt`
+  waitlistOn?: string | null;
 };
 
-type Reply = { ok: true; confirmation: BookingConfirmation | null } | { ok: false; message: string; code?: string; field?: string; slotTaken?: boolean };
+type Reply =
+  | { ok: true; confirmation?: BookingConfirmation | null; waitlisted?: { wantedOn: string } | null }
+  | { ok: false; message: string; code?: string; field?: string; slotTaken?: boolean };
 
 /** CAL-10: the booker's details and answers for one picked time; posts to /api/forms/booking/<token>. */
-export function PublicBookingForm({ token, business, startsAt, timeZone, questions, backHref, locale = "he" }: Props) {
+export function PublicBookingForm({ token, business, startsAt, timeZone, questions, backHref, locale = "he", waitlistOn = null }: Props) {
   const b = customerTexts(locale).booking;
   const [startedAt] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; slotTaken?: boolean } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState<BookingConfirmation | "spam" | null>(null);
+  const [waitlisted, setWaitlisted] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,7 +73,7 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
         body: JSON.stringify({
           // CAP-02: UTM, click ids, referrer and landing page, from this page's address
           ...collectAttribution(window.location.href, document.referrer),
-          starts_at: startsAt,
+          ...(waitlistOn ? { waitlist_on: waitlistOn } : { starts_at: startsAt }),
           full_name: value("full_name"),
           phone: value("phone"),
           email: value("email"),
@@ -81,6 +86,8 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
       if (!reply.ok) {
         if (reply.field && reply.field !== "answers") setFieldErrors({ [reply.field]: localReply(b.replies, reply.field, reply.message, "invalid") });
         else setError({ message: localReply(b.replies, reply.code ?? (reply.slotTaken ? "slotTaken" : undefined), reply.message), slotTaken: reply.slotTaken });
+      } else if (waitlistOn) {
+        setWaitlisted(true);
       } else {
         setDone(reply.confirmation ?? "spam");
       }
@@ -91,6 +98,7 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
     }
   }
 
+  if (waitlisted && waitlistOn) return <Waitlisted day={waitlistOn} locale={locale} />;
   if (done) {
     return <Booked confirmation={done === "spam" ? null : done} business={business} startsAt={startsAt} timeZone={timeZone} locale={locale} />;
   }
@@ -128,8 +136,8 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      <SubmitButton pending={pending} pendingText={b.submitting} className="w-full">
-        {b.submit}
+      <SubmitButton pending={pending} pendingText={waitlistOn ? b.waitlistSubmitting : b.submitting} className="w-full">
+        {waitlistOn ? b.waitlistSubmit : b.submit}
       </SubmitButton>
     </form>
   );
@@ -186,6 +194,12 @@ export function Booked({
           {b.addToCalendar}
         </Button>
       ) : null}
+      {confirmation?.deposit ? (
+        // CAL-16: the deposit is paid on the personal page (its link waits there once the provider made it)
+        <p className="mt-3 text-sm">
+          {b.deposit(f.money(confirmation.deposit.amountAgorot))} {confirmation.deposit.state === "pending" ? b.depositPending : b.depositNotMade}
+        </p>
+      ) : null}
       {manageHref ? (
         <div className="mt-4 space-y-1 rounded-md border border-line p-3 text-sm">
           <p className="font-medium">{b.personalLink}</p>
@@ -198,6 +212,24 @@ export function Booked({
       ) : (
         <p className="mt-3 text-sm text-ink-soft">{b.keepDetails}</p>
       )}
+    </div>
+  );
+}
+
+/** CAL-16: the waitlist request was taken; focus moves here so a screen reader reads it out. */
+function Waitlisted({ day, locale }: { day: string; locale: CustomerLocale }) {
+  const b = customerTexts(locale).booking;
+  const f = customerFormat(locale);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div ref={ref} tabIndex={-1} role="status" className="rounded-lg border border-line bg-surface p-5 text-center outline-none">
+      <span aria-hidden="true" className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-accent text-on-accent">
+        <CheckIcon className="size-6" />
+      </span>
+      <p className="text-lead font-semibold">{b.waitlisted}</p>
+      <p className="mt-2 text-md">{f.longDay(day)}</p>
+      <p className="mt-2 text-sm text-ink-soft">{b.waitlistedNote}</p>
     </div>
   );
 }
