@@ -28,7 +28,8 @@
 --   by a privacy erasure (app.document_links.revoked_at, new here: set by public.document_link_revoke and
 --   app.audit_log_document_link_erase, cleared by public.document_link_create and by a person's send through
 --   app.document_message_link_issue) are left out of the portal and answer {gone}. An ending by the cap of 10 live links is not
---   such a revoke.
+--   such a revoke. A revoke made before these marks existed is read the same way, with no backfill (app.portal_quote_revoked /
+--   app.portal_document_revoked): the item's row names no live link, it has none, and a link not made by the portal existed.
 -- * public.portal_public(token, ip_hash): service_role only. 120 views per link and, with the server's keyed IP hash (FXS-11,
 --   scope "portal"), 60 per sender in 10 minutes (app.portal_link_view_counts, 1,024 reused buckets per link, no hash kept),
 --   counted right after the token is looked up (under the link row's lock) and judged usable, before any of the page's data is
@@ -520,6 +521,44 @@ as $$
 $$;
 revoke all on function app.portal_item_token(text, text, uuid) from public, anon, authenticated, service_role;
 
+-- A quote whose links staff turned off: the mark of 021301 (app.quote_links.reminders_stopped_at), or, for a revoke made before
+-- that mark existed, the read-time rule: the quote's row names no live link (token_hash null), it has no live link at all, and
+-- a link that was not the portal's own was made once (an ending by the cap never ends every link, since the issuer keeps the link
+-- it just made; a portal link the portal itself ended never counts). A person's new link or send names a live link again.
+create or replace function app.portal_quote_revoked(p_org uuid, p_quote uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from app.quote_links l
+     where l.organization_id = p_org and l.quote_id = p_quote
+       and (l.reminders_stopped_at is not null
+            or (l.token_hash is null
+                and not exists (select 1 from app.quote_link_tokens t
+                                 where t.organization_id = p_org and t.quote_id = p_quote and t.revoked_at is null)
+                and exists (select 1 from app.quote_link_tokens t
+                             where t.organization_id = p_org and t.quote_id = p_quote and t.made_by <> 'portal'))))
+$$;
+revoke all on function app.portal_quote_revoked(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- A document whose links staff or an erasure turned off: app.document_links.revoked_at, or, for a revoke made before that
+-- mark existed, the same read-time rule as quotes
+create or replace function app.portal_document_revoked(p_org uuid, p_document uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from app.document_links l
+     where l.organization_id = p_org and l.document_id = p_document
+       and (l.revoked_at is not null
+            or (l.token_hash is null
+                and not exists (select 1 from app.document_link_tokens t
+                                 where t.organization_id = p_org and t.document_id = p_document and t.revoked_at is null)
+                and exists (select 1 from app.document_link_tokens t
+                             where t.organization_id = p_org and t.document_id = p_document and t.made_by <> 'portal'))))
+$$;
+revoke all on function app.portal_document_revoked(uuid, uuid) from public, anon, authenticated, service_role;
+
 -- Everything the portal shows now, ids included (callers strip them): kind, item, the order key and the public fields
 create or replace function app.portal_items(p_link app.portal_links)
 returns table (kind text, item_id uuid, sort_at timestamptz, data jsonb)
@@ -551,8 +590,7 @@ begin
          and app.quote_offer_open(q)
          and not exists (select 1 from public.quotes n
                           where n.organization_id = q.organization_id and n.previous_id = q.id and n.status <> 'draft')
-         and not exists (select 1 from app.quote_links ql
-                          where ql.organization_id = q.organization_id and ql.quote_id = q.id and ql.reminders_stopped_at is not null);
+         and not app.portal_quote_revoked(q.organization_id, q.id);
   end if;
 
   -- accounting documents: active, of DOC-15's types, records live, not of the provider's history import, links not turned off
@@ -567,8 +605,7 @@ begin
          and d.doc_type = any (app.document_link_types())
          and app.portal_in_scope(d.contact_id, d.deal_id, d.company_id, p_link.contact_id, p_link.company_id, v_deals)
          and app.document_link_record_live(d)
-         and not exists (select 1 from app.document_links dl
-                          where dl.organization_id = d.organization_id and dl.document_id = d.id and dl.revoked_at is not null);
+         and not app.portal_document_revoked(d.organization_id, d.id);
   end if;
 
   -- pending payment links: a free link of the customer contact, or one whose quote, order or document is the customer's
@@ -934,9 +971,12 @@ begin
   v_hash := encode(sha256(convert_to(v_token, 'UTF8')), 'hex');
 
   if v_kind = 'quote' then
-    -- the quote's row first (the issuer's lock order); a revoke by hand meanwhile is judged under it
+    -- the quote's row first (the issuer's lock order), made when the quote never had one, so a revoke by hand racing this open is
+    -- judged under its lock
+    insert into app.quote_links (quote_id, organization_id, token_hash) values (v_item, v_link.organization_id, null)
+    on conflict (quote_id) do nothing;
     perform 1 from app.quote_links l where l.quote_id = v_item for update;
-    if exists (select 1 from app.quote_links l where l.quote_id = v_item and l.reminders_stopped_at is not null) then
+    if app.portal_quote_revoked(v_link.organization_id, v_item) then
       return jsonb_build_object('gone', true);
     end if;
     select t.revoked_at, true into v_revoked, v_found from app.quote_link_tokens t where t.token_hash = v_hash;
@@ -974,9 +1014,11 @@ begin
 
   -- a document
   select * into v_doc from public.accounting_documents d where d.organization_id = v_link.organization_id and d.id = v_item;
+  -- the document's row first (the issuer's lock order), made when the document never had one
+  insert into app.document_links (organization_id, document_id, token_hash) values (v_link.organization_id, v_item, null)
+  on conflict (organization_id, document_id) do nothing;
   perform 1 from app.document_links l where l.organization_id = v_link.organization_id and l.document_id = v_item for update;
-  if exists (select 1 from app.document_links l
-              where l.organization_id = v_link.organization_id and l.document_id = v_item and l.revoked_at is not null) then
+  if app.portal_document_revoked(v_link.organization_id, v_item) then
     return jsonb_build_object('gone', true);
   end if;
   select t.revoked_at, true into v_revoked, v_found from app.document_link_tokens t where t.token_hash = v_hash;

@@ -137,6 +137,12 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
   const notFound = async (token: string) => expect((await pgError(page(token))).code).toBe("P0002");
   const refOf = (section: Section | null, key: string, value: unknown) => String(section?.items.find((i) => i[key] === value)?.ref);
 
+  const liveLinks = (quote: string) =>
+    asAdmin(async (q) => (await q<{ h: string; made_by: string }>("select token_hash as h, made_by from app.quote_link_tokens where quote_id = $1 and revoked_at is null order by seq", [quote])).rows);
+  const staffLinksUpTo = async (quote: string, live: number) => {
+    while ((await liveLinks(quote)).length < live) await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
+  };
+
   beforeAll(async () => {
     owner = await createUser("pt-owner");
     org = await createOrg(owner.id, "עסק הפורטל");
@@ -367,6 +373,62 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     expect(await open(token, String(p.documents?.items[0].ref))).toEqual({ gone: true });
   });
 
+  it("a revoke made before the marks existed (no mark, every token ended) is read as revoked until a person's new link", async () => {
+    const c = await contact("ביטול ישן");
+    const quote = await sentQuote(owner, org, c, "הצעה שבוטלה פעם");
+    const doc = await document(c);
+    await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
+    await run(owner, (q) => q("select public.document_link_create($1, $2)", [org, doc]));
+    // the state an old revoke left: every token ended, the row naming none, no mark
+    await asAdmin(async (q) => {
+      await q("update app.quote_link_tokens set revoked_at = now() where quote_id = $1", [quote]);
+      await q("update app.quote_links set token_hash = null, reminders_stopped_at = null where quote_id = $1", [quote]);
+      await q("update app.document_link_tokens set revoked_at = now() where document_id = $1", [doc]);
+      await q("update app.document_links set token_hash = null, revoked_at = null where document_id = $1", [doc]);
+    });
+    const token = await create(owner, { contact: c });
+    const p = await page(token);
+    expect(p.quotes?.items).toHaveLength(0);
+    expect(p.documents?.items).toHaveLength(0);
+    // a person's new link: shown and opened again
+    await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
+    await run(owner, (q) => q("select public.document_link_create($1, $2)", [org, doc]));
+    const p2 = await page(token);
+    expect((await open(token, String(p2.quotes?.items[0].ref))).path).toMatch(/^\/f\/quote\//);
+    expect((await open(token, String(p2.documents?.items[0].ref))).path).toMatch(/^\/f\/doc\//);
+  });
+
+  it("links only the portal made, ended with the portal link, never hide the item from a new portal link; the row is taken first", async () => {
+    const c = await contact("רק פורטל");
+    const quote = await sentQuote(owner, org, c, "הצעה בלי קישור");
+    const doc = await document(c);
+    expect((await asAdmin((q) => one<{ n: number }>(q, "select count(*)::int as n from app.quote_link_tokens where quote_id = $1", [quote]))).n).toBe(0);
+    const first = await create(owner, { contact: c });
+    const p = await page(first);
+    expect((await open(first, String(p.quotes?.items[0].ref))).path).toBeDefined();
+    expect((await open(first, String(p.documents?.items[0].ref))).path).toBeDefined();
+    const second = await create(owner, { contact: c });
+    const p2 = await page(second);
+    expect(p2.quotes?.items).toHaveLength(1);
+    expect(p2.documents?.items).toHaveLength(1);
+    expect((await open(second, String(p2.quotes?.items[0].ref))).path).toMatch(/^\/f\/quote\//);
+    expect((await open(second, String(p2.documents?.items[0].ref))).path).toMatch(/^\/f\/doc\//);
+    // the document's row was taken first (made when it had none), once
+    expect((await asAdmin((q) => one<{ n: number }>(q, "select count(*)::int as n from app.document_links where document_id = $1", [doc]))).n).toBe(1);
+  });
+
+  it("the cap never ends every link, so an item whose staff links the cap ended still shows", async () => {
+    const c = await contact("תקרה ישנה");
+    const quote = await sentQuote(owner, org, c, "הצעה עם הרבה קישורים");
+    await staffLinksUpTo(quote, 10);
+    await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
+    const ended = (await asAdmin((q) => one<{ n: number }>(q, "select count(*)::int as n from app.quote_link_tokens where quote_id = $1 and revoked_at is not null", [quote]))).n;
+    expect(ended).toBe(1);
+    expect(await liveLinks(quote)).toHaveLength(10);
+    const token = await create(owner, { contact: c });
+    expect((await page(token)).quotes?.items).toHaveLength(1);
+  });
+
   it("a document whose links a privacy erasure turned off is never brought back", async () => {
     const c = await contact("מחיקה");
     const doc = await document(c);
@@ -375,12 +437,6 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     const token = await create(owner, { contact: c });
     expect((await page(token)).documents?.items).toHaveLength(0);
   });
-
-  const liveLinks = (quote: string) =>
-    asAdmin(async (q) => (await q<{ h: string; made_by: string }>("select token_hash as h, made_by from app.quote_link_tokens where quote_id = $1 and revoked_at is null order by seq", [quote])).rows);
-  const staffLinksUpTo = async (quote: string, live: number) => {
-    while ((await liveLinks(quote)).length < live) await run(owner, (q) => q("select public.quote_link_create($1, $2)", [org, quote]));
-  };
 
   it("the portal never ends a link it did not make: at 10 live staff links it makes nothing", async () => {
     const c = await contact("תקרה");
