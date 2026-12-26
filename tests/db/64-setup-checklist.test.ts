@@ -1515,6 +1515,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_whatsapp_validate.sql",
       // the review of lane/w5-i redefines the refusal, the estimate, the approval and the report last
       "_campaign_review.sql",
+      "_campaign_list_guard.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

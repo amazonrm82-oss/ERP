@@ -695,6 +695,7 @@ const RERUN = [
   migrationFile("_campaign_whatsapp_validate.sql"),
   // the review of lane/w5-i: the refusal, the estimate, the approval and the report last
   migrationFile("_campaign_review.sql"),
+  migrationFile("_campaign_list_guard.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

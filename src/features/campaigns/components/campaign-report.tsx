@@ -7,7 +7,7 @@ import { SKIP_REASON_LABELS, type CampaignReport } from "../model";
 const refusalLabel = (code: string) => (REFUSED[code] ?? "לא נשלחה").replace(/^לא נשלחה: /, "").replace(/\.$/, "");
 
 /** CMP-03: what happened to the campaign's messages, counts only. */
-export function CampaignReportCard({ report }: { report: CampaignReport }) {
+export function CampaignReportCard({ report, limited = false }: { report: CampaignReport; limited?: boolean }) {
   const c = report.counts;
   const rows: [string, string][] = [
     ["נמענים", String(c.recipients)],
@@ -45,6 +45,11 @@ export function CampaignReportCard({ report }: { report: CampaignReport }) {
         ) : null}
         {refused.length ? (
           <p className="text-sm text-ink-soft">סיבות שלא נשלחו: {refused.map(([code, n]) => `${refusalLabel(code)} (${n})`).join(", ")}</p>
+        ) : null}
+        {limited ? (
+          <p className="text-sm text-ink-soft">
+            ההסרות, העסקאות וההכנסה המיוחסת נספרות רק לנמענים שמותר לך לראות. בעלים ומנהלי מערכת רואים את כל הנמענים.
+          </p>
         ) : null}
         <p className="text-sm text-ink-soft">
           פתיחות והקלקות לא נמדדות בקמפיינים. ההכנסה המיוחסת היא סכום העסקאות שנסגרו כזכייה אצל נמענים בתוך חלון הייחוס, והדוח מראה רק

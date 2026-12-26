@@ -70,7 +70,7 @@ export default async function CampaignPage({ params }: Props) {
             )}
           </CardBody>
         </Card>
-        {report ? <CampaignReportCard report={report} /> : null}
+        {report ? <CampaignReportCard report={report} limited={!canApproveCampaigns(context.role)} /> : null}
         {draft && writer ? (
           <Card aria-labelledby="campaign-edit">
             <CardHeader id="campaign-edit" title="פרטי הקמפיין" />

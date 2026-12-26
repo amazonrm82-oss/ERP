@@ -166,6 +166,17 @@ describe("campaigns (CMP-01)", () => {
       hint: "campaign:list_changed",
     });
     await prepare(owner, id, [leadGranted, leadNoConsent]);
+    // the delta review: a call without p_first (an append), or by someone else, unprepares the list
+    await prepare(manager, id, [leadGranted], false, false);
+    expect(await asAdmin(async (q) => (await q<{ p: Date | null }>("select recipients_prepared_at as p from public.campaigns where id = $1", [id])).rows[0].p)).toBeNull();
+    expect((await pgError(asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]))))).toMatchObject({ hint: "campaign:not_prepared" });
+    await prepare(owner, id, [leadGranted, leadNoConsent]);
+    await prepare(owner, id, [leadGranted], false, false);
+    expect((await pgError(asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]))))).toMatchObject({ hint: "campaign:not_prepared" });
+    await prepare(owner, id, [leadGranted, leadNoConsent]);
+    await prepare(manager, id, [leadGranted], true, false);
+    expect((await pgError(asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]))))).toMatchObject({ hint: "campaign:not_prepared" });
+    await prepare(owner, id, [leadGranted, leadNoConsent]);
     const approved = await asUser(owner.id, async (q) => (await q<{ r: { eligible: number } }>("select public.campaign_approve($1, $2, 1) as r", [org, id])).rows[0].r);
     expect(approved.eligible).toBe(1);
     const row = await asAdmin(async (q) => (await q<{ status: string; approved_by: string; estimate: { eligible: number } }>("select status, approved_by, estimate from public.campaigns where id = $1", [id])).rows[0]);
@@ -685,7 +696,44 @@ describe("campaign estimate equals the queue's consent rule (CMP-01)", () => {
     // the address is business-wide: a second record of a granted address counts too, and an address with no entry does not
     const sameAddress = await lead("אותה כתובת", "q1@example.test");
     const nothing = await lead("בלי כלום", "q6@example.test");
-    const all = [granted, withdrew, denied, formBack, listed, sameAddress, nothing];
+    // the delta review: the other sources and states the walk reads
+    const addFull = (l: string, fields: Record<string, unknown>) =>
+      asAdmin((q) => {
+        const row: Record<string, unknown> = { organization_id: org, lead_id: l, channel: "email", method: "בדיקה", ...fields };
+        const cols = Object.keys(row);
+        return q<{ id: string }>(`insert into public.consents (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, Object.values(row));
+      });
+    const prefsBack = await lead("חזר בדף ההעדפות", "q7@example.test");
+    await addFull(prefsBack, { state: "withdrawn", source: "unsubscribe", method: "קישור הסרה" });
+    await addFull(prefsBack, { state: "granted", source: "preferences" });
+    const staffBack = await lead("חזר בקישור של צוות", "q8@example.test");
+    await addFull(staffBack, { state: "withdrawn", source: "unsubscribe", method: "קישור הסרה" });
+    await addFull(staffBack, { state: "granted", source: "preferences_staff_link" });
+    const erased = await lead("נמחק", "q9@example.test");
+    await add(erased, "granted");
+    await addFull(erased, { state: "withdrawn", source: "erasure" });
+    const job = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'x.csv', 'skip') returning id", [org])).rows[0].id,
+    );
+    const importKept = await lead("ייבוא", "q10@example.test");
+    await addFull(importKept, { state: "granted", source: "import", import_job_id: job });
+    const importCancelled = await lead("ייבוא שבוטל", "q11@example.test");
+    const imported = await addFull(importCancelled, { state: "granted", source: "import", import_job_id: job });
+    await addFull(importCancelled, { state: "unknown", source: "import", cancels: imported.rows[0].id, hash_version: 0 });
+    const awaiting = await lead("ממתין לאישור", "q12@example.test");
+    await addFull(awaiting, { state: "awaiting_confirmation", source: "form" });
+    const lifted = await lead("הוסר והוחזר ידנית", "q13@example.test");
+    await add(lifted, "withdrawn");
+    await asUser(owner.id, (q) =>
+      q(
+        "insert into public.consents (organization_id, lead_id, channel, state, source, method, lift_method, lift_note) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה', 'written_message', 'מכתב חתום')",
+        [org, lifted],
+      ),
+    );
+    const otherChannelBlock = await lead("חסום בערוץ אחר", "q14@example.test");
+    await add(otherChannelBlock, "granted");
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'sms', array[$2], 'other')", [org, "q14@example.test"]));
+    const all = [granted, withdrew, denied, formBack, listed, sameAddress, nothing, prefsBack, staffBack, erased, importKept, importCancelled, awaiting, lifted, otherChannelBlock];
 
     const segment = await asUser(owner.id, async (q) =>
       (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'השוואה') returning id", [org])).rows[0].id,
@@ -714,8 +762,23 @@ describe("campaign estimate equals the queue's consent rule (CMP-01)", () => {
       ),
     );
     const estimate = await asUser(owner.id, async (q) => (await q<{ r: { eligible: number } }>("select public.campaign_estimate($1, $2) as r", [org, id])).rows[0].r);
-    expect(byRule).toBe(3);
+    // granted, formBack, sameAddress, prefsBack, staffBack, importKept, lifted, otherChannelBlock
+    expect(byRule).toBe(8);
     expect(estimate.eligible).toBe(byRule);
+    const eligibleOf = async () =>
+      (await asUser(owner.id, async (q) => (await q<{ r: { eligible: number } }>("select public.campaign_estimate($1, $2) as r", [org, id])).rows[0].r)).eligible;
+    const ruleOf = () =>
+      asAdmin(async (q) =>
+        Number(
+          (
+            await q<{ n: string }>(
+              `select count(*) filter (where app.campaign_consent_ok($1, 'email', app.campaign_recipient_address($1, 'email', r.lead_id, r.contact_id))) as n
+                 from public.campaign_recipients r where r.campaign_id = $2 and r.status = 'pending'`,
+              [org, id],
+            )
+          ).rows[0].n,
+        ),
+      );
     // review finding 7: the estimate is kept on the draft only for a person who may write campaigns (a read-only business:
     // nobody writes)
     await asAdmin((q) => q("update public.campaigns set estimate = null where id = $1", [id]));
@@ -727,7 +790,25 @@ describe("campaign estimate equals the queue's consent rule (CMP-01)", () => {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
     }
     await asUser(owner.id, (q) => q("select public.campaign_estimate($1, $2)", [org, id]));
-    expect(await asAdmin(async (q) => (await q<{ e: { eligible: number } }>("select estimate as e from public.campaigns where id = $1", [id])).rows[0].e)).toMatchObject({ eligible: 3 });
+    expect(await asAdmin(async (q) => (await q<{ e: { eligible: number } }>("select estimate as e from public.campaigns where id = $1", [id])).rows[0].e)).toMatchObject({ eligible: 8 });
+    // without the key nothing can be checked, by either path
+    const keyRow = await asAdmin(async (q) => (await q<{ value: string }>("select value from app.settings where key = 'consent_hash_key'")).rows[0].value);
+    await asAdmin((q) => q("update app.settings set value = '' where key = 'consent_hash_key'"));
+    try {
+      expect(await ruleOf()).toBe(0);
+      expect(await eligibleOf()).toBe(0);
+      // an opt-out written while the key is missing waits for its hash: until then nobody of the channel may get marketing
+      await add(nothing, "withdrawn");
+    } finally {
+      await asAdmin((q) => q("update app.settings set value = $1 where key = 'consent_hash_key'", [keyRow]));
+    }
+    expect(
+      await asAdmin(async (q) =>
+        Number((await q<{ n: string }>("select count(*) as n from public.consents where organization_id = $1 and address_hash is null and state = 'withdrawn'", [org])).rows[0].n),
+      ),
+    ).toBe(1);
+    expect(await ruleOf()).toBe(0);
+    expect(await eligibleOf()).toBe(0);
   });
 });
 
