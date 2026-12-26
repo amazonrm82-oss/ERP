@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects, time_entries, tickets, ticket_replies_knowledge_base, campaigns and customer_portal (the latest app.plan_key_defaults(): customer_portal): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects, time_entries, tickets, ticket_replies_knowledge_base, campaigns, customer_portal and group_balance (the latest app.plan_key_defaults(): group_balance): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -138,6 +138,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   campaigns: NONE,
   // PTL-02 .. PTL-04 (owner (904) ב, migration customer_portal): off in every plan until the owner assigns it; not on the landing page
   customer_portal: NONE,
+  // BAL-05 (wave 5, migration group_balance): a company group's combined balance, off in every plan until assigned
+  group_balance: NONE,
   // ADS-02 .. ADS-06 (owner (527) ב, migration ad_platforms): pro and up
   ad_platforms: PRO_UP,
   goals: ALL, // one goal for the business
@@ -346,6 +348,8 @@ const WAVE2_FEATURE_LIST = [
   "campaigns",
   // PTL-02 .. PTL-04 (migration customer_portal)
   "customer_portal",
+  // BAL-05 (migration group_balance)
+  "group_balance",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

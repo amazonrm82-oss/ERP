@@ -10,6 +10,7 @@ import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
 import { parseDebtSummary, type DebtNumbers, type DebtSummary } from "./debt";
+import { parseGroupBalance, type GroupBalance } from "./group";
 import { parseLedger, type Ledger } from "./ledger";
 import { debtCell } from "./money-columns";
 import { getMoneyColumnRows, type MoneyColumnsMode } from "./money-columns-server";
@@ -92,4 +93,14 @@ export async function getDebtNumbers(orgId: string, table: "contacts" | "compani
     }
   }
   return result;
+}
+
+/**
+ * BAL-05: a company group's combined balance (the company and every company under it), read with the user's session
+ * (BAL-01's rights and partial rule and the `group_balance` key in the database).
+ */
+export async function getGroupBalance(orgId: string, companyId: string): Promise<GroupBalance> {
+  const supabase = await createClient();
+  const raw = must(await supabase.rpc("company_group_balance", { p_org: orgId, p_company: companyId }), "group balance");
+  return parseGroupBalance(raw);
 }

@@ -6234,6 +6234,8 @@ export type Database = {
       customer_ledger: { Args: { p_org: string; p_contact: string | null; p_company: string | null; p_from: string; p_to: string }; Returns: Json };
       // BAL-02: the customer's open and overdue debt for the card (invoker; BAL-01's rights and partial rule)
       customer_debt_summary: { Args: { p_org: string; p_contact: string | null; p_company: string | null }; Returns: Json };
+      // BAL-05 (security invoker): a company group's combined balance; plan key group_balance
+      company_group_balance: { Args: { p_org: string; p_company: string }; Returns: Json };
       customer_money_columns: { Args: { p_org: string; p_kind: string; p_ids: string[] }; Returns: Json };
       report_gross_profit: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
       // EXP-02 (security invoker): won deals' revenue, product costs, direct expenses and profit; {allowed:false} without cost rights or `expenses`

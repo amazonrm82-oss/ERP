@@ -1530,6 +1530,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_consent_hold_first_due.sql",
       // PTL-02..PTL-04 redefines app.plan_key_defaults() of _commissions.sql last (the customer_portal key)
       "_customer_portal.sql",
+      // BAL-05 redefines app.plan_key_defaults() of _commissions.sql last (the group_balance key)
+      "_group_balance.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

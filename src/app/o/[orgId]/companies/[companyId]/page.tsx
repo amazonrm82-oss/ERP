@@ -47,6 +47,7 @@ import { RecurringBillingsCard } from "@/features/recurring-billing/components/r
 import { CustomerPromiseCard } from "@/features/collection/components/customer-promise-card";
 import { DebtSummary } from "@/features/balances/components/debt-summary";
 import { CustomerStatusSummary } from "@/features/customer-status/components/customer-status-summary";
+import { GroupBalanceCard } from "@/features/balances/components/group-balance-card";
 import { LedgerCard } from "@/features/balances/components/ledger-card";
 import { StatementLinkCard } from "@/features/statements/components/statement-link-card";
 import { PortalLinkCard } from "@/features/customer-portal/components/portal-link-card";
@@ -255,6 +256,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             to={(Array.isArray(lt) ? lt[0] : lt)}
             keep={{ tl: (Array.isArray(tl) ? tl[0] : tl) }}
           />
+          {/* BAL-05: the combined balance of the company and every company under it */}
+          <GroupBalanceCard orgId={orgId} companyId={company.id} childCount={family.childCount} />
           {/* BAL-04: the company's statement link */}
           <StatementLinkCard
             orgId={orgId}

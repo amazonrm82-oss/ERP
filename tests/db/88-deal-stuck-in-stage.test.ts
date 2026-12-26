@@ -708,6 +708,8 @@ const RERUN = [
   migrationFile("_consent_hold_first_due.sql"),
   // PTL-02..PTL-04: app.plan_key_defaults() last (the customer_portal key)
   migrationFile("_customer_portal.sql"),
+  // BAL-05: app.plan_key_defaults() last (the group_balance key)
+  migrationFile("_group_balance.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
