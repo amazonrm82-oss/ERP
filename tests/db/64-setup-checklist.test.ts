@@ -1461,6 +1461,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RET-03 redefines app.plan_key_defaults() / public.plans_public() of _hebrew_dates.sql and app.sample_untouched() of
       // _custom_role_narrowing.sql last (the nps_surveys key; a score keeps a sample contact)
       "_nps_surveys.sql",
+      // RET-04 redefines app.plan_key_defaults() / public.plans_public() and app.sample_untouched() of _nps_surveys.sql last
+      // (the referral_links key; a link keeps a sample contact), and validates its two foreign keys
+      "_referral_links.sql",
+      "_referral_links_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

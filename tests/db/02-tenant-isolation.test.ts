@@ -336,6 +336,8 @@ describe("tenant isolation", () => {
       // RET-03: A's NPS settings and one score (the superuser writes, no plan key asked)
       await q("insert into public.nps_settings (organization_id, interval_months) values ($1, 3)", [orgA]);
       await q("insert into public.nps_responses (organization_id, contact_id, score) values ($1, $2, 9)", [orgA, ids.contactA]);
+      // RET-04: a referral link of A's contact on A's web form (the superuser writes, no plan key asked)
+      await q("insert into public.referral_links (organization_id, contact_id, form_id) select $1, $2, f.id from public.forms f where f.organization_id = $1 limit 1", [orgA, ids.contactA]);
       // API-04: a (switched-off) webhook of A and one delivery line (the superuser writes; people only through webhook_*)
       ids.webhookA = (await q<{ id: string }>("insert into public.webhooks (organization_id, name, url, events, is_active, disabled_at, disabled_reason, secret_hint) values ($1, 'יעד של א', 'https://hooks.example.co.il/a', '{lead.created}', false, now(), 'manual', 'whsec_AAAA') returning id", [orgA])).rows[0].id;
       await q("insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]);
@@ -711,6 +713,8 @@ describe("tenant isolation", () => {
     // RET-03
     "nps_settings",
     "nps_responses",
+    // RET-04
+    "referral_links",
     // API-04
     "webhooks",
     "webhook_deliveries",

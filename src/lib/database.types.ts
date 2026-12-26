@@ -1459,6 +1459,20 @@ export type AiUsageLogRow = {
   paid_from: string;
 };
 
+// RET-04: a customer's referral code on a public web form
+export type ReferralLinkRow = {
+  id: string;
+  organization_id: string;
+  contact_id: string;
+  form_id: string | null;
+  code: string;
+  created_by: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // RET-03: one row per business
 export type NpsSettingsRow = {
   id: string;
@@ -2459,6 +2473,8 @@ export type ContactRow = {
   preferred_channel_source: string | null;
   // API-02: an outside system's id, unique per business (upsert matches by it)
   external_id: string | null;
+  // RET-04: the referral link a server-made record came through (server only)
+  referral_link_id: string | null;
   owner_id: string | null;
   team_id: string | null;
   tag_ids: string[];
@@ -2656,6 +2672,8 @@ export type LeadRow = {
   tiktok_lead_id: string | null;
   // API-02: an outside system's id, unique per business (upsert matches by it)
   external_id: string | null;
+  // RET-04: the referral link a server-made record came through (server only)
+  referral_link_id: string | null;
   // SPD-01: when someone pressed "I took it" (take_lead() only; cleared when the owner changes)
   taken_at: string | null;
   // LEAD-04: the product the lead asked about (public.products); a person may pick only an offerable one
@@ -5181,6 +5199,8 @@ export type Database = {
       >;
       // AI-02: written only by public.ai_credit_take / ai_usage_finish
       ai_usage_log: ReadOnlyTable<AiUsageLogRow>;
+      // RET-04: insert (business, contact, form) and revoke only
+      referral_links: Table<ReferralLinkRow, { organization_id: string; contact_id: string; form_id: string }, { revoked_at?: string }>;
       // RET-03: column grants (switch, period); no delete
       nps_settings: Table<
         NpsSettingsRow,
@@ -6047,6 +6067,10 @@ export type Database = {
       customer_summary: { Args: { p_org: string; p_contact: string | null; p_company: string | null }; Returns: Json };
       // RET-01: dormant contacts or companies from the kept facts (owners and admins; {allowed: false} otherwise)
       dormant_customers: { Args: { p_org: string; p_kind: string; p_limit?: number }; Returns: Json };
+      // RET-04 (invoker): the contact's live referral link and how many records came through it
+      referral_link_summary: { Args: { p_org: string; p_contact: string }; Returns: Json };
+      // RET-04 (definer, members): the active web forms a link may point at
+      referral_forms: { Args: { p_org: string }; Returns: Array<{ id: string; name: string; token: string }> };
       // RET-03 (invoker): the card's latest score, the report, and the customers due for a survey
       nps_contact_summary: { Args: { p_org: string; p_contact: string }; Returns: Json };
       nps_report: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };

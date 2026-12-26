@@ -99,6 +99,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "hebrew_dates", label: "תאריך עברי ליד התאריך הלועזי, ואוטומציה לפי תאריך עברי (יום הולדת, יום זיכרון)", built: true },
   // RET-03 (owner (902) ב): off in every plan until the owner assigns it
   { feature: "nps_surveys", label: "סקר המלצה (NPS) תקופתי: ציון בכרטיס הלקוח ודוח", built: true },
+  // RET-04 (owner (902) ב): off in every plan until the owner assigns it
+  { feature: "referral_links", label: "חבר מביא חבר: קישור הפניה אישי ללקוח, ומעקב אחרי הלידים שהגיעו ממנו", built: true },
   { feature: "orders", label: "מודול הזמנות", built: true },
   // owner (641) ב, 7 December 2026: the incoming lead webhook (forms.kind 'webhook'), built; the old `api` key is gone
   { feature: "webhook_intake", label: "קליטת לידים ב-webhook", built: true },

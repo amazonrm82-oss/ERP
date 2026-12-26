@@ -95,7 +95,10 @@ afterAll(closePool);
 // RET-03 (migration 20261006021692_nps_surveys.sql; 2b321cafb09ac55811f3e8f14e70c6cd before, hebrew_dates' body): 'nps_surveys'
 // added after 'hebrew_dates' (built, off in every plan, owner (902) ב); rechecked: nothing else changed (no new field, table,
 // argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "622098714c04b6a866154e61b5f50e59";
+// RET-04 (migration 20261006021693_referral_links.sql; 622098714c04b6a866154e61b5f50e59 before, nps_surveys' body):
+// 'referral_links' added after 'nps_surveys' (built, off in every plan, owner (902) ב); rechecked: nothing else changed (no
+// new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "f68ebe514f9250fcbea535e2fa02a81e";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

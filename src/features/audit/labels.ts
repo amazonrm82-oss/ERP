@@ -91,6 +91,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   // RET-03
   nps_settings: "הגדרות סקר המלצה",
   nps_responses: "ציון סקר המלצה",
+  // RET-04
+  referral_links: "קישור הפניה",
   // API-01
   api_keys: "מפתח API",
   webhooks: "Webhook",
@@ -492,6 +494,10 @@ export const FIELD_LABELS: Record<string, string> = {
   responded_on: "תאריך הציון",
   interval_months: "לשאול שוב כל (חודשים)",
   enabled: "פעיל",
+  // RET-04
+  code: "קוד",
+  form_id: "טופס",
+  revoked_by: "בוטל על ידי",
   company_id: "חברה",
   deal_id: "עסקה",
   lead_id: "ליד",

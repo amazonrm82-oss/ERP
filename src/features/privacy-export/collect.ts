@@ -126,6 +126,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const relations = await readLinked(supabase, orgId, "contact_relations", "*", relationFilter || null);
   // RET-03: the person's recommendation scores (score and day only)
   const npsResponses = await readByIds(supabase, orgId, "nps_responses", "*", "contact_id", contactIds);
+  // RET-04: the person's referral codes
+  const referralLinks = await readByIds(supabase, orgId, "referral_links", "*", "contact_id", contactIds);
   const quoteFilter = [
     contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null,
     ids.deal.length ? `deal_id.in.(${ids.deal.join(",")})` : null,
@@ -354,6 +356,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     segment_members: segmentMembers,
     consents,
     nps_responses: npsResponses,
+    referral_links: referralLinks,
     form_submissions: submissions,
     lookups: {
       users: Object.fromEntries(userNames),

@@ -648,6 +648,9 @@ const RERUN = [
   migrationFile("_hebrew_dates.sql"),
   // RET-03: app.plan_key_defaults(), public.plans_public() and app.sample_untouched() last
   migrationFile("_nps_surveys.sql"),
+  // RET-04: app.plan_key_defaults(), public.plans_public() and app.sample_untouched() last, then its validation
+  migrationFile("_referral_links.sql"),
+  migrationFile("_referral_links_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -241,6 +241,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   // RET-03: the NPS switch and the scores (ids, numbers and days only)
   { table: "nps_settings", file: "nps_settings.csv" },
   { table: "nps_responses", file: "nps_responses.csv" },
+  // RET-04: customers' referral codes
+  { table: "referral_links", file: "referral_links.csv" },
   // AI-01 / AI-02: the switch and the usage log (ids, codes and numbers only; never text)
   { table: "ai_settings", file: "ai_settings.csv" },
   { table: "ai_usage_log", file: "ai_usage_log.csv" },

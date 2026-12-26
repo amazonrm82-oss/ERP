@@ -106,6 +106,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - segment_members: הסגמנטים (רשימות ידניות) שהאדם הוכנס אליהם
 - consents: הסכמות לדיוור והסרות
 - nps_responses: ציוני סקר ההמלצה שנרשמו לו (ציון ויום בלבד)
+- referral_links: קישורי ההפניה האישיים שלו (חבר מביא חבר)
 - form_submissions: פניות מטפסים
 - lookups: שמות של סטטוסים, מקורות, שלבים, סגמנטים, משתמשים ושדות, כדי לקרוא את המזהים
 
@@ -167,6 +168,7 @@ export const PERSON_EXPORT_TABLES = [
   "segment_members",
   "consents",
   "nps_responses",
+  "referral_links",
   "form_submissions",
 ] as const;
 

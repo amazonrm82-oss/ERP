@@ -93,6 +93,10 @@ import { orgHasFeature } from "@/features/settings/queries";
 import { withHebrewDate } from "@/features/custom-fields/values";
 import { NpsScoreCard } from "@/features/nps/components/nps-score-card";
 import { getNpsSummary } from "@/features/nps/queries";
+import { ReferralLinkCard } from "@/features/referral-links/components/referral-link-card";
+import { getReferralCard } from "@/features/referral-links/queries";
+import { referralUrl } from "@/features/referral-links/referral";
+import { siteOrigin } from "@/lib/site-origin";
 import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
@@ -166,6 +170,10 @@ export default async function ContactPage({ params, searchParams }: Props) {
   const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
   // RET-03: the latest recommendation score (plan key nps_surveys)
   const npsSummary = (await orgHasFeature(orgId, "nps_surveys")) ? await getNpsSummary(orgId, contactId) : null;
+  // RET-04: the customer's referral link (plan key referral_links)
+  const referral = (await orgHasFeature(orgId, "referral_links")) ? await getReferralCard(orgId, contactId) : null;
+  const referralForm = referral?.summary.formId ? referral.forms.find((f) => f.id === referral.summary.formId) : undefined;
+  const referralLinkUrl = referral?.summary.code && referralForm ? referralUrl(await siteOrigin(), referralForm.token, referral.summary.code) : null;
   const companies = modules.companies ? companyOptions : null;
   const relations = await listContactRelations(orgId, contact.id, relationTypes);
   const name = contactDisplayName({ fullName: contact.full_name, email: contact.email, phone: contact.phone });
@@ -332,6 +340,18 @@ export default async function ContactPage({ params, searchParams }: Props) {
               contactId={contact.id}
               summary={npsSummary}
               respondedOnText={npsSummary.respondedOn ? formatDate(npsSummary.respondedOn) : null}
+              canWrite={context.canWrite}
+            />
+          ) : null}
+
+          {referral?.summary.allowed ? (
+            <ReferralLinkCard
+              orgId={orgId}
+              contactId={contact.id}
+              summary={referral.summary}
+              url={referralLinkUrl}
+              formName={referralForm?.name ?? null}
+              forms={referral.forms.map((f) => ({ id: f.id, name: f.name }))}
               canWrite={context.canWrite}
             />
           ) : null}
