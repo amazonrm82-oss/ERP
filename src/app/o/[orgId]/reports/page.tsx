@@ -69,7 +69,7 @@ export default async function ReportsPage({
   // FLD-10: report titles in the business's words
   const terms = await getOrgTerms(orgId);
   const reports = REPORTS.filter(
-    (report) => (!report.costs || seesCosts) && reportRoleAllows(report, role) && (!report.balances || balances) && (!report.collection || collection) && (!report.feature || hasFeature.get(report.feature) === true) && (report.module !== "leads" || modules.leads),
+    (report) => (!report.costs || seesCosts) && reportRoleAllows(report, role) && (!report.balances || balances) && (!report.collection || collection) && (!report.feature || hasFeature.get(report.feature) === true) && (report.module !== "leads" || modules.leads) && (report.module !== "tickets" || modules.tickets),
   );
   // MNY-06: what the system did this month (or an earlier month from ?month=YYYY-MM), owners and admins only
   const today = zoneDate(new Date(), org.timeZone);

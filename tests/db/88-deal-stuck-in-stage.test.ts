@@ -681,6 +681,9 @@ const RERUN = [
   migrationFile("_ticket_replies_knowledge_base.sql"),
   // TKT-06: public.log_export last (the tickets report key)
   migrationFile("_report_tickets.sql"),
+  // TKT review: app.audit_erase_core, public.transfer_records, the scheduled report catalog and availability, and the
+  // tickets' check and owner notice last
+  migrationFile("_tickets_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

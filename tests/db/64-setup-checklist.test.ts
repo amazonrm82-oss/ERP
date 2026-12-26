@@ -1499,6 +1499,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ticket_replies_knowledge_base.sql",
       // TKT-06 redefines public.log_export() of _ad_platforms.sql last (the tickets report key)
       "_report_tickets.sql",
+      // the TKT review redefines app.audit_erase_core() of _recurring_card_erase.sql, public.transfer_records() of
+      // _review_1217.sql, app.scheduled_report_available() of _scheduled_reports.sql, app.scheduled_report_catalog() of
+      // _report_tickets.sql and app.tickets_check() / app.tickets_notify_owner() of _tickets.sql last
+      "_tickets_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

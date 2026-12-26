@@ -36,7 +36,7 @@ export default async function ScheduledReportsPage({ params }: { params: Promise
   if (canManage) {
     const keys = [...new Set(SCHEDULE_CATALOG.flatMap((e) => e.features))];
     const has = new Map(await Promise.all(keys.map(async (key) => [key, await orgHasFeature(orgId, key)] as const)));
-    options = SCHEDULE_CATALOG.filter((e) => e.features.every((k) => has.get(k) === true) && (e.module !== "leads" || modules.leads)).map((e) => ({
+    options = SCHEDULE_CATALOG.filter((e) => e.features.every((k) => has.get(k) === true) && (e.module !== "leads" || modules.leads) && (e.module !== "tickets" || modules.tickets)).map((e) => ({
       key: e.key,
       title: titleOf(e.key),
       hasPeriod: e.hasPeriod,

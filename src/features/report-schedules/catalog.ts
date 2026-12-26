@@ -11,7 +11,7 @@ export type ScheduledReportEntry = {
   features: string[];
   // only owners, admins and managers by role receive it
   restricted: boolean;
-  module: "leads" | null;
+  module: "leads" | "tickets" | null;
   // a report about costs: its recipient must also see costs (review fix 6)
   costs: boolean;
 };

@@ -4787,6 +4787,10 @@ export type TicketRow = {
   updated_by: string | null;
   created_at: string;
   updated_at: string;
+  // TKT-01 review: server only, set when a purge removed the ticket's contact or company
+  former_contact_id: string | null;
+  former_company_id: string | null;
+  customer_deleted_at: string | null;
 };
 
 // TKT-03: one row per business and priority (working minutes; null = no target)

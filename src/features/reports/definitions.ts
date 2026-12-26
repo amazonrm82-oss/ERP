@@ -31,7 +31,7 @@ export type ReportDefinition = {
   // log_export refuses it for anyone else
   admins?: true;
   // LEAD-08: a report about one module only, left out of the index while the business has that module switched off
-  module?: "leads";
+  module?: "leads" | "tickets";
 };
 
 export const REPORTS: ReportDefinition[] = [
@@ -146,6 +146,8 @@ export const REPORTS: ReportDefinition[] = [
     filters: ["period", "owner"],
     ownerLabel: "אחראי",
     feature: "tickets",
+    // TKT-01 review: left out while the tickets module is switched off
+    module: "tickets",
   },
 ];
 

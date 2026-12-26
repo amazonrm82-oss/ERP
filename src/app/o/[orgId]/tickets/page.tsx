@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import { getOrgContext } from "@/features/shell/queries";
+import { getTicketsAccess } from "@/features/tickets/access";
 import { dueState, DUE_STATE_LABELS, TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, type DueState, type TicketPriority } from "@/features/tickets/model";
 import { newTicketPath, ticketPath, ticketSettingsPath, ticketsPath } from "@/features/tickets/paths";
 import { listTickets, TICKET_LIST_LIMIT, TICKET_SCOPE_LABELS, TICKET_SCOPES, type TicketListItem, type TicketScope } from "@/features/tickets/queries";
@@ -37,7 +38,9 @@ function targetState(t: TicketListItem): DueState {
 export default async function TicketsPage({ params, searchParams }: Props) {
   const { orgId } = await params;
   const query = await searchParams;
-  const context = await getOrgContext(orgId);
+  const [context, access] = await Promise.all([getOrgContext(orgId), getTicketsAccess(orgId)]);
+  // review LOW 4: without the plan key the list stays readable and nothing new is opened
+  const canOpen = context.canWrite && access.inPlan;
   const raw = firstParam(query.scope);
   const scope: TicketScope = (TICKET_SCOPES as readonly string[]).includes(raw) ? (raw as TicketScope) : "open";
   const q = firstParam(query.q);
@@ -57,7 +60,7 @@ export default async function TicketsPage({ params, searchParams }: Props) {
                 הגדרות
               </ButtonLink>
             ) : null}
-            {context.canWrite ? <ButtonLink href={newTicketPath(orgId)}>פנייה חדשה</ButtonLink> : null}
+            {canOpen ? <ButtonLink href={newTicketPath(orgId)}>פנייה חדשה</ButtonLink> : null}
           </>
         }
       />
@@ -77,7 +80,7 @@ export default async function TicketsPage({ params, searchParams }: Props) {
           <EmptyState
             kind={q ? "search" : "start"}
             title={q ? "לא נמצאו פניות" : "אין פניות להצגה"}
-            description={context.canWrite ? "פנייה חדשה נפתחת מהכפתור \"פנייה חדשה\"." : undefined}
+            description={canOpen ? "פנייה חדשה נפתחת מהכפתור \"פנייה חדשה\"." : undefined}
           />
         ) : (
           <Card>

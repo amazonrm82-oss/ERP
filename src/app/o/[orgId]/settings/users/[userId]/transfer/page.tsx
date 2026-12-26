@@ -27,6 +27,8 @@ const KINDS = [
   // and the quotes and orders the person owns, in every status (shown only when there are any)
   { table: "quotes", label: "הצעות מחיר", optional: true },
   { table: "orders", label: "הזמנות", optional: true },
+  // TKT-01 review: and the tickets the person owns
+  { table: "tickets", label: "פניות שירות", optional: true },
 ] as const;
 
 export default async function TransferRecordsPage({ params }: Props) {

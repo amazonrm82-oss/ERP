@@ -195,3 +195,186 @@ describe("support tickets (TKT-01 .. TKT-06)", () => {
     await grantKeys(org, { tickets: true });
   });
 });
+
+// Review of lane/w5-g (migration tickets_review): the erasure reaches ticket text; a ticket with a customer is seen only by
+// someone who reads that customer; tickets move with a handover; a reopened ticket gets a new resolution time; repeated
+// escalation failures wait a day; the scheduled tickets report follows the module switch.
+describe("support tickets: review fixes", () => {
+  let owner: U;
+  let member: U;
+  let other: U;
+  let org: string;
+
+  beforeAll(async () => {
+    owner = await createUser("tkr-owner");
+    org = await createOrg(owner.id);
+    member = await addMember(org, owner.id, "member", "tkr-member");
+    other = await addMember(org, owner.id, "member", "tkr-other");
+    await grantKeys(org, { tickets: true, custom_roles: true });
+  });
+
+  const contactOf = (userId: string, name: string) =>
+    asUser(userId, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, $2, $3) returning id", [org, name, userId])).rows[0].id);
+
+  it("purging a contact keeps the ticket's link to it; erasing it empties the ticket's text, entries and notices", async () => {
+    const contact = await contactOf(owner.id, "דנה מחיקה");
+    const ticket = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, description, contact_id, owner_id) values ($1, 'דנה מחיקה לא מצליחה', 'הטלפון של דנה 0501234567', $2, $3) returning id", [org, contact, member.id])).rows[0].id);
+    await asUser(owner.id, async (q) => {
+      await q("update public.contacts set deleted_at = now() where id = $1", [contact]);
+      await q("delete from public.contacts where id = $1", [contact]);
+    });
+    const after = await asAdmin(async (q) => (await q<{ contact_id: string | null; former_contact_id: string; customer_deleted_at: string | null }>(
+      "select contact_id, former_contact_id, customer_deleted_at from public.tickets where id = $1", [ticket])).rows[0]);
+    expect(after.contact_id).toBeNull();
+    expect(after.former_contact_id).toBe(contact);
+    expect(after.customer_deleted_at).not.toBeNull();
+    // a person cannot write the server's columns
+    expect((await pgError(asUser(owner.id, (q) => q("update public.tickets set former_contact_id = null where id = $1", [ticket])))).code).toBe("42501");
+
+    await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, contact]));
+    const row = await asAdmin(async (q) => (await q<{ subject: string; description: string | null }>("select subject, description from public.tickets where id = $1", [ticket])).rows[0]);
+    expect(row).toEqual({ subject: "פנייה (פרטי הלקוח נמחקו)", description: null });
+    const entries = await asAdmin(async (q) => (await q<{ t: string }>("select coalesce(string_agg(changes::text, ' '), '') as t from public.audit_log where entity_type = 'tickets' and entity_id = $1", [ticket])).rows[0].t);
+    expect(entries).not.toContain("דנה");
+    expect(entries).not.toContain("0501234567");
+    const notices = await asAdmin(async (q) => (await q<{ title: string; body: string | null }>("select title, body from public.notifications where entity_type = 'ticket' and entity_id = $1", [ticket])).rows);
+    expect(notices.length).toBeGreaterThan(0);
+    for (const n of notices) {
+      expect(n.body).toBeNull();
+      expect(n.title).not.toContain("דנה");
+    }
+  });
+
+  it("a ticket with a contact the member cannot read is hidden from them, unless they own it; owners and admins see it", async () => {
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const hidden = await contactOf(owner.id, "לקוח של הבעלים");
+    // the member's own team-less ticket (they created it) names a contact they do not read
+    const ticket = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, owner_id) values ($1, 'פנייה', $2, $3) returning id", [org, hidden, owner.id])).rows[0].id);
+    // a ticket the member created, owned by someone else: the creator rule lets them read it, the customer rule does not
+    const created = await asAdmin(async (q) => {
+      const id = (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, owner_id, created_by) values ($1, 'פנייה 2', $2, $3, $4) returning id", [org, hidden, other.id, member.id])).rows[0].id;
+      return id;
+    });
+    const sees = (u: U, id: string) => asUser(u.id, (q) => count(q, "select 1 from public.tickets where id = $1", [id]));
+    expect(await sees(member, ticket)).toBe(0);
+    expect(await sees(member, created)).toBe(0);
+    expect(await asUser(member.id, async (q) => (await q("update public.tickets set priority = 'high' where id = $1", [created])).rowCount)).toBe(0);
+    expect(await sees(owner, created)).toBe(1);
+    // the owner of the ticket sees it even without reading its contact
+    expect(await sees(other, created)).toBe(1);
+    // the member reads it once the contact is theirs
+    await asUser(owner.id, (q) => q("update public.contacts set owner_id = $2 where id = $1", [hidden, member.id]));
+    expect(await sees(member, created)).toBe(1);
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+  });
+
+  it("a custom role without contacts does not see a ticket's contact, nor the ticket", async () => {
+    const contact = await contactOf(owner.id, "לקוחה בתפקיד");
+    const role = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'בלי אנשי קשר', 'member', '{\"contact\": {\"view\": \"none\"}}') returning id", [org])).rows[0].id);
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, member.id, role]));
+    const ticket = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, owner_id) values ($1, 'פנייה', $2, $3) returning id", [org, contact, other.id])).rows[0].id);
+    expect(await asUser(member.id, (q) => count(q, "select 1 from public.tickets where id = $1", [ticket]))).toBe(0);
+    expect(await asUser(other.id, (q) => count(q, "select 1 from public.tickets where id = $1", [ticket]))).toBe(1);
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, member.id]));
+    expect(await asUser(member.id, (q) => count(q, "select 1 from public.tickets where id = $1", [ticket]))).toBe(1);
+  });
+
+  it("a handover moves the person's tickets, counts them and sends no per-ticket notice", async () => {
+    const t1 = await asUser(other.id, async (q) => (await q<{ id: string }>("insert into public.tickets (organization_id, subject) values ($1, 'להעברה') returning id", [org])).rows[0].id);
+    const before = await asAdmin((q) => count(q, "select 1 from public.notifications where user_id = $1 and type = 'ticket'", [member.id]));
+    const moved = await asUser(owner.id, async (q) => (await q<{ r: { tickets: number } }>("select public.transfer_records($1, $2, $3) as r", [org, other.id, member.id])).rows[0].r);
+    expect(moved.tickets).toBeGreaterThanOrEqual(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and owner_id = $2", [t1, member.id]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where user_id = $1 and type = 'ticket'", [member.id]))).toBe(before);
+    const summary = await asAdmin(async (q) => (await q<{ body: string }>("select body from public.notifications where user_id = $1 and type = 'assigned' order by created_at desc limit 1", [member.id])).rows[0].body);
+    expect(summary).toMatch(/פניות שירות: \d+\.$/);
+  });
+
+  it("a ticket opened again gets a new resolution due time from the reopening, and may be escalated again", async () => {
+    const id = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.tickets (organization_id, subject, priority) values ($1, 'חוזרת', 'urgent') returning id", [org])).rows[0].id);
+    await asAdmin((q) => q("update public.tickets set resolve_escalated_at = now(), resolve_due_at = now() - interval '30 days' where id = $1", [id]));
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'resolved' where id = $1", [id]));
+    const old = await asAdmin(async (q) => (await q<{ d: string }>("select resolve_due_at as d from public.tickets where id = $1", [id])).rows[0].d);
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [id]));
+    const row = await asAdmin(async (q) => (await q<{ d: string; e: string | null; ok: boolean }>(
+      "select resolve_due_at as d, resolve_escalated_at as e, resolve_due_at >= now() as ok from public.tickets where id = $1", [id])).rows[0]);
+    expect(row.e).toBeNull();
+    expect(row.ok).toBe(true);
+    expect(Date.parse(row.d)).toBeGreaterThan(Date.parse(old));
+  });
+
+  it("a ticket whose escalation failed 3 times today waits for the next day", async () => {
+    const id = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.tickets (organization_id, subject) values ($1, 'נכשלת') returning id", [org])).rows[0].id);
+    await asAdmin(async (q) => {
+      await q("update public.tickets set response_due_at = now() - interval '1 minute' where id = $1", [id]);
+      await q("insert into app.ticket_escalation_failures (organization_id, ticket_id, day, failures) values ($1, $2, (now() at time zone 'UTC')::date, 3)", [org, id]);
+      await q("select app.escalate_tickets()");
+    });
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and response_escalated_at is not null", [id]))).toBe(0);
+    await asAdmin(async (q) => {
+      await q("update app.ticket_escalation_failures set day = day - 1 where ticket_id = $1", [id]);
+      await q("select app.escalate_tickets()");
+    });
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and response_escalated_at is not null", [id]))).toBe(1);
+  });
+
+  it("the scheduled tickets report is available only while the module is on", async () => {
+    const available = () => asAdmin(async (q) => (await q<{ a: boolean }>("select app.scheduled_report_available($1, 'tickets') as a", [org])).rows[0].a);
+    expect(await available()).toBe(false);
+    await asUser(owner.id, (q) => q("insert into public.org_modules (organization_id, tickets_enabled) values ($1, true) on conflict (organization_id) do update set tickets_enabled = true", [org]));
+    expect(await available()).toBe(true);
+  });
+});
+
+// The customer rule also holds for an update or delete that names no row (no WHERE clause: only the write policies are
+// asked), and a viewer who reads a ticket never changes it.
+describe("support tickets: the write policies on their own", () => {
+  let owner: U;
+  let manager: U;
+  let member: U;
+  let viewer: U;
+  let org: string;
+  let team: string;
+
+  beforeAll(async () => {
+    owner = await createUser("tkw-owner");
+    org = await createOrg(owner.id);
+    manager = await addMember(org, owner.id, "manager", "tkw-manager");
+    member = await addMember(org, owner.id, "member", "tkw-member");
+    viewer = await addMember(org, owner.id, "viewer", "tkw-viewer");
+    await grantKeys(org, { tickets: true });
+    team = await asAdmin(async (q) => {
+      const id = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'שירות') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, id, manager.id]);
+      return id;
+    });
+  });
+
+  it("a viewer who reads a ticket does not change it", async () => {
+    const id = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.tickets (organization_id, subject) values ($1, 'לצפייה') returning id", [org])).rows[0].id);
+    expect(await asUser(viewer.id, (q) => count(q, "select 1 from public.tickets where id = $1", [id]))).toBe(1);
+    expect(await asUser(viewer.id, async (q) => (await q("update public.tickets set priority = 'high' where id = $1", [id])).rowCount)).toBe(0);
+    await asUser(viewer.id, (q) => q("update public.tickets set priority = 'high'"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and priority = 'normal'", [id]))).toBe(1);
+  });
+
+  it("with no WHERE clause, a ticket whose contact the writer cannot read is neither changed nor deleted", async () => {
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'פרטי', $2) returning id", [org, owner.id])).rows[0].id);
+    // the member created it (the creator may edit), the team's manager may delete it; neither reads the contact
+    const id = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, owner_id, team_id, created_by) values ($1, 'מוגבלת', $2, $3, $4, $5) returning id", [org, contact, owner.id, team, member.id])).rows[0].id);
+    await asUser(member.id, (q) => q("update public.tickets set priority = 'low'"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and priority = 'normal'", [id]))).toBe(1);
+    await asUser(manager.id, (q) => q("delete from public.tickets"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1", [id]))).toBe(1);
+    // once the contact is the member's, the creator's change goes through
+    await asUser(owner.id, (q) => q("update public.contacts set owner_id = $2 where id = $1", [contact, member.id]));
+    await asUser(member.id, (q) => q("update public.tickets set priority = 'low'"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and priority = 'low'", [id]))).toBe(1);
+  });
+});

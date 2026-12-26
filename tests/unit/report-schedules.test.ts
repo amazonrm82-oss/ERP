@@ -15,12 +15,12 @@ describe("the catalog", () => {
   it("mirrors app.scheduled_report_catalog() of the latest migration, one row per report definition", () => {
     const sql = latestMigrationText("function app.scheduled_report_catalog()") ?? "";
     const block = sql.split("-- scheduled-report-catalog")[1]?.split("-- end scheduled-report-catalog")[0] ?? "";
-    const rows = [...block.matchAll(/\('([a-z_]+)', (true|false), '\{([a-z_,]*)\}'::text\[\], (true|false), (null|'leads'), (true|false)\)/g)].map((m) => ({
+    const rows = [...block.matchAll(/\('([a-z_]+)', (true|false), '\{([a-z_,]*)\}'::text\[\], (true|false), (null|'leads'|'tickets'), (true|false)\)/g)].map((m) => ({
       key: m[1],
       hasPeriod: m[2] === "true",
       features: m[3] ? m[3].split(",") : [],
       restricted: m[4] === "true",
-      module: m[5] === "null" ? null : "leads",
+      module: m[5] === "null" ? null : m[5] === "'tickets'" ? "tickets" : "leads",
       costs: m[6] === "true",
     }));
     expect(rows).toEqual(SCHEDULE_CATALOG);
