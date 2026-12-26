@@ -43,6 +43,9 @@ describe("call scripts (PLB-02)", () => {
     expect((await pgError(add(owner.id, "בלי מפתח"))).hint).toBe("feature:call_scripts");
     const seeded = (await asUser(owner.id, (q) => q<{ id: string }>("select id from public.call_scripts where organization_id = $1 order by position limit 1", [org]))).rows[0].id;
     expect((await pgError(asUser(owner.id, (q) => q("update public.call_scripts set title = 'שונה' where id = $1", [seeded])))).hint).toBe("feature:call_scripts");
+    // switching off needs no key; switching on again does
+    expect((await asUser(owner.id, (q) => q("update public.call_scripts set is_active = false where id = $1", [seeded]))).rowCount).toBe(1);
+    expect((await pgError(asUser(owner.id, (q) => q("update public.call_scripts set is_active = true where id = $1", [seeded])))).hint).toBe("feature:call_scripts");
     expect((await asUser(owner.id, (q) => q("delete from public.call_scripts where id = $1", [seeded]))).rowCount).toBe(1);
     await setKey(org, true);
   });

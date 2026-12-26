@@ -50,7 +50,10 @@ export async function missingChecklist(
   return { ok: true, missing };
 }
 
-/** Saves the items a move ticked (already ticked ones are kept). The database judges the deal and the item. */
+/**
+ * Saves the items a move ticked (already ticked ones are kept). The database judges the deal and the item. The ticks are
+ * saved before the move's own update, so a move that then fails keeps them (they are true of the deal either way).
+ */
 export async function saveChecks(supabase: Client, orgId: string, dealId: string, itemIds: string[]): Promise<{ ok: true } | { ok: false; error: unknown }> {
   if (itemIds.length === 0) return { ok: true };
   const { error } = await supabase

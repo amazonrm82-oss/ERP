@@ -186,21 +186,33 @@ create index if not exists deals_forecast_open_idx on public.deals (organization
 -- ----------------------------------------------------------------------------
 -- The leaderboard
 -- ----------------------------------------------------------------------------
--- How many deals the board would count for the whole business (a count only, for the partial rule). Members only.
-create or replace function app.forecast_leaderboard_count(p_org uuid, p_from timestamptz, p_to timestamptz, p_end date)
+-- How many deals the board would count for the whole business (a count only, for the partial rule). Members only. It takes
+-- the period, not a window, and works out the same window as public.forecast_leaderboard (review: a member cannot slice
+-- arbitrary windows); keep the two in step.
+create or replace function app.forecast_leaderboard_count(p_org uuid, p_period text)
 returns bigint
 language sql stable security definer
 set search_path = ''
 as $$
+  with w as (
+    select date_trunc(p_period, now() at time zone tz.name) as start_at, tz.name
+      from (select coalesce((select o.timezone from public.organizations o where o.id = p_org), 'Asia/Jerusalem') as name) tz
+     where p_period in ('month', 'quarter', 'year')
+  ), b as (
+    select w.start_at at time zone w.name as from_at,
+           (w.start_at + case p_period when 'month' then interval '1 month' when 'quarter' then interval '3 months' else interval '1 year' end) as next_at,
+           w.name
+      from w
+  )
   select case when app.is_member(p_org) then (
-    select count(*) from public.deals d
+    select count(*) from public.deals d, b
      where d.organization_id = p_org and d.deleted_at is null
-       and ((d.status = 'won' and d.closed_at >= p_from and d.closed_at < p_to)
-         or (d.status = 'open' and d.forecast_category is not null and (d.expected_close_date is null or d.expected_close_date < p_end)))
+       and ((d.status = 'won' and d.closed_at >= b.from_at and d.closed_at < b.next_at at time zone b.name)
+         or (d.status = 'open' and d.forecast_category is not null and (d.expected_close_date is null or d.expected_close_date < b.next_at::date)))
   ) end
 $$;
-revoke all on function app.forecast_leaderboard_count(uuid, timestamptz, timestamptz, date) from public, anon;
-grant execute on function app.forecast_leaderboard_count(uuid, timestamptz, timestamptz, date) to authenticated;
+revoke all on function app.forecast_leaderboard_count(uuid, text) from public, anon;
+grant execute on function app.forecast_leaderboard_count(uuid, text) to authenticated;
 
 create or replace function public.forecast_leaderboard(p_org uuid, p_period text default 'month')
 returns jsonb
@@ -263,7 +275,7 @@ begin
     from per_owner o
     left join public.profiles p on p.id = o.owner_id;
 
-  v_all := app.forecast_leaderboard_count(p_org, v_from, v_to, v_next::date);
+  v_all := app.forecast_leaderboard_count(p_org, p_period);
   return jsonb_build_object(
     'allowed', true,
     'period', p_period,

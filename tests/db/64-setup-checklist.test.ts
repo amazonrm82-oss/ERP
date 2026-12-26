@@ -1453,6 +1453,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_stage_checklists.sql",
       "_call_scripts.sql",
       "_forecast_categories.sql",
+      // PLB-01 / PLB-02 review redefines app.stage_checklist_items_check() and app.call_scripts_check() last
+      "_sales_playbook_switch_off.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -75,8 +75,9 @@ export async function toggleCheckAction(orgId: string, dealId: string, itemId: s
       .upsert({ organization_id: orgId, deal_id: dealId, item_id: itemId }, { onConflict: "organization_id,deal_id,item_id", ignoreDuplicates: true });
     if (error) return fail(dbErrorMessage(error));
   } else {
-    const { error } = await context.supabase.from("deal_stage_checks").delete().eq("organization_id", orgId).eq("deal_id", dealId).eq("item_id", itemId);
+    const { data, error } = await context.supabase.from("deal_stage_checks").delete().eq("organization_id", orgId).eq("deal_id", dealId).eq("item_id", itemId).select("id");
     if (error) return fail(dbErrorMessage(error));
+    if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   }
   revalidatePath(paths.deal(orgId, dealId));
   return ok();

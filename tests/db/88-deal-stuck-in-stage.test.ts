@@ -642,6 +642,8 @@ const RERUN = [
   migrationFile("_stage_checklists.sql"),
   migrationFile("_call_scripts.sql"),
   migrationFile("_forecast_categories.sql"),
+  // PLB-01 / PLB-02 review: app.stage_checklist_items_check() and app.call_scripts_check() last
+  migrationFile("_sales_playbook_switch_off.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -105,6 +105,63 @@ describe("stage checklists (PLB-01)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.deal_stage_checks where item_id = $1", [item]))).toBe(0);
   });
 
+  it("a custom role, a view-only pipeline rule and an edit share decide the tick like the deal's edit (PRM-03, PRM-04, REC-12)", async () => {
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"custom_roles\": true, \"granular_permissions\": true, \"record_sharing\": true}' where organization_id = $1", [org]),
+    );
+    const item = await addItem(owner.id, openStage, "פריט להרשאות");
+    const pipeline = await defaultPipeline(org);
+    const otherDeal = await asUser(other.id, async (q) =>
+      (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה של אחר', $2, $3) returning id", [org, pipeline.pipelineId, openStage])).rows[0].id,
+    );
+    const roleMember = await addMember(org, owner.id, "member", "plb-role");
+    const roleDeal = await asUser(roleMember.id, async (q) =>
+      (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה של בעל תפקיד', $2, $3) returning id", [org, pipeline.pipelineId, openStage])).rows[0].id,
+    );
+    // a custom role whose deal edit scope is none: not even the member's own deal
+    const roleId = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'בלי עריכת עסקאות', 'member', $2) returning id", [org, JSON.stringify({ deal: { view: "all", edit: "none" } })])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, roleMember.id, roleId]));
+    expect((await pgError(tick(roleMember.id, roleDeal, item))).code).toBe("42501");
+    // own scope: the member's own deal yes, another member's no
+    await asAdmin((q) => q("update public.custom_roles set scopes = $2 where id = $1", [roleId, JSON.stringify({ deal: { view: "all", edit: "own" } })]));
+    expect((await pgError(tick(roleMember.id, otherDeal, item))).code).toBe("42501");
+    await tick(roleMember.id, roleDeal, item);
+
+    // a pipeline rule that gives the member view only: their own deal there takes no tick
+    const ruleId = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.pipeline_access (organization_id, pipeline_id, level, subject_kind, user_id) values ($1, $2, 'view', 'user', $3) returning id", [org, pipeline.pipelineId, member.id])).rows[0].id,
+    );
+    const freshDeal = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id) values ($1, 'עסקה בתהליך מוגבל', $2, $3, $4) returning id", [org, pipeline.pipelineId, openStage, member.id])).rows[0].id,
+    );
+    expect((await pgError(tick(member.id, freshDeal, item))).code).toBe("42501");
+    await asAdmin(async (q) => {
+      await q("delete from public.pipeline_access where id = $1", [ruleId]);
+      await q("update public.pipelines set access_restricted = false where id = $1", [pipeline.pipelineId]);
+    });
+
+    // an edit share on a deal the member cannot otherwise edit: ticks and unticks
+    expect((await pgError(tick(member.id, otherDeal, item))).code).toBe("42501");
+    await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, deal_id, user_id, level) values ($1, $2, $3, 'edit')", [org, otherDeal, member.id]));
+    await tick(member.id, otherDeal, item);
+    expect((await asUser(member.id, (q) => q("delete from public.deal_stage_checks where deal_id = $1 and item_id = $2", [otherDeal, item]))).rowCount).toBe(1);
+    // a view share is not enough
+    await asAdmin((q) => q("update public.record_shares set level = 'view' where deal_id = $1 and user_id = $2", [otherDeal, member.id]));
+    expect((await pgError(tick(member.id, otherDeal, item))).code).toBe("42501");
+  });
+
+  it("switching a required item to optional needs no plan key", async () => {
+    const item = await addItem(owner.id, openStage, "פריט חובה");
+    await setKey(org, false);
+    expect((await asUser(owner.id, (q) => q("update public.stage_checklist_items set is_required = false where id = $1", [item]))).rowCount).toBe(1);
+    expect((await pgError(asUser(owner.id, (q) => q("update public.stage_checklist_items set is_required = true where id = $1", [item])))).hint).toBe("feature:stage_checklists");
+    // a change of the label together with the switch still needs the key
+    expect((await pgError(asUser(owner.id, (q) => q("update public.stage_checklist_items set label = 'אחר' where id = $1", [item])))).hint).toBe("feature:stage_checklists");
+    await setKey(org, true);
+  });
+
   it("a deal in the bin takes no tick", async () => {
     const item = await addItem(owner.id, openStage, "פריט לסל");
     await asUser(member.id, (q) => q("update public.deals set deleted_at = now() where id = $1", [memberDeal])).catch(() => null);

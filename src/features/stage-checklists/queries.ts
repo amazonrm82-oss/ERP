@@ -2,6 +2,7 @@ import "server-only";
 
 import { listPipelines } from "@/features/deals/queries";
 import { must } from "@/lib/db-read";
+import { readAllPages } from "@/lib/paged-read";
 import { createClient } from "@/lib/supabase/server";
 
 import type { ChecklistItem } from "./move";
@@ -31,19 +32,24 @@ export async function listPlaybookPipelines(orgId: string): Promise<PlaybookPipe
   }));
 }
 
-/** Every checklist item of the business, in order (at most 20 a stage). */
+/**
+ * Every checklist item of the business, in order (at most 20 a stage). Paged past PostgREST's 1,000-row cap; an item of a
+ * stage that later became won or lost stays stored and is simply not shown (the page lists open stages only).
+ */
 export async function listChecklistItems(orgId: string): Promise<ChecklistItem[]> {
   const supabase = await createClient();
-  const rows = must(
-    await supabase
-      .from("stage_checklist_items")
-      .select("id, stage_id, label, is_required, position")
-      .eq("organization_id", orgId)
-      .order("stage_id")
-      .order("position")
-      .order("id")
-      .limit(5000),
-    "stage_checklist_items",
+  const { rows } = await readAllPages(async (from, to) =>
+    must(
+      await supabase
+        .from("stage_checklist_items")
+        .select("id, stage_id, label, is_required, position")
+        .eq("organization_id", orgId)
+        .order("stage_id")
+        .order("position")
+        .order("id")
+        .range(from, to),
+      "stage_checklist_items",
+    ),
   );
   return rows.map((r) => ({ id: r.id, stageId: r.stage_id, label: r.label, isRequired: r.is_required, position: r.position }));
 }

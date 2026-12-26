@@ -10,7 +10,8 @@
 -- * public.deal_stage_checks: one row per deal and ticked item (who and when, server-kept). It follows its deal: a person
 --   sees a tick with the deal (the deal's own select policy, shares and custom roles included) and ticks or unticks on a
 --   deal they may edit (deal_contacts' rule of 021447 plus the PRM-03/PRM-04 edit narrowing, app.my_record_edit_ok), live,
---   in a writable business; only an item of the deal's CURRENT stage is ticked. No update: untick = delete. Not audited
+--   in a writable business; only an item of the deal's CURRENT stage is ticked. Unlike deal_contacts, insert and delete
+--   also ask app.can_write: deliberate (a viewer or a closed business never writes a tick). No update: untick = delete. Not audited
 --   (a ticked box, as TASK-06's steps). Cascades with the deal and with the item.
 -- * The rule is app-only, like DEAL-05 and FLD-09 (lead's choice, the spec does not say the database refuses): every move
 --   by hand that takes a deal FORWARD out of its stage (a later open stage of the same pipeline by position, or a won
