@@ -9,7 +9,8 @@ import { setAiPackPriceAction, setStorageAddonPriceAction, setUnitPriceAction, s
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, rowCostText, UNIT_LABELS } from "@/features/platform/costs";
 import { canDo } from "@/features/platform/labels";
-import { COSTS_PAGE_SIZE, getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
+import { COSTS_PAGE_SIZE, getMetaCostReview, getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
+import { MetaCostReminder } from "@/features/platform/components/meta-cost-reminder";
 import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { firstParam } from "@/lib/search";
@@ -40,12 +41,13 @@ export default async function AdminCostsPage({ searchParams }: Props) {
   const params = await searchParams;
   const month = monthParam(firstParam(params.month), current);
   const page = Math.max(1, Math.min(10_000, Number(firstParam(params.page)) || 1));
-  const [prices, costs, waPrices, aiPacks, storageAddons] = await Promise.all([
+  const [prices, costs, waPrices, aiPacks, storageAddons, metaCost] = await Promise.all([
     getUnitPrices(),
     getOrgCosts(month, { offset: (page - 1) * COSTS_PAGE_SIZE }),
     getPlatformWhatsAppPrices(),
     getPlatformAiPacks(),
     getPlatformStorageAddons(),
+    getMetaCostReview(),
   ]);
   const pages = costs ? Math.max(1, Math.ceil(costs.total / COSTS_PAGE_SIZE)) : 1;
   const pageHref = (p: number) => `${paths.adminCosts}?month=${month}&page=${p}`;
@@ -60,6 +62,8 @@ export default async function AdminCostsPage({ searchParams }: Props) {
         title="עלויות"
         description="עלות לכל ארגון מול מה ששילם, לפי חודש. נספר רק מה שהמערכת כבר שומרת: מקטעי SMS, הודעות WhatsApp שנשלחו, ואחסון. ל-AI עוד אין נתוני שימוש."
       />
+      {/* backlog 24: the quarterly reminder to re-check Meta's WhatsApp cost, until this quarter is marked */}
+      <MetaCostReminder review={metaCost} onCosts />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
           <form method="get" className="flex flex-wrap items-end gap-3" aria-label="בחירת חודש" action={paths.adminCosts}>

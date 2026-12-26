@@ -9,6 +9,7 @@ import { must, errorCode } from "@/lib/db-read";
 
 import { parseOrgCosts, parseUnitPrices, type OrgCosts, type UnitPrice } from "./costs";
 import { parseOrgHealth, type OrgHealth } from "./health";
+import { parseMetaCostReview, type MetaCostReview } from "./meta-cost";
 import { parseProductUsage, PRODUCT_USAGE_PAGE_SIZE, type ProductUsage, type ProductUsageGrain } from "./product-usage";
 import type { AdminSubprocessor } from "./subprocessors";
 import type { AdminVatRate } from "./vat-rates";
@@ -441,4 +442,23 @@ export async function getProductUsage(opts: {
     return { ok: false, reason: "error" };
   }
   return { ok: true, usage };
+}
+
+/**
+ * Backlog 24: this quarter's Meta cost reminder (platform owner and finance). A failed read hides the card and logs one
+ * line; it never breaks the page.
+ */
+export async function getMetaCostReview(): Promise<MetaCostReview | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_meta_cost_review");
+  if (error) {
+    await serverLog("error", "meta_cost.read_failed", { code: errorCode(error) });
+    return null;
+  }
+  try {
+    return parseMetaCostReview(data);
+  } catch {
+    await serverLog("error", "meta_cost.read_failed", { code: "malformed" });
+    return null;
+  }
 }

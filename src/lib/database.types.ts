@@ -7541,6 +7541,9 @@ export type Database = {
       billing_storage_addon_quote: { Args: { p_org: string; p_gb: number | null }; Returns: Json };
       billing_storage_addon_set: { Args: { p_org: string; p_key: string; p_gb: number | null; p_shown_total: number | null }; Returns: Json };
       platform_unit_prices: { Args: Record<string, never>; Returns: Json };
+      // backlog 24: the quarterly Meta cost reminder (owner and finance, aal2)
+      platform_meta_cost_review: { Args: Record<string, never>; Returns: Json };
+      platform_meta_cost_checked: { Args: { p_quarter: string }; Returns: undefined };
       // OPS-11: product usage counts per period and capability, totals and a page of businesses (ids only); logged
       platform_product_usage: {
         Args: { p_from: string; p_to: string; p_grain?: string; p_org?: string | null; p_limit?: number; p_offset?: number };

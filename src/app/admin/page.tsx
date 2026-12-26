@@ -4,7 +4,8 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { BarList } from "@/components/ui/chart";
 import { PageHeader } from "@/components/ui/page-header";
 import { ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { consentHealthWarnings, getConsentHealth, getPlatformMetrics, platformReady } from "@/features/platform/queries";
+import { consentHealthWarnings, getConsentHealth, getMetaCostReview, getPlatformMetrics, platformReady } from "@/features/platform/queries";
+import { MetaCostReminder } from "@/features/platform/components/meta-cost-reminder";
 import { emailKeyRefusedText } from "@/features/platform/email-health";
 import { getEmailHealth, getLandingMeasurement, getSupportRequestCounts } from "@/features/platform/support-queries";
 import { LandingMeasurementCard } from "@/features/platform/components/landing-measurement-card";
@@ -30,6 +31,8 @@ export default async function AdminHomePage() {
   const landing = me.role === "owner" || me.role === "support" || me.role === "readonly" ? await getLandingMeasurement() : null;
   // CNS-11: abnormal unsubscribe or complaint rates (owner, support and readonly staff; the read is logged)
   const consentAlerts = me.role === "owner" || me.role === "support" || me.role === "readonly" ? await getConsentAlerts(30) : null;
+  // backlog 24: the quarterly Meta cost reminder, for the platform owner and finance (the function refuses other roles)
+  const metaCost = me.role === "owner" || me.role === "finance" ? await getMetaCostReview() : null;
   const conversion = (m.trial_conversion ?? {}) as Obj;
   const health = (m.health ?? {}) as Obj;
   const ended = n(conversion.ended);
@@ -68,6 +71,7 @@ export default async function AdminHomePage() {
         </section>
       ) : null}
       {consentAlerts ? <ConsentAlertsSection alerts={consentAlerts} /> : null}
+      <MetaCostReminder review={metaCost} />
       {emailWarning ? (
         <section role="alert" aria-labelledby="email-health" className="mb-5 rounded-lg border border-warning bg-warning-soft px-4 py-3 text-warning sm:px-5">
           <h2 id="email-health" className="font-semibold">

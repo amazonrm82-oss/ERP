@@ -547,3 +547,20 @@ export async function setUnitPriceAction(key: string, _prev: FormState, formData
   revalidatePath(paths.adminCosts);
   return { ok: true, message: price.agorot === null ? "המחיר נמחק." : "נשמר." };
 }
+
+/**
+ * Backlog 24: the platform owner or finance marks this quarter's Meta cost check as done. The quarter is the one the card
+ * showed (the database refuses any other, so a page left open across a quarter's change marks nothing); logged there.
+ */
+export async function markMetaCostCheckedAction(quarter: string): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isCalendarDate(quarter)) return fail(SESSION_EXPIRED);
+  const { error } = await supabase.rpc("platform_meta_cost_checked", { p_quarter: quarter });
+  if (error) {
+    if (error.hint === "meta_cost:quarter") return fail("הרבעון התחלף. רעננו את הדף ונסו שוב.");
+    return fail(platformError(error));
+  }
+  revalidatePath(paths.adminCosts);
+  revalidatePath(paths.admin);
+  return { ok: true, message: "סומן שהעלות נבדקה ברבעון הזה." };
+}

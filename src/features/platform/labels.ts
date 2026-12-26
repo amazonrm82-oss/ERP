@@ -93,6 +93,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "roadmap.update": "עדכון פריט במפת הדרכים",
   // ADM-07
   "unit_price.set": "שינוי מחיר יחידה לחישוב עלויות",
+  "meta_cost.checked": "סימון בדיקה רבעונית של עלות Meta ל-WhatsApp",
   "costs.read": "צפייה בעלויות מול תשלום",
   // ADM-05
   "support_request.status": "שינוי מצב של פנייה לתמיכה",
