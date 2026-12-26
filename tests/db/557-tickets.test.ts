@@ -489,3 +489,67 @@ describe("support tickets: review follow-ups", () => {
     await grantKeys(org, { tickets: true });
   });
 });
+
+// Delta review 3 (migration tickets_review_recipients): an escalation goes only to people who may read the ticket under its
+// customer rules; when none of the chosen ones may, to the owners and admins.
+describe("support tickets: escalation recipients follow the customer rules", () => {
+  let owner: U;
+  let lead: U;
+  let org: string;
+  let team: string;
+
+  beforeAll(async () => {
+    owner = await createUser("tke-owner");
+    org = await createOrg(owner.id);
+    // a member by role who holds the team's manager flag
+    lead = await addMember(org, owner.id, "member", "tke-lead");
+    await grantKeys(org, { tickets: true });
+    team = await asAdmin(async (q) => {
+      const id = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'מוקד') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, id, lead.id]);
+      return id;
+    });
+  });
+
+  const lateTicket = async (contact: string) => {
+    const id = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, team_id, owner_id) values ($1, 'פרטי מאוד', $2, $3, $4) returning id", [org, contact, team, owner.id])).rows[0].id);
+    return id;
+  };
+  const escalate = (id: string) =>
+    asAdmin(async (q) => {
+      await q("update public.tickets set response_due_at = now() - interval '1 minute' where id = $1", [id]);
+      await q("select app.escalate_tickets()");
+    });
+  const told = (id: string, user: U) => asAdmin((q) => count(q, "select 1 from public.notifications where entity_id = $1 and user_id = $2 and title = 'פנייה לא נענתה בזמן'", [id, user.id]));
+
+  it("a team manager who reads the customer is told", async () => {
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, team_id) values ($1, 'של הצוות', $2) returning id", [org, team])).rows[0].id);
+    const id = await lateTicket(contact);
+    await escalate(id);
+    expect(await told(id, lead)).toBe(1);
+  });
+
+  it("a team manager who cannot read the ticket's contact is not told; the owners are", async () => {
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'של הבעלים', $2) returning id", [org, owner.id])).rows[0].id);
+    const id = await lateTicket(contact);
+    // the ticket is the owner's, so the owner is passed over first and still told as the last resort
+    await escalate(id);
+    expect(await told(id, lead)).toBe(0);
+    expect(await told(id, owner)).toBe(1);
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+  });
+
+  it("a ticket a purge left without a customer is not told to a member-role team manager", async () => {
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, team_id) values ($1, 'יימחק', $2) returning id", [org, team])).rows[0].id);
+    const id = await lateTicket(contact);
+    await asUser(owner.id, async (q) => {
+      await q("update public.contacts set deleted_at = now() where id = $1", [contact]);
+      await q("delete from public.contacts where id = $1", [contact]);
+    });
+    await escalate(id);
+    expect(await told(id, lead)).toBe(0);
+    expect(await told(id, owner)).toBe(1);
+  });
+});

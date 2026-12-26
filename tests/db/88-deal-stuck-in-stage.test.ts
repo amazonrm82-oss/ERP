@@ -686,6 +686,8 @@ const RERUN = [
   migrationFile("_tickets_review.sql"),
   // and its follow-ups: app.tickets_due, app.tickets_erase and app.escalate_tickets last
   migrationFile("_tickets_review_followups.sql"),
+  // review 3: app.escalate_tickets last
+  migrationFile("_tickets_review_recipients.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

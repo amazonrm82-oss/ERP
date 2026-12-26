@@ -1505,6 +1505,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_tickets_review.sql",
       // its follow-ups redefine app.tickets_due(), app.tickets_erase() and app.escalate_tickets() of _tickets_review.sql last
       "_tickets_review_followups.sql",
+      // review 3 redefines app.escalate_tickets() of _tickets_review_followups.sql last
+      "_tickets_review_recipients.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
