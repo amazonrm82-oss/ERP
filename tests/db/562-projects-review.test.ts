@@ -31,7 +31,7 @@ describe("projects review fixes", () => {
   let openStage: string;
   let template: string;
 
-  const FEATURES = JSON.stringify({ projects: true, time_tracking: true, granular_permissions: true, custom_roles: true });
+  const FEATURES = JSON.stringify({ projects: true, time_tracking: true, granular_permissions: true, custom_roles: true, record_sharing: true });
 
   const wonDeal = (u: U, name: string, extra: Record<string, unknown> = {}) =>
     asUser(u.id, async (q) => {
@@ -153,6 +153,13 @@ describe("projects review fixes", () => {
         expect((await q("update public.projects set description = 'x' where id = $1", [teamProject])).rowCount).toBe(0);
         expect((await q("delete from public.projects where id = $1", [teamProject])).rowCount).toBe(0);
       });
+      // delta 2: nor makes a new project on a deal of that pipeline that the manager reads
+      const teamDeal = await asAdmin(async (q) =>
+        (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id) values ($1, 'של הצוות', $2, $3, $4, $5) returning id",
+          [org, pipe.pipelineId, wonStage, member.id, team])).id);
+      await asUser(manager.id, async (q) => expect(await count(q, "select 1 from public.deals where id = $1", [teamDeal])).toBe(1));
+      expect((await pgError(asUser(manager.id, (q) =>
+        q("insert into public.projects (organization_id, name, deal_id, team_id) values ($1, 'חדש', $2, $3)", [org, teamDeal, team])))).code).toBe("42501");
       await asUser(owner.id, (q) => q("update public.pipeline_access set level = 'edit' where organization_id = $1 and user_id = $2", [org, manager.id]));
       await asUser(manager.id, async (q) => {
         expect((await q("update public.projects set description = 'x' where id = $1", [teamProject])).rowCount).toBe(1);
@@ -253,5 +260,54 @@ describe("projects review fixes", () => {
     await asUser(admin.id, (q) => q("select public.reorder_positions('project_stages', $1, $2)", [org, reversed]));
     const after = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.project_stages where organization_id = $1 order by position", [org])).rows.map((r) => r.id));
     expect(after).toEqual(reversed);
+  });
+
+  it("delta 1 and 5: deleting a project keeps its tasks (sub-tasks reached first too) and the hours on them", async () => {
+    const project = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.projects (organization_id, name) values ($1, 'למחיקה') returning id", [org])).id);
+    const parent = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title, project_id) values ($1, 'ראשית', $2) returning id", [org, project])).id);
+    const sub = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title, parent_task_id) values ($1, 'משנה', $2) returning id", [org, parent])).id);
+    // the parent's row is updated after the sub-task's, so its heap tuple comes later
+    await asUser(member.id, (q) => q("update public.tasks set due_at = now() + interval '1 day' where id = $1", [parent]));
+    const loose = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title) values ($1, 'בלי פרויקט') returning id", [org])).id);
+    const [onSub, onLoose, projectOnly] = await asUser(member.id, async (q) => [
+      (await one<{ id: string }>(q, "insert into public.time_entries (organization_id, user_id, task_id, minutes) values ($1, $2, $3, 15) returning id", [org, member.id, sub])).id,
+      // delta 3: a task with no project keeps the project the entry names
+      (await one<{ id: string; project_id: string }>(q, "insert into public.time_entries (organization_id, user_id, task_id, project_id, minutes) values ($1, $2, $3, $4, 15) returning id, project_id",
+        [org, member.id, loose, project])),
+      (await one<{ id: string }>(q, "insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 15) returning id", [org, member.id, project])).id,
+    ]);
+    expect((onLoose as { project_id: string }).project_id).toBe(project);
+    expect(await asUser(manager.id, async (q) => (await q("delete from public.projects where id = $1", [project])).rowCount)).toBe(0);
+    expect(await asUser(admin.id, async (q) => (await q("delete from public.projects where id = $1", [project])).rowCount)).toBe(1);
+    await asAdmin(async (q) => {
+      expect(await count(q, "select 1 from public.tasks where id = any($1) and project_id is null", [[parent, sub]])).toBe(2);
+      expect(await count(q, "select 1 from public.time_entries where id = any($1) and project_id is null", [[onSub, (onLoose as { id: string }).id]])).toBe(2);
+      expect(await count(q, "select 1 from public.time_entries where id = $1", [projectOnly])).toBe(0);
+    });
+    // and the FK's own set-null on a sub-task reached first is not refused
+    const p2 = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.projects (organization_id, name) values ($1, 'שני') returning id", [org])).id);
+    const parent2 = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title, project_id) values ($1, 'ראשית 2', $2) returning id", [org, p2])).id);
+    await asUser(member.id, (q) => q("insert into public.tasks (organization_id, title, parent_task_id) values ($1, 'משנה 2', $2)", [org, parent2]));
+    await asUser(member.id, (q) => q("update public.tasks set due_at = now() + interval '1 day' where id = $1", [parent2]));
+    await asAdmin(async (q) => {
+      // the scenario holds: the parent's row comes after the sub-task's in the heap
+      expect((await one<{ later: boolean }>(q,
+        "select (select ctid from public.tasks where id = $1) > (select ctid from public.tasks where parent_task_id = $1) as later", [parent2])).later).toBe(true);
+      await q("alter table public.projects disable trigger projects_release_tasks");
+      try {
+        expect((await q("delete from public.projects where id = $1", [p2])).rowCount).toBe(1);
+      } finally {
+        await q("alter table public.projects enable trigger projects_release_tasks");
+      }
+    });
+  });
+
+  it("delta 4: a live share of the project's contact counts as reading it for the template's tasks", async () => {
+    const shared = await asUser(other.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'משותף') returning id", [org])).id);
+    const project = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.projects (organization_id, name, contact_id, owner_id) values ($1, 'עם שיתוף', $2, $3) returning id", [org, shared, member.id])).id);
+    expect((await pgError(asUser(member.id, (q) => q("select app.project_apply_template($1, $2, $3)", [org, project, template])))).code).toBe("42501");
+    await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, contact_id, user_id, level) values ($1, $2, $3, 'view')", [org, shared, member.id]));
+    expect(await asUser(member.id, async (q) => (await one<{ n: number }>(q, "select app.project_apply_template($1, $2, $3) as n", [org, project, template])).n)).toBe(3);
   });
 });

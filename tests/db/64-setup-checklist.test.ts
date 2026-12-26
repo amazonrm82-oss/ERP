@@ -1489,6 +1489,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PRJ review: app.time_entry_access and app.time_entries_guard, then app.audit_erase_core (projects) last
       "_projects_review.sql",
       "_projects_erase.sql",
+      // PRJ delta review: app.time_entries_guard last
+      "_projects_delta.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
