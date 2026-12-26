@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { getExpensesAccess } from "@/features/expenses/access";
 import { ExpenseActions, ExpenseCategories, NewExpense, RemoveReceiptButton } from "@/features/expenses/components/expense-forms";
 import { monthTitle, parseMonth, shiftMonth } from "@/features/expenses/month";
-import { expensesPath } from "@/features/expenses/paths";
+import { expenseProfitPath, expensesPath } from "@/features/expenses/paths";
 import { listExpenseCategories, listMonthExpenses, type Expense } from "@/features/expenses/queries";
 import { formatBytes, opensInBrowser } from "@/features/files/types";
 import { ModuleOff } from "@/features/modules/components/module-off";
@@ -72,7 +73,15 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
       <PageHeader
         title="הוצאות"
         description="ההוצאות של העסק עם הקבלות, לפי חודש. הוצאה ששויכה לעסקה נספרת ברווחיות שלה."
-        actions={access.writer ? <NewExpense orgId={orgId} categories={categoryOptions} defaults={defaults} /> : undefined}
+        actions={
+          <span className="flex flex-wrap gap-2">
+            {access.writer ? <NewExpense orgId={orgId} categories={categoryOptions} defaults={defaults} /> : null}
+            {/* EXP-02 */}
+            <ButtonLink href={expenseProfitPath(orgId)} variant="secondary">
+              רווחיות עסקאות
+            </ButtonLink>
+          </span>
+        }
       />
       <div className="space-y-5">
         {!context.canWrite ? <p className="text-md text-ink-soft">העסק במצב קריאה בלבד, ולכן אי אפשר לרשום הוצאות.</p> : null}

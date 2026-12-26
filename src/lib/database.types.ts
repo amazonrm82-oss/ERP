@@ -5610,6 +5610,9 @@ export type Database = {
       customer_debt_summary: { Args: { p_org: string; p_contact: string | null; p_company: string | null }; Returns: Json };
       customer_money_columns: { Args: { p_org: string; p_kind: string; p_ids: string[] }; Returns: Json };
       report_gross_profit: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
+      // EXP-02 (security invoker): won deals' revenue, product costs, direct expenses and profit; {allowed:false} without cost rights or `expenses`
+      deal_profit_report: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
+      deal_profitability: { Args: { p_org: string; p_deal: string }; Returns: Json };
       // CON-06
       report_referrals: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
       // QUO-17
