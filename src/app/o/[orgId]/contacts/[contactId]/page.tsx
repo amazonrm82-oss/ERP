@@ -91,6 +91,8 @@ import { LedgerCard } from "@/features/balances/components/ledger-card";
 import { StatementLinkCard } from "@/features/statements/components/statement-link-card";
 import { orgHasFeature } from "@/features/settings/queries";
 import { withHebrewDate } from "@/features/custom-fields/values";
+import { NpsScoreCard } from "@/features/nps/components/nps-score-card";
+import { getNpsSummary } from "@/features/nps/queries";
 import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
@@ -162,6 +164,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
   ]);
   // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
   const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
+  // RET-03: the latest recommendation score (plan key nps_surveys)
+  const npsSummary = (await orgHasFeature(orgId, "nps_surveys")) ? await getNpsSummary(orgId, contactId) : null;
   const companies = modules.companies ? companyOptions : null;
   const relations = await listContactRelations(orgId, contact.id, relationTypes);
   const name = contactDisplayName({ fullName: contact.full_name, email: contact.email, phone: contact.phone });
@@ -321,6 +325,16 @@ export default async function ContactPage({ params, searchParams }: Props) {
             items={relations}
             choices={relationChoices(relationTypes)}
           />
+
+          {npsSummary?.allowed ? (
+            <NpsScoreCard
+              orgId={orgId}
+              contactId={contact.id}
+              summary={npsSummary}
+              respondedOnText={npsSummary.respondedOn ? formatDate(npsSummary.respondedOn) : null}
+              canWrite={context.canWrite}
+            />
+          ) : null}
 
           {billing ? <BillingCard orgId={orgId} recordId={contact.id} billing={billing} canEdit={canEdit} today={zoneDate(new Date(), context.org.timeZone)} /> : null}
 

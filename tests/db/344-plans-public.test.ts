@@ -92,7 +92,10 @@ afterAll(closePool);
 // HEB-04 (migration 20261006021691_hebrew_dates.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body):
 // 'hebrew_dates' added after 'review_requests' (a built capability of PLAN_CAPABILITIES, off in every plan, owner (902) ב);
 // rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "2b321cafb09ac55811f3e8f14e70c6cd";
+// RET-03 (migration 20261006021692_nps_surveys.sql; 2b321cafb09ac55811f3e8f14e70c6cd before, hebrew_dates' body): 'nps_surveys'
+// added after 'hebrew_dates' (built, off in every plan, owner (902) ב); rechecked: nothing else changed (no new field, table,
+// argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "622098714c04b6a866154e61b5f50e59";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

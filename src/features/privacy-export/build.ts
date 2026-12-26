@@ -105,6 +105,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - signature_signatures: החתימות על המסמכים האלה: שם החותם, מספר זהות, החתימה, כתובת IP והדפדפן
 - segment_members: הסגמנטים (רשימות ידניות) שהאדם הוכנס אליהם
 - consents: הסכמות לדיוור והסרות
+- nps_responses: ציוני סקר ההמלצה שנרשמו לו (ציון ויום בלבד)
 - form_submissions: פניות מטפסים
 - lookups: שמות של סטטוסים, מקורות, שלבים, סגמנטים, משתמשים ושדות, כדי לקרוא את המזהים
 
@@ -165,6 +166,7 @@ export const PERSON_EXPORT_TABLES = [
   "signature_signatures",
   "segment_members",
   "consents",
+  "nps_responses",
   "form_submissions",
 ] as const;
 

@@ -124,6 +124,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     .filter(Boolean)
     .join(",");
   const relations = await readLinked(supabase, orgId, "contact_relations", "*", relationFilter || null);
+  // RET-03: the person's recommendation scores (score and day only)
+  const npsResponses = await readByIds(supabase, orgId, "nps_responses", "*", "contact_id", contactIds);
   const quoteFilter = [
     contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null,
     ids.deal.length ? `deal_id.in.(${ids.deal.join(",")})` : null,
@@ -351,6 +353,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     signature_signatures: signatureSignatures,
     segment_members: segmentMembers,
     consents,
+    nps_responses: npsResponses,
     form_submissions: submissions,
     lookups: {
       users: Object.fromEntries(userNames),

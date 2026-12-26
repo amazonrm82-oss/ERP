@@ -646,6 +646,8 @@ const RERUN = [
   migrationFile("_sales_playbook_switch_off.sql"),
   // HEB-04: app.plan_key_defaults() and public.plans_public() last (the hebrew_dates key)
   migrationFile("_hebrew_dates.sql"),
+  // RET-03: app.plan_key_defaults(), public.plans_public() and app.sample_untouched() last
+  migrationFile("_nps_surveys.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

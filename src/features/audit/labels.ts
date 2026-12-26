@@ -88,6 +88,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   conversation_states: "שיחה",
   // CHN-03
   accountant_access: "חשבון רואה חשבון",
+  // RET-03
+  nps_settings: "הגדרות סקר המלצה",
+  nps_responses: "ציון סקר המלצה",
   // API-01
   api_keys: "מפתח API",
   webhooks: "Webhook",
@@ -484,6 +487,11 @@ export const FIELD_LABELS: Record<string, string> = {
   converted_company_id: "חברה מההמרה",
   converted_deal_id: "עסקה מההמרה",
   contact_id: "איש קשר",
+  // RET-03
+  score: "ציון",
+  responded_on: "תאריך הציון",
+  interval_months: "לשאול שוב כל (חודשים)",
+  enabled: "פעיל",
   company_id: "חברה",
   deal_id: "עסקה",
   lead_id: "ליד",

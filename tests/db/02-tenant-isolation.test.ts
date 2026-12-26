@@ -333,6 +333,9 @@ describe("tenant isolation", () => {
       await q("insert into public.external_calendars (organization_id, user_id, label, url_host) values ($1, $2, 'יומן של א', 'calendar.google.com')", [orgA, a.id]);
       // CHN-03: A's accountant invitation (the superuser writes; people only through accountant_access_*)
       await q("insert into public.accountant_access (organization_id, email, invited_by) values ($1, 'accountant-a@example.test', $2)", [orgA, a.id]);
+      // RET-03: A's NPS settings and one score (the superuser writes, no plan key asked)
+      await q("insert into public.nps_settings (organization_id, interval_months) values ($1, 3)", [orgA]);
+      await q("insert into public.nps_responses (organization_id, contact_id, score) values ($1, $2, 9)", [orgA, ids.contactA]);
       // API-04: a (switched-off) webhook of A and one delivery line (the superuser writes; people only through webhook_*)
       ids.webhookA = (await q<{ id: string }>("insert into public.webhooks (organization_id, name, url, events, is_active, disabled_at, disabled_reason, secret_hint) values ($1, 'יעד של א', 'https://hooks.example.co.il/a', '{lead.created}', false, now(), 'manual', 'whsec_AAAA') returning id", [orgA])).rows[0].id;
       await q("insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]);
@@ -705,6 +708,9 @@ describe("tenant isolation", () => {
     "api_keys",
     // CHN-03
     "accountant_access",
+    // RET-03
+    "nps_settings",
+    "nps_responses",
     // API-04
     "webhooks",
     "webhook_deliveries",

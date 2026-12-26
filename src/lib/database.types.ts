@@ -1459,6 +1459,31 @@ export type AiUsageLogRow = {
   paid_from: string;
 };
 
+// RET-03: one row per business
+export type NpsSettingsRow = {
+  id: string;
+  organization_id: string;
+  enabled: boolean;
+  interval_months: number;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// RET-03: a contact's recommendation score (0..10); recorder and source are the server's
+export type NpsResponseRow = {
+  id: string;
+  organization_id: string;
+  contact_id: string;
+  score: number;
+  responded_on: string;
+  // manual | survey
+  source: string;
+  recorded_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type OrgPrivacySettingsRow = {
   id: string;
   organization_id: string;
@@ -5156,6 +5181,14 @@ export type Database = {
       >;
       // AI-02: written only by public.ai_credit_take / ai_usage_finish
       ai_usage_log: ReadOnlyTable<AiUsageLogRow>;
+      // RET-03: column grants (switch, period); no delete
+      nps_settings: Table<
+        NpsSettingsRow,
+        { organization_id: string; enabled?: boolean; interval_months?: number },
+        { enabled?: boolean; interval_months?: number }
+      >;
+      // RET-03: insert and delete only (never updated)
+      nps_responses: Table<NpsResponseRow, { organization_id: string; contact_id: string; score: number; responded_on?: string }, Record<string, never>>;
       // PRK-06: column grants (the officer); no delete
       org_privacy_settings: Table<
         OrgPrivacySettingsRow,
@@ -6014,6 +6047,13 @@ export type Database = {
       customer_summary: { Args: { p_org: string; p_contact: string | null; p_company: string | null }; Returns: Json };
       // RET-01: dormant contacts or companies from the kept facts (owners and admins; {allowed: false} otherwise)
       dormant_customers: { Args: { p_org: string; p_kind: string; p_limit?: number }; Returns: Json };
+      // RET-03 (invoker): the card's latest score, the report, and the customers due for a survey
+      nps_contact_summary: { Args: { p_org: string; p_contact: string }; Returns: Json };
+      nps_report: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
+      nps_due_contacts: {
+        Args: { p_org: string; p_limit?: number };
+        Returns: Array<{ contact_id: string; full_name: string | null; last_score: number | null; last_responded_on: string | null }>;
+      };
       // RET-01 (64) ג: the question's number, and the opt-in run over customers already dormant (managers of automations)
       dormant_customer_count: { Args: { p_org: string; p_kind: string }; Returns: number };
       run_dormant_backfill: { Args: { p_org: string; p_automation: string }; Returns: Json };
