@@ -5829,6 +5829,24 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   EXP-03: `/o/[org]/expenses/export?month=` (one Excel file, the user's own session); `public.log_list_export` (last redefined in 021653)
   takes `accountant_month` (export right, cost rights, the key; logs the month and rows per sheet before any byte).
 
+- Wave 5 pricing, sales process and customers (PL-04, PL-05, DSC-03, PLB-01, PLB-02, GOL-05, HEB-04, RET-03, RET-04; owner (902) ב: each
+  its own plan key, OFF in every plan and in `app.plan_key_defaults` until the owner assigns it: `customer_prices`, `bulk_price_update`,
+  `coupons`, `stage_checklists`, `call_scripts`, `forecast_categories`, `hebrew_dates`, `nps_surveys`, `referral_links`; `plans_public`
+  lists the built ones, test 344's pin; migrations 021655-021670, 021659, 021667 and 021670 applied by the courier in statement-boundary
+  parts, the rest by the lead, md5 checked (55 functions) 26 December 2026 (021666, 021668-021670 were sent again after the md5 check
+  caught a line the lead's copy of 021666 dropped); an independent review and a delta review per lane). PL-04 `public.customer_prices`
+  (one special price per customer and product, catalog editors write; a document line with an empty price takes it before a price list,
+  judged by the approval rules as a typed price). PL-05 `public.price_bulk_preview` / `price_bulk_apply` (invoker; a category or a price
+  list's fixed lines, -50%..+100%, agora or shekel rounding that never goes against the change, a fingerprint of id:old:new, 2,000 rows).
+  DSC-03 `public.coupons` and `public.coupon_apply` / `coupon_remove` / `coupon_use_counts` (definer; a draft quote or order's document
+  discount, server-only `coupon_id`, a hand change drops the mark). PLB-01 `public.stage_checklist_items` / `deal_stage_checks` (app-only
+  rule on a forward move). PLB-02 `public.call_scripts` (managed list, DRAFT defaults). GOL-05 `deals.forecast_category` and
+  `public.forecast_leaderboard` (invoker, partial rule through `app.forecast_leaderboard_count`). HEB-04 `app.hebrew_anniversary` and a
+  'date_reached' rule with "calendar": "hebrew". RET-03 NPS (`public.nps_settings`, `nps_responses`, `send_nps_reminders`). RET-04
+  `public.referral_links` (a code on an existing public web form; the server marks a lead or contact and makes the CON-06 relation).
+  `app.sample_untouched`, `app.import_record_worked` and `app.audit_erase_core` were last redefined in 021659/021668. The advisor's
+  findings on `coupon_apply`, `coupon_remove`, `coupon_use_counts`, `referral_forms` and `app.nps_reminder_months` are expected.
+
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
