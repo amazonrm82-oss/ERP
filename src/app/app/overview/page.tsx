@@ -6,7 +6,7 @@ import { BackIcon } from "@/components/ui/icons";
 import { Wordmark } from "@/components/wordmark";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { requireAgreement } from "@/features/legal/queries";
-import { MONEY_PART_TEXT, overviewBusinesses, overviewOffered, type OrgSummary } from "@/features/multi-business/model";
+import { mapLimited, MONEY_PART_TEXT, OVERVIEW_CONCURRENCY, overviewBusinesses, overviewOffered, type OrgSummary } from "@/features/multi-business/model";
 import { businessesOverviewPath } from "@/features/multi-business/paths";
 import { getOrgSummary } from "@/features/multi-business/queries";
 import { listMyOrganizations } from "@/features/onboarding/queries";
@@ -89,7 +89,8 @@ export default async function BusinessesOverviewPage() {
   const closedIds = closed.map((c) => c.id);
   if (!overviewOffered(organizations, closedIds)) redirect(paths.home);
   const businesses = overviewBusinesses(organizations, closedIds);
-  const summaries = await Promise.all(businesses.map((org) => getOrgSummary(org.id, org.name, user.id)));
+  // at most 4 businesses at a time: each card runs the money waiting report
+  const summaries = await mapLimited(businesses, OVERVIEW_CONCURRENCY, (org) => getOrgSummary(org.id, org.name, user.id));
 
   return (
     <div className="min-h-dvh bg-surface">

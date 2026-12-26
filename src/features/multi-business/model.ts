@@ -29,3 +29,20 @@ export function overviewOffered(memberships: readonly Membership[], closedIds: r
 }
 
 export const MONEY_PART_TEXT = { owed: "חייבים לעסק", to_close: "עוד לסגור" } as const;
+
+/** At most this many businesses are summed up at the same time (each runs public.report_money_waiting). */
+export const OVERVIEW_CONCURRENCY = 4;
+
+/** Runs `work` over the items with at most `limit` running at once; the answers keep the items' order. */
+export async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const runner = async () => {
+    while (next < items.length) {
+      const index = next++;
+      out[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, runner));
+  return out;
+}

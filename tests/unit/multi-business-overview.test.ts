@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { OVERVIEW_MAX_BUSINESSES, overviewBusinesses, overviewOffered } from "@/features/multi-business/model";
+import { mapLimited, OVERVIEW_MAX_BUSINESSES, overviewBusinesses, overviewOffered } from "@/features/multi-business/model";
 
 // CHN-06: the overview covers the businesses the person owns and may open, each read on its own with the person's session.
 
@@ -19,6 +19,21 @@ describe("CHN-06 businesses overview", () => {
   it("covers only owned, open businesses, at most 20", () => {
     const many = Array.from({ length: 30 }, (_, i) => m(`o${i}`, "owner"));
     expect(overviewBusinesses([...many, m("x", "member")], ["o0"]).map((b) => b.id)).toEqual(many.slice(1, 1 + OVERVIEW_MAX_BUSINESSES).map((b) => b.id));
+  });
+
+  it("runs at most 4 businesses at a time and keeps their order", async () => {
+    let running = 0;
+    let most = 0;
+    const out = await mapLimited(Array.from({ length: 11 }, (_, i) => i), 4, async (i) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 2));
+      running -= 1;
+      return i * 2;
+    });
+    expect(most).toBe(4);
+    expect(out).toEqual(Array.from({ length: 11 }, (_, i) => i * 2));
+    expect(await mapLimited([], 4, async (x) => x)).toEqual([]);
   });
 
   it("reads each business with the person's own client and one business per query, never a service key or a cross-business function", () => {
