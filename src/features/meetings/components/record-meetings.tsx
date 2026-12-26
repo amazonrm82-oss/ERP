@@ -10,7 +10,12 @@ import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
 import { getOrdersAccess } from "@/features/orders/access";
 import { usablePunchBalances } from "@/features/punch-cards/queries";
 import { listMembers, orgHasFeature } from "@/features/settings/queries";
-import { zoneDate } from "@/lib/format";
+import { MeetingPolicyLine } from "@/features/cancellation-policy/components/meeting-policy-line";
+import { policyEventText } from "@/features/cancellation-policy/policy";
+import { listMeetingPolicyEvents } from "@/features/cancellation-policy/queries";
+import { getOrgContext } from "@/features/shell/queries";
+import { recordPage } from "@/lib/record-types";
+import { formatMoney, zoneDate } from "@/lib/format";
 
 import { formatMeetingWhen, meetingFormTimes, MEETING_STATUS_TONE } from "../display";
 import { listRecordMeetings, type MeetingItem } from "../queries";
@@ -46,6 +51,13 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
     getBranchPicker(orgId),
   ]);
   const branches = canWrite && branchPicker.pick ? branchPicker.options : undefined;
+  // PKG-04: what the cancellation policy did to a cancelled or no-show meeting; owners, admins and managers may waive it
+  const [policyEvents, { role }] = await Promise.all([
+    listMeetingPolicyEvents(orgId, meetings.filter((m) => m.status === "cancelled" || m.status === "no_show" || m.status === "planned").map((m) => m.id)),
+    getOrgContext(orgId),
+  ]);
+  const canWaive = canWrite && (role === "owner" || role === "admin" || role === "manager");
+  const recordPath = recordPage(subject.kind, orgId, subject.id);
   // CAL-13: a held meeting's draft order (the button, the link, or why not), while orders and products are on; a meeting
   // that left "held" keeps the link to its draft. The database answers only for held meetings and meetings with a draft.
   const draftStates: Map<string, MeetingOrderDraftState> =
@@ -125,6 +137,18 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
           {meeting.outcome}
         </p>
       ) : null}
+      {(policyEvents.get(meeting.id) ?? []).map((event) => (
+        <MeetingPolicyLine
+          key={event.id}
+          orgId={orgId}
+          eventId={event.id}
+          text={policyEventText(event, formatMoney)}
+          waived={event.waivedAt !== null}
+          waiveReason={event.waiveReason}
+          canWaive={canWaive}
+          meetingPath={recordPath}
+        />
+      ))}
       {draft ? <MeetingOrderDraft orgId={orgId} meetingId={meeting.id} subject={subject} state={draft} /> : null}
       {canWrite ? (
         <MeetingItemButtons

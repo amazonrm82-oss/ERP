@@ -327,6 +327,16 @@ describe("currency next to every amount", () => {
           [org, member.id],
         );
       },
+      // PKG-04: the policy's fee and an event's fee
+      cancellation_policies: async (q) => {
+        await q("insert into public.cancellation_policies (organization_id, fee_agorot) values ($1, 1000) on conflict (organization_id) do nothing", [org]);
+      },
+      meeting_policy_events: async (q) => {
+        const meeting = (
+          await q<{ id: string }>("insert into public.meetings (organization_id, title, starts_at, ends_at, buffer_before_minutes, buffer_after_minutes) values ($1, 'פגישה לבדיקת מטבע', now(), now() + interval '1 hour', 0, 0) returning id", [org])
+        ).rows[0].id;
+        await q("insert into public.meeting_policy_events (organization_id, meeting_id, kind, action, fee_agorot) values ($1, $2, 'no_show', 'fee', 1000)", [org, meeting]);
+      },
     };
     expect(tables.filter((table) => !(table in SAMPLE_ROWS)), "add a sample row for every table with a currency").toEqual([]);
     await asAdmin(async (q) => {

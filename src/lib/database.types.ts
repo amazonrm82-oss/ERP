@@ -4281,6 +4281,56 @@ export type PunchCardUseRow = {
   return_reason: string | null;
   // GAP-12: an entry the previous system had already used, written by an import (no meeting)
   imported: boolean;
+  // PKG-04: the cancellation policy used this entry (late_cancel | no_show); null = a held meeting or an import
+  policy_kind: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// PKG-04: the business's cancellation policy (migration cancellation_policy). One row per business; members read, owners and
+// admins of a writable business write through column grants; no delete.
+export type CancellationPolicyRow = {
+  id: string;
+  organization_id: string;
+  enabled: boolean;
+  late_hours: number;
+  // none | use_entry | fee
+  late_cancel_action: string;
+  no_show_action: string;
+  fee_agorot: number | null;
+  // TAX-06: ILS only
+  currency: string;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// PKG-04: what the cancellation policy did to a meeting (server written; read by whoever reads the meeting).
+export type MeetingPolicyEventRow = {
+  id: string;
+  organization_id: string;
+  meeting_id: string;
+  // late_cancel | no_show | early_cancel
+  kind: string;
+  // use_entry | fee | refund_deposit
+  action: string;
+  contact_id: string | null;
+  lead_id: string | null;
+  punch_card_use_id: string | null;
+  fee_agorot: number | null;
+  // TAX-06: ILS only
+  currency: string;
+  deposit_kept: boolean;
+  task_id: string | null;
+  // no_card | no_person
+  note: string | null;
+  waived_at: string | null;
+  waived_by: string | null;
+  waive_reason: string | null;
+  ended_at: string | null;
+  // PKG-05: the class enrollment an event is about; null = the meeting's own
+  enrollment_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -6077,7 +6127,14 @@ export type Database = {
       meeting_types: Table<MeetingTypeRow, MeetingTypeInsert, Partial<Omit<MeetingTypeInsert, "organization_id">>>;
       booking_pages: Table<BookingPageRow, BookingPageInsert, Partial<Omit<BookingPageInsert, "organization_id">>>;
       booking_waitlist_entries: Table<BookingWaitlistEntryRow, Record<string, never>, { status?: string }>;
-
+      // PKG-04: column grants; no delete
+      cancellation_policies: Table<
+        CancellationPolicyRow,
+        { organization_id: string; enabled?: boolean; late_hours?: number; late_cancel_action?: string; no_show_action?: string; fee_agorot?: number | null },
+        { enabled?: boolean; late_hours?: number; late_cancel_action?: string; no_show_action?: string; fee_agorot?: number | null }
+      >;
+      // PKG-04: server written
+      meeting_policy_events: ReadOnlyTable<MeetingPolicyEventRow>;
       booking_team_optouts: Table<BookingTeamOptoutRow, BookingTeamOptoutInsert, Record<string, never>>;
       segments: Table<SegmentRow, SegmentInsert, { name?: string; filter?: Json | null }>;
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
@@ -7012,6 +7069,8 @@ export type Database = {
       punch_card_transfer: { Args: { p_org: string; p_card: string; p_contact: string }; Returns: undefined };
       punch_card_open_for_sale: { Args: { p_org: string; p_deal: string }; Returns: Json };
       punch_card_use_return: { Args: { p_org: string; p_use: string; p_reason: string }; Returns: undefined };
+      // PKG-04: waives what the cancellation policy did to a meeting (owners, admins and managers who read it)
+      meeting_policy_waive: { Args: { p_org: string; p_event: string; p_reason: string }; Returns: undefined };
       // PKG-06: who may be the service recipient of a draft's punch card lines
       punch_card_recipient_options: { Args: { p_org: string; p_kind: string; p_doc: string }; Returns: Array<{ contact_id: string; name: string; how: string }> };
       // GAP-10: an empty draft that adds to an accepted quote

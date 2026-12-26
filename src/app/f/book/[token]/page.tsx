@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BookingPolicyNote } from "@/features/booking/components/booking-policy";
 import { hoursLines } from "@/features/branches/model";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -166,6 +167,7 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
               {b.deposit(f.money(page.depositAgorot))} {b.depositNext}
             </p>
           ) : null}
+          {page.policy ? <BookingPolicyNote policy={page.policy} texts={b} money={f.money} /> : null}
 
           {waitlistDay ? (
             <section aria-labelledby="booking-waitlist" className="mt-6 space-y-4">

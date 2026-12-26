@@ -370,6 +370,13 @@ const texts: CustomerTexts = {
     depositNext: "You pay the deposit through the personal link shown after booking.",
     depositPending: "A link to pay the deposit is waiting on your personal link.",
     depositNotMade: "The business will get back to you about the deposit.",
+    // PKG-04: the cancellation policy
+    policyTitle: "Cancellation policy",
+    policyLate: (hours: number, what: string) => `Cancelling less than ${hours} hours before the meeting: ${what}.`,
+    policyNoShow: (what: string) => `Not showing up: ${what}.`,
+    policyEntry: "one entry is used from your punch card",
+    policyFee: (amount: string) => `a cancellation fee of ${amount}`,
+    policyLateNow: "Cancelling now counts as a late cancellation under the business's policy.",
     weekdays: [
       { key: "sun", label: "Sunday" },
       { key: "mon", label: "Monday" },

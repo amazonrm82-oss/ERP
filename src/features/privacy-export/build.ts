@@ -182,6 +182,8 @@ export const PERSON_EXPORT_TABLES = [
 
 /** Tables of the full export that reach a person but stay out of the person's export, and why. */
 export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
+  cancellation_policies: "PKG-04: the business's own policy settings, not the person's data",
+  meeting_policy_events: "PKG-04: what the cancellation policy did to a meeting (an entry used, a fee task); the meetings, punch card uses and tasks are in",
   deal_stage_checks: "PLB-01: which checklist items of the stage the staff ticked on a deal (ids and the staff member), not the person's data",
   order_deliveries: "ORD-07: a delivery's status, carrier and tracking number; no personal detail (the orders are in)",
   order_delivery_lines: "ORD-07: ids and quantities of what a delivery held; the order lines are in",

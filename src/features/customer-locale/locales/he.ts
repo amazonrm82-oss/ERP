@@ -300,6 +300,13 @@ const texts = {
     depositNext: "את המקדמה משלמים בקישור האישי שיופיע אחרי הקביעה.",
     depositPending: "קישור לתשלום המקדמה מחכה בקישור האישי.",
     depositNotMade: "העסק יחזור אליכם לגבי תשלום המקדמה.",
+    // PKG-04: the cancellation policy
+    policyTitle: "מדיניות ביטול",
+    policyLate: (hours: number, what: string) => `ביטול פחות מ-${hours} שעות לפני הפגישה: ${what}.`,
+    policyNoShow: (what: string) => `אי-הגעה: ${what}.`,
+    policyEntry: "יורדת כניסה מהכרטיסייה",
+    policyFee: (amount: string) => `דמי ביטול של ${amount}`,
+    policyLateNow: "ביטול עכשיו נחשב ביטול מאוחר לפי מדיניות הביטול של העסק.",
     weekdays: WEEKDAYS as ReadonlyArray<{ key: string; label: string }>,
     // English replies by the route's answer; null = the route's own message
     replies: null as Record<string, string> | null,

@@ -648,6 +648,11 @@ describe("tenant isolation", () => {
       q("select public.intake_submit($1, 'form', $2)", [ids.formTokenA, JSON.stringify({ full_name: "פונה מהאתר", phone: "050-7654321" })]),
     );
     await asAdmin((q) => q("select app.process_outbox(5000)"));
+    // PKG-04: A's cancellation policy and an event on A's meeting (server written)
+    await asAdmin(async (q) => {
+      await q("insert into public.cancellation_policies (organization_id, late_hours) values ($1, 12)", [orgA]);
+      await q("insert into public.meeting_policy_events (organization_id, meeting_id, kind, action) values ($1, $2, 'late_cancel', 'fee')", [orgA, ids.meetingA]);
+    });
     // CAL-16: a waitlist entry of A's lead on A's booking page (made by the server only)
     await asAdmin((q) =>
       q("insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) select $1, b.id, current_date, $2 from public.booking_pages b where b.organization_id = $1 limit 1", [orgA, ids.leadA]),
@@ -799,6 +804,9 @@ describe("tenant isolation", () => {
     "booking_pages",
     // CAL-16
     "booking_waitlist_entries",
+    // PKG-04
+    "cancellation_policies",
+    "meeting_policy_events",
     // SEG-01
     "segments",
     "segment_members",
@@ -1181,7 +1189,9 @@ describe("tenant isolation", () => {
       meeting_types: "name = name",
       booking_pages: "title = title",
       booking_waitlist_entries: "status = status",
-
+      cancellation_policies: "late_hours = late_hours",
+      // PKG-04: no client update grant at all: a permission error is the expected outcome
+      meeting_policy_events: "note = note",
       segments: "name = name",
       // no update grant at all: a permission error is the expected outcome
       segment_members: "lead_id = lead_id",
@@ -1462,6 +1472,9 @@ describe("tenant isolation", () => {
       ["insert into public.activity_types (organization_id, base_type, name) values ($1, 'meeting', 'x')", [orgA]],
       ["insert into public.meeting_types (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.booking_pages (organization_id, user_id, title) values ($1, $2, 'x')", [orgA, a.id]],
+      // PKG-04: the business already has its one row (unique), so only RLS can refuse a second one from B
+      ["insert into public.cancellation_policies (organization_id, late_hours) values ($1, 5)", [orgA]],
+      ["insert into public.meeting_policy_events (organization_id, meeting_id, kind, action) values ($1, $2, 'no_show', 'fee')", [orgA, ids.meetingA]],
       // CAL-16: no client insert grant at all
       ["insert into public.booking_waitlist_entries (organization_id, page_id, wanted_on, lead_id) select $1, b.id, current_date, $2 from public.booking_pages b where b.organization_id = $1 limit 1", [orgA, ids.leadA]],
       ["insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'x')", [orgA]],
@@ -1679,7 +1692,8 @@ describe("tenant isolation", () => {
       ["meeting_types", "is_active = false", "not is_active"],
       ["booking_pages", "title = 'HACKED'", "title = 'HACKED'"],
       ["booking_waitlist_entries", "status = 'removed'", "status = 'removed'"],
-
+      ["cancellation_policies", "late_hours = 77", "late_hours = 77"],
+      ["meeting_policy_events", "note = 'no_card'", "note = 'no_card'"],
       ["segments", "name = 'HACKED'", "name = 'HACKED'"],
       ["segment_members", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["campaigns", "name = 'HACKED'", "name = 'HACKED'"],

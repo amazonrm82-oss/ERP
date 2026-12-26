@@ -3242,6 +3242,39 @@ describe("roles and record visibility", () => {
     await asAdmin((q) => q("delete from public.leads where id = $1", [lead]));
   });
 
+  it("cancellation policy: members read, owners and admins write; policy events follow the meeting (PKG-04)", async () => {
+    await asAdmin((q) => q("insert into public.cancellation_policies (organization_id, late_hours) values ($1, 12) on conflict (organization_id) do nothing", [org]));
+    for (const u of [owner, admin, manager, m1, viewer]) {
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.cancellation_policies where organization_id = $1", [org])), u.email).toBe(1);
+    }
+    for (const u of [manager, m1, viewer]) {
+      expect(await asUser(u.id, async (q) => (await q("update public.cancellation_policies set late_hours = 3 where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+    }
+    for (const u of [owner, admin]) {
+      expect(await asUser(u.id, async (q) => (await q("update public.cancellation_policies set late_hours = 6 where organization_id = $1", [org])).rowCount), u.email).toBe(1);
+    }
+    expect((await pgError(asUser(owner.id, (q) => q("delete from public.cancellation_policies where organization_id = $1", [org])))).code).toBe("42501");
+    // an event on m2's own meeting: m2 reads it; a member who does not read the meeting does not
+    const meeting = await asUser(m2.id, async (q) =>
+      (await q<{ id: string }>("insert into public.meetings (organization_id, title, starts_at, ends_at) values ($1, 'פגישה של m2', now() + interval '1 day', now() + interval '1 day 1 hour') returning id", [org])).rows[0].id,
+    );
+    const event = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.meeting_policy_events (organization_id, meeting_id, kind, action) values ($1, $2, 'late_cancel', 'fee') returning id", [org, meeting])).rows[0].id,
+    );
+    const sees = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.meeting_policy_events where id = $1", [event]));
+    expect(await sees(m2)).toBe(1);
+    expect(await sees(admin)).toBe(1);
+    const visibleToM1 = await asUser(m1.id, (q) => count(q, "select 1 from public.meetings where id = $1", [meeting]));
+    expect(await sees(m1)).toBe(visibleToM1);
+    for (const u of [owner, m2]) {
+      expect((await pgError(asUser(u.id, (q) => q("update public.meeting_policy_events set note = 'no_card' where id = $1", [event])))).code, u.email).toBe("42501");
+    }
+    // a waive: a member may not, the owner may
+    expect((await pgError(asUser(m2.id, (q) => q("select public.meeting_policy_waive($1, $2, 'סיבה')", [org, event])))).code).toBe("42501");
+    await asUser(owner.id, (q) => q("select public.meeting_policy_waive($1, $2, 'סיבה')", [org, event]));
+    await asAdmin((q) => q("delete from public.meetings where id = $1", [meeting]));
+  });
+
   it("team booking page opt-outs: only a manager, for themselves; read by themselves and owners/admins (CAL-15, owner (614) ב)", async () => {
     const optOut = (u: U, forId: string) => asUser(u.id, (q) => q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [org, forId]));
     // a member, a viewer, an admin and the owner may not; nobody may for someone else

@@ -144,6 +144,7 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   // CAL-16 (wave 5): built, off in every plan until the owner assigns them; not on the landing page's list yet
   { feature: "booking_waitlist", label: "רשימת המתנה בדף קביעת התור", built: false },
   { feature: "booking_deposits", label: "מקדמה בקביעת תור, בקישור תשלום", built: false },
+  { feature: "cancellation_policy", label: "מדיניות ביטול: ירידת כניסה או דמי ביטול", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

@@ -44,6 +44,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   booking_team_optouts: "יציאה מדפי קביעת תור של צוותים",
   // CAL-16
   booking_waitlist_entries: "בקשה ברשימת ההמתנה",
+  // PKG-04
+  cancellation_policies: "מדיניות ביטול",
+  meeting_policy_events: "פעולה של מדיניות הביטול",
   segments: "סגמנט",
   // CMP-01
   campaigns: "קמפיין",
@@ -576,6 +579,19 @@ export const FIELD_LABELS: Record<string, string> = {
   wanted_on: "היום המבוקש",
   closed_by: "נסגר על ידי",
   page_id: "דף קביעת תור",
+  // PKG-04
+  late_hours: "ביטול מאוחר (שעות לפני)",
+  late_cancel_action: "בביטול מאוחר",
+  no_show_action: "באי-הגעה",
+  fee_agorot: "דמי ביטול",
+  action: "פעולה",
+  punch_card_use_id: "כניסה מכרטיסייה",
+  deposit_kept: "המקדמה נשארה כדמי ביטול",
+  task_id: "משימה",
+  waived_at: "ויתור",
+  waived_by: "ויתר",
+  waive_reason: "סיבת הוויתור",
+  ended_at: "הסתיים",
   starts_at: "התחלה",
   ends_at: "סיום",
   location: "מיקום",

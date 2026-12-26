@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BookingPolicyNote } from "@/features/booking/components/booking-policy";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { cache } from "react";
@@ -135,6 +136,14 @@ export default async function BookingManagePage({ params, searchParams }: Props)
                 <p className="text-md text-ink-soft">{m.depositPreparing}</p>
               )}
             </section>
+          ) : null}
+
+          {page.policy && page.status === "planned" ? (
+            // PKG-04: the cancellation policy, and a line when cancelling now is late
+            <>
+              <BookingPolicyNote policy={page.policy} texts={b} money={f.money} />
+              {page.policyLateNow && !meetingStarted(page.startsAt) ? <p className="mt-2 text-md font-medium">{b.policyLateNow}</p> : null}
+            </>
           ) : null}
 
           {page.status === "planned" && !meetingStarted(page.startsAt) ? (

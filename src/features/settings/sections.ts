@@ -64,6 +64,7 @@ import { numberingSettingsPath } from "@/features/numbering/paths";
 import { responseSettingsPath } from "@/features/response-target/paths";
 import { customerStatusSettingsPath } from "@/features/customer-status/paths";
 import { punchCardSettingsPath } from "@/features/punch-cards/paths";
+import { cancellationPolicyPath } from "@/features/cancellation-policy/paths";
 import { distributionSettingsPath } from "@/features/lead-distribution/paths";
 import { whatsappTemplatesPath } from "@/features/whatsapp/paths";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
@@ -178,6 +179,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: calendarSettingsPath(orgId), label: "שעות וימי מנוחה", description: "שעות העבודה של העסק, הימים שהוא לא עובד בהם והחגים", icon: CalendarIcon },
         // CAL-08: everyone reads the list; owners and admins edit it
         { href: meetingTypesPath(orgId), label: "סוגי פגישה", description: "משך, מיקום, מרווח וצבע לכל סוג של פגישה", icon: CalendarIcon },
+        // PKG-04: everyone reads it; owners and admins change it
+        { href: cancellationPolicyPath(orgId), label: "מדיניות ביטול", description: "מה קורה בביטול מאוחר ובאי-הגעה: ירידת כניסה מכרטיסייה או דמי ביטול", icon: CalendarIcon },
         { href: documentSettingsPath(orgId), label: 'מע"מ ופרטים למסמכים', description: 'המעמד במע"מ, והפרטים שמופיעים בהצעות ובמסמכים', icon: FormIcon },
         // CON-11: everyone reads it; owners and admins change it
         { href: customerStatusSettingsPath(orgId), label: "סטטוס לקוח", description: "אחרי כמה חודשים בלי קנייה לקוח נחשב רדום, ואחרי כמה לשעבר", icon: UsersIcon },

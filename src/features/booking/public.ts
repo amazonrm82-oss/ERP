@@ -34,7 +34,31 @@ export type PublicBooking = {
   // CAL-16: the page takes waitlist requests; the deposit a booking takes now (agorot with VAT), else null
   waitlist: boolean;
   depositAgorot: number | null;
+  // PKG-04: the business's cancellation policy in force, else null
+  policy: BookingPolicy | null;
 };
+
+/** PKG-04: the cancellation policy shown to the customer */
+export type BookingPolicy = { lateHours: number; lateCancel: "none" | "use_entry" | "fee"; noShow: "none" | "use_entry" | "fee"; feeAgorot: number | null };
+
+const POLICY_ACTION = new Set(["none", "use_entry", "fee"]);
+
+/** PKG-04: the policy object of booking_page_public / booking_manage_public, else null. */
+export function bookingPolicyFrom(value: unknown): BookingPolicy | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const hours = v.late_hours;
+  if (typeof hours !== "number" || !Number.isInteger(hours) || hours < 1 || hours > 168) return null;
+  if (typeof v.late_cancel !== "string" || !POLICY_ACTION.has(v.late_cancel)) return null;
+  if (typeof v.no_show !== "string" || !POLICY_ACTION.has(v.no_show)) return null;
+  const fee = isWholeAgorot(v.fee_agorot) ? v.fee_agorot : null;
+  const lateCancel = v.late_cancel as BookingPolicy["lateCancel"];
+  const noShow = v.no_show as BookingPolicy["noShow"];
+  // a fee action without a fee is never shown
+  if ((lateCancel === "fee" || noShow === "fee") && fee === null) return null;
+  if (lateCancel === "none" && noShow === "none") return null;
+  return { lateHours: hours, lateCancel, noShow, feeAgorot: fee };
+}
 
 /** CAL-16: a booking's deposit as booking_submit answers it */
 export type BookingDeposit = { amountAgorot: number; state: "pending" | "not_made" };
@@ -75,6 +99,9 @@ export type BookingManage = {
   change: { today: string; lastDay: string; from: string; slots: string[] } | null;
   // CAL-16: the meeting's deposit, when it has one
   deposit: ManageDeposit | null;
+  // PKG-04: the cancellation policy in force, and whether a cancel now would be late
+  policy: BookingPolicy | null;
+  policyLateNow: boolean;
 };
 
 export const MANAGE_TOKEN = /^[0-9a-f]{64}$/;
@@ -119,6 +146,7 @@ export function publicBookingFrom(data: unknown): PublicBooking | null {
     branch: branchFrom(data.branch),
     waitlist: data.waitlist === true,
     depositAgorot: isWholeAgorot(data.deposit_agorot) ? data.deposit_agorot : null,
+    policy: bookingPolicyFrom(data.policy),
   };
 }
 
@@ -211,6 +239,8 @@ export function bookingManageFrom(data: unknown): BookingManage | null {
           }
         : null,
     deposit: manageDepositFrom(data.deposit),
+    policy: bookingPolicyFrom(data.policy),
+    policyLateNow: data.policy_late_now === true,
   };
 }
 

@@ -203,6 +203,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "order_deliveries", file: "order_deliveries.csv" },
   // CAL-16: who waits for a day of a booking page
   { table: "booking_waitlist_entries", file: "booking_waitlist_entries.csv" },
+  // PKG-04
+  { table: "cancellation_policies", file: "cancellation_policies.csv" },
+  { table: "meeting_policy_events", file: "meeting_policy_events.csv" },
   { table: "order_delivery_lines", file: "order_delivery_lines.csv" },
   // PAY-01
   { table: "payments", file: "payments.csv" },
