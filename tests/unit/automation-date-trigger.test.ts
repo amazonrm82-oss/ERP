@@ -18,6 +18,14 @@ const ENGINE = readFileSync(
   "utf8",
 );
 
+// the latest app.automation_date_fields() (HEB-04 added a contact's birth date)
+const DATE_FIELDS_SQL = readdirSync("supabase/migrations")
+  .filter((file) => file.endsWith(".sql"))
+  .sort()
+  .map((file) => readFileSync(`supabase/migrations/${file}`, "utf8"))
+  .filter((text) => text.includes("create or replace function app.automation_date_fields("))
+  .pop()!;
+
 const field = (key: string, type: FieldType): FieldDefinition => ({
   id: `id-${key}`,
   key,
@@ -46,7 +54,7 @@ const parse = (trigger: string, extra: Record<string, unknown>) =>
 describe("date triggers (AUT-03)", () => {
   it("the built-in date fields equal the engine's list, per record type", () => {
     for (const [entity, fields] of Object.entries(DATE_TRIGGER_FIELDS)) {
-      const line = ENGINE.match(new RegExp(`when '${entity}' then array\\[([^\\]]*)\\]`));
+      const line = DATE_FIELDS_SQL.match(new RegExp(`when '${entity}' then array\\[([^\\]]*)\\]`));
       expect(line, entity).not.toBeNull();
       const keys = [...line![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
       expect(keys, entity).toEqual(fields.map((f) => f.key));
@@ -55,7 +63,7 @@ describe("date triggers (AUT-03)", () => {
   });
 
   it("offers the built-in date fields, then the custom date and date-and-time fields", () => {
-    expect(dateTriggerChoices("contact", lookups).map((c) => c.key)).toEqual(["created_at", "cf:visit", "cf:call_at"]);
+    expect(dateTriggerChoices("contact", lookups).map((c) => c.key)).toEqual(["created_at", "birth_date", "cf:visit", "cf:call_at"]);
     expect(dateTriggerChoices("deal", lookups).map((c) => c.key)).toEqual(["created_at", "expected_close_date", "renewal_date", "recurring_start_date"]);
   });
 

@@ -92,7 +92,14 @@ describe("the migration's lists equal the app's (ADM-06)", () => {
   });
 
   it("an automation template rule's top-level keys are the builder's", () => {
-    const keys = list(/app\.template_keys_ok\(p_rule, array\[([^\]]*)\]\)/);
+    // the latest app.automation_template_problem (HEB-04 redefined it with trigger_calendar)
+    const latest = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(join(dir, f), "utf8"))
+      .filter((text) => /create or replace function app\.automation_template_problem\(/.test(text))
+      .pop()!;
+    const keys = [...(latest.match(/app\.template_keys_ok\(p_rule, array\[([^\]]*)\]\)/)?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect([...keys].sort()).toEqual(Object.keys(ruleSchema.shape).sort());
   });
 });

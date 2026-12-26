@@ -108,6 +108,8 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
   const [dateField, setDateField] = useState(initial?.triggerField ?? "");
   const [dateDirection, setDateDirection] = useState(initial?.triggerDirection ?? "before");
   const [dateDays, setDateDays] = useState(initial?.triggerDays ?? "1");
+  // HEB-04: the date comes round every year by the Hebrew calendar
+  const [dateHebrew, setDateHebrew] = useState(initial?.triggerHebrew ?? false);
   // AUT-04 follow-up: days after a debt's due date
   const [overdueDays, setOverdueDays] = useState(initial?.triggerDays ?? "0");
   // PAY-07: the minimum payment in shekels ("" = any amount)
@@ -169,6 +171,7 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
       dateField,
       dateDirection,
       dateDays,
+      dateHebrew,
       overdueDays,
       triggerMin,
       docTypes,
@@ -391,7 +394,19 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
                     inputMode="numeric"
                   />
                 ) : null}
+                {lookups.hebrewDates || dateHebrew ? (
+                  <label className="flex items-start gap-2 text-sm sm:col-span-3">
+                    <input type="checkbox" className="mt-1" checked={dateHebrew} onChange={(e) => setDateHebrew(e.target.checked)} />
+                    <span>לפי התאריך העברי, בכל שנה (יום הולדת עברי, יום זיכרון)</span>
+                  </label>
+                ) : null}
+                {dateHebrew && !lookups.hebrewDates ? (
+                  <p className="text-sm text-danger sm:col-span-3">אוטומציה לפי תאריך עברי אינה כלולה בחבילה הנוכחית. אפשר לכבות את הכלל או לבטל את הסימון.</p>
+                ) : null}
                 <p className="text-sm text-ink-soft sm:col-span-3">
+                  {dateHebrew
+                    ? "בכל שנה, ביום שבו התאריך חל לפי הלוח העברי (מי שנולד באדר בשנה רגילה נחגג באדר ב׳ בשנה מעוברת; ל׳ בחודש שאין בו ל׳ חל בכ״ט). "
+                    : null}
                   האוטומציה רצה ביום הזה החל מ-{String(DATE_TRIGGER_HOUR).padStart(2, "0")}:00 לפי שעון העסק, פעם אחת לכל רשומה ותאריך. אם התאריך משתנה, היא תרוץ שוב לפי התאריך החדש.
                 </p>
               </div>

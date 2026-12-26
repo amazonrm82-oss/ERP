@@ -56,7 +56,7 @@ export type LeadDetailsView = {
   // LEAD-02: the last contact logged on the timeline, formatted on the server; null when none yet
   lastContactText: string | null;
   // active custom fields and the values stored on the record
-  custom: { definitions: FieldDefinition[]; values: CustomValues; builtins?: Record<string, string | null> };
+  custom: { definitions: FieldDefinition[]; values: CustomValues; builtins?: Record<string, string | null>; hebrewDates?: boolean };
   // CAP-02: campaign, UTM, pages and ad click ids the lead arrived with (first touch); only lines with a value
   attribution?: AttributionRow[];
   // LEAD-01: the editable part of it, plus the budget (agorot)

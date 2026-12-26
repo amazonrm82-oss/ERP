@@ -1455,6 +1455,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_forecast_categories.sql",
       // PLB-01 / PLB-02 review redefines app.stage_checklist_items_check() and app.call_scripts_check() last
       "_sales_playbook_switch_off.sql",
+      // HEB-04 redefines app.plan_key_defaults() / public.plans_public() of _accountant_access.sql,
+      // app.automation_date_fields() and app.scheduled_date_reached() of _automation_date_triggers.sql last (the hebrew_dates key)
+      "_hebrew_dates.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

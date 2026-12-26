@@ -336,10 +336,10 @@ describe("automations on a date (AUT-03)", () => {
   });
 
   it("a built-in date column outside the list is never read", async () => {
-    // contacts.birth_date is a date column, but the birthday trigger owns it
-    const r = await rule("contact", { field: "birth_date", days: 0, direction: "after" });
+    // contacts.original_created_on is a date column outside the list (birth_date joined it with HEB-04)
+    const r = await rule("contact", { field: "original_created_on", days: 0, direction: "after" });
     await asAdmin(async (q) =>
-      q("insert into public.contacts (organization_id, first_name, owner_id, birth_date) values ($1, 'יום הולדת', $2, (now() at time zone 'Asia/Jerusalem')::date)", [org, owner.id]),
+      q("insert into public.contacts (organization_id, first_name, owner_id, original_created_on) values ($1, 'תאריך מקורי', $2, (now() at time zone 'Asia/Jerusalem')::date)", [org, owner.id]),
     );
     await runDates();
     expect(await runsOf(r)).toEqual([]);

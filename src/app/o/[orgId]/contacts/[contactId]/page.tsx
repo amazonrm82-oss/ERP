@@ -90,6 +90,7 @@ import { CustomerStatusSummary } from "@/features/customer-status/components/cus
 import { LedgerCard } from "@/features/balances/components/ledger-card";
 import { StatementLinkCard } from "@/features/statements/components/statement-link-card";
 import { orgHasFeature } from "@/features/settings/queries";
+import { withHebrewDate } from "@/features/custom-fields/values";
 import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
@@ -159,6 +160,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
     // QUO-01
     orgHasFeature(orgId, "quotes"),
   ]);
+  // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
+  const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
   const companies = modules.companies ? companyOptions : null;
   const relations = await listContactRelations(orgId, contact.id, relationTypes);
   const name = contactDisplayName({ fullName: contact.full_name, email: contact.email, phone: contact.phone });
@@ -303,8 +306,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
               lastSource: contact.last_source_at
                 ? sourceRows({ name: contact.lastSourceName, campaign: contact.last_campaign, utm: contact.last_utm, atText: formatDateTime(contact.last_source_at) })
                 : [],
-              birthDateText: contact.birth_date ? formatDate(contact.birth_date) : null,
-              custom: { definitions: fields, values: { ...asCustomValues(contact.custom_fields), ...(await computedValues(orgId, "contact", [contact.id]))[contact.id] }, builtins: { "builtin:type": contact.type_id } },
+              birthDateText: contact.birth_date ? (hebrewDates ? withHebrewDate(formatDate(contact.birth_date), contact.birth_date) : formatDate(contact.birth_date)) : null,
+              custom: { definitions: fields, values: { ...asCustomValues(contact.custom_fields), ...(await computedValues(orgId, "contact", [contact.id]))[contact.id] }, hebrewDates, builtins: { "builtin:type": contact.type_id } },
             }}
             terms={terms}
           />

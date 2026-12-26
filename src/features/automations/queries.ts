@@ -65,6 +65,8 @@ export type Lookups = {
   collection?: boolean;
   // AUT-12 (owner (583) ב): whether the plan has automation_flows (run another automation, waits and branches)
   automationFlows?: boolean;
+  // HEB-04: a date rule by the Hebrew calendar (plan key hebrew_dates)
+  hebrewDates?: boolean;
   // AUT-14 (owner (701) ב): whether the plan leaves the automations AI credits (the "AI step" is offered and saved only then)
   aiAutomation?: boolean;
   // AUT-14 review L5: sensitive mode (PRV-05) is on, so an AI step sends nothing (the builder says so)
@@ -108,12 +110,13 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let collection: boolean;
   let recordsPayments: boolean;
   let automationFlows: boolean;
+  let hebrewDates: boolean;
   let aiAutomation: boolean;
   let aiSensitive: boolean;
   let callWebhook: boolean;
   let callWebhookAdmin: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp, hasCollection] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp, hasCollection, hasHebrewDates] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -128,6 +131,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       orgHasFeature(orgId, "recurring_auto_charge"),
       orgHasFeature(orgId, "whatsapp_inbox"),
       orgHasFeature(orgId, "collection"),
+      orgHasFeature(orgId, "hebrew_dates"),
     ]);
     // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
     callWebhookAdmin = context.role === "owner" || context.role === "admin";
@@ -143,6 +147,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     whatsapp = hasWhatsapp;
     collection = hasCollection;
     automationFlows = hasFlows;
+    hebrewDates = hasHebrewDates;
     aiAutomation = aiStatus.available;
     aiSensitive = aiStatus.sensitive;
     recordsPayments = canRecordPayments(context.role, granted);
@@ -293,6 +298,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       })),
       collection,
       automationFlows,
+      hebrewDates,
       aiAutomation,
       aiSensitive,
       automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active, triggerType: r.trigger_type })),

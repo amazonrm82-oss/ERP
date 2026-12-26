@@ -217,6 +217,7 @@ export function hebrewDate(day: string): HebrewDate | null {
 
 const UNITS = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"];
 const TENS = ["", "י", "כ", "ל"];
+const TENS_FULL = ["", "י", "כ", "ל", "מ", "נ", "ס", "ע", "פ", "צ"];
 
 /** 1 to 30 in Hebrew letters: "א׳", "ט״ו", "כ״ז". */
 export function hebrewNumeral(n: number): string {
@@ -232,6 +233,51 @@ export function hebrewDayLabel(day: string): string {
   if (!date) return "";
   const month = date.month === ADAR && date.leap ? "אדר ב׳" : HEBREW_MONTHS[date.month];
   return `${hebrewNumeral(date.day)} ב${month}`;
+}
+
+const HUNDREDS = ["", "ק", "ר", "ש", "ת"];
+
+/** A Hebrew year without its thousands, in letters: 5787 -> "תשפ״ז" (HEB-04). */
+export function hebrewYearNumeral(year: number): string {
+  if (!Number.isInteger(year) || year < 1) return String(year);
+  let n = year % 1000;
+  let letters = "";
+  while (n >= 400) {
+    letters += "ת";
+    n -= 400;
+  }
+  letters += HUNDREDS[Math.floor(n / 100)];
+  n %= 100;
+  letters += n === 15 ? "טו" : n === 16 ? "טז" : `${TENS_FULL[Math.floor(n / 10)]}${UNITS[n % 10]}`;
+  if (!letters) return String(year);
+  return letters.length === 1 ? `${letters}׳` : `${letters.slice(0, -1)}״${letters.slice(-1)}`;
+}
+
+/** "ט״ו בתשרי תשפ״ז" beside a Gregorian date (HEB-04); "" for a malformed date. */
+export function hebrewDateText(day: string): string {
+  const date = hebrewDate(day);
+  if (!date) return "";
+  return `${hebrewDayLabel(day)} ${hebrewYearNumeral(date.year)}`;
+}
+
+/**
+ * The Gregorian day on which a date comes round again in a Hebrew year (HEB-04: a Hebrew birthday or a memorial day),
+ * or null when that year is not after the date's own year. Rules (lead's choices, DECISIONS.md):
+ * - Adar I (a leap year's month 6) falls in Adar of a common year; Adar of a common year and Adar II fall in Adar II
+ *   of a leap year (month 7 either way, the rule of Purim).
+ * - A 30th that the year's month does not have (Cheshvan, Kislev, Adar I) falls on the month's last day (the 29th).
+ * app.hebrew_anniversary() in the database does the same (shared fixture hebrew-anniversary.json).
+ */
+export function hebrewAnniversary(day: string, year: number): string | null {
+  const date = hebrewDate(day);
+  if (!date || !Number.isInteger(year) || year <= date.year) return null;
+  const lengths = monthLengths(year);
+  const month = date.month === 6 && !isLeapYear(year) ? ADAR : date.month;
+  const dayOfMonth = Math.min(date.day, lengths[month]);
+  let fixed = newYear(year);
+  for (let m = 1; m < month; m++) fixed += lengths[m];
+  fixed += dayOfMonth - 1;
+  return new Date((fixed - UNIX_EPOCH_DAY) * 86_400_000).toISOString().slice(0, 10);
 }
 
 // ---------------------------------------------------------------------------

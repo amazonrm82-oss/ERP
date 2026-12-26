@@ -8,6 +8,7 @@ import { formatComputed } from "@/features/computed-fields/display";
 
 import { inputName, isComputedField, type CustomValues, type FieldDefinition } from "./types";
 import { isCalendarDate } from "@/lib/calendar-date";
+import { hebrewDateText } from "@/features/calendar-days/holidays";
 import { israeliIdNumber } from "@/lib/israeli-id";
 import { isUuid } from "@/lib/paths";
 
@@ -29,6 +30,12 @@ export const RECORD_LINK_FALLBACK = "רשומה";
 export const FILE_FALLBACK = "קובץ";
 
 /** "90" (minutes) or "1:30" (hours and minutes) -> minutes; null when it is neither, or past a year. */
+/** HEB-04: "15 באוקטובר 2026 (ט״ו בחשוון תשפ״ז)"; the Gregorian text alone for a malformed day. */
+export function withHebrewDate(text: string, day: string): string {
+  const hebrew = hebrewDateText(day);
+  return hebrew ? `${text} (${hebrew})` : text;
+}
+
 export function parseDuration(text: string): number | null {
   const trimmed = text.trim();
   let minutes: number;
@@ -290,7 +297,11 @@ export type CustomFieldDisplay = {
 };
 
 /** Active fields with their values, formatted for a details card. */
-export function displayCustomFields(definitions: FieldDefinition[], values: CustomValues): CustomFieldDisplay[] {
+export function displayCustomFields(
+  definitions: FieldDefinition[],
+  values: CustomValues,
+  options: { hebrewDates?: boolean } = {},
+): CustomFieldDisplay[] {
   return definitions.map((field) => {
     const value = values[field.key];
     let text: string | null = null;
@@ -304,7 +315,7 @@ export function displayCustomFields(definitions: FieldDefinition[], values: Cust
       else if (field.type === "percent" && typeof value === "number") text = `${formatNumber(value)}%`;
       else if (field.type === "rating" && typeof value === "number") text = `${value} מתוך 5`;
       else if (field.type === "multi_select") text = Array.isArray(value) ? value.join(", ") || null : String(value);
-      else if (field.type === "date" && typeof value === "string") text = formatDate(value);
+      else if (field.type === "date" && typeof value === "string") text = options.hebrewDates ? withHebrewDate(formatDate(value), value) : formatDate(value);
       else if (field.type === "datetime" && typeof value === "string") text = formatDateTime(value);
       else if (field.type === "user" && typeof value === "string") text = field.choices?.find((c) => c.value === value)?.label ?? "משתמש שאינו בעסק";
       else if (field.type === "duration" && typeof value === "number") text = formatDuration(value);

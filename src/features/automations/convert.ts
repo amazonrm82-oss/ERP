@@ -121,7 +121,7 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
     Object.assign(trigger_config, config);
   }
   if (trigger.date) {
-    const config = dateTriggerConfig(entity, { field: rule.trigger_field, days: rule.trigger_days, direction: rule.trigger_direction }, lookups);
+    const config = dateTriggerConfig(entity, { field: rule.trigger_field, days: rule.trigger_days, direction: rule.trigger_direction, calendar: rule.trigger_calendar }, lookups);
     if (typeof config === "string") return config;
     Object.assign(trigger_config, config);
   }
@@ -313,6 +313,8 @@ export type BuilderInitial = {
   triggerField?: string;
   triggerDays?: string;
   triggerDirection?: string;
+  // HEB-04
+  triggerHebrew?: boolean;
   // PAY-07: the minimum payment in shekels ("" = any amount)
   triggerMin?: string;
   // DOC-18 (471) ב: the chosen document types ([] = every type)
@@ -437,7 +439,7 @@ export function fromDbRule(
     trigger: trigger.key,
     triggerTo: trigger.field ? str(rule.triggerConfig.to) : "",
     triggerNumber: trigger.number ? str(rule.triggerConfig[trigger.number.key] ?? trigger.number.default) : "",
-    ...(date ? { triggerField: date.field, triggerDays: date.days, triggerDirection: date.direction } : {}),
+    ...(date ? { triggerField: date.field, triggerDays: date.days, triggerDirection: date.direction, triggerHebrew: date.hebrew } : {}),
     ...(trigger.anyField ? { triggerField: str(rule.triggerConfig.field), triggerValue: str(rule.triggerConfig.to) } : {}),
     ...(trigger.form ? { triggerFormId: str(rule.triggerConfig.form_id) } : {}),
     ...(schedule

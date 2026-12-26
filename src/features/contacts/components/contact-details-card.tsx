@@ -48,7 +48,7 @@ export type ContactDetailsView = ContactValues & {
   firstSource?: AttributionRow[];
   lastSource?: AttributionRow[];
   // active custom fields and the values stored on the record
-  custom: { definitions: FieldDefinition[]; values: CustomValues; builtins?: Record<string, string | null> };
+  custom: { definitions: FieldDefinition[]; values: CustomValues; builtins?: Record<string, string | null>; hebrewDates?: boolean };
 };
 
 // layout: the business's card layout (FLD-08); null or missing = the default layout

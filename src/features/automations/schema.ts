@@ -150,6 +150,8 @@ export const ruleSchema = z
     // AUT-03: a date trigger's field, direction and days (checked against the record type in toDbRule)
     trigger_field: z.string().max(100).optional(),
     trigger_direction: z.enum(DATE_DIRECTIONS).optional(),
+    // HEB-04: a date rule by the Hebrew calendar
+    trigger_calendar: z.enum(["hebrew"]).optional(),
     trigger_days: z.coerce.number({ error: "יש להזין מספר ימים." }).int({ error: "יש להזין מספר ימים שלם." }).min(0).max(DATE_TRIGGER_MAX_DAYS, { error: `עד ${DATE_TRIGGER_MAX_DAYS} ימים.` }).optional(),
     // AUT-03: "a field changed": the value to wait for (empty = any change; trigger_field names the field)
     trigger_value: z.string().max(200, { error: "הערך ארוך מדי." }).optional(),

@@ -89,7 +89,10 @@ afterAll(closePool);
 // after 'bulk_price_update' (built, off in every plan until the owner assigns it); rechecked: nothing else changed.
 // Wave 5 merge (lane A after the expenses lane, renumbered 021651-656 to 021655-660): each of the three bodies above is
 // the lane's own change on top of 021651's (EXP-01 'expenses' kept); rechecked by diff: only the lane's word added.
-const REVIEWED_BODY_MD5 = "c28d2bfc8fdf8e9bf3cd06c11f44b4ad";
+// HEB-04 (migration 20261006021691_hebrew_dates.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body):
+// 'hebrew_dates' added after 'review_requests' (a built capability of PLAN_CAPABILITIES, off in every plan, owner (902) ב);
+// rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "2b321cafb09ac55811f3e8f14e70c6cd";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

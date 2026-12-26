@@ -138,6 +138,8 @@ export default async function LeadPage({ params, searchParams }: Props) {
     // PRV-05: a view of the lead (logged only in sensitive information mode)
     logRecordView(orgId, "lead", leadId),
   ]);
+  // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
+  const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
 
   const name = leadDisplayName({ fullName: lead.full_name, email: lead.email, phone: lead.phone });
   const status = lookups.statuses.find((option) => option.id === lead.status_id);
@@ -346,7 +348,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
               lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
-              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...(await computedValues(orgId, "lead", [lead.id]))[lead.id] }, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...(await computedValues(orgId, "lead", [lead.id]))[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
               attribution: attributionRows(lead),
               campaign: lead.campaign,
               budgetAgorot: lead.budget_agorot,

@@ -115,6 +115,8 @@ export type BuilderState = {
   dateField: string;
   dateDirection: string;
   dateDays: string;
+  // HEB-04: the date rule by the Hebrew calendar
+  dateHebrew?: boolean;
   overdueDays: string;
   triggerMin: string;
   docTypes: string[];
@@ -138,6 +140,7 @@ export function stateFromInitial(initial: BuilderInitial | null | undefined): Bu
     dateField: initial?.triggerField ?? "",
     dateDirection: initial?.triggerDirection ?? "before",
     dateDays: initial?.triggerDays ?? "1",
+    dateHebrew: initial?.triggerHebrew ?? false,
     overdueDays: initial?.triggerDays ?? "0",
     triggerMin: initial?.triggerMin ?? "",
     docTypes: initial?.triggerDocTypes ?? [],
@@ -162,7 +165,12 @@ export function rulePayload(s: BuilderState): Record<string, unknown> {
     ...(s.triggerTo ? { trigger_to: s.triggerTo } : {}),
     ...(trigger.number && s.triggerNumber ? { trigger_number: s.triggerNumber } : {}),
     ...(trigger.date
-      ? { trigger_field: s.dateField, trigger_direction: s.dateDirection, ...(s.dateDirection === "on" ? {} : { trigger_days: s.dateDays }) }
+      ? {
+          trigger_field: s.dateField,
+          trigger_direction: s.dateDirection,
+          ...(s.dateDirection === "on" ? {} : { trigger_days: s.dateDays }),
+          ...(s.dateHebrew ? { trigger_calendar: "hebrew" } : {}),
+        }
       : {}),
     ...(trigger.minAmount && s.triggerMin.trim() ? { trigger_min: s.triggerMin } : {}),
     ...(trigger.overdue ? { trigger_days: s.overdueDays.trim() || "0" } : {}),

@@ -16,7 +16,7 @@ type Props = {
   // the business's layout (FLD-08); null = the default layout
   layout: CardLayoutGroup[] | null;
   builtIn: Partial<Record<string, BuiltInDetail>>;
-  custom: { definitions: FieldDefinition[]; values: CustomValues; builtins?: Record<string, string | null> };
+  custom: { definitions: FieldDefinition[]; values: CustomValues; builtins?: Record<string, string | null>; hebrewDates?: boolean };
   // a stable prefix for the group heading ids
   idPrefix: string;
 };
@@ -38,7 +38,7 @@ export function LayoutDetails({ type, layout, builtIn, custom, idPrefix }: Props
   }
   const conditionValues = { ...custom.values, ...(custom.builtins ?? {}) };
   const shown = custom.definitions.filter((field) => fieldState(field, custom.definitions, conditionValues, type).visible);
-  for (const field of displayCustomFields(shown, custom.values)) {
+  for (const field of displayCustomFields(shown, custom.values, { hebrewDates: custom.hebrewDates })) {
     items.set(`${CUSTOM_PREFIX}${field.key}`, {
       key: `${CUSTOM_PREFIX}${field.key}`,
       label: field.label,
