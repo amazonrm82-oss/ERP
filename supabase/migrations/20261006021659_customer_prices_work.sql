@@ -1,7 +1,7 @@
 -- =============================================================================
 -- PL-04 review follow-ups (lane w5-a): special customer prices in erasure, sample data and import undo
 -- =============================================================================
--- public.customer_prices (021651) is audited with contact_id / company_id, price and note, and its rows cascade with the
+-- public.customer_prices (021655) is audited with contact_id / company_id, price and note, and its rows cascade with the
 -- customer. Three bodies are redefined, each with only the lines marked "PL-04 (lane w5-a)" added:
 --   app.audit_erase_core (021571's body): 'customer_prices' joins the child-entity list, so a contact's or company's
 --     privacy erasure also erases the entries of its (cascaded) special prices.
@@ -574,6 +574,8 @@ begin
        and not exists (select 1 from public.accounting_documents ad where ad.organization_id = p_org and ad.contact_id = p_id)
        -- PAY-01: sample data records no payments; one recorded is real work
        and not exists (select 1 from public.payments pm where pm.organization_id = p_org and pm.contact_id = p_id)
+       -- EXP-01: sample data records no expenses; one recorded with it as the supplier is real work
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_contact_id = p_id)
        -- LNK-02: sample data makes no payment links; one made is real work
        and not exists (select 1 from public.payment_links pl where pl.organization_id = p_org and pl.contact_id = p_id)
        -- COL-05: sample data holds nobody; a hold set is real work
@@ -632,6 +634,8 @@ begin
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.payer_company_id = p_id)
        -- SUB-01: a recurring billing of the company
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id)
+       -- EXP-01: an expense recorded with the company as the supplier
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_company_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -652,6 +656,8 @@ begin
        and not exists (select 1 from public.accounting_documents ad where ad.organization_id = p_org and ad.deal_id = p_id)
        -- PAY-01
        and not exists (select 1 from public.payments pm where pm.organization_id = p_org and pm.deal_id = p_id)
+       -- EXP-01: an expense recorded on the deal
+       and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.deal_id = p_id)
        -- SUB-03: a recurring billing made from the deal
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the deal
@@ -740,6 +746,8 @@ begin
                      and x.import_job_id is distinct from p_job)
         -- PAY-01: a payment is always recorded after the import
         or exists (select 1 from public.payments x where x.organization_id = p_org and x.contact_id = p_id)
+        -- EXP-01: an expense is always recorded after the import (it names the contact as its supplier)
+        or exists (select 1 from public.expenses x where x.organization_id = p_org and x.supplier_contact_id = p_id)
         -- LNK-02: a payment link is always made after the import
         or exists (select 1 from public.payment_links x where x.organization_id = p_org and x.contact_id = p_id)
         -- COL-05: a hold is always set after the import
@@ -821,6 +829,8 @@ begin
                                       where k.organization_id = p_org and k.id = x.contact_id and k.import_job_id = p_job))
         -- SUB-01: a recurring billing of the company
         or exists (select 1 from public.recurring_billings x where x.organization_id = p_org and x.company_id = p_id)
+        -- EXP-01: an expense naming the company as its supplier
+        or exists (select 1 from public.expenses x where x.organization_id = p_org and x.supplier_company_id = p_id)
         -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
         or exists (select 1 from app.invoice_issue_requests x where x.organization_id = p_org
                      and x.status in ('pending', 'unrecorded')
@@ -833,6 +843,8 @@ begin
         or exists (select 1 from public.orders x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.accounting_documents x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.payments x where x.organization_id = p_org and x.deal_id = p_id)
+        -- EXP-01: an expense recorded on the deal
+        or exists (select 1 from public.expenses x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.deal_lines x where x.organization_id = p_org and x.deal_id = p_id and x.created_at > p_since)
         or exists (select 1 from public.deal_contacts x where x.organization_id = p_org and x.deal_id = p_id and x.created_at > p_since)
         -- a follow-up deal from outside this import points at it (DEAL-11)
@@ -852,9 +864,7 @@ begin
   end if;
   return false;
 end;
-$function$
-
-;
+$function$;
 
 
 revoke all on function app.import_record_worked(uuid, text, uuid, timestamptz, uuid) from public, anon, authenticated;

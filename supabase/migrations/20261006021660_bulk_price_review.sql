@@ -1,12 +1,12 @@
 -- =============================================================================
 -- PL-05 review follow-ups (lane w5-a): rounding never goes against the change, and the preview's fingerprint holds the new prices
 -- =============================================================================
--- app.price_bulk_new (021652): with whole-shekel rounding a raise could round down below the old price (120 agorot +1% ->
+-- app.price_bulk_new (021656): with whole-shekel rounding a raise could round down below the old price (120 agorot +1% ->
 -- 100) and a cut could round up above it (160 -1% -> 200) or down to 0 (40 -10% -> 0). Now the shekel result is kept only
 -- when it moves the price in the change's direction (or keeps it) and is not 0 for a price above 0; else the agora result
 -- is used (a cut is at most 50%, so the agora result of a price above 0 is never 0). Mirrored by bulkPrice() in
 -- src/features/price-lists/bulk.ts; both run tests/unit/fixtures/bulk-prices.json.
--- public.price_bulk_preview / price_bulk_apply (021652's bodies): the fingerprint is md5 of id:old:new (was id:old), so an
+-- public.price_bulk_preview / price_bulk_apply (021656's bodies): the fingerprint is md5 of id:old:new (was id:old), so an
 -- apply with another percent or rounding than the preview fails price_bulk:changed.
 -- No statement starts with drop; nothing is deleted; safe to run twice.
 

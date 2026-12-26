@@ -125,7 +125,7 @@ describe("special customer prices (PL-04)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.customer_prices where id = $1", [id]))).toBe(0);
   });
 
-  it("review: erasure, sample data and import undo know special prices (021655)", async () => {
+  it("review: erasure, sample data and import undo know special prices (021659)", async () => {
     await on(org, true);
     // a contact's and a company's privacy erasure erase the entries of their (cascaded) special prices
     const contact = await insertAs(owner, org, "contacts", { first_name: "מחוק" });

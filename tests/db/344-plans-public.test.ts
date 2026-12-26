@@ -79,15 +79,17 @@ afterAll(closePool);
 // 'expenses' added after 'accountant_access' (a built capability of PLAN_CAPABILITIES, off in every plan until the owner
 // assigns it); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and
 // authenticated only).
-// PL-04 (migration 20261006021651_customer_prices.sql; 12e970e9a99657a61d48e7754e9a5899 before, 021616's body):
+// PL-04 (migration 20261006021655_customer_prices.sql; 1ba47c610512f7bf8b374b6e0b5cc32b before, 021651's body):
 // 'customer_prices' added after 'discounts' (a built capability of PLAN_CAPABILITIES, off in every plan until the owner
 // assigns it); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted).
-// PL-05 (migration 20261006021652_bulk_price_update.sql; 1eee4a59b0e654cf193e9830202dd8ca before, 021651's body):
+// PL-05 (migration 20261006021656_bulk_price_update.sql; 5290044f8ccff7d15e45079663ed3648 before, 021655's body):
 // 'bulk_price_update' added after 'customer_prices' (built, off in every plan until the owner assigns it); rechecked:
 // nothing else changed (no new field, table, argument or grant; the grants re-asserted).
-// DSC-03 (migration 20261006021653_coupons.sql; 9522ca0c3a90fbd628b12fd3a5bf38e0 before, 021652's body): 'coupons' added
+// DSC-03 (migration 20261006021657_coupons.sql; f43c83e0dc167226043ab1c74ecbedb3 before, 021656's body): 'coupons' added
 // after 'bulk_price_update' (built, off in every plan until the owner assigns it); rechecked: nothing else changed.
-const REVIEWED_BODY_MD5 = "23262d4c9a68da9e38b8780b064ae48a";
+// Wave 5 merge (lane A after the expenses lane, renumbered 021651-656 to 021655-660): each of the three bodies above is
+// the lane's own change on top of 021651's (EXP-01 'expenses' kept); rechecked by diff: only the lane's word added.
+const REVIEWED_BODY_MD5 = "c28d2bfc8fdf8e9bf3cd06c11f44b4ad";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

@@ -1437,7 +1437,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_expenses.sql",
       // and validates the two checks on public.files it adds not valid
       "_expenses_files_validate.sql",
-      // PL-04 redefines app.plan_key_defaults() and public.plans_public() of _accountant_access.sql last (customer_prices)
+      // PL-04 redefines app.plan_key_defaults() and public.plans_public() of _expenses.sql last (customer_prices)
       "_customer_prices.sql",
       // PL-05 redefines app.plan_key_defaults() and public.plans_public() of _customer_prices.sql last (bulk_price_update)
       "_bulk_price_update.sql",
