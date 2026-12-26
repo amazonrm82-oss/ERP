@@ -106,7 +106,9 @@ describe("projects (PRJ-01..PRJ-04): the pure rules", () => {
 
   it("the timeline lines name what happened", () => {
     expect(projectEventText("stage", { from: "לפני התחלה", to: "בביצוע" }, () => null)).toBe('השלב הוחלף מ"לפני התחלה" ל"בביצוע"');
-    expect(projectEventText("task_done", { title: "שיחה" }, () => null)).toBe("משימה בוצעה: שיחה");
+    expect(projectEventText("task_done", { task_id: "x" }, () => null, "שיחה")).toBe("משימה בוצעה: שיחה");
+    // a stored title is never shown (review L4): only the title the reader can read now
+    expect(projectEventText("task_done", { title: "סוד" }, () => null)).toBe("משימה בוצעה");
     expect(projectEventText("owner", { owner_id: "u1" }, () => "דנה")).toBe("האחראי הוחלף לדנה");
     expect(projectEventText("unknown", {}, () => null)).toBe("עדכון בפרויקט");
   });

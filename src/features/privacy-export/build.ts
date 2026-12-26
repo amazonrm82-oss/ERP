@@ -101,6 +101,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - email_messages: הנושא והטקסט של אימיילים שהתקבלו ממנו (קבצים מצורפים שנשמרו נמצאים בין קבצי הרשומה)
 - email_tracking: כמה פעמים נפתחו האימיילים שנשלחו אליו מהכרטיס ונלחץ בהם קישור, ומתי (רק כשהעסק הפעיל מעקב; בלי כתובת IP)
 - library_links: פריטים מספריית התוכן שנשלחו אליו בקישור אישי, ומתי נפתחו
+- projects, project_events: הפרויקטים שנפתחו לאיש הקשר או לעסקאות שלו, וציר הזמן שלהם (שינויי שלב, תאריכים, משימות שבוצעו)
 - signature_documents: מסמכים שנשלחו לחתימה, עם הנוסח המלא כפי שנשלח והמצב שלהם
 - signature_signatures: החתימות על המסמכים האלה: שם החותם, מספר זהות, החתימה, כתובת IP והדפדפן
 - segment_members: הסגמנטים (רשימות ידניות) שהאדם הוכנס אליהם
@@ -163,6 +164,8 @@ export const PERSON_EXPORT_TABLES = [
   "email_messages",
   "email_tracking",
   "library_links",
+  "projects",
+  "project_events",
   "signature_documents",
   "signature_signatures",
   "segment_members",
@@ -195,8 +198,6 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   member_default_branches: "a staff member's default branch (BRN-01); not about any customer",
   project_stages: "the business's project stages (PRJ-01); not about any person",
   project_templates: "the business's project templates (PRJ-01); not about any person",
-  projects: "PRJ-01: the business's work after a won deal (name, stage, dates, staff); the deal and its tasks are in, the project is internal work and not the person's data",
-  project_events: "PRJ-02: a project's internal timeline (stage changes, done tasks); the project is left out too",
   time_entries: "PRJ-04: a staff member's hours on a project or task; not about the customer",
   invoice_document_inbox:
     "DOC-11: an open row is linked to no record (it matched no one); its customer details are kept until it is handled, cleared when assigned (the document itself is in) or dismissed, and when a contact holding the same tax id, email or phone is purged",

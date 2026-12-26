@@ -152,8 +152,8 @@ export function elapsedClock(runningSince: string, now: Date): string {
   return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-/** The timeline line of a project event (the names as they were when it happened). */
-export function projectEventText(kind: string, detail: Record<string, unknown>, ownerName: (id: string) => string | null): string {
+/** The timeline line of a project event (stage names as they were when it happened; a done task by its current title). */
+export function projectEventText(kind: string, detail: Record<string, unknown>, ownerName: (id: string) => string | null, taskTitle: string | null = null): string {
   const text = (key: string) => (typeof detail[key] === "string" ? (detail[key] as string) : null);
   switch (kind) {
     case "created":
@@ -172,7 +172,8 @@ export function projectEventText(kind: string, detail: Record<string, unknown>, 
     case "reopened":
       return "הפרויקט נפתח מחדש";
     case "task_done":
-      return text("title") ? `משימה בוצעה: ${text("title")}` : "משימה בוצעה";
+      // the task's title as the reader sees it now (review L4), never a stored copy
+      return taskTitle ? `משימה בוצעה: ${taskTitle}` : "משימה בוצעה";
     default:
       return "עדכון בפרויקט";
   }

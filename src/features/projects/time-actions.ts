@@ -67,6 +67,7 @@ export async function startTimerAction(orgId: string, on: unknown): Promise<Acti
   const context = await actionContext(orgId);
   if (!context.ok) return context;
   const running = await context.supabase.from("time_entries").select("id").eq("organization_id", orgId).eq("user_id", context.user.id).not("running_since", "is", null);
+  if (running.error) return fail(dbErrorMessage(running.error, "לא הצלחנו לבדוק אם השעון כבר פועל. נסו שוב."));
   for (const row of running.data ?? []) {
     const stopped = await context.supabase.rpc("time_entry_stop", { p_org: orgId, p_id: row.id });
     if (stopped.error) return fail(dbErrorMessage(stopped.error, "לא הצלחנו לעצור את השעון הקודם."));

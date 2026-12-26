@@ -251,6 +251,13 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     readLinked(supabase, orgId, "library_links", "*", linked),
   ]);
 
+  // PRJ-01 / PRJ-02 (review M5): the projects on the person's contacts or deals, and their timelines
+  const projectFilter = [contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null, ids.deal.length ? `deal_id.in.(${ids.deal.join(",")})` : null]
+    .filter(Boolean)
+    .join(",");
+  const projects = await readLinked(supabase, orgId, "projects", "*", projectFilter || null);
+  const projectEvents = await readByIds(supabase, orgId, "project_events", "*", "project_id", uniqueIds(projects.map((p) => p.id)), "created_at");
+
   // SGN-02: the documents sent to the person for signature (their filled text) from their leads, contacts and deals, and the
   // documents on other records (a company's, another deal's) that name them (`people`, review 1); the signatures on them
   // (owners and admins read those, RLS) and the signed PDFs, whose bytes the ZIP streams (owners and admins, RLS). The
@@ -287,7 +294,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     relations.length ? readLinked(supabase, orgId, "contact_relation_types", "id, name, reverse_name", "id.not.is.null") : Promise.resolve([]),
     readByIds(supabase, orgId, "segments", "id, name", "id", uniqueIds(segmentMembers.map((m) => m.segment_id))),
   ]);
-  const userIds = [...leads, ...contacts, ...deals, ...activities, ...tasks, ...meetings, ...quotes, ...orders, ...paymentPromises].flatMap((r) => [r.owner_id, r.created_by, r.updated_by]);
+  const userIds = [...leads, ...contacts, ...deals, ...activities, ...tasks, ...meetings, ...quotes, ...orders, ...paymentPromises, ...projects].flatMap((r) => [r.owner_id, r.created_by, r.updated_by]);
+  userIds.push(...projectEvents.map((e) => e.actor_id));
   userIds.push(...signatureDocuments.flatMap((d) => [d.sent_by, d.cancelled_by]));
   const userNames = await getUserNames(
     uniqueIds([
@@ -351,6 +359,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     email_messages: emailMessages,
     email_tracking: emailTracking,
     library_links: libraryLinks,
+    projects,
+    project_events: projectEvents,
     signature_documents: signatureDocuments,
     signature_signatures: signatureSignatures,
     segment_members: segmentMembers,

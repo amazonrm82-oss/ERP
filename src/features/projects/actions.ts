@@ -13,7 +13,8 @@ import type { Json } from "@/lib/database.types";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { TIME_ZONE } from "@/lib/app";
 import { zonedIso } from "@/lib/format";
-import { paths } from "@/lib/paths";
+import { isUuid, paths } from "@/lib/paths";
+import { saveOrder } from "@/lib/reorder";
 
 import {
   PROJECT_DESCRIPTION_MAX,
@@ -146,10 +147,15 @@ export async function addProjectTaskAction(orgId: string, projectId: string, _pr
   if (project.error || !project.data) return fail(NOT_FOUND_OR_FORBIDDEN);
   const due = text(formData, "due_date");
   if (due !== "" && !isCalendarDate(due)) return fail(FORM_INVALID, { fieldErrors: { due_date: "תאריך לא תקין." }, values: formValues(formData) });
+  // the task is owned (review M2): the person picked, else the writer; a team task with no owner is TASK-07's other path
+  const ownerId = text(formData, "owner_id") || context.user.id;
+  if (!isUuid(ownerId)) return fail(FORM_INVALID, { fieldErrors: { owner_id: "בחרו אחראי." }, values: formValues(formData) });
   const zone = await context.supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+  if (zone.error) return fail(dbErrorMessage(zone.error));
   const { error } = await context.supabase.from("tasks").insert({
     organization_id: orgId,
     title,
+    owner_id: ownerId,
     project_id: projectId,
     deal_id: project.data.deal_id,
     contact_id: project.data.contact_id,
@@ -231,10 +237,9 @@ export async function moveStageAction(orgId: string, stageId: string, direction:
   const target = direction === "up" ? index - 1 : index + 1;
   if (index < 0 || target < 0 || target >= ids.length) return ok();
   [ids[index], ids[target]] = [ids[target], ids[index]];
-  for (const [position, id] of ids.entries()) {
-    const { error } = await context.supabase.from("project_stages").update({ position }).eq("organization_id", orgId).eq("id", id);
-    if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשנות את הסדר."));
-  }
+  // one call, all or nothing (review L1, FXD-07)
+  const message = await saveOrder(context.supabase, "project_stages", orgId, ids);
+  if (message) return fail(message);
   revalidatePath(projectSettingsPath(orgId));
   revalidateProjects(orgId);
   return ok();

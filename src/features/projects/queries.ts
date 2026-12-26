@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { orgHasFeature } from "@/features/settings/queries";
 import { must } from "@/lib/db-read";
+import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
 import { readTemplateTasks, type Project, type ProjectStage, type ProjectTemplate } from "./model";
@@ -121,7 +122,8 @@ export async function projectProgress(orgId: string, ids: string[]): Promise<Map
   return result;
 }
 
-export type ProjectEvent = { id: string; kind: string; actorId: string | null; detail: Record<string, unknown>; createdAt: string };
+// review L4: a done task's event keeps the task id only; its title is read now, under the reader's own rights (RLS)
+export type ProjectEvent = { id: string; kind: string; actorId: string | null; detail: Record<string, unknown>; createdAt: string; taskTitle: string | null };
 
 export async function listProjectEvents(orgId: string, projectId: string): Promise<ProjectEvent[]> {
   const supabase = await createClient();
@@ -136,12 +138,29 @@ export async function listProjectEvents(orgId: string, projectId: string): Promi
       .limit(200),
     "project events",
   );
-  return rows.map((row) => ({
+  const events = rows.map((row) => ({
     id: row.id,
     kind: row.kind,
     actorId: row.actor_id,
     detail: row.detail && typeof row.detail === "object" && !Array.isArray(row.detail) ? (row.detail as Record<string, unknown>) : {},
     createdAt: row.created_at,
+  }));
+  const taskIds = [
+    ...new Set(
+      events
+        .filter((event) => event.kind === "task_done")
+        .map((event) => event.detail.task_id)
+        .filter((id): id is string => typeof id === "string" && isUuid(id)),
+    ),
+  ];
+  const titles = new Map<string, string>();
+  if (taskIds.length > 0) {
+    const tasks = must(await supabase.from("tasks").select("id, title").eq("organization_id", orgId).in("id", taskIds), "project event tasks");
+    for (const task of tasks) titles.set(task.id, task.title);
+  }
+  return events.map((event) => ({
+    ...event,
+    taskTitle: event.kind === "task_done" && typeof event.detail.task_id === "string" ? (titles.get(event.detail.task_id) ?? null) : null,
   }));
 }
 
@@ -175,6 +194,10 @@ export async function linkedNames(orgId: string, project: Pick<Project, "dealId"
       : null,
     project.companyId ? supabase.from("companies").select("name").eq("organization_id", orgId).eq("id", project.companyId).maybeSingle() : null,
   ]);
+  // review L7: a failed read is an error page, not a missing name
+  if (deal?.error) must(deal, "project deal");
+  if (contact?.error) must(contact, "project contact");
+  if (company?.error) must(company, "project company");
   const contactRow = contact?.data;
   return {
     deal: deal?.data?.name ?? null,
@@ -272,6 +295,7 @@ export async function wonDealOptions(orgId: string, includeId?: string): Promise
   const list = rows.map((row) => ({ id: row.id, name: row.name }));
   if (includeId && !list.some((deal) => deal.id === includeId)) {
     const extra = await supabase.from("deals").select("id, name").eq("organization_id", orgId).eq("id", includeId).eq("status", "won").is("deleted_at", null).maybeSingle();
+    if (extra.error) must(extra, "won deal");
     if (extra.data) list.unshift({ id: extra.data.id, name: extra.data.name });
   }
   return list;

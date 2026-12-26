@@ -179,7 +179,7 @@ export default async function ProjectPage({ params }: Props) {
                 </Link>{" "}
                 (שם מסמנים משימה כבוצעה).
               </p>
-              {context.canWrite ? <AddTaskForm orgId={orgId} projectId={project.id} /> : null}
+              {context.canWrite ? <AddTaskForm orgId={orgId} projectId={project.id} members={active} currentUserId={context.user.id} /> : null}
             </CardBody>
           </Card>
 
@@ -249,7 +249,7 @@ export default async function ProjectPage({ params }: Props) {
               <ol className="space-y-3">
                 {events.map((event) => (
                   <li key={event.id} className="text-md">
-                    <p className="break-words">{projectEventText(event.kind, event.detail, (id) => names.get(id) ?? null)}</p>
+                    <p className="break-words">{projectEventText(event.kind, event.detail, (id) => names.get(id) ?? null, event.taskTitle)}</p>
                     <p className="text-sm text-ink-soft">
                       {formatDateTime(event.createdAt)}
                       {event.actorId ? ` · ${names.get(event.actorId) ?? ""}` : " · המערכת"}
