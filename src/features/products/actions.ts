@@ -20,6 +20,8 @@ const SKU_TAKEN = 'המק"ט הזה כבר שייך למוצר אחר.';
 const IN_USE = "המוצר מופיע במסמכים, ולכן אי אפשר למחוק אותו. אפשר להעביר אותו לארכיון: הוא לא יוצע במסמכים חדשים, והמסמכים הקיימים לא ישתנו.";
 // PL-02: a price list line references the product with no on delete action (price_list_lines_product_fk)
 const IN_PRICE_LIST = "המוצר מופיע במחירון, ולכן אי אפשר למחוק אותו. אפשר להסיר אותו מהמחירונים, או להעביר אותו לארכיון: הוא לא יוצע במסמכים חדשים, והמחירים שלו יישמרו.";
+// PL-04: a special customer price references the product with no on delete action (customer_prices_product_fk)
+const IN_CUSTOMER_PRICE = "למוצר יש מחיר מיוחד אצל לקוח, ולכן אי אפשר למחוק אותו. אפשר להסיר את המחירים המיוחדים בכרטיסי הלקוחות, או להעביר את המוצר לארכיון.";
 // PRD-09: a bundle part references the product with no on delete action (product_bundle_items_component_fk)
 const IN_BUNDLE = "המוצר הוא רכיב בחבילה, ולכן אי אפשר למחוק אותו. אפשר להסיר אותו מהחבילה, או להעביר אותו לארכיון: החבילות לא ישתנו.";
 // DLI-01: a deal line references the product with no on delete action (deal_lines_product_fk)
@@ -153,6 +155,7 @@ export async function deleteProductAction(orgId: string, productId: string): Pro
     if (error.code !== "23503") return fail(dbErrorMessage(error));
     if (error.message.includes("price_list_lines_product_fk")) return fail(IN_PRICE_LIST);
     if (error.message.includes("product_bundle_items_component_fk")) return fail(IN_BUNDLE);
+    if (error.message.includes("customer_prices_product_fk")) return fail(IN_CUSTOMER_PRICE);
     return fail(error.message.includes("deal_lines_product_fk") ? IN_DEAL : IN_USE);
   }
   if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);

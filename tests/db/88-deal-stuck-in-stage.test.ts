@@ -634,6 +634,8 @@ const RERUN = [
   // DSC-03: app.plan_key_defaults() and public.plans_public() last (coupons), then the validation of its foreign keys
   migrationFile("_coupons.sql"),
   migrationFile("_coupons_validate.sql"),
+  // PL-04 review: app.audit_erase_core, app.sample_untouched and app.import_record_worked last (special prices)
+  migrationFile("_customer_prices_work.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

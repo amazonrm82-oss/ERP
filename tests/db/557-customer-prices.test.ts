@@ -124,4 +124,56 @@ describe("special customer prices (PL-04)", () => {
     await asAdmin((q) => q("delete from public.contacts where id = $1", [contact]));
     expect(await asAdmin((q) => count(q, "select 1 from public.customer_prices where id = $1", [id]))).toBe(0);
   });
+
+  it("review: erasure, sample data and import undo know special prices (021655)", async () => {
+    await on(org, true);
+    // a contact's and a company's privacy erasure erase the entries of their (cascaded) special prices
+    const contact = await insertAs(owner, org, "contacts", { first_name: "מחוק" });
+    const company = await insertAs(owner, org, "companies", { name: "חברה מחוקה" });
+    const onContact = await price({ product_id: product, contact_id: contact, price_agorot: 777, note: "הערה אישית" });
+    const onCompany = await price({ product_id: product, company_id: company, price_agorot: 888, note: "הערה לחברה" });
+    for (const [table, kind, id] of [["contacts", "contacts", contact], ["companies", "companies", company]] as const) {
+      await asUser(owner.id, (q) => q(`update public.${table} set deleted_at = now() where id = $1`, [id]));
+      expect(await asUser(owner.id, async (q) => (await q(`delete from public.${table} where id = $1`, [id])).rowCount)).toBe(1);
+      await asUser(owner.id, (q) => q("select public.audit_erase_record($1, $2, $3)", [org, kind, id]));
+    }
+    for (const id of [onContact, onCompany]) {
+      expect(await asAdmin((q) => count(q, "select 1 from public.customer_prices where id = $1", [id]))).toBe(0);
+      expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'customer_prices' and entity_id = $1", [id]))).toBeGreaterThan(0);
+      expect(
+        await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'customer_prices' and entity_id = $1 and changes <> '{\"erased\": true}'::jsonb", [id])),
+      ).toBe(0);
+    }
+
+    // import undo: a special price on an imported contact or company is work
+    const worked = (kind: string, id: string) =>
+      asAdmin(async (q) => (await q<{ w: boolean }>("select app.import_record_worked($1, $2, $3, now() - interval '1 hour', null) as w", [org, kind, id])).rows[0].w);
+    const plainContact = await insertAs(owner, org, "contacts", { first_name: "מיובא" });
+    const plainCompany = await insertAs(owner, org, "companies", { name: "חברה מיובאת" });
+    expect(await worked("contact", plainContact)).toBe(false);
+    expect(await worked("company", plainCompany)).toBe(false);
+    await price({ product_id: product, contact_id: plainContact, price_agorot: 500 });
+    await price({ product_id: product, company_id: plainCompany, price_agorot: 500 });
+    expect(await worked("contact", plainContact)).toBe(true);
+    expect(await worked("company", plainCompany)).toBe(true);
+
+    // sample data: a special price on a sample contact or company keeps it
+    const sampleOwner = await createUser("cp-sample");
+    const sampleOrg = await createOrg(sampleOwner.id);
+    await on(sampleOrg, true);
+    await asUser(sampleOwner.id, (q) => q("select public.sample_data_add($1)", [sampleOrg]));
+    const records = async () =>
+      (await asUser(sampleOwner.id, async (q) => (await q<{ record_type: string; record_id: string; removable: boolean }>("select * from public.sample_data_records($1)", [sampleOrg])).rows));
+    const before = await records();
+    const sampleContact = before.find((r) => r.record_type === "contact" && r.removable);
+    const sampleCompany = before.find((r) => r.record_type === "company" && r.removable);
+    expect(sampleContact).toBeDefined();
+    expect(sampleCompany).toBeDefined();
+    const sampleProduct = await insertAs(sampleOwner, sampleOrg, "products", { name: "מוצר לדוגמה", price_agorot: 1000 });
+    await insertAs(sampleOwner, sampleOrg, "customer_prices", { product_id: sampleProduct, contact_id: sampleContact!.record_id, price_agorot: 900 });
+    await insertAs(sampleOwner, sampleOrg, "customer_prices", { product_id: sampleProduct, company_id: sampleCompany!.record_id, price_agorot: 900 });
+    const after = await records();
+    expect(after.find((r) => r.record_id === sampleContact!.record_id)?.removable).toBe(false);
+    expect(after.find((r) => r.record_id === sampleCompany!.record_id)?.removable).toBe(false);
+  });
 });
