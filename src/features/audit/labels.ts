@@ -47,6 +47,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   // PKG-04
   cancellation_policies: "מדיניות ביטול",
   meeting_policy_events: "פעולה של מדיניות הביטול",
+  // PKG-05
+  class_enrollments: "הרשמה לשיעור",
   segments: "סגמנט",
   // CMP-01
   campaigns: "קמפיין",
@@ -592,6 +594,14 @@ export const FIELD_LABELS: Record<string, string> = {
   waived_by: "ויתר",
   waive_reason: "סיבת הוויתור",
   ended_at: "הסתיים",
+  // PKG-05
+  capacity: "מספר משתתפים מרבי",
+  attendance: "נוכחות",
+  attended_at: "סימון נוכחות",
+  enrolled_by: "נרשם על ידי",
+  cancelled_at: "בוטל",
+  cancelled_by: "בוטל על ידי",
+  enrollment_id: "הרשמה לשיעור",
   starts_at: "התחלה",
   ends_at: "סיום",
   location: "מיקום",

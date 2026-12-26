@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { buttonClasses, iconButtonClasses } from "@/components/ui/button";
 import { Checkbox, SelectField } from "@/components/ui/field";
-import { BackIcon, ChatIcon, ForwardIcon } from "@/components/ui/icons";
+import { BackIcon, CalendarIcon, ChatIcon, ForwardIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs } from "@/components/ui/tabs";
 import { BlockTimeButton } from "@/features/calendar/components/block-time";
@@ -37,9 +37,10 @@ import { MEETING_STATUS_LABEL, MEETING_TYPE_LABEL } from "@/features/meetings/sc
 import { PrintAgenda } from "@/features/print/components/print-agenda";
 import { PrintButton } from "@/features/print/components/print-button";
 import { PrintHeader } from "@/features/print/components/print-header";
-import { listMembers } from "@/features/settings/queries";
+import { listMembers, orgHasFeature } from "@/features/settings/queries";
 import { visibleTeamOptions } from "@/features/settings/team-tree";
 import { getOrgContext } from "@/features/shell/queries";
+import { classesPath } from "@/features/classes/paths";
 import { formatNumber, zoneDate } from "@/lib/format";
 import { recordPage } from "@/lib/record-types";
 import { firstParam } from "@/lib/search";
@@ -139,6 +140,7 @@ function entry(orgId: string, item: CalendarItem, meetingTypes: ReadonlyMap<stri
 export default async function CalendarPage({ params, searchParams }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
+  const classesOn = await orgHasFeature(orgId, "group_classes");
   const timeZone = context.org.timeZone;
   const me = context.user.id;
   const query = await searchParams;
@@ -223,6 +225,13 @@ export default async function CalendarPage({ params, searchParams }: Props) {
             {/* GAP-11: the shown days as a plain list on paper */}
             <PrintButton />
             {context.canWrite ? <BlockTimeButton orgId={orgId} today={today} timeZone={timeZone} /> : null}
+            {classesOn ? (
+              // PKG-05: classes and group sessions
+              <Link href={classesPath(orgId)} className={buttonClasses("secondary", "md", "print:hidden")}>
+                <CalendarIcon className="size-5 text-accent" />
+                שיעורים
+              </Link>
+            ) : null}
             <Link href={tomorrowPath(orgId)} className={buttonClasses("secondary", "md", "print:hidden")}>
               <ChatIcon className="size-5 text-accent" />
               תזכורות למחר

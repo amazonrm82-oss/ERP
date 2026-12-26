@@ -487,6 +487,8 @@ export type MeetingRow = {
   person_scheduled_at: string | null;
   // CAL-16: server only; the payment link of the booking's deposit
   deposit_link_id: string | null;
+  // PKG-05: a class's capacity (2..500; null = an ordinary meeting); key group_classes to set or raise it
+  capacity: number | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -519,6 +521,8 @@ export type MeetingInsert = {
   buffer_before_minutes?: number | null;
   buffer_after_minutes?: number | null;
   is_block?: boolean;
+  // PKG-05
+  capacity?: number | null;
 };
 
 export type MeetingUpdate = Partial<Omit<MeetingInsert, "organization_id" | "series_id" | "series_index" | "is_block">>;
@@ -4283,6 +4287,8 @@ export type PunchCardUseRow = {
   imported: boolean;
   // PKG-04: the cancellation policy used this entry (late_cancel | no_show); null = a held meeting or an import
   policy_kind: string | null;
+  // PKG-05: the class enrollment this entry was used for (no meeting_id then)
+  enrollment_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -4302,6 +4308,27 @@ export type CancellationPolicyRow = {
   currency: string;
   created_by: string | null;
   updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// PKG-05: a lead or contact on a class (migration group_classes). Read by whoever reads the class meeting; written by whoever
+// may edit it (status and attendance only); the database decides enrolled or waitlisted; no delete.
+export type ClassEnrollmentRow = {
+  id: string;
+  organization_id: string;
+  meeting_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  // enrolled | waitlisted | cancelled
+  status: string;
+  // attended | absent
+  attendance: string | null;
+  attended_at: string | null;
+  punch_card_use_id: string | null;
+  enrolled_by: string | null;
+  cancelled_at: string | null;
+  cancelled_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -6135,6 +6162,12 @@ export type Database = {
       >;
       // PKG-04: server written
       meeting_policy_events: ReadOnlyTable<MeetingPolicyEventRow>;
+      // PKG-05: insert and update grants on a few columns; no delete
+      class_enrollments: Table<
+        ClassEnrollmentRow,
+        { organization_id: string; meeting_id: string; lead_id?: string | null; contact_id?: string | null },
+        { status?: string; attendance?: string | null }
+      >;
       booking_team_optouts: Table<BookingTeamOptoutRow, BookingTeamOptoutInsert, Record<string, never>>;
       segments: Table<SegmentRow, SegmentInsert, { name?: string; filter?: Json | null }>;
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
@@ -7071,6 +7104,8 @@ export type Database = {
       punch_card_use_return: { Args: { p_org: string; p_use: string; p_reason: string }; Returns: undefined };
       // PKG-04: waives what the cancellation policy did to a meeting (owners, admins and managers who read it)
       meeting_policy_waive: { Args: { p_org: string; p_event: string; p_reason: string }; Returns: undefined };
+      // PKG-05: whether the caller may edit a class (the meetings_update rule)
+      class_editable: { Args: { p_org: string; p_meeting: string }; Returns: boolean };
       // PKG-06: who may be the service recipient of a draft's punch card lines
       punch_card_recipient_options: { Args: { p_org: string; p_kind: string; p_doc: string }; Returns: Array<{ contact_id: string; name: string; how: string }> };
       // GAP-10: an empty draft that adds to an accepted quote

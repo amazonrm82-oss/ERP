@@ -3242,6 +3242,28 @@ describe("roles and record visibility", () => {
     await asAdmin((q) => q("delete from public.leads where id = $1", [lead]));
   });
 
+  it("class enrollments: read by the class's readers, written by its editors; viewers write nothing (PKG-05)", async () => {
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"group_classes\": true}'::jsonb where organization_id = $1", [org]),
+    );
+    const klass = await asUser(m2.id, async (q) =>
+      (await q<{ id: string }>("insert into public.meetings (organization_id, title, starts_at, ends_at, capacity) values ($1, 'שיעור של m2', now() + interval '2 days', now() + interval '2 days 1 hour', 3) returning id", [org])).rows[0].id,
+    );
+    const contact = await asUser(m2.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'משתתפת') returning id", [org])).rows[0].id);
+    const enrolled = await asUser(m2.id, async (q) =>
+      (await q<{ id: string }>("insert into public.class_enrollments (organization_id, meeting_id, contact_id) values ($1, $2, $3) returning id", [org, klass, contact])).rows[0].id,
+    );
+    const readsClass = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.meetings where id = $1", [klass]));
+    const sees = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.class_enrollments where id = $1", [enrolled]));
+    for (const u of [owner, admin, manager, m1, m2, viewer]) expect(await sees(u), u.email).toBe(await readsClass(u));
+    expect((await pgError(asUser(viewer.id, (q) => q("insert into public.class_enrollments (organization_id, meeting_id, contact_id) values ($1, $2, $3)", [org, klass, contact])))).code).toBe("42501");
+    expect(await asUser(viewer.id, async (q) => (await q("update public.class_enrollments set status = 'cancelled' where id = $1", [enrolled])).rowCount)).toBe(0);
+    expect((await pgError(asUser(m2.id, (q) => q("delete from public.class_enrollments where id = $1", [enrolled])))).code).toBe("42501");
+    expect(await asUser(admin.id, async (q) => (await q("update public.class_enrollments set status = 'cancelled' where id = $1", [enrolled])).rowCount)).toBe(1);
+    await asAdmin((q) => q("delete from public.meetings where id = $1", [klass]));
+    await asAdmin((q) => q("delete from public.contacts where id = $1", [contact]));
+  });
+
   it("cancellation policy: members read, owners and admins write; policy events follow the meeting (PKG-04)", async () => {
     await asAdmin((q) => q("insert into public.cancellation_policies (organization_id, late_hours) values ($1, 12) on conflict (organization_id) do nothing", [org]));
     for (const u of [owner, admin, manager, m1, viewer]) {

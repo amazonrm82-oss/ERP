@@ -1539,6 +1539,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PKG-04 redefines app.plan_key_defaults(), app.booking_page_extras() and app.booking_manage_extras() last
       "_cancellation_policy.sql",
       "_cancellation_policy_validate.sql",
+      // PKG-05 redefines app.plan_key_defaults() and app.sample_untouched() last, then validates its constraints
+      "_group_classes.sql",
+      "_group_classes_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

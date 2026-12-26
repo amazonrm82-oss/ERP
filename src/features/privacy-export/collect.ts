@@ -130,6 +130,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const referralLinks = await readByIds(supabase, orgId, "referral_links", "*", "contact_id", contactIds);
   // CAL-16: the days the person asked to wait for on a booking page
   const bookingWaitlist = await readLinked(supabase, orgId, "booking_waitlist_entries", "*", personOnly);
+  // PKG-05: the classes the person was enrolled on
+  const classEnrollments = await readLinked(supabase, orgId, "class_enrollments", "*", personOnly);
   const quoteFilter = [
     contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null,
     ids.deal.length ? `deal_id.in.(${ids.deal.join(",")})` : null,
@@ -373,6 +375,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     nps_responses: npsResponses,
     referral_links: referralLinks,
     booking_waitlist_entries: bookingWaitlist,
+    class_enrollments: classEnrollments,
     form_submissions: submissions,
     lookups: {
       users: Object.fromEntries(userNames),

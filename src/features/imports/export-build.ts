@@ -206,6 +206,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   // PKG-04
   { table: "cancellation_policies", file: "cancellation_policies.csv" },
   { table: "meeting_policy_events", file: "meeting_policy_events.csv" },
+  // PKG-05
+  { table: "class_enrollments", file: "class_enrollments.csv" },
   { table: "order_delivery_lines", file: "order_delivery_lines.csv" },
   // PAY-01
   { table: "payments", file: "payments.csv" },
