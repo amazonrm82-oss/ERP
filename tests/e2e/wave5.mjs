@@ -108,8 +108,8 @@ export async function runWave5Flow({ newPage, errors, step }) {
   await expectText(page, "קופונים וקודי הנחה");
   await page.getByRole("button", { name: "קופון חדש" }).click();
   const couponDialog = page.locator("dialog[open]");
-  await couponDialog.getByLabel("קוד", { exact: true }).fill("WINTER10");
-  await couponDialog.getByLabel("שם", { exact: true }).fill("הנחת חורף");
+  await couponDialog.getByLabel(/^קוד\s*\*?$/).fill("WINTER10");
+  await couponDialog.getByLabel(/^שם\s*\*?$/).fill("הנחת חורף");
   await couponDialog.getByLabel("אחוז הנחה").fill("10");
   await couponDialog.getByRole("button", { name: "שמירה" }).click();
   await expectText(page, "WINTER10");
@@ -124,7 +124,7 @@ export async function runWave5Flow({ newPage, errors, step }) {
   await expectText(page, "לשלוח סקיצה ללקוח");
   await page.goto(`${org}/settings/call-scripts`);
   await expectText(page, "תסריטי שיחה");
-  await page.getByLabel("כותרת", { exact: true }).fill("המחיר גבוה מהמתחרים");
+  await page.getByLabel(/^כותרת\s*\*?$/).fill("המחיר גבוה מהמתחרים");
   await page.getByLabel("הנוסח").fill("מבינים. בואו נעבור יחד על מה שנכלל במחיר.");
   await page.getByRole("button", { name: "הוספה" }).click();
   await expectText(page, "המחיר גבוה מהמתחרים");
@@ -214,7 +214,7 @@ export async function runWave5Flow({ newPage, errors, step }) {
   await page.goto(`${org}/settings/commissions`);
   const newPlan = page.locator('[aria-labelledby="cms-new"]');
   await newPlan.getByLabel("שם התוכנית").fill("עמלת מכירות");
-  await newPlan.getByLabel("אחוז", { exact: true }).fill("5");
+  await newPlan.getByLabel(/^אחוז\s*\*?$/).fill("5");
   await newPlan.getByRole("button", { name: "הוספת התוכנית" }).click();
   await expectText(page, "התוכנית נוספה.");
   const members = page.locator('[aria-labelledby="cms-members"]');
@@ -257,7 +257,7 @@ export async function runWave5Flow({ newPage, errors, step }) {
   await page.goto(`${org}/knowledge`);
   await heading(page, "מאגר ידע");
   await page.getByRole("link", { name: "מאמר חדש" }).click();
-  await page.getByLabel("כותרת", { exact: true }).fill("איך מתאמים ביקור טכנאי");
+  await page.getByLabel(/^כותרת\s*\*?$/).fill("איך מתאמים ביקור טכנאי");
   await page.getByLabel("תוכן").fill("לבדוק את היומן, לאשר מול הלקוח ולשלוח תזכורת.");
   await page.getByRole("button", { name: "שמירת המאמר" }).click();
   await page.waitForURL(/\/knowledge\/[0-9a-f-]{36}$/);
@@ -314,7 +314,7 @@ export async function runWave5Flow({ newPage, errors, step }) {
   await page.goto(`${org}/calendar/classes`);
   await heading(page, "שיעורים וסשנים קבוצתיים");
   await page.getByLabel("שם השיעור").fill("סדנת עיצוב מטבח");
-  await page.getByLabel("תאריך", { exact: true }).fill(businessDay(1));
+  await page.getByLabel(/^תאריך\s*\*?$/).fill(businessDay(1));
   await page.getByRole("button", { name: "יצירת השיעור" }).click();
   await expectText(page, "השיעור נוצר.");
   await page.getByRole("link", { name: "סדנת עיצוב מטבח" }).click();
