@@ -90,6 +90,8 @@ export type CampaignCost = {
   used?: number | null;
   left?: number | null;
   day_cap?: number | null;
+  // WA-07: the WhatsApp template's category, whose price the wallet is charged
+  category?: string;
 };
 export type CampaignEstimate = {
   recipients: number;
@@ -129,7 +131,8 @@ export function costLines(estimate: CampaignEstimate): string[] {
     lines.push(`כ-${n(c.per_message ?? 1)} מקטעים להודעה, כ-${n(c.total ?? 0)} מקטעים בסך הכל (הערכה; החיוב לפי הטקסט שנשלח בפועל).`);
     lines.push(c.balance === null || c.balance === undefined ? "יתרת ה-SMS לא נטענה." : `יתרת SMS: ${n(c.balance)} מקטעים.`);
   } else if (c.unit === "agorot") {
-    if (c.per_message === null || c.per_message === undefined) lines.push("אין מחיר להודעת שיווק ב-WhatsApp, ולכן לא תישלח אף הודעה.");
+    const kind = c.category === "utility" ? "עדכון (utility)" : "שיווק";
+    if (c.per_message === null || c.per_message === undefined) lines.push(`אין מחיר להודעת ${kind} ב-WhatsApp, ולכן לא תישלח אף הודעה.`);
     else lines.push(`${shekels(Number(c.per_message))} להודעה, כ-${shekels(c.total ?? 0)} בסך הכל.`);
     lines.push(c.balance === null || c.balance === undefined ? "ארנק ה-WhatsApp לא נטען." : `יתרת הארנק: ${shekels(c.balance)}.`);
   } else if (c.unit === "emails") {

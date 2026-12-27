@@ -93,7 +93,8 @@ export type TemplateOption = { value: string; label: string; channel: CampaignCh
 
 /**
  * The templates a campaign may take: the business's active MSG-02 marketing templates of email and SMS with no system
- * mark, and its approved WA-04 marketing Cloud templates with no system mark (the database judges again on save).
+ * mark, and its approved WA-04 marketing or utility Cloud templates with no system mark (WA-07; the database judges again
+ * on save).
  */
 export async function campaignTemplateOptions(orgId: string): Promise<TemplateOption[]> {
   const supabase = await createClient();
@@ -110,9 +111,9 @@ export async function campaignTemplateOptions(orgId: string): Promise<TemplateOp
       .limit(200),
     supabase
       .from("whatsapp_cloud_templates")
-      .select("id, name, language, variables")
+      .select("id, name, language, variables, category")
       .eq("organization_id", orgId)
-      .eq("category", "marketing")
+      .in("category", ["marketing", "utility"])
       .eq("status", "approved")
       .is("punch_card_kind", null)
       .is("automatic_kind", null)
@@ -126,7 +127,8 @@ export async function campaignTemplateOptions(orgId: string): Promise<TemplateOp
     channel: t.channel === "sms" ? "sms" : "email",
   }));
   for (const t of must(whatsapp, "campaign whatsapp templates")) {
-    out.push({ value: t.id, label: `${t.name} (${t.language})`, channel: "whatsapp", variables: t.variables });
+    const kind = t.category === "utility" ? "עדכון" : "שיווק";
+    out.push({ value: t.id, label: `${t.name} (${t.language}, ${kind})`, channel: "whatsapp", variables: t.variables });
   }
   return out;
 }

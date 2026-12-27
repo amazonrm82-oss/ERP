@@ -98,7 +98,7 @@ export function CampaignForm({ orgId, campaignId, initial, segments, templates }
         error={failure?.fieldErrors?.template_id}
         hint={
           channel === "whatsapp"
-            ? "רק תבנית שיווקית ש-Meta אישרה."
+            ? "רק תבנית ש-Meta אישרה, שיווקית או עדכון (utility). גם בתבנית עדכון נשלח רק למי שנתן הסכמה לדיוור."
             : "רק תבנית שיווקית של הערוץ. השורה \"פרסומת\" וקישור ההסרה נוספים לבד."
         }
       >
