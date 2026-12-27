@@ -8,7 +8,7 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
 
 import { approveCampaignAction, cancelCampaignAction, deleteCampaignAction, prepareCampaignAction } from "../actions";
-import { costLines, type CampaignEstimate, type CampaignStatus } from "../model";
+import { CAMPAIGN_SEND_NOTE, costLines, type CampaignEstimate, type CampaignStatus } from "../model";
 import { campaignsPath } from "../paths";
 
 type Props = {
@@ -40,6 +40,7 @@ export function EstimateView({ estimate }: { estimate: CampaignEstimate }) {
           <li key={line}>{line}</li>
         ))}
       </ul>
+      <p className="text-sm text-ink-soft">{CAMPAIGN_SEND_NOTE}</p>
     </div>
   );
 }

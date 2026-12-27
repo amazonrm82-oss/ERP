@@ -365,7 +365,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
         </Card>
 
         {/* CNS-11: the platform owner's hold on the business's sending to customers */}
-        <SendingHoldCard orgId={orgId} hold={await getPlatformSendingHold(orgId)} canChange={me.role === "owner"} />
+        <SendingHoldCard orgId={orgId} hold={await getPlatformSendingHold(orgId)} canChange={me.role === "owner" || me.role === "support"} />
 
         {/* BIZ-03 (owner, 27 October 2026, answer (ה)): the emergency switch for the business's external QR links */}
         <Card aria-labelledby="qr-external">

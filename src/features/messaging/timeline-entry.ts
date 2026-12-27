@@ -54,6 +54,10 @@ export const REFUSED: Record<string, string> = {
   campaign_changed: "לא נשלחה: הקמפיין השתנה.",
   campaign_gone: "לא נשלחה: הקמפיין נמחק.",
   campaign_recipient_gone: "לא נשלחה: הנמען הוסר מהקמפיין.",
+  // owner (969) ב: the recipient is judged again against the campaign's segment when the message goes
+  campaign_segment_left: "לא נשלחה: הנמען כבר לא בסגמנט של הקמפיין.",
+  campaign_segment_gone: "לא נשלחה: הסגמנט של הקמפיין נמחק.",
+  campaign_segment_unjudged: "לא נשלחה: לא ניתן היה לבדוק את תנאי הסגמנט.",
   // SMS-05c (owner (431)): marketing SMS are off until the owner turns them on
   marketing_sms_off: "לא נשלחה: שליחת SMS שיווקי עדיין לא פעילה.",
   unfilled_field: "לא נשלחה: שדה בהודעה לא התמלא (למשל כתובת או טלפון העסק בהגדרות המסמכים, או פרט חסר אצל הלקוח).",

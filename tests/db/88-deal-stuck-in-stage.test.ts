@@ -735,6 +735,10 @@ const RERUN = [
   migrationFile("_project_template_stages.sql"),
   migrationFile("_project_files.sql"),
   migrationFile("_project_files_validate.sql"),
+  // (946) ב, (969) ב, (950) ב: job_message_may_send, the campaign refusal and enqueue, platform_set_sending_hold last
+  migrationFile("_campaign_rate.sql"),
+  migrationFile("_campaign_segment_judge.sql"),
+  migrationFile("_sending_hold_support.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

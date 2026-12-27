@@ -1558,6 +1558,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_project_template_stages.sql",
       "_project_files.sql",
       "_project_files_validate.sql",
+      // (946) ב, (969) ב, (950) ב: job_message_may_send (campaign rate), the campaign refusal and enqueue (segment check)
+      // and platform_set_sending_hold (support) last
+      "_campaign_rate.sql",
+      "_campaign_segment_judge.sql",
+      "_sending_hold_support.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
