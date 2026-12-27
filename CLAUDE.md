@@ -5867,6 +5867,29 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   40001). A rep sees their own, a manager their teams', owners/admins all (`app.commission_may_see`); a profit plan's rate and profit are
   never shown to the rep. No one approves their own month (an owner/admin only when no other exists). The advisor's findings on
   `public.commission_statement_export_log` and `app.order_delivery_counters` are expected.
+- Wave 5 projects, tickets, campaigns, list filtering and consent report (PRJ-01..PRJ-04, TKT-01..TKT-06 (TKT-02 manual part),
+  CMP-01..CMP-03 with MSG-08, AI-07, CNS-11, CHN-06; owner (905) א, (906) ב, (907) ב; migrations 021679-021707, applied by the courier
+  (021679, 021688, 021693, 021696, 021697 and 021704 in statement-boundary parts) and md5 checked (101 functions) 27 December 2026; an
+  independent review and delta reviews per lane, and an integration review). New plan keys, OFF in every plan and in
+  `app.plan_key_defaults` until the owner assigns them: `projects`, `time_tracking`, `tickets`, `knowledge_base`, `campaigns`
+  (`plans_public` lists the built ones, test 344's pin). Modules `org_modules.projects_enabled` / `tickets_enabled`. Projects: from a
+  won deal (by hand, automatically or from a template), stages, tasks with `tasks.project_id`, progress, a board; PRJ-04 time entries
+  and a stopwatch. 021684 (`app.purge_links` keeps a project's tasks when its deal, contact or company is purged) holds a `delete from`
+  and is pasted by hand by the owner; until then a purge still deletes those tasks. Tickets: customer tickets with categories,
+  response/resolution targets and escalation (`app.escalate_tickets`, recipients only who read the customer), canned replies, an
+  internal knowledge base (never public, (907) ב), `public.report_tickets`; notification kind `ticket`. Campaigns: a marketing
+  message to a segment with a consent-filtered count, a cost estimate and owner/admin approval (`campaign_approve` with the count
+  seen), sent at a controlled pace as ordinary OPS-04 `message.send` jobs (no new job kind; `public.job_message_may_send` refuses a
+  job of a cancelled or changed campaign, after every pause check), WhatsApp only through approved templates, `public.campaign_report`.
+  AI-07: a sentence turned into an editable LST-05 filter (`list_filter`, eval 90%), never sending sensitive or medical fields. CNS-11:
+  `public.report_consents`, the platform's abnormal-rate alert (`platform_consent_alerts`) and a platform hold on a business's
+  customer sending (`app.platform_sending_holds`, `platform_set_sending_hold`, read through `app.customer_sending_paused`;
+  `app.jobs.pause_due_at`, `app.job_waited_through`). CHN-06: one screen of every business an owner has. `public.job_message_may_send`
+  and `app.message_move_waiting` were last redefined in 021707 (tests 284, 479 pins); `app.audit_erase_core` in 021693;
+  `app.sample_untouched` and `app.import_record_worked` in 021688; `app.plan_key_defaults` and `public.plans_public` in 021696;
+  `app.job_payload_ok` in 021697. The advisor's findings on `campaign_approve`, `campaign_cancel`, `campaign_estimate`,
+  `campaign_set_recipients`, `platform_consent_alerts`, `platform_sending_hold`, `platform_set_sending_hold`, `sending_hold_for`,
+  `app.platform_sending_holds` and `app.ticket_escalation_failures` are expected.
 
 ### Checklist for every new table (the tests enforce most of it)
 
