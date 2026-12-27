@@ -147,6 +147,10 @@ export const REFUSED: Record<string, string> = {
   deposit_changed: "לא נשלחה: התזכורת על המקדמה השתנתה.",
   deposit_paid: "לא נשלחה: המקדמה כבר שולמה.",
   deposit_closed: "לא נשלחה: קישור התשלום של המקדמה כבר לא פתוח.",
+  // RET-03 follow-up (owner (977) א): the NPS survey (app.nps_survey_refusal)
+  survey_answered: "לא נשלחה: הלקוח כבר ענה על הסקר.",
+  survey_expired: "לא נשלחה: עבר המועד של הסקר.",
+  survey_pages_closed: "לא נשלחה: הדפים ללקוחות של העסק סגורים, ולכן קישור הסקר לא נפתח.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */

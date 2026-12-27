@@ -260,8 +260,9 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
           )
         ).rows,
     );
-    // two businesses, so each stays under the 50-template cap with both languages
-    for (const kinds of [allKinds.slice(0, 12), allKinds.slice(12)]) {
+    // three businesses, so each stays under the English seed's 40-template room with both languages (since the NPS survey's
+    // rows 31 and 32, two businesses no longer fit)
+    for (const kinds of [allKinds.slice(0, 12), allKinds.slice(12, 22), allKinds.slice(22)]) {
       const org = await freshOrg("עסק כל הסוגים");
       await allow(org);
       await contact(org, "en");

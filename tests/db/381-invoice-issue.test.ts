@@ -165,7 +165,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // neither, marketing only, no person, rule, file, deal, event time or other subject); rechecked by a diff of the bodies
   // CAL-16 owner (960) ב (_booking_deposit_cancel.sql, was 66cfa8bc…): 021697's body plus the optional booking_deposit_id (type
   // booking_deposit only and always with it, email or SMS, no other subject or person); rechecked by a diff of the bodies
-  "app.job_payload_ok": "1fbc7eb874c772c24880dc98e5d8f142",
+  // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 1fbc7eb8…): 021776's body plus the optional nps_request_id (type nps_survey only and always with it, a contact, email or SMS, no other subject or person); rechecked by a diff of the bodies
+  "app.job_payload_ok": "e6e145cec56ea2dcdd2c06c6b386e898",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

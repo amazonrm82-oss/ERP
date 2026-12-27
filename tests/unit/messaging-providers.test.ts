@@ -180,25 +180,27 @@ describe("CNS-07: a closed list of message types; service is a closed list too",
       ["booking_deposit", "service"],
       // RET-02: a review request is marketing
       ["review_request", "marketing"],
+      // RET-03 follow-up (owner (977) א): the NPS survey is marketing
+      ["nps_survey", "marketing"],
       ["marketing", "marketing"],
       [null, "marketing"],
     ]);
     for (const bad of ["service", "promo", 1]) {
       expect(await handler(job({ channel: "sms", lead_id: lead, message_type: bad }))).toEqual({ status: "failed", error: "payload", final: true });
     }
-    expect(maySend).toHaveBeenCalledTimes(11);
+    expect(maySend).toHaveBeenCalledTimes(12);
   });
 
   it("the types and the service list mirror the migration", () => {
     const dir = join(root, "supabase/migrations");
-    // the latest migration that redefines the lists (PKG-03 added punch_card_notice)
-    const file = readdirSync(dir)
+    // the latest migration that redefines each list (PKG-03 added punch_card_notice; since RET-03's survey page the two lists
+    // are not always redefined together, so each is read from its own latest migration)
+    const files = readdirSync(dir)
       .filter((f) => f.endsWith(".sql"))
-      .sort()
-      .filter((f) => readFileSync(join(dir, f), "utf8").includes("create or replace function app.service_message_types()"))
-      .pop() as string;
-    const sql = readFileSync(join(dir, file), "utf8");
+      .sort();
     const list = (name: string) => {
+      const file = files.filter((f) => readFileSync(join(dir, f), "utf8").includes(`create or replace function app.${name}()`)).pop() as string;
+      const sql = readFileSync(join(dir, file), "utf8");
       const m = sql.match(new RegExp(`function app\\.${name}\\(\\)[\\s\\S]*?array\\[([^\\]]*)\\]`));
       expect(m, name).not.toBeNull();
       return [...(m as RegExpMatchArray)[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
