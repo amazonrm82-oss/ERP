@@ -5875,7 +5875,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (`plans_public` lists the built ones, test 344's pin). Modules `org_modules.projects_enabled` / `tickets_enabled`. Projects: from a
   won deal (by hand, automatically or from a template), stages, tasks with `tasks.project_id`, progress, a board; PRJ-04 time entries
   and a stopwatch. 021684 (`app.purge_links` keeps a project's tasks when its deal, contact or company is purged) holds a `delete from`
-  and is pasted by hand by the owner; until then a purge still deletes those tasks. Tickets: customer tickets with categories,
+  and was pasted by hand by the owner, md5 checked 27 December 2026. Tickets: customer tickets with categories,
   response/resolution targets and escalation (`app.escalate_tickets`, recipients only who read the customer), canned replies, an
   internal knowledge base (never public, (907) ב), `public.report_tickets`; notification kind `ticket`. Campaigns: a marketing
   message to a segment with a consent-filtered count, a cost estimate and owner/admin approval (`campaign_approve` with the count
