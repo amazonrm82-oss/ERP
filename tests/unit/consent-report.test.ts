@@ -56,5 +56,9 @@ describe("CNS-11 consent report", () => {
     expect(report.slice(0, report.indexOf("as $$"))).not.toMatch(/security definer/);
     const hold = sql.slice(sql.indexOf("create or replace function public.platform_set_sending_hold"));
     expect(hold).toMatch(/app\.require_platform\(array\[\]::text\[\]\)/);
+    // owner (950) ב: the latest body lets support place and release the hold too (never finance or readonly)
+    const latest = readFileSync(join(process.cwd(), "supabase/migrations/20261006021763_sending_hold_support.sql"), "utf8");
+    expect(latest).toMatch(/app\.require_platform\(array\['support'\]\)/);
+    expect(latest).not.toMatch(/'finance'|'readonly'/);
   });
 });

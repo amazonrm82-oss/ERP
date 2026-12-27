@@ -140,9 +140,22 @@ describe("consent report and the platform's sending hold (CNS-11)", () => {
     expect(row?.unsubscribes).toBe(3);
   });
 
-  it("only the platform owner holds a business's sending; the one rule reads it; the business cannot lift it", async () => {
+  it("only the platform owner and support hold a business's sending; the one rule reads it; the business cannot lift it", async () => {
     expect(await paused(org)).toBe(false);
-    expect((await pgError(setHold(support, true))).code).toBe("42501");
+    // owner (950) ב: support holds and releases too (aal2, logged); readonly never
+    expect((await pgError(setHold(readonly, true))).code).toBe("42501");
+    expect((await pgError(asUser(support.id, (q) => q("select public.platform_set_sending_hold($1, true, 'x')", [org])))).code).toBe("42501");
+    expect(await setHold(support, true, quietOrg, "תמיכה בלילה")).toEqual({ held: true, changed: true });
+    expect(await paused(quietOrg)).toBe(true);
+    expect(await setHold(support, false, quietOrg, "תמיכה בלילה")).toEqual({ held: false, changed: true });
+    expect(await paused(quietOrg)).toBe(false);
+    const supportLog = await asAdmin(async (q) =>
+      (await q<{ action: string; actor: string }>("select action, actor_id as actor from app.platform_log where organization_id = $1 and action like 'sending_hold.%' order by id", [quietOrg])).rows,
+    );
+    expect(supportLog).toEqual([
+      { action: "sending_hold.set", actor: support.id },
+      { action: "sending_hold.release", actor: support.id },
+    ]);
     expect((await pgError(asUser(platformOwner.id, (q) => q("select public.platform_set_sending_hold($1, true, 'x')", [org])))).code).toBe("42501");
     expect((await pgError(setHold(platformOwner, true, org, " "))).code).toBe("22023");
     expect(await setHold(platformOwner, true)).toEqual({ held: true, changed: true });

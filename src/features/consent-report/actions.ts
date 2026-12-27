@@ -9,8 +9,8 @@ import { isUuid, paths } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * CNS-11: the platform owner holds or releases a business's sending to customers (public.platform_set_sending_hold: the
- * platform owner only, aal2, logged with the reason). The business cannot lift it.
+ * CNS-11: the platform owner or support (owner (950) ב) holds or releases a business's sending to customers
+ * (public.platform_set_sending_hold: aal2, logged with the reason). The business cannot lift it.
  */
 export async function setSendingHoldAction(orgId: string, held: boolean, _prev: FormState, formData: FormData): Promise<FormState> {
   if (!(await sessionCheck()).ok || !isUuid(orgId) || typeof held !== "boolean") return fail(SESSION_EXPIRED);
@@ -20,7 +20,7 @@ export async function setSendingHoldAction(orgId: string, held: boolean, _prev: 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_set_sending_hold", { p_org: orgId, p_held: held, p_reason: reason });
   if (error) {
-    if (error.code === "42501") return fail("רק בעל הפלטפורמה, אחרי אימות דו-שלבי, משעה שליחה של עסק.", { values: formValues(formData) });
+    if (error.code === "42501") return fail("רק בעל הפלטפורמה או צוות התמיכה, אחרי אימות דו-שלבי, משעים שליחה של עסק.", { values: formValues(formData) });
     return fail("הפעולה נכשלה. נסו שוב.", { values: formValues(formData) });
   }
   revalidatePath(paths.adminOrg(orgId));
