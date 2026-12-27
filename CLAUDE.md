@@ -5966,8 +5966,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   wave 5 screen (RVW-242), with 16 more screenshots on a fourth sample business.
 
 - Owner answers of 27 December 2026, batch two (migrations 021741-021743, 021745, 021761-021763, 021771-021777, applied by the courier
-  (021742, 021762, 021774, 021776 in statement-boundary parts) and md5 checked (65 functions) 27 December 2026; 021744 and 021746 to be
-  pasted by hand by the owner; independent reviews and delta reviews per lane). PRJ (933) ב: a project template may have its own stages
+  (021742, 021762, 021774, 021776 in statement-boundary parts) and md5 checked (65 functions) 27 December 2026; 021744 and 021746
+  pasted by hand by the owner, checked (the old index gone, md5 of the drop function) 27 December 2026; independent reviews and delta reviews per lane). PRJ (933) ב: a project template may have its own stages
   (`project_stages.template_id`; a board = a template's own stages once it has any, else the business-wide stages, `app.project_board_of`
   / `app.project_board_start`; `public.project_template_stages_init` copies the general list; stage names unique per board through
   `project_stages_board_name_key`, the per-business index dropped by the pasted 021744); `app.projects_guard` (last redefined in 021741)
