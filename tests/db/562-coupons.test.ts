@@ -126,6 +126,32 @@ describe("coupons (DSC-03)", () => {
     await apply(owner, "quote", q3, "ONCE");
   });
 
+  it("owner (915) א: the coupon is judged again at send: switched off, out of its dates or without the key refuses; removed, it sends", async () => {
+    const cid = await coupon(owner, org, "code, name, discount_bp", "'LATECHECK', 'x', 300");
+    const send = (id: string) => asUser(owner.id, (q) => q("select public.quote_send($1, $2)", [org, id]));
+    const q1 = await quote();
+    await apply(owner, "quote", q1, "LATECHECK");
+    // switched off after it was applied
+    await asUser(owner.id, (q) => q("update public.coupons set is_active = false where id = $1", [cid]));
+    expect((await pgError(send(q1))).hint).toBe("coupon:invalid_at_send");
+    // on again, but its last day passed
+    await asUser(owner.id, (q) => q("update public.coupons set is_active = true, valid_to = '2020-01-01' where id = $1", [cid]));
+    expect((await pgError(send(q1))).hint).toBe("coupon:invalid_at_send");
+    await asUser(owner.id, (q) => q("update public.coupons set valid_to = null where id = $1", [cid]));
+    // without the plan key
+    await features(org, { coupons: false });
+    expect((await pgError(send(q1))).hint).toBe("feature:coupons");
+    await features(org, { coupons: true });
+    expect(await asAdmin(async (q) => (await q<{ status: string }>("select status from public.quotes where id = $1", [q1])).rows[0].status)).toBe("draft");
+    // valid again: it sends with the code; another draft with the code removed sends without it
+    await send(q1);
+    const q2 = await quote();
+    await apply(owner, "quote", q2, "LATECHECK");
+    await asUser(owner.id, (q) => q("update public.coupons set is_active = false where id = $1", [cid]));
+    await asUser(owner.id, (q) => q("select public.coupon_remove($1, 'quote', $2)", [org, q2]));
+    await send(q2);
+  });
+
   it("only a draft the caller may edit; another business learns nothing", async () => {
     const q1 = await quote();
     // a member who does not own the contact's record (own visibility) cannot edit the quote

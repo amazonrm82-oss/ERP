@@ -1548,6 +1548,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_coupon_uses_sent.sql",
       "_commission_splits_admins.sql",
       "_quote_alternatives_no_preselect.sql",
+      // (915) app.coupon_use_take last
+      "_coupon_judged_at_send.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

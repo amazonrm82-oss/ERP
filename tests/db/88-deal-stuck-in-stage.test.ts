@@ -725,6 +725,8 @@ const RERUN = [
   migrationFile("_coupon_uses_sent.sql"),
   migrationFile("_commission_splits_admins.sql"),
   migrationFile("_quote_alternatives_no_preselect.sql"),
+  // (915) app.coupon_use_take last
+  migrationFile("_coupon_judged_at_send.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
