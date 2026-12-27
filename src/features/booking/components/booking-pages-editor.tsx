@@ -415,7 +415,7 @@ function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, o
             step={1}
             dir="ltr"
             className="max-w-40"
-            hint={`בין ${DEPOSIT_CANCEL_HOURS_MIN} ל-${DEPOSIT_CANCEL_HOURS_MAX} שעות מרגע קביעת התור. שעה לפני הביטול הלקוח מקבל תזכורת עם הקישור לתשלום.`}
+            hint={`בין ${DEPOSIT_CANCEL_HOURS_MIN} ל-${DEPOSIT_CANCEL_HOURS_MAX} שעות מרגע קביעת התור. שעה לפני הביטול הלקוח מקבל תזכורת עם הקישור לתשלום, והתור מבוטל רק אחרי שהתזכורת נשלחה. בלי ערוץ שליחה פעיל (אימייל או SMS) התור לא מבוטל אוטומטית.`}
             defaultValue={values?.deposit_cancel_hours ?? String(page?.depositCancelHours ?? DEPOSIT_CANCEL_HOURS_DEFAULT)}
             error={errors.deposit_cancel_hours}
           />
