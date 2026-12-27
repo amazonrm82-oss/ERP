@@ -389,6 +389,19 @@ describe("sequences (CMP-04)", () => {
     await setStatus(owner, id, "active");
     await run();
     expect((await kept()).j).toHaveLength(1);
+
+    // second delta review 1: a resend of a completed enrollment that raises is dropped, never taken again on every run
+    const steps = await asAdmin(async (q) => (await q<{ s: unknown }>("select steps as s from public.sequences where id = $1", [id])).rows[0].s);
+    await asAdmin((q) =>
+      q(`set session_replication_role = replica;
+         update public.sequences set steps = jsonb_set(steps, '{1,template_id}', '"not-a-uuid"') where id = '${id}';
+         update public.sequence_enrollments set resend_steps = '{1}' where id = '${done.id}';
+         set session_replication_role = origin`),
+    );
+    const before = (await kept()).j;
+    await run();
+    expect(await kept()).toEqual({ r: [], j: before, s: "completed" });
+    await asAdmin((q) => q("set session_replication_role = replica; update public.sequences set steps = $1::jsonb where id = $2; set session_replication_role = origin".replace("$1::jsonb", `'${JSON.stringify(steps)}'::jsonb`).replace("$2", `'${id}'`)));
     await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
   });
 

@@ -17,12 +17,20 @@
 --    step with the body), as the blocks themselves.
 -- 6. The runner's due query is two index-driven parts (sequence_enrollments_due_idx and the new partial
 --    sequence_enrollments_resend_idx), never an OR that defeats the index.
+-- Second delta review: a failing resend of a completed enrollment empties its resend_steps (else taken on every run); a
+-- pause and a resume judge only enrollments their sequence's open or pause-refused jobs name (jobs_sequence_open_idx), in
+-- id order; the race sweep locks in id order with skip locked.
 -- Safe to run twice; no statement starts with drop, no row is deleted.
 
 create index if not exists sequence_enrollments_resend_idx on public.sequence_enrollments (organization_id)
   where status in ('active', 'completed') and cardinality(resend_steps) > 0;
 create index if not exists jobs_sequence_paused_idx on app.jobs (finished_at)
   where status = 'refused' and last_error = 'refused:sequence_paused';
+-- second delta review 2: a pause and a resume find the enrollments to judge from their sequence's jobs that still wait or
+-- were refused by a pause, never by walking every completed enrollment
+create index if not exists jobs_sequence_open_idx on app.jobs (organization_id, (payload ->> 'sequence_id'))
+  where kind = 'message.send' and payload ? 'sequence_id'
+    and (status in ('queued', 'failed', 'running') or (status = 'refused' and last_error = 'refused:sequence_paused'));
 
 create or replace function app.sequence_collect_paused(p_enrollment uuid) returns integer
 language plpgsql volatile security definer
@@ -161,13 +169,21 @@ begin
   -- delta review 2: a resume can race a worker's send check that still saw 'paused'; such a job ends refused after the
   -- resume collected. An enrollment of an active sequence holding one gets its step back once (app.sequence_collect_paused
   -- takes the job out of job_ids, so it is never found again).
+  -- second delta review 3: in id order and skip locked, so it never waits on (or deadlocks with) a person's pause or resume
   for v_enr in
-    select distinct e.* from app.jobs j
-      join public.sequence_enrollments e
-        on e.organization_id = j.organization_id and e.job_ids @> array[j.id] and e.status in ('active', 'completed')
+    select e.* from public.sequence_enrollments e
       join public.sequences s on s.organization_id = e.organization_id and s.id = e.sequence_id and s.status = 'active'
-     where j.status = 'refused' and j.last_error = 'refused:sequence_paused' and j.finished_at > now() - interval '2 days'
+     where e.status in ('active', 'completed')
+       and e.id in (select (j.payload ->> 'sequence_enrollment_id')::uuid from app.jobs j
+                     where j.status = 'refused' and j.last_error = 'refused:sequence_paused'
+                       and j.finished_at > now() - interval '2 days'
+                       and coalesce(j.payload ->> 'sequence_enrollment_id', '')
+                           ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+       and exists (select 1 from app.jobs j
+                    where j.id = any (e.job_ids) and j.status = 'refused' and j.last_error = 'refused:sequence_paused')
+     order by e.id
      limit 500
+       for update of e skip locked
   loop
     perform app.sequence_collect_paused(v_enr.id);
   end loop;
@@ -216,6 +232,10 @@ begin
         when others then
           raise warning 'sequence enrollment % not run: %', v_enr.id, sqlstate;
           perform app.sequence_stop(v_enr, 'error');
+          -- second delta review 1: a completed enrollment keeps its status (sequence_stop ends active ones only), so its
+          -- messages to send again are dropped here, else it would be taken (and fail) on every run
+          update public.sequence_enrollments e set resend_steps = '{}'
+           where e.id = v_enr.id and cardinality(e.resend_steps) > 0;
       end;
       v_taken := v_taken + 1;
     end loop;
@@ -237,7 +257,6 @@ declare
   v_problem text;
   v_enr public.sequence_enrollments;
   v_stopped integer := 0;
-  v_steps smallint[];
 begin
   if p_org is null or p_sequence is null or not app.is_admin(p_org) then
     raise exception 'not permitted' using errcode = '42501';
@@ -271,9 +290,16 @@ begin
     -- review 4: a resume also takes the messages the pause's send check refused (a job a worker held at the pause): their
     -- steps join resend_steps; the runner sends them at once and keeps a running wait
     -- delta review 1: completed enrollments too (a sequence that ends with a message step)
+    -- second delta review 2: only enrollments holding a job a pause refused (jobs_sequence_open_idx), in id order
     for v_enr in select * from public.sequence_enrollments e
                   where e.organization_id = p_org and e.sequence_id = p_sequence and e.status in ('active', 'completed')
-                    and cardinality(e.job_ids) > 0
+                    and e.id in (select (j.payload ->> 'sequence_enrollment_id')::uuid from app.jobs j
+                                  where j.organization_id = p_org and j.kind = 'message.send' and j.payload ? 'sequence_id'
+                                    and (j.payload ->> 'sequence_id') = p_sequence::text
+                                    and j.status = 'refused' and j.last_error = 'refused:sequence_paused'
+                                    and coalesce(j.payload ->> 'sequence_enrollment_id', '')
+                                        ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+                  order by e.id
                   for update loop
       perform app.sequence_collect_paused(v_enr.id);
     end loop;
@@ -285,11 +311,20 @@ begin
     -- review 4: the waiting messages are refused now and kept as steps to send again on resume (never lost, never twice)
     -- delta review 1: completed enrollments too (their last message may still wait, e.g. for sending hours); delta review
     -- 3: every refused:sequence_paused job of the enrollment, also one left by an earlier race, keeps its step
+    -- second delta review 2: only enrollments holding a waiting job or one a pause refused (jobs_sequence_open_idx), in id
+    -- order
     for v_enr in select * from public.sequence_enrollments e
                   where e.organization_id = p_org and e.sequence_id = p_sequence and e.status in ('active', 'completed')
-                    and cardinality(e.job_ids) > 0
+                    and e.id in (select (j.payload ->> 'sequence_enrollment_id')::uuid from app.jobs j
+                                  where j.organization_id = p_org and j.kind = 'message.send' and j.payload ? 'sequence_id'
+                                    and (j.payload ->> 'sequence_id') = p_sequence::text
+                                    and (j.status in ('queued', 'failed', 'running')
+                                         or (j.status = 'refused' and j.last_error = 'refused:sequence_paused'))
+                                    and coalesce(j.payload ->> 'sequence_enrollment_id', '')
+                                        ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+                  order by e.id
                   for update loop
-      v_steps := app.sequence_pause_jobs(p_org, v_enr.job_ids);
+      perform app.sequence_pause_jobs(p_org, v_enr.job_ids);
       perform app.sequence_collect_paused(v_enr.id);
     end loop;
   else
