@@ -5,7 +5,8 @@
 -- i.e. made before 20261006021739) is stamped from its creator's CURRENT role in that business: an active owner or admin
 -- gives that role; any other role, a member who left, or no creator gives 'member'. written_at = the row's updated_at (else
 -- created_at). It is an UPDATE of the two stamp columns only, done as the server under a transaction-local flag
--- (app.customer_price_stamp_backfill) that two triggers honour only for a write that is not a person's and that changes
+-- (app.customer_price_stamp_backfill) that two triggers honour only for a write that is not a person's (the stamp trigger,
+-- invoker, by current_user; app.customer_prices_check, definer, by auth.uid() being null) and that changes
 -- nothing else: app.customer_prices_written_stamp (021739's body) and app.customer_prices_check (021655's body). Safe to run
 -- twice (only rows still without a stamp). The migration raises a NOTICE with the rows waiting before and stamped after.
 -- (988) ב: the automation step create_deal with copy_from_source copies customer_price_id with the source deal's lines:
@@ -63,9 +64,10 @@ begin
   if auth.uid() is not null and not (app.can_edit_catalog(new.organization_id) and app.org_writable(new.organization_id)) then
     return new;
   end if;
-  -- (987) ב: the one-time stamp of rows made before 021739 (the migration's own transaction-local setting, never a
-  -- person's write) changes only the two stamp columns
-  if tg_op = 'UPDATE' and current_user <> 'authenticated' and current_setting('app.customer_price_stamp_backfill', true) = 'on'
+  -- (987) ב: the one-time stamp of rows made before 021739 (the migration's own transaction-local setting) changes only the
+  -- two stamp columns; never for a session (auth.uid() set: this function is SECURITY DEFINER, so current_user cannot tell
+  -- a person's write from the server's)
+  if tg_op = 'UPDATE' and auth.uid() is null and current_setting('app.customer_price_stamp_backfill', true) = 'on'
      and old.written_by_role is null
      and (to_jsonb(new) - 'written_by_role' - 'written_at' - 'updated_at') = (to_jsonb(old) - 'written_by_role' - 'written_at' - 'updated_at') then
     return new;
