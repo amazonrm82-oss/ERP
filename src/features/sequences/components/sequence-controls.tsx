@@ -20,11 +20,13 @@ type Props = {
   objectType: SequenceObject;
   canWrite: boolean;
   canManage: boolean;
+  // owner (991) ב: owners, admins and managers enroll (managers only records they read; the database judges every id)
+  canEnroll: boolean;
   segments: { value: string; label: string }[];
 };
 
 /** Start, pause, resume, archive and delete a draft; enroll from a segment or one record by hand (CMP-04). */
-export function SequenceControls({ orgId, sequenceId, status, objectType, canWrite, canManage, segments }: Props) {
+export function SequenceControls({ orgId, sequenceId, status, objectType, canWrite, canManage, canEnroll, segments }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,7 +87,7 @@ export function SequenceControls({ orgId, sequenceId, status, objectType, canWri
           מחיקת הטיוטה
         </ConfirmButton>
       ) : null}
-      {canManage && status === "active" ? (
+      {canEnroll && status === "active" ? (
         <div className="space-y-4 border-t border-line pt-4">
           <div className="flex flex-wrap items-end gap-2">
             <SelectField label="רישום מסגמנט" value={segment} onChange={(e) => setSegment(e.target.value)} className="min-w-56">
@@ -115,7 +117,7 @@ export function SequenceControls({ orgId, sequenceId, status, objectType, canWri
   );
 }
 
-/** "Stop" for one active enrollment (owners and admins). */
+/** "Stop" for one active enrollment (owners and admins; a manager for a record the manager reads). */
 export function UnenrollButton({ orgId, sequenceId, enrollmentId, name }: { orgId: string; sequenceId: string; enrollmentId: string; name: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();

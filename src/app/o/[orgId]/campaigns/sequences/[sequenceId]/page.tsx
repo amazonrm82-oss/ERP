@@ -43,7 +43,7 @@ export default async function SequencePage({ params }: Props) {
   const draft = sequence.status === "draft";
   const [templates, segments, enrollments] = await Promise.all([
     campaignTemplateOptions(orgId),
-    manager && sequence.status === "active" ? listSegments(orgId) : Promise.resolve([]),
+    writer && sequence.status === "active" ? listSegments(orgId) : Promise.resolve([]),
     listEnrollments(orgId, sequence),
   ]);
   const templateName = (id: string) => templates.find((t) => t.value === id)?.label ?? "תבנית שאינה זמינה";
@@ -78,6 +78,7 @@ export default async function SequencePage({ params }: Props) {
               objectType={sequence.objectType}
               canWrite={writer}
               canManage={manager && inPlan}
+              canEnroll={writer}
               segments={segments.filter((s) => s.objectType === sequence.objectType).map((s) => ({ value: s.id, label: s.name }))}
             />
           </CardBody>
@@ -109,7 +110,7 @@ export default async function SequencePage({ params }: Props) {
                       {e.status === "stopped" && e.stopReason ? `: ${SEQUENCE_STOP_LABELS[e.stopReason] ?? e.stopReason}` : ""}
                       {e.status === "active" ? ` · שלב ${Math.min(e.stepIndex + 1, sequence.steps.length)} מתוך ${sequence.steps.length}` : ""}
                     </span>
-                    {e.status === "active" && manager ? <UnenrollButton orgId={orgId} sequenceId={sequenceId} enrollmentId={e.id} name={e.recordName} /> : null}
+                    {e.status === "active" && writer ? <UnenrollButton orgId={orgId} sequenceId={sequenceId} enrollmentId={e.id} name={e.recordName} /> : null}
                   </li>
                 ))}
               </ul>

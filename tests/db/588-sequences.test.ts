@@ -142,7 +142,8 @@ describe("sequences (CMP-04)", () => {
     // steps are frozen once it left draft
     await asUser(owner.id, (q) => q("update public.sequences set name = 'שונה' where id = $1", [id]));
     expect(await asAdmin(async (q) => (await q<{ n: string }>("select name as n from public.sequences where id = $1", [id])).rows[0].n)).toBe("להרשמה");
-    expect((await pgError(enroll(manager, id, [a]))).code).toBe("42501");
+    // owner (991) ב: a member never enrolls (managers do, below)
+    expect((await pgError(enroll(member, id, [a]))).code).toBe("42501");
     // the segment names who may be enrolled (c is not a member), another business's lead is dropped
     expect(await enroll(owner, id, [a, c, outside], segment)).toMatchObject({ added: 1, skipped: 2 });
     expect(await enroll(owner, id, [a, c])).toMatchObject({ added: 1, skipped: 1 });
@@ -150,6 +151,27 @@ describe("sequences (CMP-04)", () => {
     // the manager reads nothing he may not read; a member reads no enrollment
     expect(await asUser(member.id, (q) => count(q, "select 1 from public.sequence_enrollments where organization_id = $1", [org]))).toBe(0);
     expect((await pgError(enroll(owner, id, Array(1001).fill(a))))).toMatchObject({ hint: "sequence:too_many" });
+  });
+
+  it("owner (991) ב: a manager enrolls and stops only records the manager reads; starting stays with owners and admins", async () => {
+    const id = await sequence(owner, [{ kind: "wait", days: 3 }, { kind: "email", template_id: tpl }], { name: "מנהל" });
+    expect((await pgError(setStatus(manager, id, "active"))).code).toBe("42501");
+    await setStatus(owner, id, "active");
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      const mine = await insertLead(manager.id, org, { full_name: "של המנהל", email: "mg@example.test", owner_id: manager.id });
+      const owners = await insertLead(owner.id, org, { full_name: "של הבעלים", email: "ow@example.test", owner_id: owner.id });
+      expect(await enroll(manager, id, [mine, owners])).toMatchObject({ added: 1, skipped: 1 });
+      const theirs = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.sequence_enrollments where sequence_id = $1 and lead_id = $2", [id, mine])).rows[0].id);
+      await enroll(owner, id, [owners]);
+      const notMine = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.sequence_enrollments where sequence_id = $1 and lead_id = $2", [id, owners])).rows[0].id);
+      expect((await pgError(asUser(manager.id, (q) => q("select public.sequence_unenroll($1, $2)", [org, notMine]))))).toMatchObject({ hint: "sequence:not_found" });
+      await asUser(manager.id, (q) => q("select public.sequence_unenroll($1, $2)", [org, theirs]));
+      expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.sequence_enrollments where id = $1", [theirs])).rows[0].s)).toBe("stopped");
+      expect((await pgError(asUser(member.id, (q) => q("select public.sequence_unenroll($1, $2)", [org, notMine]))))).toMatchObject({ code: "42501" });
+    } finally {
+      await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
   });
 
   it("runs the steps: a message as message.send with ids only, a task, a wait, then the rest, then completed", async () => {

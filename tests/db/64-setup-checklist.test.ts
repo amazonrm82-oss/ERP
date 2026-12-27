@@ -1585,6 +1585,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_email_blocks_ab_validate.sql",
       // owner (990) א redefines app.email_tracking_mint() of _email_tracking_plan.sql last (a campaign's email counts opens)
       "_campaign_email_opens.sql",
+      // owner (991) ב redefines public.sequence_enroll() and public.sequence_unenroll() of _message_sequences.sql last (managers enroll)
+      "_sequence_manager_enroll.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -758,6 +758,8 @@ const RERUN = [
   migrationFile("_email_blocks_ab_validate.sql"),
   // owner (990) א redefines app.email_tracking_mint() of _email_tracking_plan.sql last (a campaign's email counts opens)
   migrationFile("_campaign_email_opens.sql"),
+  // owner (991) ב redefines public.sequence_enroll() and public.sequence_unenroll() of _message_sequences.sql last (managers enroll)
+  migrationFile("_sequence_manager_enroll.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
