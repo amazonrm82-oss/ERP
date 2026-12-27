@@ -98,7 +98,7 @@ export function SequenceForm({ orgId, sequenceId, initial, templates, objectLabe
         <Checkbox
           name="stop_on_status"
           label="כשהסטטוס משתנה"
-          hint="ליד: הסטטוס שלו השתנה או שהוא הומר. איש קשר: עסקה שלו עברה שלב."
+          hint="ליד: הסטטוס שלו השתנה או שהוא הומר. איש קשר: עסקה שלו נסגרה בזכייה או בהפסד."
           defaultChecked={initial?.stopOnStatus ?? true}
         />
         <p className="text-sm text-ink-soft">הרצף נעצר תמיד כשהלקוח מבקש הסרה או כשהכתובת נחסמת.</p>

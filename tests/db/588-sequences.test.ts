@@ -254,6 +254,43 @@ describe("sequences (CMP-04)", () => {
     expect(await enroll(owner, id, [s3])).toMatchObject({ added: 1 });
   });
 
+  it("owner (992) ב: a contact's enrollment stops when one of its deals closes won or lost, not on any stage move", async () => {
+    const id = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>("insert into public.sequences (organization_id, name, object_type, steps) values ($1, 'לאנשי קשר', 'contact', $2) returning id", [
+          org,
+          JSON.stringify([{ kind: "wait", days: 1 }, { kind: "email", template_id: tpl }, { kind: "wait", days: 5 }, { kind: "email", template_id: tpl2 }]),
+        ])
+      ).rows[0].id,
+    );
+    await setStatus(owner, id, "active");
+    const person = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, last_name, email, owner_id) values ($1, 'דנה', 'עסקה', 'deal@example.test', $2) returning id", [org, owner.id])).rows[0].id,
+    );
+    await asAdmin((q) => q("insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')", [org, person]));
+    const stages = await asAdmin(async (q) =>
+      (await q<{ id: string; kind: string; pipeline_id: string }>("select s.id, s.kind::text as kind, s.pipeline_id from public.stages s join public.pipelines p on p.id = s.pipeline_id where s.organization_id = $1 and p.is_default order by s.position", [org])).rows,
+    );
+    const open = stages.filter((s) => s.kind === "open");
+    const won = stages.find((s) => s.kind === "won")!;
+    const deal = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, owner_id) values ($1, 'עסקה', $2, $3, $4, $5) returning id", [org, open[0].pipeline_id, open[0].id, person, owner.id])).rows[0].id,
+    );
+    expect(await asUser(owner.id, async (q) => (await q<{ r: { added: number } }>("select public.sequence_enroll($1, $2, $3::uuid[], null) as r", [org, id, [person]])).rows[0].r)).toMatchObject({ added: 1 });
+    const state = () =>
+      asAdmin(async (q) => (await q<{ status: string; stop_reason: string | null }>("select status, stop_reason from public.sequence_enrollments where sequence_id = $1 and contact_id = $2", [id, person])).rows[0]);
+    // a move between open stages does not stop it
+    await asAdmin((q) => q("update public.deals set stage_id = $2 where id = $1", [deal, open[1].id]));
+    await due(id);
+    await run();
+    expect(await state()).toMatchObject({ status: "active" });
+    // closing the deal won stops it
+    await asAdmin((q) => q("update public.deals set stage_id = $2 where id = $1", [deal, won.id]));
+    await due(id);
+    await run();
+    expect(await state()).toMatchObject({ status: "stopped", stop_reason: "deal_closed" });
+  });
+
   it("archiving ends every active enrollment; a paused sequence runs nothing", async () => {
     const id = await sequence(owner, [{ kind: "wait", days: 1 }, { kind: "email", template_id: tpl }], { name: "לארכיון" });
     await setStatus(owner, id, "active");

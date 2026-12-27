@@ -44,6 +44,7 @@ export const SEQUENCE_STOP_LABELS: Record<string, string> = {
   replied: "הלקוח ענה",
   status_changed: "הסטטוס השתנה",
   stage_changed: "עסקה עברה שלב",
+  deal_closed: "עסקה נסגרה (זכייה או הפסד)",
   converted: "הליד הומר",
   consent_withdrawn: "ההסכמה בוטלה או שהכתובת נחסמה",
   consent: "אין הסכמה רשומה לדיוור",

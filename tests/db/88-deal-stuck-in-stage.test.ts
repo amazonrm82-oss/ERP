@@ -760,6 +760,8 @@ const RERUN = [
   migrationFile("_campaign_email_opens.sql"),
   // owner (991) ב redefines public.sequence_enroll() and public.sequence_unenroll() of _message_sequences.sql last (managers enroll)
   migrationFile("_sequence_manager_enroll.sql"),
+  // owner (992) ב redefines app.sequence_stop_reason() of _message_sequences.sql last (a contact's deal closed won or lost)
+  migrationFile("_sequence_deal_closed_stop.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
