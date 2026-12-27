@@ -179,6 +179,47 @@ describe("the segment filter in SQL (969) ב", () => {
     expect(await one("score", "gt", "1e2")).toBe(false);
     // a preparer who is no longer an owner or admin cannot judge a field the list offered only to them
     expect(await one("customer_status", "is", "active", other.id, recordIds.C1, "contact")).toBeNull();
+    // (delta review) the size past a double's range either way
+    expect(await one("score", "gt", `${"9".repeat(60)}e299`)).toBeNull();
+    expect(await one("score", "gt", `0.${"0".repeat(20)}1e-300`)).toBeNull();
+    // (delta review) "me" on a custom user field (its list has no "me"), and a member who is not active
+    await asAdmin((q) =>
+      q("insert into public.field_definitions (organization_id, object_type, key, label, field_type) values ($1, 'lead', 'rep', 'rep', 'user') on conflict (organization_id, object_type, key) do nothing", [org]),
+    );
+    expect(await one("cf:rep", "is", "me")).toBeNull();
+    expect(await one("cf:rep", "is_not", gone)).toBeNull();
+    expect(await one("cf:rep", "is_not", other.id)).toBe(true);
+    // (delta review) a custom select option that was removed, and a field switched off or gone
+    expect(await one("cf:tier", "is_not", "platinum")).toBeNull();
+    expect(await one("cf:tier", "is", "gold")).toBe(true);
+    await asAdmin((q) => q("update public.field_definitions set is_active = false where organization_id = $1 and object_type = 'lead' and key = 'tier'", [org]));
+    try {
+      expect(await one("cf:tier", "is", "gold")).toBeNull();
+    } finally {
+      await asAdmin((q) => q("update public.field_definitions set is_active = true where organization_id = $1 and object_type = 'lead' and key = 'tier'", [org]));
+    }
+    expect(await one("cf:nothere", "is", "x")).toBeNull();
+    // a malformed key is left out, as the list leaves it out
+    expect(await one("cf:Bad-Key", "is", "x")).toBe(true);
+    // an "any" group with a condition that cannot be judged and one that holds: holds; an "all" group: cannot judge
+    const group = (match: "any" | "all") =>
+      asAdmin(
+        async (q) =>
+          (
+            await q<{ r: boolean | null }>("select app.segment_filter_holds($1, 'lead', $2::jsonb, $3, $4, $5::timestamptz) as r", [
+              org,
+              JSON.stringify({
+                match: "all",
+                groups: [{ match, conditions: [{ field: "cf:tier", op: "is", value: "platinum" }, { field: "name", op: "contains", value: "דנה" }] }],
+              }),
+              recordIds.L1,
+              me.id,
+              fixture.now,
+            ])
+          ).rows[0].r,
+      );
+    expect(await group("any")).toBe(true);
+    expect(await group("all")).toBeNull();
   });
 
   it("cannot judge a filter that does not read as a list filter, or a stored formula; a gone record does not hold", async () => {
@@ -205,6 +246,18 @@ describe("the segment filter in SQL (969) ב", () => {
     const calc = { match: "all", groups: [{ match: "all", conditions: [{ field: "cf:calc", op: "gt", value: "5" }] }] };
     expect(await holds(calc)).toBe(true);
     expect(await holds(calc, recordIds.L2)).toBeNull();
+    // a currency formula is typed in shekels and stored in agorot
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(
+        "insert into public.field_definitions (organization_id, object_type, key, label, field_type, computed) values ($1, 'lead', 'calc_money', 'calc_money', 'formula', '{\"kind\":\"formula\",\"expression\":\"1\",\"format\":\"currency\"}'::jsonb) on conflict (organization_id, object_type, key) do nothing",
+        [org],
+      );
+      await q("update public.stored_formula_values set fields = fields || '{\"calc_money\": 150000}'::jsonb where organization_id = $1 and lead_id = $2", [org, recordIds.L1]);
+    });
+    const money = (value: string) => ({ match: "all", groups: [{ match: "all", conditions: [{ field: "cf:calc_money", op: "gt", value }] }] });
+    expect(await holds(money("1000"))).toBe(true);
+    expect(await holds(money("2000"))).toBe(false);
     await asAdmin((q) => q("update public.stored_formula_values set stale_since = now() where organization_id = $1 and lead_id = $2", [org, recordIds.L1]));
     expect(await holds(calc)).toBeNull();
     expect(await holds({ match: "all", groups: [{ match: "all", conditions: [{ field: "name", op: "contains", value: "דנה" }] }] }, "00000000-0000-4000-8000-000000000000")).toBe(false);

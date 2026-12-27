@@ -9,20 +9,21 @@
 --   filterToPostgrest (src/features/list-filters/server.ts) for a segment's saved filter on one lead or contact, over a
 --   CLOSED field list (each built-in field of the lead and contact lists, and the business's active custom fields of the
 --   record type by FILTER_KINDS) and each kind's closed operator list (OPS_BY_KIND). Same rules as the list: a value is
---   trimmed; a condition that does not fit its field (unknown or inactive field, an operator the kind does not take, a
---   missing value, a choice not in a closed list or a custom select's options, a number or a date that does not read) is LEFT OUT, as the
+--   trimmed; a condition that does not fit its field (an unknown built-in field, a malformed custom field key, a custom field of a type the list does not filter, an operator the kind does not take, a
+--   missing value, a choice not in a closed list of codes, a number or a date that does not read) is LEFT OUT, as the
 --   list leaves it out; a group with nothing left is left out, and a filter with nothing left holds for every live record;
 --   text compares as PostgREST's ilike (an "equals" without wildcards); a custom number or checkbox compares as JSON, other
 --   custom values as text; dates in the business's zone (weeks from Sunday); "me" is the person who prepared the list.
 --   Answers true or false, or NULL when it cannot judge (the recipient is then refused, the safe side): a filter that does
---   not read as a list filter (filterTreeSchema); a roll-up with a stored figure; a formula without a current stored value
+--   not read as a list filter (filterTreeSchema); a well-formed custom field key of a field that is inactive or gone, or a
+--   custom select or status value no longer among the field's options; a roll-up with a stored figure; a formula without a current stored value
 --   (one with a current stored value is compared as the list compares stored_formulas); a choice id that is not a live
 --   option of the business (a status, source, type, company, branch or tag that is gone or not the business's, an owner or
 --   a custom user field's member who is not an active member), for every operator; "me" without a preparer or on a field
 --   whose list has no "me"; a field the list offered only by the viewer's role or plan (has_credit with the money keys,
 --   has_debt / has_overdue_debt with the ledger keys, customer_status) while the person who prepared the list is no longer
 --   an active owner or admin, or the business lost the keys (their values are read from the same kept facts the computed
---   fields read); a number JavaScript's Number() reads otherwise (a 0x / 0b / 0o prefix, an exponent past 300). A gone or
+--   fields read); a number JavaScript's Number() reads otherwise (a 0x / 0b / 0o prefix, a value whose size is past about 1e±300). A gone or
 --   binned record answers false. Shared fixture tests/unit/fixtures/segment-filter.json: the unit test runs
 --   filterToPostgrest and evaluates its logic, test 586 runs this function, on the same records.
 -- * app.campaign_segment_refusal(campaign, recipient) (definer, no grants): null when the recipient is still in the
@@ -123,7 +124,8 @@ begin
       from public.field_definitions f
      where f.organization_id = p_org and f.object_type = p_object and f.key = v_cf and f.is_active;
     if v_cf_type is null then
-      return -1;
+      -- (delta review) a well-formed key of a field that is inactive or gone: cannot judge
+      return null;
     end if;
     if v_cf_type = 'rollup' then
       -- a roll-up's stored business-wide figure: offered by the list (a non-partial one), not judged here
@@ -327,7 +329,8 @@ begin
     end if;
     if v_cf is not null and v_cf_type in ('select', 'status')
        and not exists (select 1 from jsonb_array_elements_text(coalesce(v_cf_options, '[]'::jsonb)) o where o = v_value) then
-      return -1;
+      -- (delta review) a choice no longer among the field's options: cannot judge
+      return null;
     end if;
     if v_cf is not null or v_plain is not null then
       v_literal := replace(replace(v_chosen, '"', ''), '\', '');
@@ -390,14 +393,16 @@ begin
     if v_typed !~ '^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$' then
       return -1;
     end if;
-    if v_typed ~* 'e[+-]?[0-9]+$' and abs(substring(v_typed from '(?i)e([+-]?[0-9]+)$')::numeric) > 300 then
-      return null;
-    end if;
     begin
       v_num := v_typed::numeric;
     exception when others then
-      return -1;
+      return null;
     end;
+    -- (review, delta review) a value past a double's range either way (60 nines and e299, 0.000...1e-300): Number() reads
+    -- it as Infinity or 0, SQL as the number itself; cannot judge
+    if v_num <> 0 and (abs(v_num) >= 1e300 or abs(v_num) < 1e-300) then
+      return null;
+    end if;
     if v_scale is not null then
       -- Math.round(typed * scale): half up
       v_num := floor(v_num * v_scale + 0.5);

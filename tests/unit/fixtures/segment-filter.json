@@ -82,7 +82,7 @@
     { "name": "custom number empty", "object": "lead", "c": [["cf:size", "empty"]], "expect": ["L3"] },
     { "name": "custom select is", "object": "lead", "c": [["cf:tier", "is", "gold"]], "expect": ["L1"] },
     { "name": "custom select is_not", "object": "lead", "c": [["cf:tier", "is_not", "gold"]], "expect": ["L2", "L3"] },
-    { "name": "custom select choice not in its options is left out", "object": "lead", "c": [["cf:tier", "is", "platinum"]], "expect": "all" },
+    { "name": "custom select choice not in its options: the list leaves it out, the database cannot judge it", "object": "lead", "c": [["cf:tier", "is", "platinum"]], "expect": "all", "sql": "unjudged" },
     { "name": "custom checkbox true", "object": "lead", "c": [["cf:vip", "is_true"]], "expect": ["L1"] },
     { "name": "custom checkbox false keeps empty values", "object": "lead", "c": [["cf:vip", "is_false"]], "expect": ["L2", "L3"] },
     { "name": "custom date before compares as text", "object": "lead", "c": [["cf:renew", "before", "2027-01-10"]], "expect": ["L1"] },
