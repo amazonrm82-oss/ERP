@@ -1595,6 +1595,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_sequence_review_validate.sql",
       // the WA-07/CMP-05 review redefines public.whatsapp_job_compose(), app.run_campaigns(), public.campaign_ab_status() and app.email_compose_core() last
       "_campaign_ab_wallet_review.sql",
+      // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
+      "_sequence_delta_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

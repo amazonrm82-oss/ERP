@@ -195,6 +195,27 @@ describe("email blocks and the subject test (CMP-05)", () => {
     }
   });
 
+  it("delta review 5: blocks out of step with the body are not used, so their button is not judged by the outside-link switch", async () => {
+    const tpl = await blockTemplate(BLOCKS, BLOCKS_TEXT);
+    // blocks out of step with the body (the composer's own guard: never written so by a person, the check trigger refuses
+    // it, so set here as old data with triggers off): the plain body is sent, the blocks are not used
+    await asAdmin((q) =>
+      q(`set session_replication_role = replica; update public.message_templates set body = 'גוף אחר בלי הבלוקים' where id = '${tpl}'; set session_replication_role = origin`),
+    );
+    await clearQueue();
+    const id = await campaign(tpl);
+    await sweep();
+    const job = (await rows(id))[0].job_id!;
+    await asAdmin((q) => q("insert into app.qr_external_blocks (organization_id, blocked, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set blocked = true", [org]));
+    try {
+      const answer = await compose(job);
+      expect(answer.refused).toBeUndefined();
+      expect(answer.blocks).toBeUndefined();
+    } finally {
+      await asAdmin((q) => q("delete from app.qr_external_blocks where organization_id = $1", [org]));
+    }
+  });
+
   it("checks the second subject and keeps the test settings in range", async () => {
     const tpl = await blockTemplate(BLOCKS, BLOCKS_TEXT);
     const bad = asUser(owner.id, (q) =>
@@ -300,6 +321,9 @@ describe("email blocks and the subject test (CMP-05)", () => {
     );
     await sweep();
     expect((await rows(id)).filter((x) => x.status === "pending")).toHaveLength(2);
+    // delta review 4: the wait from the test's start passed and nothing was sent: never decided automatically, said so
+    const st = await asUser(owner.id, async (q) => (await q<{ r: { nothing_sent: boolean } }>("select public.campaign_ab_status($1, $2) as r", [org, id])).rows[0].r);
+    expect(st.nothing_sent).toBe(true);
     await asAdmin((q) => q("delete from app.email_tracking_stats where job_id = $1", [aRow.job_id]));
     // sent 2 hours ago with no opens yet: still waiting for the owner
     await markSent(id, "2 hours");

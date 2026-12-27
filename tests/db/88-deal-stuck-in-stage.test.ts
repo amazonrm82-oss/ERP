@@ -768,6 +768,8 @@ const RERUN = [
   migrationFile("_sequence_review_validate.sql"),
   // the WA-07/CMP-05 review redefines public.whatsapp_job_compose(), app.run_campaigns(), public.campaign_ab_status() and app.email_compose_core() last
   migrationFile("_campaign_ab_wallet_review.sql"),
+  // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
+  migrationFile("_sequence_delta_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

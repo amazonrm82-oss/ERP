@@ -255,6 +255,8 @@ export type CampaignAbStatus = {
   decidedAt: string | null;
   how: "opens" | "owner" | null;
   waiting: boolean;
+  // delta review 4: no test message sent within the wait from the test's start; left to an owner or admin
+  nothingSent: boolean;
   counts: { a: CampaignAbCounts; b: CampaignAbCounts };
 };
 
@@ -278,6 +280,7 @@ export function readAbStatus(raw: unknown): CampaignAbStatus | null {
     decidedAt: str(r.decided_at),
     how: r.how === "opens" || r.how === "owner" ? r.how : null,
     waiting: r.waiting === true,
+    nothingSent: r.nothing_sent === true,
     counts: { a: counts(all.a), b: counts(all.b) },
   };
 }

@@ -22,8 +22,11 @@ describe("consent report and the platform's sending hold (CNS-11)", () => {
   let quietOrg: string;
   let contact: string;
   const staff: string[] = [];
-  const today = new Date().toISOString().slice(0, 10);
-  const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  // the report reads days in the business zone (Asia/Jerusalem), so the dates are that zone's, never UTC's (else the test
+  // fails from 22:00 UTC, when messages made now fall on the next local day)
+  const zoneDay = (at: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(at));
+  const today = zoneDay(Date.now());
+  const monthAgo = zoneDay(Date.now() - 30 * 86_400_000);
 
   const report = (who: U, o = org, from = monthAgo, to = today) =>
     asUser(who.id, async (q) => (await q<{ r: Record<string, unknown> }>("select public.report_consents($1, $2::date, $3::date) as r", [o, from, to])).rows[0].r);

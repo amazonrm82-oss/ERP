@@ -342,6 +342,56 @@ describe("sequences (CMP-04)", () => {
     await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
   });
 
+  it("delta review 1-3: a completed enrollment's last waiting message survives a pause; a racing refusal after the resume is swept back once", async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    const id = await sequence(owner, [{ kind: "task", title: "משימת סוף", due_days: 1 }, { kind: "email", template_id: tpl }], { name: "מסתיים בהודעה" });
+    await setStatus(owner, id, "active");
+    const p2 = await insertLead(owner.id, org, { full_name: "מסתיים", email: "p2@example.test", owner_id: owner.id });
+    await consent(p2, "granted");
+    await enroll(owner, id, [p2]);
+    await run();
+    const done = await enrollment(id, p2);
+    // the last step is a message: the enrollment is completed while its job still waits
+    expect(done).toMatchObject({ status: "completed", step_index: 2 });
+    const last = done.job_ids[0];
+    expect(await jobStatus(last)).toMatchObject({ s: "queued" });
+    await setStatus(owner, id, "paused");
+    expect(await jobStatus(last)).toMatchObject({ s: "refused", e: "refused:sequence_paused" });
+    const kept = () => asAdmin(async (q) => (await q<{ r: number[]; j: string[]; s: string }>("select resend_steps as r, job_ids as j, status as s from public.sequence_enrollments where id = $1", [done.id])).rows[0]);
+    expect(await kept()).toEqual({ r: [1], j: [], s: "completed" });
+    await setStatus(owner, id, "active");
+    await run();
+    const back = await kept();
+    // sent again once; the enrollment stays completed and no task is made twice
+    expect(back).toMatchObject({ r: [], s: "completed" });
+    expect(back.j).toHaveLength(1);
+    expect(await asAdmin(async (q) => (await q<{ p: Record<string, unknown> }>("select payload as p from app.jobs where id = $1", [back.j[0]])).rows[0].p)).toMatchObject({ sequence_step: 1 });
+    expect(await asAdmin((q) => count(q, "select 1 from public.tasks where organization_id = $1 and lead_id = $2 and title = 'משימת סוף'", [org, p2]))).toBe(1);
+    await run();
+    expect((await kept()).j).toHaveLength(1);
+
+    // delta review 2: a worker's send check that saw 'paused' refuses after the resume collected; the next run gives the
+    // step back, once
+    const raced = back.j[0];
+    await asAdmin((q) => q("update app.jobs set status = 'refused', lease_id = null, locked_until = null, finished_at = now(), last_error = 'refused:sequence_paused' where id = $1", [raced]));
+    await run();
+    const swept = await kept();
+    expect(swept.j).toHaveLength(1);
+    expect(swept.j[0]).not.toBe(raced);
+    expect(swept.r).toEqual([]);
+    await run();
+    expect((await kept()).j).toEqual(swept.j);
+
+    // delta review 3: a pause keeps the step of a refused:sequence_paused job left from before (not only the ones it refuses)
+    await asAdmin((q) => q("update app.jobs set status = 'refused', lease_id = null, locked_until = null, finished_at = now() - interval '3 days', last_error = 'refused:sequence_paused' where id = $1", [swept.j[0]]));
+    await setStatus(owner, id, "paused");
+    expect(await kept()).toEqual({ r: [1], j: [], s: "completed" });
+    await setStatus(owner, id, "active");
+    await run();
+    expect((await kept()).j).toHaveLength(1);
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+  });
+
   it("archiving ends every active enrollment; a paused sequence runs nothing", async () => {
     const id = await sequence(owner, [{ kind: "wait", days: 1 }, { kind: "email", template_id: tpl }], { name: "לארכיון" });
     await setStatus(owner, id, "active");

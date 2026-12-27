@@ -104,7 +104,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // rechecked by a diff of the bodies; test 589.
   // review 8 (_campaign_ab_wallet_review.sql, was 976310c2…): the button links' outside-link check moved above every link minting;
   // rechecked by a diff of the bodies; test 589.
-  "app.email_compose_core(uuid,uuid,text)": "c8dd2448d279d45d91c14596d18391d1",
+  // delta review 5 (_sequence_delta_review.sql, was c8dd2448…): the button check holds only while the blocks are used (well
+  // formed and in step with the body); rechecked by a diff of the bodies; test 589.
+  "app.email_compose_core(uuid,uuid,text)": "8ddf3d4ff5a98cb9ba68dcd06469c978",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

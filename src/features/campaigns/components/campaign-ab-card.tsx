@@ -20,7 +20,11 @@ export function CampaignAbCard({ orgId, campaignId, status, canPick }: { orgId: 
               ? `הבדיקה נשלחה ל-${status.share}% מהנמענים. שאר הנמענים מחכים לנושא שיזכה.`
               : `הבדיקה תישלח ל-${status.share}% מהנמענים כשהשליחה תתחיל.`}
         </p>
-        {status.waiting && status.decideFrom ? (
+        {status.nothingSent ? (
+          <p className="text-sm text-ink-soft">
+            זמן ההמתנה עבר ואף הודעה של הבדיקה לא נשלחה, לכן הזוכה לא ייבחר אוטומטית. בחרו אותו כאן.
+          </p>
+        ) : status.waiting && status.decideFrom ? (
           <p className="text-sm text-ink-soft">
             מ-{formatDateTime(status.decideFrom)} הזוכה נבחר לפי פתיחות, כשספירת פתיחות פועלת בעסק ויש הבדל ביניהם. אחרת בחרו אותו כאן.
           </p>
