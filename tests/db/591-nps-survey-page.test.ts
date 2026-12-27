@@ -93,6 +93,8 @@ describe("the customer's NPS answer page (RET-03, owner (923) א, (976) ב, (977
 
   it("needs the plan key; then refuses without an address or a marketing grant", async () => {
     const c = await contact(org, owner, { email: "first@example.test" });
+    // owner (967) ב puts nps_surveys in basic and up: turn it off to see the refusal
+    await setFeatures(org, { nps_surveys: false });
     expect(await send(owner, org, c)).toEqual({ ok: false, reason: "feature_off" });
     await setFeatures(org, { nps_surveys: true });
     await setFeatures(otherOrg, { nps_surveys: true });

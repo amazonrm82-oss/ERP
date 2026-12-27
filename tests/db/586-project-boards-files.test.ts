@@ -151,7 +151,8 @@ describe("project boards per template and project files (933 ב, 936 ב)", () =>
     expect((await pgError(asAdmin((q) => q("insert into public.files (organization_id, project_id, deal_id, name, mime_type, size_bytes) values ($1, $2, $3, 'x.pdf', 'application/pdf', 1)", [org, id, deal])))).code).toBe("23514");
     expect((await pgError(asAdmin((q) => q("insert into public.files (organization_id, project_id, previous_id, name, mime_type, size_bytes) values ($1, $2, $3, 'x.pdf', 'application/pdf', 1)", [org, id, file.id])))).code).toBe("23514");
     // the key: without it nothing is added
-    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
+    // owner (967) puts projects in pro and up, so the key is turned off by an override, not by an empty one
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"projects\": false}' where organization_id = $1", [org]));
     expect((await pgError(asUser(member.id, (q) => q("insert into public.files (organization_id, project_id, name, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 1)", [org, id])))).code).toMatch(/^(42501|P0001)$/);
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, FEATURES]));
     // removing: another member never; the uploader yes
