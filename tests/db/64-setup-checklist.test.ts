@@ -1557,6 +1557,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // reference and the two reports last, then the validation
       "_customer_price_review.sql",
       "_customer_price_review_validate.sql",
+      // (987) ב / (988) ב: the stamp trigger, app.customer_prices_check and app.run_automation_actions last
+      "_customer_price_stamp_backfill.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

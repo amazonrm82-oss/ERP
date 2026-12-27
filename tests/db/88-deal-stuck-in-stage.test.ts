@@ -734,6 +734,8 @@ const RERUN = [
   // and the two reports last, then the validation
   migrationFile("_customer_price_review.sql"),
   migrationFile("_customer_price_review_validate.sql"),
+  // (987) ב / (988) ב: the stamp trigger, app.customer_prices_check and app.run_automation_actions last
+  migrationFile("_customer_price_stamp_backfill.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -853,12 +853,14 @@ $function$;
 --    plus the CHEAPEST alternative instead (the safe side), and say so: report_money_waiting's quotes carry
 --    'cheapest_alternatives' (a count) and each row 'cheapest_alternative'; report_quotes' totals carry
 --    'open_cheapest_alternatives'. After acceptance the stored totals are the chosen alternative's, unchanged.
---    app.quote_alternatives_floor (DEFINER, granted to authenticated for these two invoker reports; a member of the business
---    only, else null) answers the cheapest alternative's net and total (each alternative's lines plus the optional lines
+--    app.quote_alternatives_floor_of (DEFINER, no grants; app.digest_counts' manager summary uses it too, in 20261006021742)
+--    and its door app.quote_alternatives_floor (DEFINER, granted to authenticated for these two invoker reports; a member of
+--    the business only, else null) answer the cheapest alternative's net and total (each alternative's lines plus the optional lines
 --    outside the alternatives that stand ticked, at the quote's stored rate, its document discount included), or null for
 --    a quote without alternatives, an accepted one, or one where no alternative can be totalled.
 -- ----------------------------------------------------------------------------
-create or replace function app.quote_alternatives_floor(p_org uuid, p_quote uuid) returns jsonb
+-- the rule itself (DEFINER, no grants): for the server's own callers (app.digest_counts, which runs without a session)
+create or replace function app.quote_alternatives_floor_of(p_org uuid, p_quote uuid) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 as $$
@@ -869,9 +871,6 @@ declare
   v_choice uuid[];
   k integer;
 begin
-  if p_org is null or not app.is_member(p_org) then
-    return null;
-  end if;
   select q.* into v_quote from public.quotes q where q.organization_id = p_org and q.id = p_quote;
   if not found or v_quote.alternative_names is null or v_quote.status = 'accepted' then
     return null;
@@ -897,6 +896,20 @@ begin
     return null;
   end if;
   return jsonb_build_object('net_total_agorot', (v_best ->> 'net_total_agorot')::bigint, 'total_agorot', (v_best ->> 'total_agorot')::bigint);
+end;
+$$;
+revoke all on function app.quote_alternatives_floor_of(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- the reports' door (granted to authenticated for the two invoker reports): a member of the business only, else null
+create or replace function app.quote_alternatives_floor(p_org uuid, p_quote uuid) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  if p_org is null or not app.is_member(p_org) then
+    return null;
+  end if;
+  return app.quote_alternatives_floor_of(p_org, p_quote);
 end;
 $$;
 revoke all on function app.quote_alternatives_floor(uuid, uuid) from public, anon, service_role;
@@ -1162,14 +1175,16 @@ AS $function$
      where p.status = 'accepted'
   ), open_now as (
     -- review of (927): a quote with alternatives not chosen yet counts its base and its CHEAPEST alternative (the safe side)
-    select l.id, l.owner_id, l.status, l.sent_at, l.valid_until, l.deal_id, l.contact_id,
-           coalesce((fl.v ->> 'total_agorot')::bigint, l.total_agorot) as total_agorot,
+    -- (the floor is asked only for the open quotes: the status filter first, then the lateral)
+    select o.id, o.owner_id, o.status, o.sent_at, o.valid_until, o.deal_id, o.contact_id,
+           coalesce((fl.v ->> 'total_agorot')::bigint, o.total_agorot) as total_agorot,
            fl.v is not null as cheapest_alternative
-      from live l
-      left join lateral (select app.quote_alternatives_floor(l.organization_id, l.id) as v
-                          where l.alternative_names is not null) fl on true
-     where l.status in ('sent', 'viewed')
-       and (l.valid_until is null or l.valid_until >= (select d from today))
+      from (select l.* from live l
+             where l.status in ('sent', 'viewed')
+               and (l.valid_until is null or l.valid_until >= (select d from today))
+            offset 0) o
+      left join lateral (select app.quote_alternatives_floor(o.organization_id, o.id) as v
+                          where o.alternative_names is not null) fl on true
   ), owners as (
     select owner_id from period union select owner_id from open_now
   ), per as (

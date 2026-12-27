@@ -876,8 +876,10 @@ describe("background job queue (OPS-04)", () => {
     );
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.digest_clear_plain_tokens": "0a53262a76acd73521c1eb47b9243b7a",
-      // DOC-12, owner (472) ג (_invoice_imported_documents_out_of_debt.sql, was ed1b0536…): `d.imported_at is null` in the debt count only
-      "app.digest_counts": "d387ef0dbf520cc40c486cd6704e3c99",
+      // DOC-12, owner (472) ג (_invoice_imported_documents_out_of_debt.sql, was ed1b0536…): `d.imported_at is null` in the debt count only;
+      // review of (927) (_customer_price_stamp_backfill.sql, was d387ef0d…): the manager summary's quotes count an unanswered quote with
+      // alternatives at its base plus its cheapest alternative (app.quote_alternatives_floor_of), rechecked: nothing else changed
+      "app.digest_counts": "bca3ba56fd80e7b95970612d00366916",
       "app.digest_read_teams": "bb86c3271563d842794c72d3637d9a0e",
       "app.digest_run_at": "82a56a6aa7b81b868840493820ca17c9",
       "app.digest_stop_token_issue": "0af61d7bf17251d5d560308571b1c4f9",

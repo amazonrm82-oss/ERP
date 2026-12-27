@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+import { MIGRATIONS_DIR, migrationFile } from "./rerun";
 
 afterAll(closePool);
 
@@ -474,5 +478,92 @@ describe("copies keep the special price a line names (review of (914))", () => {
     await asUser(owner.id, (q) => q("update public.recurring_billings set status = 'cancelled', cancel_reason = 'בדיקה' where id = $1", [billing.id]));
     await asUser(owner.id, (q) => q("delete from public.customer_prices where id = $1", [special]));
     expect(await refs("recurring_billing_lines", "billing_id", billing.id)).toEqual([null]);
+  });
+});
+
+// owner's answers (987) ב and (988) ב (migration _customer_price_stamp_backfill.sql)
+describe("special prices made before the stamp, and follow-up deals ((987) ב, (988) ב)", () => {
+  it("the one-time stamp takes the creator's current role; a follow-up deal keeps the special price", async () => {
+    const owner = await createUser("cp987-owner");
+    const org = await createOrg(owner.id, "עסק מחיר ללקוח 6");
+    const keeper = await addMember(org, owner.id, "member", "cp987-keeper");
+    const leaver = await addMember(org, owner.id, "admin", "cp987-leaver");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true, \"granular_permissions\": true}' where organization_id = $1", [org]);
+      await q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]);
+    });
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, '{edit_catalog}')", [org, keeper.id]));
+    const ins = (u: { id: string }, table: string, fields: Record<string, unknown>) =>
+      asUser(u.id, async (q) => {
+        const keys = Object.keys(fields);
+        const sql = `insert into public.${table} (organization_id, ${keys.join(", ")}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")}) returning id`;
+        return (await q<{ id: string }>(sql, [org, ...keys.map((k) => fields[k])])).rows[0].id;
+      });
+    const product = await ins(owner, "products", { name: "מוצר", price_agorot: 10000 });
+    const price = async (u: { id: string }, name: string) => {
+      const contact = await ins(owner, "contacts", { first_name: name });
+      return { contact, id: await ins(u, "customer_prices", { product_id: product, contact_id: contact, price_agorot: 8000 }) };
+    };
+    const byOwner = await price(owner, "א");
+    const byKeeper = await price(keeper, "ב");
+    const byLeaver = await price(leaver, "ג");
+    const ids = [byOwner.id, byKeeper.id, byLeaver.id];
+    // rows as they were before 021739: no stamp; the admin who made one has since left the business
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.customer_prices set written_by_role = null, written_at = null where id = any ($1::uuid[])", [ids]);
+      await q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, leaver.id]);
+    });
+    const stamps = () =>
+      asAdmin(async (q) =>
+        (await q<{ id: string; r: string | null; at: boolean }>(
+          "select id, written_by_role as r, written_at is not null as at from public.customer_prices where id = any ($1::uuid[])", [ids])).rows);
+    const notices: string[] = [];
+    const sql = readFileSync(join(MIGRATIONS_DIR, migrationFile("_customer_price_stamp_backfill.sql")), "utf8");
+    const runIt = () =>
+      asAdmin(async (q) => {
+        await q(sql);
+        const n = await q<{ c: string }>("select count(*)::text as c from public.customer_prices where id = any ($1::uuid[]) and written_by_role is null", [ids]);
+        notices.push(n.rows[0].c);
+      });
+    await runIt();
+    const after = new Map((await stamps()).map((r) => [r.id, r]));
+    expect(after.get(byOwner.id)).toMatchObject({ r: "owner" });
+    expect(after.get(byKeeper.id)).toMatchObject({ r: "member" });
+    expect(after.get(byLeaver.id)).toMatchObject({ r: "member" });
+    for (const id of ids) expect(after.get(id)?.at).toBe(true);
+    // safe to run twice: nothing left, nothing re-stamped
+    await asUser(owner.id, (q) => q("update public.customer_prices set price_agorot = 7900 where id = $1", [byKeeper.id]));
+    await runIt();
+    expect(notices).toEqual(["0", "0"]);
+    expect((await stamps()).find((r) => r.id === byKeeper.id)?.r).toBe("owner");
+    // the flag is never a person's: a person's write with it set stamps the person's role as usual
+    await asUser(keeper.id, async (q) => {
+      await q("select set_config('app.customer_price_stamp_backfill', 'on', true)");
+      await q("update public.customer_prices set price_agorot = 7800 where id = $1", [byOwner.id]);
+    });
+    expect((await stamps()).find((r) => r.id === byOwner.id)?.r).toBe("member");
+
+    // (988) ב: create_deal with copy_from_source keeps the special price on the copied line
+    const pipeline = await asAdmin(async (q) =>
+      (await q<{ p: string; s: string }>("select p.id as p, s.id as s from public.pipelines p join public.stages s on s.pipeline_id = p.id where p.organization_id = $1 and p.is_default and s.kind = 'open' order by s.position limit 1", [org])).rows[0]);
+    const ref = byLeaver.id;
+    const unit = 8000;
+    const source = await ins(owner, "deals", { name: "מקור", pipeline_id: pipeline.p, stage_id: pipeline.s, contact_id: byLeaver.contact });
+    await ins(owner, "deal_lines", { deal_id: source, description: "x", quantity: 1, product_id: product, unit_price_agorot: unit, price_source: "customer_price", customer_price_id: ref });
+    const rule = await ins(owner, "automations", {
+      name: "המשך",
+      entity_type: "deal",
+      trigger_type: "created",
+      trigger_config: "{}",
+      conditions: "[]",
+      actions: JSON.stringify([{ type: "create_deal", pipeline_id: pipeline.p, copy_from_source: true }]),
+      is_active: false,
+    });
+    await asUser(owner.id, (q) => q("select public.run_automation_now($1, $2)", [rule, source]));
+    const copied = await asAdmin(async (q) =>
+      (await q<{ s: string; r: string | null }>(
+        "select l.price_source as s, l.customer_price_id as r from public.deal_lines l join public.deals d on d.id = l.deal_id where d.previous_deal_id = $1", [source])).rows);
+    expect(copied).toEqual([{ s: "customer_price", r: ref }]);
   });
 });
