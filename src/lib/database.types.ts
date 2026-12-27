@@ -2241,6 +2241,8 @@ export type TimeEntryRow = {
   running_since: string | null;
   description: string | null;
   billable: boolean;
+  // PRJ-05: the order line that billed it (server only; cleared when the draft line or order is deleted)
+  billed_order_line_id: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -7340,6 +7342,11 @@ export type Database = {
       // PRJ-01 owner (933) ב (migration project_template_stages): a template's own board, copied from the business-wide one
       project_template_stages_init: { Args: { p_org: string; p_template: string }; Returns: number };
       time_entry_stop: { Args: { p_org: string; p_id: string }; Returns: number | null };
+      // PRJ-05 (migration project_billing): billable hours into a line of a draft order (invoker)
+      project_bill_hours: {
+        Args: { p_org: string; p_project: string; p_entries: string[]; p_unit_price_agorot: number; p_order?: string | null };
+        Returns: Json;
+      };
       // CHN-03 (migration accountant_access): the accountant's grant and reads (definer, authenticated)
       accountant_access_invite: { Args: { p_org: string; p_email: string }; Returns: string };
       accountant_access_revoke: { Args: { p_org: string; p_id: string }; Returns: Json };

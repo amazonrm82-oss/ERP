@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { AddTaskForm } from "@/features/projects/components/add-task-form";
+import { BillHoursForm } from "@/features/projects/components/bill-hours-form";
+import { getOrdersAccess } from "@/features/orders/access";
+import { orderPath } from "@/features/orders/paths";
 import { ProjectFileUploader } from "@/features/projects/components/project-file-uploader";
 import { ProjectDetailsForm } from "@/features/projects/components/project-details-form";
 import { StageSelect } from "@/features/projects/components/stage-select";
@@ -18,12 +21,14 @@ import { deleteProjectFileAction } from "@/features/projects/file-actions";
 import { boardStages, formatMinutes, isProjectOverdue, progressPercent, projectEventText } from "@/features/projects/model";
 import { projectsPath } from "@/features/projects/paths";
 import {
+  billedLineOrders,
   getProject,
   getProjectsAccess,
   linkedNames,
   listProjectEvents,
   listProjectFiles,
   listProjectStages,
+  listProjectDraftOrders,
   listProjectTasks,
   listTimeEntries,
   projectProgress,
@@ -80,6 +85,18 @@ export default async function ProjectPage({ params }: Props) {
   const finished = entries.filter((entry) => entry.minutes !== null);
   const totalMinutes = finished.reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
   const billableMinutes = finished.filter((entry) => entry.billable).reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
+  // PRJ-05: billable hours not billed yet go into a draft order of the project's customer
+  const unbilledMinutes = finished.filter((entry) => entry.billable && !entry.billedOrderLineId).reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
+  const ordersAccess = await getOrdersAccess(orgId);
+  const hasCustomer = Boolean(project.dealId || project.contactId || project.companyId);
+  const canBill = access.inPlan && access.timeInPlan && ordersAccess.on && context.canWrite && context.role !== "viewer" && hasCustomer;
+  const [drafts, billedOrders] = await Promise.all([
+    canBill && unbilledMinutes > 0 ? listProjectDraftOrders(orgId, project) : Promise.resolve([]),
+    billedLineOrders(
+      orgId,
+      finished.flatMap((entry) => (entry.billedOrderLineId ? [entry.billedOrderLineId] : [])),
+    ),
+  ]);
 
   return (
     <>
@@ -271,8 +288,18 @@ export default async function ProjectPage({ params }: Props) {
                           {entry.description ? <span className="block text-sm text-ink-soft">{entry.description}</span> : null}
                         </span>
                         <span className="flex items-center gap-2">
-                          {entry.billable ? <Badge tone="accent">לחיוב</Badge> : null}
-                          {context.canWrite ? (
+                          {entry.billedOrderLineId ? (
+                            billedOrders.get(entry.billedOrderLineId) ? (
+                              <Link href={orderPath(orgId, billedOrders.get(entry.billedOrderLineId) ?? "")} className="text-sm text-accent-strong hover:underline">
+                                חויב בהזמנה
+                              </Link>
+                            ) : (
+                              <Badge tone="success">חויב</Badge>
+                            )
+                          ) : entry.billable ? (
+                            <Badge tone="accent">לחיוב</Badge>
+                          ) : null}
+                          {context.canWrite && !entry.billedOrderLineId ? (
                             <ActionButton action={deleteTimeEntryAction.bind(null, orgId, entry.id)} pendingText="מוחקים…" variant="danger-ghost" confirm="למחוק את רישום השעות?">
                               מחיקה
                             </ActionButton>
@@ -281,6 +308,15 @@ export default async function ProjectPage({ params }: Props) {
                       </li>
                     ))}
                   </ul>
+                ) : null}
+                {canBill && unbilledMinutes > 0 ? (
+                  <BillHoursForm
+                    orgId={orgId}
+                    projectId={project.id}
+                    minutesLabel={formatMinutes(unbilledMinutes)}
+                    defaultPrice=""
+                    drafts={drafts.map((draft) => ({ id: draft.id, label: `טיוטה מ-${formatDate(draft.createdAt)}` }))}
+                  />
                 ) : null}
                 {context.canWrite && context.role !== "viewer" ? <TimeEntryForm orgId={orgId} today={today} projectId={project.id} /> : null}
               </CardBody>

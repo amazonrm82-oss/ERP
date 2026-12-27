@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { actionContext } from "@/lib/action-context";
@@ -8,6 +9,8 @@ import { INVALID_ARGS, validArg } from "@/lib/action-args";
 import { fail, formValues, ok, FORM_INVALID, type ActionResult, type FormState } from "@/lib/action-result";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
+import { parseMoneyToAgorot } from "@/lib/format";
+import { orderPath, ordersPath } from "@/features/orders/paths";
 
 import { TIME_DESCRIPTION_MAX, parseDuration } from "./model";
 import { projectPath, timePath } from "./paths";
@@ -117,4 +120,53 @@ export async function deleteTimeEntryAction(orgId: string, entryId: string): Pro
   if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidateTime(orgId, data[0].project_id);
   return ok();
+}
+
+/** PRJ-05: at most this many entries go into one billing (the database's own cap). */
+const BILL_ENTRIES_MAX = 500;
+
+/**
+ * PRJ-05 (owner (906) ב): every billable, finished, not yet billed entry of the project the person reads becomes ONE line of
+ * a draft order of the project's customer (a new draft, or one picked), at the hourly price typed. The database
+ * (public.project_bill_hours, invoker) judges the rights, the order rules and the hours again, and marks them billed.
+ */
+export async function billProjectHoursAction(orgId: string, projectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  if (!uuid.safeParse(projectId).success) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, projectId);
+  if (!context.ok) return context;
+  const values = formValues(formData);
+  const price = parseMoneyToAgorot(text(formData, "hourly_price"));
+  if (price === null || price <= 0 || price > 100000000) {
+    return fail(FORM_INVALID, { fieldErrors: { hourly_price: "כתבו מחיר לשעה בשקלים, למשל 250." }, values });
+  }
+  const orderRaw = text(formData, "order_id");
+  const orderId = orderRaw === "" || orderRaw === "new" ? null : orderRaw;
+  if (orderId !== null && !uuid.safeParse(orderId).success) return fail(FORM_INVALID, { fieldErrors: { order_id: "ההזמנה שנבחרה אינה ברשימה." }, values });
+  const { data: rows, error: readError } = await context.supabase
+    .from("time_entries")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("project_id", projectId)
+    .eq("billable", true)
+    .not("minutes", "is", null)
+    .is("billed_order_line_id", null)
+    .order("entry_date")
+    .order("id")
+    .limit(BILL_ENTRIES_MAX);
+  if (readError) return fail(dbErrorMessage(readError), { values });
+  const ids = (rows ?? []).map((row) => row.id);
+  if (ids.length === 0) return fail("אין שעות לחיוב שעוד לא חויבו.", { values });
+  const { data, error } = await context.supabase.rpc("project_bill_hours", {
+    p_org: orgId,
+    p_project: projectId,
+    p_entries: ids,
+    p_unit_price_agorot: price,
+    p_order: orderId,
+  });
+  if (error) return fail(error.code === "42501" ? NOT_FOUND_OR_FORBIDDEN : dbErrorMessage(error, "לא הצלחנו להעביר את השעות להזמנה. נסו שוב."), { values });
+  const made = data && typeof data === "object" && !Array.isArray(data) ? (data as { order_id?: unknown }) : {};
+  revalidatePath(projectPath(orgId, projectId));
+  revalidatePath(ordersPath(orgId));
+  if (typeof made.order_id === "string" && uuid.safeParse(made.order_id).success) redirect(orderPath(orgId, made.order_id));
+  return { ok: true, message: "השעות נוספו להזמנה." };
 }

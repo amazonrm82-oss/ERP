@@ -1572,6 +1572,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // English texts and app.meetings_cancellation_policy() last, then validates its constraints
       "_booking_deposit_cancel.sql",
       "_booking_deposit_cancel_validate.sql",
+      // PRJ-05 redefines app.time_entries_guard() of _projects_delta.sql last, then validates its foreign key
+      "_project_billing.sql",
+      "_project_billing_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
