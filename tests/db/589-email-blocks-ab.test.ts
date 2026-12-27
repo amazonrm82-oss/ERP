@@ -226,6 +226,49 @@ describe("email blocks and the subject test (CMP-05)", () => {
     expect(r.filter((x) => x.variant === "b")).toHaveLength(3);
   });
 
+  it("owner (990) א: counts a campaign email's opens only while the business's switch is on, and decides by them", async () => {
+    const tpl = await blockTemplate(BLOCKS, BLOCKS_TEXT);
+    const setSwitch = (on: boolean) =>
+      asAdmin((q) =>
+        q(
+          "insert into public.org_message_settings (organization_id, email_tracking) values ($1, $2) on conflict (organization_id) do update set email_tracking = excluded.email_tracking",
+          [org, on],
+        ),
+      );
+    await allow(org, { segments: true, campaigns: true, email_tracking: true });
+    // switch off: no pixel
+    await setSwitch(false);
+    await clearQueue();
+    const off = await campaign(tpl);
+    await sweep();
+    expect(await compose((await rows(off))[0].job_id!)).not.toHaveProperty("tracking");
+    // switch on: a pixel; an open counts, and the subject test decides by it after the wait
+    await setSwitch(true);
+    await clearQueue();
+    const id = await campaign(tpl, { subject_b: "נושא ב", ab_share: 50, ab_wait_hours: 1 });
+    await sweep();
+    const bRow = (await rows(id)).find((x) => x.variant === "b")!;
+    const answer = await compose(bRow.job_id!);
+    const tracking = answer.tracking as { open: string; links: Record<string, string> };
+    expect(tracking.open).toMatch(/^https:\/\/mexuz\.test\/api\/email\/o\/[0-9a-f]{64}$/);
+    expect(tracking.links).toEqual({});
+    const token = tracking.open.split("/").pop()!;
+    await asService((q) => q("select public.email_track($1, 'open', null)", [token]));
+    await asAdmin((q) => q("update public.campaigns set ab_test_started_at = now() - interval '2 hours' where id = $1", [id]));
+    await sweep();
+    const c = await asAdmin(async (q) => (await q<Record<string, unknown>>("select ab_winner, ab_decided_how from public.campaigns where id = $1", [id])).rows[0]);
+    expect(c).toEqual({ ab_winner: "b", ab_decided_how: "opens" });
+    // a card email's rule is unchanged; a campaign payload with another subject is not counted
+    const job = (extra: Record<string, unknown>) =>
+      asAdmin(async (q) => (await q<{ r: boolean }>("select app.email_tracking_campaign_job($1::jsonb) as r", [JSON.stringify(extra)])).rows[0].r);
+    const base = { channel: "email", message_type: "marketing", template_id: tpl, campaign_id: id, campaign_recipient_id: bRow.id, contact_id: contacts[0] };
+    expect(await job(base)).toBe(true);
+    expect(await job({ ...base, subject_variant: "b" })).toBe(true);
+    expect(await job({ ...base, channel: "sms" })).toBe(false);
+    expect(await job({ ...base, deal_id: id })).toBe(false);
+    await setSwitch(false);
+  });
+
   it("after the wait picks the winner by opens", async () => {
     const tpl = await blockTemplate(BLOCKS, BLOCKS_TEXT);
     await clearQueue();

@@ -1583,6 +1583,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and app.email_compose_core() last (email blocks, the subject test), then validates its constraints
       "_email_blocks_ab.sql",
       "_email_blocks_ab_validate.sql",
+      // owner (990) א redefines app.email_tracking_mint() of _email_tracking_plan.sql last (a campaign's email counts opens)
+      "_campaign_email_opens.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

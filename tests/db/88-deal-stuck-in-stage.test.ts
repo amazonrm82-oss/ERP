@@ -756,6 +756,8 @@ const RERUN = [
   // CMP-05: the campaign run, refusal and enqueue, app.job_payload_ok() and app.email_compose_core() last, then the validation
   migrationFile("_email_blocks_ab.sql"),
   migrationFile("_email_blocks_ab_validate.sql"),
+  // owner (990) א redefines app.email_tracking_mint() of _email_tracking_plan.sql last (a campaign's email counts opens)
+  migrationFile("_campaign_email_opens.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
