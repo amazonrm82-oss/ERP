@@ -16,8 +16,10 @@ import {
   ERASE_DEAL_NAME,
   ERASE_EXTRA,
   ERASE_EXTRA_MAX,
+  ERASE_FILES_UNAVAILABLE,
   ERASE_NEEDS_SECOND_STEP,
   ERASE_NOT_READY,
+  ERASE_PROJECT_FILE,
   ERASE_REASON,
   ERASE_TABLE,
   previewFrom,
@@ -34,6 +36,8 @@ const optionsArg = z.object({
   reason: z.string().trim().min(1).max(REASON_MAX),
   extra: extraArg,
   dealNames: z.record(z.uuid(), z.string().trim().min(1).max(DEAL_NAME_MAX)),
+  // owner (978) ב: the ticked files of the person's projects
+  projectFiles: z.array(z.uuid()).max(500).default([]),
 });
 
 function eraseError(error: { code?: string; hint?: string; message?: string }): string {
@@ -44,6 +48,8 @@ function eraseError(error: { code?: string; hint?: string; message?: string }): 
   if (error.hint === "person_erase:reason") return ERASE_REASON;
   if (error.hint === "person_erase:extra") return ERASE_EXTRA;
   if (error.hint === "person_erase:extra_max") return ERASE_EXTRA_MAX;
+  if (error.hint === "person_erase:project_file") return ERASE_PROJECT_FILE;
+  if (error.hint === "person_erase:files_unavailable") return ERASE_FILES_UNAVAILABLE;
   // the deleting function is pasted by the owner; until then the database does not know it
   if (error.code === "PGRST202" || error.code === "42883") return ERASE_NOT_READY;
   return dbErrorMessage(error, "לא הצלחנו למחוק. נסו שוב.");
@@ -86,6 +92,7 @@ export async function erasePersonAction(orgId: string, kind: unknown, id: string
     p_reason: options.reason,
     p_deal_names: options.dealNames,
     p_person_request: options.personRequest,
+    p_project_files: options.projectFiles,
   });
   if (error) return fail(eraseError(error));
   const result = resultSchema.safeParse(data);

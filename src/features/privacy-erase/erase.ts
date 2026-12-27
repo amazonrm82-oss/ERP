@@ -27,14 +27,21 @@ const counts = z.object({
   inquiries: z.number(),
   meetings: z.number(),
   activities: z.number(),
+  // owner (978) ב: the files of the person's projects (ticked ones go with the person)
+  project_files: z.number().default(0),
 });
+const projectFile = z.object({ id: z.string(), name: z.string(), project_id: z.string(), project_name: z.string(), created_at: z.string() });
 export const previewSchema = z.object({
   people: z.object({ leads: z.array(person), contacts: z.array(person) }),
   matches: z.array(match),
   matches_truncated: z.boolean(),
   counts,
   deals: z.array(deal),
+  project_files: z.array(projectFile).default([]),
 });
+
+/** Owner (978) ב: a file of a project of the person; the window lets the caller tick it to be removed with the person. */
+export type EraseProjectFile = { id: string; name: string; projectId: string; projectName: string; createdAt: string };
 
 export type ErasePerson = { id: string; name: string; inBin: boolean };
 export type EraseMatch = {
@@ -60,6 +67,7 @@ export type ErasePreview = {
   matchesTruncated: boolean;
   counts: EraseCounts;
   deals: EraseDeal[];
+  projectFiles: EraseProjectFile[];
 };
 
 const NO_NAME = "ללא שם";
@@ -85,6 +93,7 @@ export function previewFrom(raw: unknown): ErasePreview | null {
     matchesTruncated: p.matches_truncated,
     counts: p.counts,
     deals: p.deals.map((d) => ({ id: d.id, name: d.name, mustRename: d.must_rename, suggested: d.suggested })),
+    projectFiles: p.project_files.map((f) => ({ id: f.id, name: f.name, projectId: f.project_id, projectName: f.project_name, createdAt: f.created_at })),
   };
 }
 
@@ -120,7 +129,8 @@ export function confirmsName(typed: string, preview: Pick<ErasePreview, "leads" 
 }
 
 /** What the window lists as going, by type, in the owner's words; zero counts are left out. */
-export function countLines(c: EraseCounts): string[] {
+// the project files are not listed here: the window lists them by name and only the ticked ones go
+export function countLines(c: Omit<EraseCounts, "project_files">): string[] {
   const lines: Array<[number, string, string]> = [
     [c.leads, "ליד אחד", "לידים"],
     [c.contacts, "איש קשר אחד", "אנשי קשר"],
@@ -143,3 +153,5 @@ export const ERASE_DEAL_NAME = "לעסקה שנשארת צריך שם חדש ש�
 export const ERASE_REASON = "יש לכתוב סיבה למחיקה (עד 500 תווים).";
 export const ERASE_EXTRA_MAX = "נבחרו יותר מדי רשומות עם אותו טלפון או אימייל (עד 200).";
 export const ERASE_EXTRA = "רשימת הרשומות עם אותו טלפון או אימייל השתנתה. פתחו את החלון שוב.";
+export const ERASE_PROJECT_FILE = "רשימת הקבצים של הפרויקטים השתנתה. פתחו את החלון שוב.";
+export const ERASE_FILES_UNAVAILABLE = "מחיקת קבצים של פרויקטים עוד לא זמינה בעסק. בטלו את הסימון שלהם ונסו שוב, או נסו מאוחר יותר.";

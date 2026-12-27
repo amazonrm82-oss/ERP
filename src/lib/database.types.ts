@@ -7097,7 +7097,7 @@ export type Database = {
       // PRV-03: what removing a person takes (owners/admins, second step) and the removal itself (pasted by hand, 020520)
       privacy_erase_preview: { Args: { p_org: string; p_type: string; p_id: string; p_extra?: Json }; Returns: Json };
       privacy_erase_person: {
-        Args: { p_org: string; p_type: string; p_id: string; p_extra: Json; p_reason: string; p_deal_names?: Json; p_person_request?: boolean };
+        Args: { p_org: string; p_type: string; p_id: string; p_extra: Json; p_reason: string; p_deal_names?: Json; p_person_request?: boolean; p_project_files?: Json };
         Returns: Json;
       };
       // GAP-08: a quick sale in one call (invoker): customer, won deal with lines, payment, optional recorded document

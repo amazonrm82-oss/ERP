@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/feedback";
 import { Checkbox, TextareaField, TextField } from "@/components/ui/field";
 import { ERASURE_PAUSED_MESSAGE } from "@/features/audit/erasure";
+import { formatDate } from "@/lib/format";
 
 import { erasePersonAction, previewPersonEraseAction } from "../actions";
 import {
@@ -47,6 +48,8 @@ export function PersonEraseButton({ orgId, kind, id, listHref }: Props) {
   const [reason, setReason] = useState("");
   const [personRequest, setPersonRequest] = useState(true);
   const [dealNames, setDealNames] = useState<Record<string, string>>({});
+  // owner (978) ב: the project files ticked to go with the person (none from the start)
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [done, setDone] = useState<{ paused: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -80,6 +83,7 @@ export function PersonEraseButton({ orgId, kind, id, listHref }: Props) {
     setTyped("");
     setReason("");
     setDealNames({});
+    setTicked(new Set());
     startTransition(async () => {
       const first = await previewPersonEraseAction(orgId, kind, id, []);
       if (!first.ok || !first.data) {
@@ -116,6 +120,7 @@ export function PersonEraseButton({ orgId, kind, id, listHref }: Props) {
         reason: reason.trim(),
         extra: extraOf(offered, unticked),
         dealNames: Object.fromEntries(Object.entries(dealNames).map(([k, v]) => [k, v.trim()])),
+        projectFiles: (preview.projectFiles ?? []).filter((f) => ticked.has(f.id)).map((f) => f.id),
       });
       if (!result.ok) {
         setError(result.message);
@@ -214,6 +219,31 @@ export function PersonEraseButton({ orgId, kind, id, listHref }: Props) {
                   />
                 ))}
                 {truncated ? <p className="text-ink-soft">{MATCHES_TRUNCATED}</p> : null}
+              </fieldset>
+            ) : null}
+
+            {preview.projectFiles.length > 0 ? (
+              <fieldset className="space-y-2 text-sm">
+                <legend className="font-medium text-ink">קבצים בפרויקטים של האדם</legend>
+                <p className="text-ink-soft">סמנו את הקבצים שיימחקו יחד עם האדם. קבצים שלא סומנו נשארים בפרויקט.</p>
+                {preview.projectFiles.map((f) => (
+                  <Checkbox
+                    key={f.id}
+                    label={f.name}
+                    hint={`פרויקט: ${f.projectName} · ${formatDate(f.createdAt)}`}
+                    checked={ticked.has(f.id)}
+                    disabled={pending}
+                    onChange={(event) => {
+                      const on = event.currentTarget.checked;
+                      setTicked((current) => {
+                        const next = new Set(current);
+                        if (on) next.add(f.id);
+                        else next.delete(f.id);
+                        return next;
+                      });
+                    }}
+                  />
+                ))}
               </fieldset>
             ) : null}
 

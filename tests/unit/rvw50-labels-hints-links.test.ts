@@ -72,6 +72,7 @@ describe("Hebrew messages for the database's hints (RVW-50 ב)", () => {
     "org:suspended": "src/features/calendar-feed/actions.ts",
     "person_erase:deal_name": "src/features/privacy-erase/actions.ts",
     "person_erase:reason": "src/features/privacy-erase/actions.ts",
+    "person_erase:files_unavailable": "src/features/privacy-erase/actions.ts",
     "platform:last_owner": "src/features/platform/actions.ts",
     "quote_deal:closed": "src/features/deals/actions.ts",
     "rate_limited": "src/features/site-widgets/public-server.ts",

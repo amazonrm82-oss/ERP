@@ -30,8 +30,9 @@ describe("removing a person: the confirmation", () => {
         { type: "leads", id: "l9", via: "email", name: "משרד ליד", shared: 4, family: "c9", relatives: 1, preselect: false },
       ],
       matchesTruncated: true,
-      counts: raw.counts,
+      counts: { ...raw.counts, project_files: 0 },
       deals: [{ id: "d1", name: "שיפוץ אצל נועה", mustRename: true, suggested: "עסקה (לקוח נמחק)" }],
+      projectFiles: [],
     });
     expect(previewFrom({ people: { leads: [] } })).toBeNull();
     expect(previewFrom(null)).toBeNull();
@@ -48,6 +49,16 @@ describe("removing a person: the confirmation", () => {
 
   it("counts what goes by type, leaving out what is not there, and says meetings stay", () => {
     expect(countLines(raw.counts)).toEqual(["2 לידים", "איש קשר אחד", "3 קבצים", "פנייה אחת מטופס", "2 פגישות נשארות בלי פרטי האדם"]);
+  });
+
+  it("owner (978) ב: reads the person's project files, and an answer without them as none", () => {
+    expect(previewFrom(raw)!.projectFiles).toEqual([]);
+    const files = previewFrom({
+      ...raw,
+      project_files: [{ id: "f1", name: "חוזה.pdf", project_id: "p1", project_name: "שיפוץ", created_at: "2026-12-01T10:00:00Z" }],
+    })!;
+    expect(files.projectFiles).toEqual([{ id: "f1", name: "חוזה.pdf", projectId: "p1", projectName: "שיפוץ", createdAt: "2026-12-01T10:00:00Z" }]);
+    expect(files.counts.project_files).toBe(0);
   });
 
   it("ticks only the preselected matches, and says why one is not", () => {
