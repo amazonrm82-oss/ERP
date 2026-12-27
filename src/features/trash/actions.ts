@@ -7,14 +7,16 @@ import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { dbErrorMessage, NOT_FOUND, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 import { setTrashed, type TrashableTable } from "@/lib/record-trash";
+import { ticketsPath } from "@/features/tickets/paths";
 
-const TABLES: readonly TrashableTable[] = ["leads", "contacts", "companies", "deals"];
+const TABLES: readonly TrashableTable[] = ["leads", "contacts", "companies", "deals", "tickets"];
 
 const LIST_PATH = {
   leads: paths.leads,
   contacts: paths.contacts,
   companies: paths.companies,
   deals: paths.deals,
+  tickets: ticketsPath,
 } as const satisfies Record<TrashableTable, (orgId: string) => string>;
 
 /** Takes a record out of the recycle bin. Admins and managers of the record's team; the database enforces it. */
