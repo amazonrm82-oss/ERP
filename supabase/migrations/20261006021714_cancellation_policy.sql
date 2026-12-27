@@ -145,6 +145,13 @@ AS $function$
     "quote_alternatives": false,
     "order_delivery": false,
     "commissions": false,
+    "projects": false,
+    "time_tracking": false,
+    "tickets": false,
+    "knowledge_base": false,
+    "campaigns": false,
+    "customer_portal": false,
+    "group_balance": false,
     "booking_waitlist": false,
     "booking_deposits": false,
     "cancellation_policy": false

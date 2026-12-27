@@ -83,7 +83,7 @@ update public.plans p
    set features = jsonb_build_object('customer_portal', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'customer_portal');
 
--- app.plan_key_defaults: 021675's body plus "customer_portal": false
+-- app.plan_key_defaults: 021696's body (campaigns) plus "customer_portal": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb
  LANGUAGE sql
@@ -160,6 +160,11 @@ AS $function$
     "quote_alternatives": false,
     "order_delivery": false,
     "commissions": false,
+    "projects": false,
+    "time_tracking": false,
+    "tickets": false,
+    "knowledge_base": false,
+    "campaigns": false,
     "customer_portal": false
   },
   "limits": {

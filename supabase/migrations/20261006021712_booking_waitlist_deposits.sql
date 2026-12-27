@@ -82,7 +82,7 @@ update public.plans p
    set features = jsonb_build_object('booking_deposits', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'booking_deposits');
 
--- app.plan_key_defaults: 021675's body plus "booking_waitlist" and "booking_deposits": false
+-- app.plan_key_defaults: 021710's body (group_balance) plus "booking_waitlist" and "booking_deposits": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb
  LANGUAGE sql
@@ -159,6 +159,13 @@ AS $function$
     "quote_alternatives": false,
     "order_delivery": false,
     "commissions": false,
+    "projects": false,
+    "time_tracking": false,
+    "tickets": false,
+    "knowledge_base": false,
+    "campaigns": false,
+    "customer_portal": false,
+    "group_balance": false,
     "booking_waitlist": false,
     "booking_deposits": false
   },
@@ -1247,7 +1254,7 @@ create or replace trigger activities_merge_booking_waitlist after insert on publ
   for each row
   when (new.type = 'system' and new.metadata ? 'merged_id')
   execute function app.merge_booking_waitlist();
--- app.sample_untouched: 021668's body (referral_links) plus the CAL-16 waitlist lines
+-- app.sample_untouched: 021688's body (tickets) plus the CAL-16 waitlist lines
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -1358,6 +1365,8 @@ begin
        and not exists (select 1 from public.segment_members sm where sm.organization_id = p_org and sm.contact_id = p_id)
        -- MSG-03
        and not exists (select 1 from public.messages ms where ms.organization_id = p_org and ms.contact_id = p_id)
+       -- TKT-01: sample data opens no tickets; one opened is real work (it would lose its customer)
+       and not exists (select 1 from public.tickets tk where tk.organization_id = p_org and tk.contact_id = p_id)
        -- PKG-01: a punch card opened by a person is real work (the card would go with the contact); VRT-03: the sample
        -- data's own card counts as sample while it is unchanged and unused (app.sample_punch_card_pristine)
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.contact_id = p_id
@@ -1368,6 +1377,8 @@ begin
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.payer_contact_id = p_id)
        -- SUB-01: sample data makes no recurring billing; one made is real work (it would go with the contact)
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.contact_id = p_id)
+       -- PRJ-01: sample data makes no projects; one made for the contact is real work
+       and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.contact_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the contact (pending, or unrecorded: it may exist at the provider)
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -1395,6 +1406,8 @@ begin
        and not exists (select 1 from public.customer_holds ch where ch.organization_id = p_org and ch.company_id = p_id)
        -- PL-04 (lane w5-a): a special price set for the customer is real work
        and not exists (select 1 from public.customer_prices cp where cp.organization_id = p_org and cp.company_id = p_id)
+       -- TKT-01: a ticket of the company
+       and not exists (select 1 from public.tickets tk where tk.organization_id = p_org and tk.company_id = p_id)
        -- RVW-64 (COL-03): a payment promise on the company, or on one of its own documents (an opening balance)
        and not exists (select 1 from public.payment_promises pp where pp.organization_id = p_org and pp.company_id = p_id)
        and not exists (select 1 from public.payment_promises pp
@@ -1406,6 +1419,8 @@ begin
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id)
        -- EXP-01: an expense recorded with the company as the supplier
        and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_company_id = p_id)
+       -- PRJ-01: a project of the company
+       and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.company_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -1430,6 +1445,8 @@ begin
        and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.deal_id = p_id)
        -- SUB-03: a recurring billing made from the deal
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
+       -- PRJ-01: a project made from the deal
+       and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.deal_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the deal
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')

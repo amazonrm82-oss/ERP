@@ -28,7 +28,7 @@
 --   PKG-04's no-show action for that person (meeting_policy_events.enrollment_id). Only "absent" runs the policy: an
 --   enrollment changes only in a staff session (no customer link cancels a class place), and a staff cancel records nothing
 --   automatic (delta review of 26 December 2026). The policy's live events per enrollment end when attendance or status moves on.
--- * A person's erasure (app.audit_erase_core, 021659's body plus one block) erases every audit entry of their waitlist
+-- * A person's erasure (app.audit_erase_core, 021693's body plus one block) erases every audit entry of their waitlist
 --   entries, enrollments and policy events (each goes with the person by cascade, its delete entry naming them) and empties
 --   the events' waive reason.
 -- * Conversion moves a lead's enrollments to its contact; a merge moves the duplicate's to the kept record (a clash with a
@@ -134,6 +134,13 @@ AS $function$
     "quote_alternatives": false,
     "order_delivery": false,
     "commissions": false,
+    "projects": false,
+    "time_tracking": false,
+    "tickets": false,
+    "knowledge_base": false,
+    "campaigns": false,
+    "customer_portal": false,
+    "group_balance": false,
     "booking_waitlist": false,
     "booking_deposits": false,
     "cancellation_policy": false,
@@ -779,6 +786,8 @@ begin
        and not exists (select 1 from public.segment_members sm where sm.organization_id = p_org and sm.contact_id = p_id)
        -- MSG-03
        and not exists (select 1 from public.messages ms where ms.organization_id = p_org and ms.contact_id = p_id)
+       -- TKT-01: sample data opens no tickets; one opened is real work (it would lose its customer)
+       and not exists (select 1 from public.tickets tk where tk.organization_id = p_org and tk.contact_id = p_id)
        -- PKG-01: a punch card opened by a person is real work (the card would go with the contact); VRT-03: the sample
        -- data's own card counts as sample while it is unchanged and unused (app.sample_punch_card_pristine)
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.contact_id = p_id
@@ -789,6 +798,8 @@ begin
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.payer_contact_id = p_id)
        -- SUB-01: sample data makes no recurring billing; one made is real work (it would go with the contact)
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.contact_id = p_id)
+       -- PRJ-01: sample data makes no projects; one made for the contact is real work
+       and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.contact_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the contact (pending, or unrecorded: it may exist at the provider)
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -816,6 +827,8 @@ begin
        and not exists (select 1 from public.customer_holds ch where ch.organization_id = p_org and ch.company_id = p_id)
        -- PL-04 (lane w5-a): a special price set for the customer is real work
        and not exists (select 1 from public.customer_prices cp where cp.organization_id = p_org and cp.company_id = p_id)
+       -- TKT-01: a ticket of the company
+       and not exists (select 1 from public.tickets tk where tk.organization_id = p_org and tk.company_id = p_id)
        -- RVW-64 (COL-03): a payment promise on the company, or on one of its own documents (an opening balance)
        and not exists (select 1 from public.payment_promises pp where pp.organization_id = p_org and pp.company_id = p_id)
        and not exists (select 1 from public.payment_promises pp
@@ -827,6 +840,8 @@ begin
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id)
        -- EXP-01: an expense recorded with the company as the supplier
        and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.supplier_company_id = p_id)
+       -- PRJ-01: a project of the company
+       and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.company_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -851,6 +866,8 @@ begin
        and not exists (select 1 from public.expenses ex where ex.organization_id = p_org and ex.deal_id = p_id)
        -- SUB-03: a recurring billing made from the deal
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
+       -- PRJ-01: a project made from the deal
+       and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.deal_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the deal
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -863,7 +880,7 @@ begin
   end if;
 end;
 $function$;
--- app.audit_erase_core: 021659's body plus the CAL-16 / PKG-04 / PKG-05 block (review of 26 December 2026)
+-- app.audit_erase_core: 021693's body plus the CAL-16 / PKG-04 / PKG-05 block (review of 26 December 2026)
 CREATE OR REPLACE FUNCTION app.audit_erase_core(p_org uuid, p_type text, p_id uuid, p_actor uuid)
  RETURNS integer
  LANGUAGE plpgsql
@@ -911,7 +928,7 @@ begin
   -- ids in their entries, and for notes by every record they were ever linked to
   for v_child in
     select distinct a.entity_type, a.entity_id from public.audit_log a
-     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'customer_prices') and a.entity_id is not null
+     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'customer_prices', 'projects' /* PRJ-01 review M5 */) and a.entity_id is not null
        and (a.changes ->> v_col = p_id::text or a.changes -> v_col ->> 'old' = p_id::text or a.changes -> v_col ->> 'new' = p_id::text)
     union
     select 'activities', l.activity_id from app.activity_audit_links l
@@ -1347,6 +1364,10 @@ begin
        and c.subject_type = case p_type when 'leads' then 'lead' else 'contact' end
        and c.subject_id = p_id and p.value is not null;
   end if;
+
+  -- TKT-01 review (021693): the tickets of an erased contact or company (current or former) lose their text, and their
+  -- entries and notices are emptied (app.tickets_erase). The only change to 021686's body.
+  v_count := v_count + app.tickets_erase(p_org, p_type, p_id);
 
   -- SGN-02: the person's own detached documents for signature ((234) ב), and a deal's or a company's own detached documents
   -- (review 2), emptied
