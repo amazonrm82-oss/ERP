@@ -65,7 +65,7 @@ export async function listTickets(orgId: string, userId: string, scope: TicketSc
   // RVW-251: the folded subject (public.search_text(tickets)), as every list searches (FXC-11)
   const filter = textSearchFilter(query);
   if (filter) request = request.or(filter);
-  const rows = must(await request.order("created_at", { ascending: false }).order("id").limit(TICKET_LIST_LIMIT + 1), "tickets");
+  const rows = must(await request.order("created_at", { ascending: false }).order("number", { ascending: false }).order("id").limit(TICKET_LIST_LIMIT + 1), "tickets");
   const more = rows.length > TICKET_LIST_LIMIT;
   const shown = rows.slice(0, TICKET_LIST_LIMIT);
   const [members, categories, contacts, companies] = await Promise.all([

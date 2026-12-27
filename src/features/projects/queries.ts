@@ -107,7 +107,7 @@ export async function listProjects(orgId: string, options: { dealId?: string } =
   const supabase = await createClient();
   let query = supabase.from("projects").select(PROJECT_COLUMNS).eq("organization_id", orgId);
   if (options.dealId) query = query.eq("deal_id", options.dealId);
-  const rows = must(await query.order("created_at", { ascending: false }).order("id").limit(500), "projects");
+  const rows = must(await query.order("created_at", { ascending: false }).order("name").order("id").limit(500), "projects");
   return (rows as ProjectDbRow[]).map(toProject);
 }
 
