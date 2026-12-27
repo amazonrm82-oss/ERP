@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { asAdmin, asMfaUser, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
 
 // CHN-04: partner referrals at platform level. A partner's personal link carries its code into the person's own sign-up
 // metadata (`signup_partner`); public.create_organization honours it only for the person's first own business, only for an
@@ -93,6 +93,25 @@ describe("partner referrals (CHN-04)", () => {
     // the state moves with the business
     await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [org]));
     expect((await list(owner)).find((x) => x.id === partner.id)).toMatchObject({ orgs: 1, trial: 0, closed: 1 });
+    await asAdmin((q) => q("update public.organizations set status = 'trial' where id = $1", [org]));
+  });
+
+  it("a person is referred at most once, even when 'first own business' comes back (review)", async () => {
+    const twice = await withMeta("chn4-twice", { signup_partner: partner.code });
+    const first = await createOrg(twice.id, "ראשון");
+    expect(await origin(first)).toEqual({ partner_id: partner.id, trial_extra_days: 16 });
+    const marker = await asAdmin(async (q) => (await q<{ partner_id: string }>("select partner_id from app.partner_referral_users where user_id = $1", [twice.id])).rows);
+    expect(marker).toEqual([{ partner_id: partner.id }]);
+    // ownership transferred away: the person owns no business again
+    const heir = await addMember(first, twice.id, "admin", "chn4-heir");
+    await asMfaUser(twice.id, (q) => q("select public.transfer_ownership($1, $2)", [first, heir.id]));
+    expect(await asAdmin(async (q) => (await q("select 1 from public.memberships where user_id = $1 and role = 'owner'", [twice.id])).rowCount)).toBe(0);
+    const again = await createOrg(twice.id, "שוב");
+    expect(await origin(again)).toBeNull();
+    expect(await trialDays(again)).toBe(14);
+    expect((await orgs(owner, partner.id)).map((o) => o.id)).not.toContain(again);
+    // the marker is out of every client's reach
+    expect((await pgError(asUser(twice.id, (q) => q("select * from app.partner_referral_users")))).code).toBe("42501");
   });
 
   it("no benefit for an unknown or inactive code, a malformed one, or the partner's own account", async () => {
@@ -108,10 +127,12 @@ describe("partner referrals (CHN-04)", () => {
     expect(await origin(own)).toBeNull();
     expect(await trialDays(own)).toBe(14);
     // switched off: nothing, and the businesses it brought stay listed
+    const before = (await orgs(owner, partner.id)).length;
+    expect(before).toBeGreaterThan(0);
     expect(await update(owner, partner.id, "שותף ראשון", 16, false)).toBe(true);
     const late = await withMeta("chn4-late", { signup_partner: partner.code });
     expect(await origin(await createOrg(late.id))).toBeNull();
-    expect((await orgs(owner, partner.id)).length).toBe(1);
+    expect((await orgs(owner, partner.id)).length).toBe(before);
     expect(await update(owner, partner.id, "שותף ראשון", 0, true)).toBe(true);
     // a partner with no benefit still counts the referral, with 0 days
     const plain = await withMeta("chn4-plain", { signup_partner: partner.code });
