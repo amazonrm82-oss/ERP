@@ -51,7 +51,8 @@
 --   or gone). Limits after the token lookup, before anything else is read: 120 calls per link and 60 per sender (the keyed IP hash,
 --   scope nps, re-scoped per link by app.nps_link_sender, one of 1,024 buckets in app.nps_link_view_counts, no hash kept) in 10
 --   minutes, page and submit together. Owner (984) ג: an answer of 0..6 sends one `system` notice (the contact's name and the
---   score only, linking to the contact) to its owner while an active non-viewer who reads it, else to the active owners and
+--   score only, linking to the contact) to its owner while an active non-viewer who reads it within their custom role's view
+--   scope (app.user_role_scope_covers), else to the active owners and
 --   admins (app.nps_low_score_notice, in its own exception block); nothing for 7..10.
 -- * public.nps_contact_summary (invoker; 021670's body, due by app.nps_today, plus the latest response's comment and source) and app.merge_nps_responses
 --   (021667's body plus the requests' move) are redefined.
@@ -709,7 +710,10 @@ begin
   if v_contact.owner_id is not null
      and exists (select 1 from public.memberships m
                   where m.organization_id = p_org and m.user_id = v_contact.owner_id and m.status = 'active' and m.role <> 'viewer')
-     and coalesce(app.user_can_read_record(p_org, v_contact.owner_id, v_contact.owner_id, v_contact.team_id), false) then
+     and coalesce(app.user_can_read_record(p_org, v_contact.owner_id, v_contact.owner_id, v_contact.team_id), false)
+     -- PRM-03: the owner's custom role must let them see the contact
+     and coalesce(app.user_role_scope_covers(p_org, v_contact.owner_id, 'contact', 'view', v_contact.owner_id, v_contact.team_id,
+                                             v_contact.created_by), false) then
     v_owner_ok := true;
   end if;
   insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
@@ -755,10 +759,13 @@ begin
   -- the comment: control, direction and zero-width characters removed (a line break kept), trimmed, empty = none
   -- the project's invisible class (control, bidi, zero-width, soft hyphen, Arabic letter mark, Mongolian separator, variation
   -- selectors, tags), line by line so the comment's line breaks stay
+  -- (a lone carriage return is a line break; spaces and line breaks are trimmed from both ends, so a comment of only those is
+  -- not stored)
   v_comment := nullif(btrim(array_to_string(array(
     select regexp_replace(u.l, app.signup_invisible_class(), '', 'g')
-      from unnest(string_to_array(replace(coalesce(p_comment, ''), chr(13), ''), chr(10))) with ordinality as u(l, n)
-     order by u.n), chr(10))), '');
+      from unnest(string_to_array(replace(replace(coalesce(p_comment, ''), chr(13) || chr(10), chr(10)), chr(13), chr(10)), chr(10)))
+           with ordinality as u(l, n)
+     order by u.n), chr(10)), ' ' || chr(10)), '');
   if v_comment is not null and char_length(v_comment) > 500 then
     return jsonb_build_object('status', 'invalid', 'field', 'comment');
   end if;

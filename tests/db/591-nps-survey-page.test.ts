@@ -333,4 +333,36 @@ describe("the customer's NPS answer page (RET-03, owner (923) א, (976) ב, (977
       (await q<{ comment: string }>("select c.comment from public.nps_response_comments c join app.nps_requests r on r.response_id = c.response_id where r.id = $1", [s.request.id])).rows[0].comment);
     expect(stored).toBe("אב\nשורה שנייה.");
   });
+
+  it("(984) ג: an owner whose custom role hides the contact is passed over; owners and admins are told instead", async () => {
+    await setFeatures(org, { nps_surveys: true, custom_roles: true });
+    const role = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>(
+        "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'בלי אנשי קשר', 'member', $2, '{}') returning id",
+        [org, JSON.stringify({ contact: { view: "none" } })],
+      )).rows[0].id);
+    const low = await surveyed();
+    await asAdmin((q) => q("update public.contacts set owner_id = $2 where id = $1", [low.contact, member.id]));
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, member.id, role]));
+    const count = (u: U) =>
+      asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from public.notifications where organization_id = $1 and user_id = $2 and entity_id = $3 and title like 'סקר המלצה: התקבל%'", [org, u.id, low.contact])).rows[0].n);
+    try {
+      expect(await submit(low.token, 2)).toEqual({ status: "saved" });
+      expect(await count(member)).toBe(0);
+      expect(await count(owner)).toBe(1);
+    } finally {
+      await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, member.id]));
+    }
+  });
+
+  it("the comment: a lone carriage return is a line break; spaces and line breaks around it go; only those = no comment", async () => {
+    const a = await surveyed();
+    expect(await submit(a.token, 9, " \n\r\n  ראשונה\rשנייה \r\n\n ")).toEqual({ status: "saved" });
+    const b = await surveyed();
+    expect(await submit(b.token, 9, "  \r\n\r \n ")).toEqual({ status: "saved" });
+    const comment = (req: string) =>
+      asAdmin(async (q) => (await q<{ comment: string }>("select c.comment from public.nps_response_comments c join app.nps_requests r on r.response_id = c.response_id where r.id = $1", [req])).rows[0]?.comment ?? null);
+    expect(await comment(a.request.id as string)).toBe("ראשונה\nשנייה");
+    expect(await comment(b.request.id as string)).toBeNull();
+  });
 });
