@@ -1528,9 +1528,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CNS-11 second delta review redefines app.message_move_waiting (of _whatsapp_outbound.sql) and
       // public.job_message_may_send last (the first due time, app.jobs.pause_due_at)
       "_consent_hold_first_due.sql",
-      // PTL-02..PTL-04 redefines app.plan_key_defaults() of _commissions.sql last (the customer_portal key)
+      // PTL-02..PTL-04 redefines app.plan_key_defaults() of _campaigns.sql last (the customer_portal key)
       "_customer_portal.sql",
-      // BAL-05 redefines app.plan_key_defaults() of _commissions.sql last (the group_balance key)
+      // BAL-05 redefines app.plan_key_defaults() of _customer_portal.sql last (the group_balance key)
       "_group_balance.sql",
       // CAL-16 redefines app.plan_key_defaults(), app.sample_untouched(), booking_submit, booking_manage_change,
       // booking_page_public and booking_manage_public last, then validates its constraints
@@ -1539,7 +1539,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PKG-04 redefines app.plan_key_defaults(), app.booking_page_extras() and app.booking_manage_extras() last
       "_cancellation_policy.sql",
       "_cancellation_policy_validate.sql",
-      // PKG-05 redefines app.plan_key_defaults() and app.sample_untouched() last, then validates its constraints
+      // PKG-05 redefines app.plan_key_defaults(), app.sample_untouched() and app.audit_erase_core() last, then validates its constraints
       "_group_classes.sql",
       "_group_classes_validate.sql",
     ].map((suffix) => {
