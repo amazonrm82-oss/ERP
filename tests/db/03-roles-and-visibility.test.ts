@@ -4419,8 +4419,9 @@ describe("campaigns by role (CMP-01)", () => {
   });
 });
 
-// CMP-04: sequences are read and drafted by owners, admins and managers; only owners and admins start, pause, archive and
-// enroll; members and viewers see none of it (the rest is in 588-sequences)
+// CMP-04: sequences are read and drafted by owners, admins and managers; only owners and admins start, pause and archive;
+// owners, admins and managers enroll (owner (991) ב: managers only records they read); members and viewers see none of it
+// (the rest is in 588-sequences)
 describe("sequences by role (CMP-04)", () => {
   let org: string;
   const people: Record<string, { id: string; email: string }> = {};
@@ -4437,7 +4438,7 @@ describe("sequences by role (CMP-04)", () => {
     );
   });
 
-  it("owners, admins and managers draft and read; members and viewers neither; only owners and admins move or enroll", async () => {
+  it("owners, admins and managers draft, read and enroll; members and viewers neither; only owners and admins move", async () => {
     const writers = ["owner", "admin", "manager"];
     for (const [role, user] of Object.entries(people)) {
       const insert = asUser(user.id, (q) => q("insert into public.sequences (organization_id, name, object_type) values ($1, $2, 'lead')", [org, `של ${role}`]));
@@ -4457,7 +4458,7 @@ describe("sequences by role (CMP-04)", () => {
       if (role === "owner" || role === "admin") expect(start.hint, role).toBe("sequence:steps");
       else expect(start.code, role).toBe("42501");
       const enroll = await pgError(asUser(user.id, (q) => q("select public.sequence_enroll($1, $2, '{}'::uuid[], null)", [org, id])));
-      if (role === "owner" || role === "admin") expect(enroll.hint, role).toBe("sequence:not_active");
+      if (writers.includes(role)) expect(enroll.hint, role).toBe("sequence:not_active");
       else expect(enroll.code, role).toBe("42501");
     }
   });
