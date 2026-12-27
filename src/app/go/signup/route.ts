@@ -1,6 +1,6 @@
 import { after } from "next/server";
 
-import { carriedSource, LANDING_SOURCE_PARAM, notAVisit, SIGNUP_PLAN_PARAM, signupHrefWithSource, signupPlanKey } from "@/features/landing/measure";
+import { carriedSource, LANDING_SOURCE_PARAM, notAVisit, SIGNUP_PARTNER_PARAM, SIGNUP_PLAN_PARAM, signupHrefWithSource, signupPartnerCode, signupPlanKey } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 
 // LND-14: a press on a sign-up button of the landing page. Counted on the server (no script, no cookie), then 303 to the
@@ -14,12 +14,14 @@ export async function GET(request: Request): Promise<Response> {
   const source = raw == null ? "direct" : (carriedSource(raw) ?? "other");
   // WEB-02: a price card's plan is passed on in its closed shape only (anything else is dropped silently)
   const plan = signupPlanKey(url.searchParams.get(SIGNUP_PLAN_PARAM));
+  // CHN-04: a partner's code, in its closed shape only
+  const partner = signupPartnerCode(url.searchParams.get(SIGNUP_PARTNER_PARAM));
   if (!notAVisit(request.headers)) {
     const headers = new Headers(request.headers);
     after(() => recordLandingEvent("signup_click", source, headers));
   }
   return new Response(null, {
     status: 303,
-    headers: { location: signupHrefWithSource(source, plan), "cache-control": "no-store", "referrer-policy": "same-origin" },
+    headers: { location: signupHrefWithSource(source, plan, partner), "cache-control": "no-store", "referrer-policy": "same-origin" },
   });
 }

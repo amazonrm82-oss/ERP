@@ -45,11 +45,15 @@ export function signupClickHref(source: string): string {
   return `${SIGNUP_CLICK_PATH}?${LANDING_SOURCE_PARAM}=${encodeURIComponent(source)}`;
 }
 
-/** Where /go/signup sends the visitor: the sign-up page, with the source for the sign-up count and (WEB-02) the chosen plan. */
-export function signupHrefWithSource(source: string | null, plan: string | null = null): string {
+/**
+ * Where /go/signup sends the visitor: the sign-up page, with the source for the sign-up count, (WEB-02) the chosen plan and
+ * (CHN-04) a partner's code.
+ */
+export function signupHrefWithSource(source: string | null, plan: string | null = null, partner: string | null = null): string {
   const params = new URLSearchParams();
   if (source) params.set(LANDING_SOURCE_PARAM, source);
   if (plan) params.set(SIGNUP_PLAN_PARAM, plan);
+  if (partner) params.set(SIGNUP_PARTNER_PARAM, partner);
   const query = params.toString();
   return query ? `${paths.signup}?${query}` : paths.signup;
 }
@@ -68,6 +72,27 @@ const PLAN_KEY_SHAPE = /^[a-z][a-z0-9_]{0,39}$/;
 export function signupPlanKey(raw: unknown): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   return typeof value === "string" && PLAN_KEY_SHAPE.test(value) ? value : null;
+}
+
+/**
+ * CHN-04: a partner's personal link (`/go/signup?ref=<code>`) carries its code to /signup and the sign-up form's hidden field;
+ * the form writes it into the person's own Auth metadata. Only its shape is judged here (16 lowercase hex); the database
+ * honours it at business creation only for an active partner (public.create_organization).
+ */
+export const SIGNUP_PARTNER_PARAM = "ref";
+export const SIGNUP_PARTNER_FIELD = "signup_partner";
+
+const PARTNER_CODE_SHAPE = /^[0-9a-f]{16}$/;
+
+/** A partner's code in its closed shape (first value of a repeated parameter); null for anything else. */
+export function signupPartnerCode(raw: unknown): string | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === "string" && PARTNER_CODE_SHAPE.test(value) ? value : null;
+}
+
+/** A partner's personal link (CHN-04). */
+export function partnerLinkPath(code: string): string {
+  return `${SIGNUP_CLICK_PATH}?${SIGNUP_PARTNER_PARAM}=${encodeURIComponent(code)}`;
 }
 
 /** A sign-up link with the price card's plan added (WEB-02), keeping its other parameters. */

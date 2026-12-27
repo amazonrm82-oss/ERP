@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 import { recordDeviceLabel } from "@/features/account/device-label-server";
 import { recordSignInLater } from "@/features/account/sign-in-record-server";
-import { carriedSource, isNewSignupAccount, LANDING_SOURCE_FIELD, SIGNUP_PLAN_FIELD, signupPlanKey } from "@/features/landing/measure";
+import { carriedSource, isNewSignupAccount, LANDING_SOURCE_FIELD, SIGNUP_PARTNER_FIELD, SIGNUP_PLAN_FIELD, signupPartnerCode, signupPlanKey } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { LEGAL_VERSION } from "@/features/legal/documents";
 import { fail, invalid, formValues, type FormState } from "@/lib/action-result";
@@ -179,6 +179,8 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
   const invited = next.startsWith("/invite/");
   const landingSource = invited ? null : carriedSource(formData.get(LANDING_SOURCE_FIELD));
   const signupPlan = invited ? null : signupPlanKey(formData.get(SIGNUP_PLAN_FIELD));
+  // CHN-04: a partner's code from the partner's link (never for an invitation); judged again when the business is made
+  const signupPartner = invited ? null : signupPartnerCode(formData.get(SIGNUP_PARTNER_FIELD));
 
   const { data, error } = await forwardedSignUp({
     email: parsed.data.email,
@@ -194,6 +196,7 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
         terms_accepted_at: new Date().toISOString(),
         ...(signupPlan ? { signup_plan: signupPlan } : {}),
         ...(landingSource ? { signup_source: landingSource } : {}),
+        ...(signupPartner ? { signup_partner: signupPartner } : {}),
       },
       emailRedirectTo: `${await siteOrigin()}${callback}`,
     },

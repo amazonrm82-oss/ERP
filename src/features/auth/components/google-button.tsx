@@ -12,7 +12,17 @@ import { oauthCallbackPath } from "../oauth-signup";
 export const GOOGLE_ENABLED = process.env.NEXT_PUBLIC_AUTH_GOOGLE === "on";
 
 // WEB-02 (403) ב: on the sign-up page the price card's plan and the landing source ride in the callback's query
-export function GoogleButton({ next, landingSource = null, signupPlan = null }: { next: string; landingSource?: string | null; signupPlan?: string | null }) {
+export function GoogleButton({
+  next,
+  landingSource = null,
+  signupPlan = null,
+  signupPartner = null,
+}: {
+  next: string;
+  landingSource?: string | null;
+  signupPlan?: string | null;
+  signupPartner?: string | null;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!GOOGLE_ENABLED) return null;
@@ -26,7 +36,7 @@ export function GoogleButton({ next, landingSource = null, signupPlan = null }: 
         onClick={async () => {
           setBusy(true);
           setError(null);
-          const callback = `${window.location.origin}${oauthCallbackPath(next, landingSource, signupPlan)}`;
+          const callback = `${window.location.origin}${oauthCallbackPath(next, landingSource, signupPlan, signupPartner)}`;
           const { error: oauthError } = await createClient().auth.signInWithOAuth({ provider: "google", options: { redirectTo: callback } });
           if (oauthError) {
             setBusy(false);

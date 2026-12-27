@@ -24,6 +24,8 @@ export const ADMIN_NAV = [
   { href: paths.adminSupport, label: "פניות תמיכה" },
   // TRU-01
   { href: paths.adminRoadmap, label: "מפת דרכים" },
+  // CHN-04
+  { href: paths.adminPartners, label: "שותפים" },
   // ADM-06
   { href: paths.adminTemplates, label: "תבניות" },
   { href: paths.adminRollout, label: "דגלי השקה" },

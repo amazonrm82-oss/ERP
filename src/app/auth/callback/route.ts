@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { recordDeviceLabel } from "@/features/account/device-label-server";
 import { recordSignInLater } from "@/features/account/sign-in-record-server";
 import { oauthSignupCountedSource, oauthSignupMetadata } from "@/features/auth/oauth-signup";
-import { LANDING_SOURCE_PARAM, SIGNUP_PLAN_PARAM } from "@/features/landing/measure";
+import { LANDING_SOURCE_PARAM, SIGNUP_PARTNER_PARAM, SIGNUP_PLAN_PARAM } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { getSupabaseEnv } from "@/lib/env";
 import { serverLog } from "@/lib/log-server";
@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
   // person's OWN metadata with their own session, only for a brand-new account, never for an invitation, never over a value
   // already set; public.create_organization judges them again. A failed write only loses the choice (today's trial).
   const signupMeta = oauthSignupMetadata(
-    { next, source: searchParams.get(LANDING_SOURCE_PARAM), plan: searchParams.get(SIGNUP_PLAN_PARAM) },
+    { next, source: searchParams.get(LANDING_SOURCE_PARAM), plan: searchParams.get(SIGNUP_PLAN_PARAM), partner: searchParams.get(SIGNUP_PARTNER_PARAM) },
     codeUser,
   );
   if (signupMeta) {
