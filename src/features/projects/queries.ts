@@ -66,10 +66,17 @@ function toProject(row: ProjectDbRow): Project {
 export const listProjectStages = cache(async (orgId: string): Promise<ProjectStage[]> => {
   const supabase = await createClient();
   const rows = must(
-    await supabase.from("project_stages").select("id, name, position, kind, color").eq("organization_id", orgId).order("position").order("name"),
+    await supabase.from("project_stages").select("id, name, position, kind, color, template_id").eq("organization_id", orgId).order("position").order("name"),
     "project stages",
   );
-  return rows.map((row) => ({ id: row.id, name: row.name, position: row.position, kind: row.kind === "done" ? "done" : "open", color: row.color }));
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    position: row.position,
+    kind: row.kind === "done" ? "done" : "open",
+    color: row.color,
+    templateId: row.template_id,
+  }));
 });
 
 export const listProjectTemplates = cache(async (orgId: string): Promise<ProjectTemplate[]> => {
@@ -306,4 +313,24 @@ export async function pipelineOptions(orgId: string): Promise<Array<{ id: string
   const supabase = await createClient();
   const rows = must(await supabase.from("pipelines").select("id, name").eq("organization_id", orgId).is("deleted_at", null).order("position").order("name"), "pipelines");
   return rows.map((row) => ({ id: row.id, name: row.name }));
+}
+
+export type ProjectFile = { id: string; name: string; mimeType: string; sizeBytes: number; uploadedBy: string | null; createdAt: string };
+
+/** PRJ-02, owner (936) ב: the project's own files the person reads (RLS follows the project), confirmed uploads only, newest first. */
+export async function listProjectFiles(orgId: string, projectId: string): Promise<ProjectFile[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("files")
+      .select("id, name, mime_type, size_bytes, uploaded_by, created_at")
+      .eq("organization_id", orgId)
+      .eq("project_id", projectId)
+      .is("unconfirmed_since", null)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(200),
+    "project files",
+  );
+  return rows.map((row) => ({ id: row.id, name: row.name, mimeType: row.mime_type, sizeBytes: row.size_bytes, uploadedBy: row.uploaded_by, createdAt: row.created_at }));
 }

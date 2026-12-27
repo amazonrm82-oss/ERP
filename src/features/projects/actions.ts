@@ -204,9 +204,15 @@ export async function addStageAction(orgId: string, _prev: FormState, formData: 
   if (!context.ok) return context;
   const read = stageValues(formData);
   if (!read.ok) return fail(FORM_INVALID, { fieldErrors: read.fieldErrors, values: formValues(formData) });
-  const last = await context.supabase.from("project_stages").select("position").eq("organization_id", orgId).order("position", { ascending: false }).limit(1);
+  // owner (933) ב: the board the stage joins (a template's own, or the business-wide one when empty)
+  const templateId = optionalId(formData, "template_id");
+  if (templateId === undefined) return fail(INVALID_ARGS);
+  let lastQuery = context.supabase.from("project_stages").select("position").eq("organization_id", orgId);
+  lastQuery = templateId ? lastQuery.eq("template_id", templateId) : lastQuery.is("template_id", null);
+  const last = await lastQuery.order("position", { ascending: false }).limit(1);
+  if (last.error) return fail(dbErrorMessage(last.error), { values: formValues(formData) });
   const position = (last.data?.[0]?.position ?? -1) + 1;
-  const { error } = await context.supabase.from("project_stages").insert({ organization_id: orgId, position, ...read.values });
+  const { error } = await context.supabase.from("project_stages").insert({ organization_id: orgId, position, template_id: templateId, ...read.values });
   if (error) return fail(error.code === "23505" ? NAME_TAKEN : dbErrorMessage(error, "לא הצלחנו להוסיף את השלב."), { values: formValues(formData) });
   revalidatePath(projectSettingsPath(orgId));
   revalidateProjects(orgId);
@@ -230,7 +236,13 @@ export async function moveStageAction(orgId: string, stageId: string, direction:
   if (direction !== "up" && direction !== "down") return fail(INVALID_ARGS);
   const context = await actionContext(orgId, stageId);
   if (!context.ok) return context;
-  const rows = await context.supabase.from("project_stages").select("id, position").eq("organization_id", orgId).order("position").order("name");
+  // owner (933) ב: the order within the stage's own board
+  const own = await context.supabase.from("project_stages").select("template_id").eq("organization_id", orgId).eq("id", stageId).maybeSingle();
+  if (own.error) return fail(dbErrorMessage(own.error));
+  if (!own.data) return fail(NOT_FOUND_OR_FORBIDDEN);
+  let board = context.supabase.from("project_stages").select("id, position").eq("organization_id", orgId);
+  board = own.data.template_id ? board.eq("template_id", own.data.template_id) : board.is("template_id", null);
+  const rows = await board.order("position").order("name");
   if (rows.error || !rows.data) return fail(dbErrorMessage(rows.error));
   const ids = rows.data.map((row) => row.id);
   const index = ids.indexOf(stageId);
@@ -252,6 +264,17 @@ export async function deleteStageAction(orgId: string, stageId: string): Promise
   if (error) return fail(dbErrorMessage(error, "לא הצלחנו למחוק את השלב."));
   if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidatePath(projectSettingsPath(orgId));
+  return ok();
+}
+
+/** Owner (933) ב: gives a template stages of its own, copied from the business-wide board (one call, the database decides). */
+export async function initTemplateStagesAction(orgId: string, templateId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, templateId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("project_template_stages_init", { p_org: orgId, p_template: templateId });
+  if (error) return fail(error.code === "42501" ? "רק בעלים ומנהלי מערכת יכולים לשנות את השלבים." : dbErrorMessage(error, "לא הצלחנו ליצור את השלבים."));
+  revalidatePath(projectSettingsPath(orgId));
+  revalidateProjects(orgId);
   return ok();
 }
 

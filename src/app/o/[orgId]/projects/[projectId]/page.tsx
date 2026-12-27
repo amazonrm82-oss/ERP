@@ -7,25 +7,30 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { AddTaskForm } from "@/features/projects/components/add-task-form";
+import { ProjectFileUploader } from "@/features/projects/components/project-file-uploader";
 import { ProjectDetailsForm } from "@/features/projects/components/project-details-form";
 import { StageSelect } from "@/features/projects/components/stage-select";
 import { Stopwatch } from "@/features/projects/components/stopwatch";
 import { TimeEntryForm } from "@/features/projects/components/time-entry-form";
 import { deleteProjectAction } from "@/features/projects/actions";
 import { deleteTimeEntryAction } from "@/features/projects/time-actions";
-import { formatMinutes, isProjectOverdue, progressPercent, projectEventText } from "@/features/projects/model";
+import { deleteProjectFileAction } from "@/features/projects/file-actions";
+import { boardStages, formatMinutes, isProjectOverdue, progressPercent, projectEventText } from "@/features/projects/model";
 import { projectsPath } from "@/features/projects/paths";
 import {
   getProject,
   getProjectsAccess,
   linkedNames,
   listProjectEvents,
+  listProjectFiles,
   listProjectStages,
   listProjectTasks,
   listTimeEntries,
   projectProgress,
   runningEntry,
 } from "@/features/projects/queries";
+import { ALLOWED_TYPES, formatBytes, opensInBrowser } from "@/features/files/types";
+import { isAdminRole } from "@/features/settings/permissions";
 import { listMembers } from "@/features/settings/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatDateTime, zoneDate } from "@/lib/format";
@@ -39,7 +44,8 @@ type Props = { params: Promise<{ orgId: string; projectId: string }> };
 const TASK_STATUS_LABELS: Record<string, string> = { open: "פתוחה", done: "בוצעה", cancelled: "בוטלה" };
 
 /**
- * PRJ-02: the project card: customer, deal, stage, due date, owner, team, tasks, files (the deal's), timeline and progress.
+ * PRJ-02: the project card: customer, deal, stage, due date, owner, team, tasks, timeline and progress; its own files and a
+ * link to the deal's files (owner (936) ב). The stage picker offers the project's board (its template's own stages, 933 ב).
  * PRJ-04: its hours and the stopwatch, while the plan holds `time_tracking`.
  */
 export default async function ProjectPage({ params }: Props) {
@@ -48,7 +54,7 @@ export default async function ProjectPage({ params }: Props) {
   const context = await getOrgContext(orgId);
   const project = await getProject(orgId, projectId);
   if (!project) notFound();
-  const [stages, tasks, events, members, links, progress, access] = await Promise.all([
+  const [stages, tasks, events, members, links, progress, access, files] = await Promise.all([
     listProjectStages(orgId),
     listProjectTasks(orgId, projectId),
     listProjectEvents(orgId, projectId),
@@ -56,6 +62,7 @@ export default async function ProjectPage({ params }: Props) {
     linkedNames(orgId, project),
     projectProgress(orgId, [projectId]),
     getProjectsAccess(orgId),
+    listProjectFiles(orgId, projectId),
   ]);
   const [entries, running] = access.timeInPlan
     ? await Promise.all([listTimeEntries(orgId, { projectId }), runningEntry(orgId, context.user.id)])
@@ -65,6 +72,9 @@ export default async function ProjectPage({ params }: Props) {
   const counts = progress.get(projectId);
   const percent = counts ? progressPercent(counts.total, counts.done) : null;
   const stage = stages.find((item) => item.id === project.stageId);
+  const boardOptions = boardStages(stages, project.templateId).map((s) => ({ id: s.id, name: s.name }));
+  // a project that still stands in a stage of another board keeps it shown until it moves (933 ב)
+  if (stage && !boardOptions.some((s) => s.id === stage.id)) boardOptions.unshift({ id: stage.id, name: stage.name });
   const editable = canEditRecordHint(context, project.ownerId);
   const active = members.filter((member) => member.status === "active" && member.role !== "viewer").map((member) => ({ userId: member.userId, name: member.name }));
   const finished = entries.filter((entry) => entry.minutes !== null);
@@ -87,7 +97,7 @@ export default async function ProjectPage({ params }: Props) {
                 <div>
                   <dt className="text-sm text-ink-soft">שלב</dt>
                   <dd>
-                    <StageSelect orgId={orgId} projectId={project.id} projectName={project.name} stageId={project.stageId} stages={stages.map((s) => ({ id: s.id, name: s.name }))} disabled={!editable} />
+                    <StageSelect orgId={orgId} projectId={project.id} projectName={project.name} stageId={project.stageId} stages={boardOptions} disabled={!editable} />
                   </dd>
                 </div>
                 <div>
@@ -138,19 +148,76 @@ export default async function ProjectPage({ params }: Props) {
                   <dd>{stage ? `${stage.name}${stage.kind === "done" ? " (הושלם)" : ""}` : "—"}</dd>
                 </div>
                 <div>
-                  <dt className="text-sm text-ink-soft">קבצים</dt>
+                  <dt className="text-sm text-ink-soft">קבצי העסקה</dt>
                   <dd>
                     {project.dealId && links.deal ? (
                       <Link href={paths.deal(orgId, project.dealId)} className="text-accent-strong hover:underline">
                         בכרטיס העסקה
                       </Link>
                     ) : (
-                      "מצרפים קבצים בכרטיס העסקה"
+                      "—"
                     )}
                   </dd>
                 </div>
               </dl>
               {project.description ? <p className="whitespace-pre-line break-words text-md">{project.description}</p> : null}
+            </CardBody>
+          </Card>
+
+          <Card aria-labelledby="project-files">
+            <CardHeader id="project-files" title={files.length ? `קבצים (${files.length})` : "קבצים"} />
+            <CardBody className="space-y-4">
+              {files.length === 0 ? (
+                <p className="text-ink-soft">אין קבצים בפרויקט.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {files.map((file) => {
+                    const viewable = opensInBrowser(file.mimeType);
+                    return (
+                      <li key={file.id} className="flex flex-wrap items-center gap-3 py-2">
+                        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-md bg-canvas text-xs font-semibold text-ink-soft">
+                          {ALLOWED_TYPES[file.mimeType] ?? "קובץ"}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <a
+                            href={`${paths.file(orgId, file.id)}${viewable ? "?view=1" : ""}`}
+                            target={viewable ? "_blank" : undefined}
+                            rel="noopener"
+                            className="block truncate font-medium text-accent-strong underline-offset-4 hover:underline"
+                          >
+                            {file.name}
+                            {viewable ? <span className="sr-only"> (נפתח בחלון חדש)</span> : null}
+                          </a>
+                          <span className="block text-sm text-ink-soft">
+                            {`${formatBytes(file.sizeBytes)} · ${formatDateTime(file.createdAt)}${file.uploadedBy ? ` · ${names.get(file.uploadedBy) ?? ""}` : ""}`}
+                          </span>
+                        </span>
+                        {context.canWrite && (file.uploadedBy === context.user.id || isAdminRole(context.role)) ? (
+                          <ActionButton
+                            action={deleteProjectFileAction.bind(null, orgId, project.id, file.id)}
+                            pendingText="מוחקים…"
+                            variant="danger-ghost"
+                            srLabel={file.name}
+                            confirm="למחוק את הקובץ? אי אפשר לשחזר."
+                          >
+                            מחיקה
+                          </ActionButton>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {context.canWrite && access.inPlan ? <ProjectFileUploader orgId={orgId} projectId={project.id} /> : null}
+              {project.dealId && links.deal ? (
+                <p className="text-sm text-ink-soft">
+                  {"קבצים שצורפו לעסקה נמצאים "}
+                  <Link href={paths.deal(orgId, project.dealId)} className="text-accent-strong hover:underline">
+                    בכרטיס העסקה
+                  </Link>
+                  .
+                </p>
+              ) : null}
             </CardBody>
           </Card>
 
@@ -230,7 +297,7 @@ export default async function ProjectPage({ params }: Props) {
                     action={deleteProjectAction.bind(null, orgId, project.id)}
                     pendingText="מוחקים…"
                     variant="danger-ghost"
-                    confirm="למחוק את הפרויקט? המשימות שלו יישארו, בלי הפרויקט. השעות שנרשמו עליו יימחקו."
+                    confirm="למחוק את הפרויקט? המשימות שלו יישארו, בלי הפרויקט. השעות שנרשמו עליו בלי משימה והקבצים שלו יימחקו."
                   >
                     מחיקת הפרויקט
                   </ActionButton>

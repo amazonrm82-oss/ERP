@@ -10,9 +10,9 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import { StageSelect } from "@/features/projects/components/stage-select";
-import { boardColumns, isProjectOverdue, progressPercent, type Project } from "@/features/projects/model";
+import { boardColumns, boardStages, boardsOf, isProjectOverdue, progressPercent, projectsOnBoard, type Project } from "@/features/projects/model";
 import { newProjectPath, projectPath, projectsPath, timePath } from "@/features/projects/paths";
-import { getProjectsAccess, listProjectStages, listProjects, projectProgress } from "@/features/projects/queries";
+import { getProjectsAccess, listProjectStages, listProjectTemplates, listProjects, projectProgress } from "@/features/projects/queries";
 import { listMembers } from "@/features/settings/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
 import { formatDate, zoneDate } from "@/lib/format";
@@ -26,16 +26,29 @@ type Props = {
 
 const STAGE_TONES: Record<string, BadgeTone> = { accent: "accent", success: "success", warning: "warning", danger: "danger", neutral: "neutral" };
 
-/** PRJ-03: the projects board (a column per stage) and list, with overdue projects marked. RLS decides what is listed. */
+/**
+ * PRJ-03: the projects board (a column per stage) and list, with overdue projects marked. RLS decides what is listed.
+ * Owner (933) ב: a board for each template with stages of its own, beside the business-wide board (`?board=<template>`).
+ */
 export default async function ProjectsPage({ params, searchParams }: Props) {
   const { orgId } = await params;
-  const view = (await searchParams).view === "list" ? "list" : "board";
+  const query = await searchParams;
+  const view = query.view === "list" ? "list" : "board";
   const context = await getOrgContext(orgId);
-  const [stages, projects, members, access] = await Promise.all([listProjectStages(orgId), listProjects(orgId), listMembers(orgId), getProjectsAccess(orgId)]);
+  const [stages, projects, members, access, templates] = await Promise.all([
+    listProjectStages(orgId),
+    listProjects(orgId),
+    listMembers(orgId),
+    getProjectsAccess(orgId),
+    listProjectTemplates(orgId),
+  ]);
+  const boards = boardsOf(stages, templates);
+  const board = boards.find((item) => item.key !== null && item.key === query.board)?.key ?? null;
+  const boardProjects = projectsOnBoard(stages, projects, board);
   const progress = await projectProgress(orgId, projects.map((project) => project.id));
   const names = new Map(members.map((member) => [member.userId, member.name]));
   const today = zoneDate(new Date(), context.org.timeZone);
-  const stageOptions = stages.map((stage) => ({ id: stage.id, name: stage.name }));
+  const stageOptions = boardStages(stages, board).map((stage) => ({ id: stage.id, name: stage.name }));
   const stageName = new Map(stages.map((stage) => [stage.id, stage.name]));
   const overdueCount = projects.filter((project) => isProjectOverdue(project, today)).length;
   const percentOf = (project: Project) => {
@@ -63,17 +76,24 @@ export default async function ProjectsPage({ params, searchParams }: Props) {
         label="תצוגה"
         className="mb-4"
         items={[
-          { href: projectsPath(orgId), label: "לוח", current: view === "board" },
-          { href: projectsPath(orgId, "list"), label: "רשימה", current: view === "list" },
+          { href: projectsPath(orgId, "board", board), label: "לוח", current: view === "board" },
+          { href: projectsPath(orgId, "list", board), label: "רשימה", current: view === "list" },
         ]}
       />
+      {view === "board" && boards.length > 1 ? (
+        <Tabs
+          label="לוח של תבנית"
+          className="mb-4"
+          items={boards.map((item) => ({ href: projectsPath(orgId, "board", item.key), label: item.name, current: item.key === board }))}
+        />
+      ) : null}
       {projects.length === 0 ? (
         <Card>
           <EmptyState title="עוד אין פרויקטים" description="פותחים פרויקט מעסקה שנסגרה, או מכאן." />
         </Card>
       ) : view === "board" ? (
         <div className="flex gap-3 overflow-x-auto pb-2" role="list" aria-label="לוח פרויקטים">
-          {boardColumns(stages, projects).map(({ stage, projects: column }) => (
+          {boardColumns(boardStages(stages, board), boardProjects).map(({ stage, projects: column }) => (
             <section key={stage.id} role="listitem" aria-labelledby={`stage-${stage.id}`} className="w-72 shrink-0 space-y-2 rounded-lg border border-line bg-surface-sunken p-2">
               <h2 id={`stage-${stage.id}`} className="flex items-center justify-between gap-2 px-1 text-md font-medium">
                 <span className="break-words">{stage.name}</span>

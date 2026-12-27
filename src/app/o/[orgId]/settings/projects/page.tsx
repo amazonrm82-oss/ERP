@@ -3,10 +3,17 @@ import type { Metadata } from "next";
 import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { deleteStageAction, deleteTemplateAction, moveStageAction, setProjectsModuleAction, setTemplateActiveAction } from "@/features/projects/actions";
+import {
+  deleteStageAction,
+  deleteTemplateAction,
+  initTemplateStagesAction,
+  moveStageAction,
+  setProjectsModuleAction,
+  setTemplateActiveAction,
+} from "@/features/projects/actions";
 import { StageForm } from "@/features/projects/components/stage-form";
 import { TemplateForm } from "@/features/projects/components/template-form";
-import { STAGES_MAX, TASK_TYPE_LABELS, TEMPLATES_MAX } from "@/features/projects/model";
+import { STAGES_MAX, TASK_TYPE_LABELS, TEMPLATES_MAX, boardOf, boardStages, type ProjectStage } from "@/features/projects/model";
 import { getProjectsAccess, listProjectStages, listProjectTemplates, pipelineOptions } from "@/features/projects/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
@@ -31,7 +38,7 @@ export default async function ProjectSettingsPage({ params }: Props) {
   ]);
   const manageable = isAdminRole(context.role) && context.canWrite;
   const editable = manageable && access.inPlan;
-  const stageOptions = stages.map((stage) => ({ id: stage.id, name: stage.name }));
+  const generalOptions = boardStages(stages, null).map((stage) => ({ id: stage.id, name: stage.name }));
   const stageName = new Map(stages.map((stage) => [stage.id, stage.name]));
   const pipelineName = new Map(pipelines.map((pipeline) => [pipeline.id, pipeline.name]));
 
@@ -58,7 +65,97 @@ export default async function ProjectSettingsPage({ params }: Props) {
       </Card>
 
       <Card aria-labelledby="projects-stages">
-        <CardHeader id="projects-stages" title="שלבים בלוח" />
+        <CardHeader id="projects-stages" title="שלבים בלוח הכללי" />
+        <CardBody className="text-sm text-ink-soft">
+          <p>הלוח של פרויקטים בלי תבנית, ושל תבניות שאין להן שלבים משלהן. תבנית יכולה לקבל שלבים נפרדים ולוח משלה.</p>
+        </CardBody>
+        <StageList orgId={orgId} stages={boardStages(stages, null)} templateId={null} manageable={manageable} />
+      </Card>
+
+      <Card aria-labelledby="projects-templates">
+        <CardHeader id="projects-templates" title="תבניות פרויקט" />
+        <ol className="divide-y divide-line border-t border-line">
+          {templates.map((template) => (
+            <li key={`${template.id}-${template.isActive}`} className="space-y-2 px-4 py-3 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="break-words text-md font-medium">{template.name}</p>
+                {template.isActive ? null : <Badge>כבויה</Badge>}
+                {template.autoOnWon ? <Badge tone="accent">{`נפתח אוטומטית${template.autoPipelineId ? `: ${pipelineName.get(template.autoPipelineId) ?? ""}` : ""}`}</Badge> : null}
+              </div>
+              <p className="text-sm text-ink-soft">
+                {`${template.tasks.length} משימות · שלב התחלה: ${template.stageId && boardStages(stages, template.id).some((stage) => stage.id === template.stageId) ? (stageName.get(template.stageId) ?? "") : "השלב הפתוח הראשון"}${template.dueDays !== null ? ` · יעד אחרי ${template.dueDays} ימים` : ""} · ${boardOf(stages, template.id) ? "לוח משלה" : "הלוח הכללי"}`}
+              </p>
+              {template.tasks.length > 0 ? (
+                <ul className="list-inside list-disc text-sm text-ink-soft">
+                  {template.tasks.map((task, index) => (
+                    <li key={`${index}-${task.title}`}>{`יום ${task.days}: ${task.title}${task.type === "todo" ? "" : ` (${TASK_TYPE_LABELS[task.type]})`}`}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {manageable ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  {template.isActive || access.inPlan ? (
+                    <ActionButton action={setTemplateActiveAction.bind(null, orgId, template.id, !template.isActive)} pendingText="מעדכנים…" variant="ghost" srLabel={template.name}>
+                      {template.isActive ? "כיבוי" : "הפעלה"}
+                    </ActionButton>
+                  ) : null}
+                  <ActionButton action={deleteTemplateAction.bind(null, orgId, template.id)} pendingText="מוחקים…" variant="danger-ghost" srLabel={template.name} confirm="למחוק את התבנית? פרויקטים שנפתחו ממנה יישארו.">
+                    מחיקה
+                  </ActionButton>
+                </div>
+              ) : null}
+              {editable ? (
+                <details className="rounded-md border border-line">
+                  <summary className="cursor-pointer px-3 py-2 text-sm text-accent-strong">עריכת התבנית</summary>
+                  <div className="border-t border-line p-3">
+                    <TemplateForm
+                      orgId={orgId}
+                      template={template}
+                      stages={boardStages(stages, template.id).map((stage) => ({ id: stage.id, name: stage.name }))}
+                      pipelines={pipelines}
+                    />
+                  </div>
+                </details>
+              ) : null}
+              {/* owner (933) ב: the template's own board */}
+              {boardOf(stages, template.id) ? (
+                <details className="rounded-md border border-line">
+                  <summary className="cursor-pointer px-3 py-2 text-sm text-accent-strong">{`שלבי התבנית (${boardStages(stages, template.id).length})`}</summary>
+                  <div className="border-t border-line">
+                    <StageList orgId={orgId} stages={boardStages(stages, template.id)} templateId={template.id} manageable={manageable} />
+                  </div>
+                </details>
+              ) : manageable ? (
+                <ActionButton action={initTemplateStagesAction.bind(null, orgId, template.id)} pendingText="יוצרים…" variant="ghost" srLabel={template.name}>
+                  שלבים נפרדים לתבנית
+                </ActionButton>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+        {editable && templates.length < TEMPLATES_MAX ? (
+          <CardBody className="space-y-2 border-t border-line">
+            <h3 className="text-md font-medium">תבנית חדשה</h3>
+            <TemplateForm orgId={orgId} stages={generalOptions} pipelines={pipelines} />
+          </CardBody>
+        ) : null}
+      </Card>
+
+      {!manageable ? (
+        <Card>
+          <CardBody>
+            <p className="text-sm text-ink-soft">{isAdminRole(context.role) ? "העסק במצב קריאה בלבד, ולכן אי אפשר לשנות כרגע." : "רק בעלים ומנהלי מערכת יכולים לשנות את הגדרות הפרויקטים."}</p>
+          </CardBody>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+/** The stages of one board (the business-wide one, or a template's own; owner (933) ב), with their controls. */
+function StageList({ orgId, stages, templateId, manageable }: { orgId: string; stages: ProjectStage[]; templateId: string | null; manageable: boolean }) {
+  return (
+    <>
         <ol className="divide-y divide-line border-t border-line">
           {stages.map((stage, index) => (
             <li key={stage.id} className="space-y-2 px-4 py-3 sm:px-5">
@@ -96,69 +193,9 @@ export default async function ProjectSettingsPage({ params }: Props) {
         </ol>
         {manageable && stages.length < STAGES_MAX ? (
           <CardBody className="border-t border-line">
-            <StageForm orgId={orgId} />
+            <StageForm orgId={orgId} templateId={templateId} />
           </CardBody>
         ) : null}
-      </Card>
-
-      <Card aria-labelledby="projects-templates">
-        <CardHeader id="projects-templates" title="תבניות פרויקט" />
-        <ol className="divide-y divide-line border-t border-line">
-          {templates.map((template) => (
-            <li key={`${template.id}-${template.isActive}`} className="space-y-2 px-4 py-3 sm:px-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="break-words text-md font-medium">{template.name}</p>
-                {template.isActive ? null : <Badge>כבויה</Badge>}
-                {template.autoOnWon ? <Badge tone="accent">{`נפתח אוטומטית${template.autoPipelineId ? `: ${pipelineName.get(template.autoPipelineId) ?? ""}` : ""}`}</Badge> : null}
-              </div>
-              <p className="text-sm text-ink-soft">
-                {`${template.tasks.length} משימות · שלב התחלה: ${template.stageId ? (stageName.get(template.stageId) ?? "") : "השלב הפתוח הראשון"}${template.dueDays !== null ? ` · יעד אחרי ${template.dueDays} ימים` : ""}`}
-              </p>
-              {template.tasks.length > 0 ? (
-                <ul className="list-inside list-disc text-sm text-ink-soft">
-                  {template.tasks.map((task, index) => (
-                    <li key={`${index}-${task.title}`}>{`יום ${task.days}: ${task.title}${task.type === "todo" ? "" : ` (${TASK_TYPE_LABELS[task.type]})`}`}</li>
-                  ))}
-                </ul>
-              ) : null}
-              {manageable ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  {template.isActive || access.inPlan ? (
-                    <ActionButton action={setTemplateActiveAction.bind(null, orgId, template.id, !template.isActive)} pendingText="מעדכנים…" variant="ghost" srLabel={template.name}>
-                      {template.isActive ? "כיבוי" : "הפעלה"}
-                    </ActionButton>
-                  ) : null}
-                  <ActionButton action={deleteTemplateAction.bind(null, orgId, template.id)} pendingText="מוחקים…" variant="danger-ghost" srLabel={template.name} confirm="למחוק את התבנית? פרויקטים שנפתחו ממנה יישארו.">
-                    מחיקה
-                  </ActionButton>
-                </div>
-              ) : null}
-              {editable ? (
-                <details className="rounded-md border border-line">
-                  <summary className="cursor-pointer px-3 py-2 text-sm text-accent-strong">עריכת התבנית</summary>
-                  <div className="border-t border-line p-3">
-                    <TemplateForm orgId={orgId} template={template} stages={stageOptions} pipelines={pipelines} />
-                  </div>
-                </details>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-        {editable && templates.length < TEMPLATES_MAX ? (
-          <CardBody className="space-y-2 border-t border-line">
-            <h3 className="text-md font-medium">תבנית חדשה</h3>
-            <TemplateForm orgId={orgId} stages={stageOptions} pipelines={pipelines} />
-          </CardBody>
-        ) : null}
-      </Card>
-
-      {!manageable ? (
-        <Card>
-          <CardBody>
-            <p className="text-sm text-ink-soft">{isAdminRole(context.role) ? "העסק במצב קריאה בלבד, ולכן אי אפשר לשנות כרגע." : "רק בעלים ומנהלי מערכת יכולים לשנות את הגדרות הפרויקטים."}</p>
-          </CardBody>
-        </Card>
-      ) : null}
-    </div>
+    </>
   );
 }
