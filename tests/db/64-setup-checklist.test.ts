@@ -1558,6 +1558,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_project_template_stages.sql",
       "_project_files.sql",
       "_project_files_validate.sql",
+      // the owner's answers on tickets (938, 940, 942, 944) redefine app.tickets_check(), app.tickets_due(),
+      // app.tickets_erase(), app.escalate_tickets() and public.report_tickets() last, and grant the bin's columns
+      "_tickets_owner_answers.sql",
       // (946) ב, (969) ב, (950) ב: job_message_may_send (campaign rate), the campaign refusal and enqueue (segment check)
       // and platform_set_sending_hold (support) last
       "_campaign_rate.sql",

@@ -129,7 +129,13 @@ describe("weekly review of 27 December 2026", () => {
     const first = await add("ראשונה");
     const second = await add("שנייה");
     expect(second.number).toBe(first.number + 1);
-    expect(await asUser(owner.id, async (q) => (await q("delete from public.tickets where id = $1", [second.id])).rowCount)).toBe(1);
+    // owner (942) ב: a ticket is removed for good only from the recycle bin
+    expect(
+      await asUser(owner.id, async (q) => {
+        await q("update public.tickets set deleted_at = now() where id = $1", [second.id]);
+        return (await q("delete from public.tickets where id = $1", [second.id])).rowCount;
+      }),
+    ).toBe(1);
     expect((await add("שלישית")).number).toBe(second.number + 1);
   });
 

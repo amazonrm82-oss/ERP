@@ -1258,6 +1258,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "ticket:owner": "אפשר להעביר פנייה רק לחבר צוות פעיל שאינו צופה בלבד.",
   "ticket:category": "הקטגוריה שנבחרה כבר לא ברשימה. רעננו את הדף ובחרו אחרת.",
   "ticket:customer": "אי אפשר לקשר את הלקוח הזה: ייתכן שהוא נמחק או שאין לכם הרשאה לראות אותו. בחרו לקוח אחר.",
+  // owner (942) ב: a binned ticket changes only by being taken out of the bin
+  "ticket:in_trash": "הפנייה בסל המחזור. כדי לשנות אותה או לרשום בה תשובה, שחזרו אותה קודם.",
   "ticket_canned_replies:max": "אפשר לשמור עד 100 תגובות מוכנות. מחקו תגובה שלא בשימוש כדי להוסיף חדשה.",
   "kb_categories:max": "אפשר לשמור עד 50 קטגוריות במאגר הידע.",
   "kb_articles:max": "אפשר לשמור עד 2,000 מאמרים במאגר הידע.",

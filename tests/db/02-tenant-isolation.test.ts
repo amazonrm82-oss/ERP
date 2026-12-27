@@ -358,6 +358,8 @@ describe("tenant isolation", () => {
       await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"tickets\": true, \"knowledge_base\": true}' where organization_id = $1", [orgA]);
       ids.ticketCategoryA = (await q<{ id: string }>("select id from public.ticket_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
       ids.ticketA = (await q<{ id: string }>("insert into public.tickets (organization_id, subject, owner_id, contact_id, category_id) values ($1, 'פנייה של א', $2, $3, $4) returning id", [orgA, a.id, ids.contactA, ids.ticketCategoryA])).rows[0].id;
+      // owner (938) ב: a reply logged on A's ticket
+      await q("insert into public.ticket_replies (organization_id, ticket_id, body) values ($1, $2, 'תשובה של א')", [orgA, ids.ticketA]);
       ids.kbCategoryA = (await q<{ id: string }>("select id from public.kb_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
       await q("insert into public.kb_articles (organization_id, title, body, category_id, is_published) values ($1, 'מאמר של א', 'תוכן', $2, true)", [orgA, ids.kbCategoryA]);
       // PRM-03: a custom role of A (the superuser writes, no plan key asked)
@@ -793,6 +795,8 @@ describe("tenant isolation", () => {
     "tickets",
     "ticket_targets",
     "ticket_canned_replies",
+    // owner (938) ב: the reply log
+    "ticket_replies",
     "kb_categories",
     "kb_articles",
     // API-04
@@ -1154,6 +1158,8 @@ describe("tenant isolation", () => {
       // no delete grant: a permission error is the expected outcome for the delete
       ticket_targets: "response_minutes = response_minutes",
       ticket_canned_replies: "name = name",
+      // no update or delete grant at all (a log): a permission error is the expected outcome
+      ticket_replies: "body = body",
       kb_categories: "name = name",
       kb_articles: "title = title",
       // no update grant at all: a permission error is the expected outcome
@@ -1444,6 +1450,7 @@ describe("tenant isolation", () => {
       ["insert into public.tickets (organization_id, subject) values ($1, 'x')", [orgA]],
       ["insert into public.ticket_targets (organization_id, priority, response_minutes) values ($1, 'low', 60)", [orgA]],
       ["insert into public.ticket_canned_replies (organization_id, name, body) values ($1, 'x', 'x')", [orgA]],
+      ["insert into public.ticket_replies (organization_id, ticket_id) values ($1, $2)", [orgA, ids.ticketA]],
       ["insert into public.kb_categories (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.kb_articles (organization_id, title, body) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.contact_relations (organization_id, contact_id, related_contact_id, type_id) values ($1, $3, $2, $4)", [orgA, ids.contactA, ids.contact2A, ids.parentTypeA]],
@@ -1693,6 +1700,7 @@ describe("tenant isolation", () => {
       ["tickets", "subject = 'HACKED'", "subject = 'HACKED'"],
       ["ticket_targets", "response_minutes = 999", "response_minutes = 999"],
       ["ticket_canned_replies", "body = 'HACKED'", "body = 'HACKED'"],
+      ["ticket_replies", "body = 'HACKED'", "body = 'HACKED'"],
       ["kb_categories", "name = 'HACKED'", "name = 'HACKED'"],
       ["kb_articles", "title = 'HACKED'", "title = 'HACKED'"],
       // touch_row stamps updated_at on any update the policy lets through; the SET reads no column, so the update policy

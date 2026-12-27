@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
@@ -72,9 +75,21 @@ describe("support tickets (TKT-01 .. TKT-06)", () => {
     const read = (id: string) =>
       asAdmin(async (q) => (await q<{ status: string; first_response_at: string | null; resolved_at: string | null; closed_at: string | null }>("select status, first_response_at, resolved_at, closed_at from public.tickets where id = $1", [id])).rows[0]);
     expect((await read(a.id)).first_response_at).toBeNull();
-    await asUser(member.id, (q) => q("update public.tickets set status = 'open' where id = $1", [a.id]));
+    // owner (938) ב: leaving 'new' is not a first response; only a logged reply is (and it opens a 'new' ticket)
+    await asUser(member.id, (q) => q("update public.tickets set status = 'waiting' where id = $1", [a.id]));
+    expect((await read(a.id)).first_response_at).toBeNull();
+    await asUser(member.id, (q) => q("update public.tickets set status = 'new' where id = $1", [a.id]));
+    await asUser(member.id, (q) => q("insert into public.ticket_replies (organization_id, ticket_id, channel, body) values ($1, $2, 'phone', 'חזרתי ללקוח')", [org, a.id]));
     const opened = await read(a.id);
     expect(opened.first_response_at).not.toBeNull();
+    expect(opened.status).toBe("open");
+    // a second reply keeps the first response
+    await asUser(member.id, (q) => q("insert into public.ticket_replies (organization_id, ticket_id) values ($1, $2)", [org, a.id]));
+    expect((await read(a.id)).first_response_at).toEqual(opened.first_response_at);
+    // a person cannot write the last reply time (the reply log's), nor who logged a reply
+    expect((await pgError(asUser(member.id, (q) => q("update public.tickets set last_reply_at = now() - interval '9 days' where id = $1", [a.id])))).code).toBe("42501");
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and last_reply_at > now() - interval '1 day'", [a.id]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.ticket_replies where ticket_id = $1 and created_by = $2", [a.id, member.id]))).toBe(2);
     await asUser(member.id, (q) => q("update public.tickets set status = 'closed' where id = $1", [a.id]));
     const closed = await read(a.id);
     expect(closed.resolved_at).not.toBeNull();
@@ -141,13 +156,19 @@ describe("support tickets (TKT-01 .. TKT-06)", () => {
     expect(await told(teamTicket, manager.id)).toBe(1);
     expect(await told(teamTicket, owner.id)).toBe(0);
     expect(await told(loneTicket, owner.id)).toBe(1);
-    expect(await told(loneTicket, member.id)).toBe(0);
+    // owner (940) ב: the ticket's owner is told too
+    expect(await told(loneTicket, member.id)).toBe(1);
+    expect(await told(teamTicket, member.id)).toBe(1);
     // once
     await run();
     expect(await told(teamTicket, manager.id)).toBe(1);
     expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and response_escalated_at is not null", [teamTicket]))).toBe(1);
     // an answered ticket is never escalated for its response
-    const answered = await asUser(member.id, async (q) => (await q<{ id: string }>("insert into public.tickets (organization_id, subject, status) values ($1, 'נענתה', 'open') returning id", [org])).rows[0].id);
+    const answered = await asUser(member.id, async (q) => {
+      const id = (await q<{ id: string }>("insert into public.tickets (organization_id, subject, status) values ($1, 'נענתה', 'open') returning id", [org])).rows[0].id;
+      await q("insert into public.ticket_replies (organization_id, ticket_id) values ($1, $2)", [org, id]);
+      return id;
+    });
     await asAdmin((q) => q("update public.tickets set response_due_at = now() - interval '1 minute', resolve_due_at = now() + interval '1 day' where id = $1", [answered]));
     await run();
     expect(await asAdmin((q) => count(q, "select 1 from public.notifications where entity_id = $1", [answered]))).toBe(0);
@@ -193,7 +214,9 @@ describe("support tickets (TKT-01 .. TKT-06)", () => {
     // TKT review 2: a business that lost the key reads its tickets and changes or deletes none of them
     expect(await asUser(owner.id, (q) => count(q, "select 1 from public.tickets where organization_id = $1", [org]))).toBeGreaterThan(0);
     expect(await pgError(asUser(owner.id, (q) => q("update public.tickets set priority = 'high' where organization_id = $1", [org])))).toMatchObject({ hint: "feature:tickets" });
-    expect(await pgError(asUser(owner.id, (q) => q("delete from public.tickets where organization_id = $1", [org])))).toMatchObject({ hint: "feature:tickets" });
+    // owner (942) ב: deleting is moving to the bin, an update; a live ticket is never removed for good
+    expect(await pgError(asUser(owner.id, (q) => q("update public.tickets set deleted_at = now() where organization_id = $1", [org])))).toMatchObject({ hint: "feature:tickets" });
+    expect(await asUser(owner.id, async (q) => (await q("delete from public.tickets where organization_id = $1", [org])).rowCount)).toBe(0);
     // an outsider gets the plain refusal (nothing seen, nothing about the plan)
     const outsider = await createUser("tk-outsider");
     expect(await asUser(outsider.id, async (q) => (await q("update public.tickets set priority = 'high' where organization_id = $1", [org])).rowCount)).toBe(0);
@@ -460,7 +483,10 @@ describe("support tickets: review follow-ups", () => {
     const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'רונית') returning id", [org])).rows[0].id);
     const ticket = await asUser(owner.id, async (q) =>
       (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id) values ($1, 'רונית לא מצליחה', $2) returning id", [org, contact])).rows[0].id);
-    await asUser(owner.id, (q) => q("delete from public.tickets where id = $1", [ticket]));
+    await asUser(owner.id, async (q) => {
+      await q("update public.tickets set deleted_at = now() where id = $1", [ticket]);
+      await q("delete from public.tickets where id = $1", [ticket]);
+    });
     await purge("contacts", contact);
     await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, contact]));
     const entries = await asAdmin(async (q) => (await q<{ t: string; n: number }>(
@@ -551,5 +577,233 @@ describe("support tickets: escalation recipients follow the customer rules", () 
     await escalate(id);
     expect(await told(id, lead)).toBe(0);
     expect(await told(id, owner)).toBe(1);
+  });
+});
+
+// Owner's answers of 27 December 2026 (migrations tickets_owner_answers, tickets_trash_purge): (938) ב a first response is a
+// logged reply; (942) ב deleting moves a ticket to the recycle bin; (944) ב the clocks stop while a ticket waits for the
+// customer. (940) ב, the owner told of an escalation, is in the first block.
+describe("support tickets: the owner's answers (938, 942, 944)", () => {
+  let owner: U;
+  let admin: U;
+  let manager: U;
+  let member: U;
+  let viewer: U;
+  let org: string;
+  let team: string;
+
+  beforeAll(async () => {
+    owner = await createUser("tka-owner");
+    org = await createOrg(owner.id);
+    admin = await addMember(org, owner.id, "admin", "tka-admin");
+    manager = await addMember(org, owner.id, "manager", "tka-manager");
+    member = await addMember(org, owner.id, "member", "tka-member");
+    viewer = await addMember(org, owner.id, "viewer", "tka-viewer");
+    await grantKeys(org, { tickets: true });
+    team = await asAdmin(async (q) => {
+      const id = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'שירות') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true), ($1, $2, $4, false)", [org, id, manager.id, member.id]);
+      return id;
+    });
+  });
+
+  const open = (u: U, subject: string, extra: Record<string, string> = {}) =>
+    asUser(u.id, async (q) => {
+      const cols = ["organization_id", "subject", ...Object.keys(extra)];
+      const vals = [org, subject, ...Object.values(extra)];
+      return (await q<{ id: string }>(`insert into public.tickets (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, vals)).rows[0].id;
+    });
+  const reply = (u: U, id: string) => asUser(u.id, (q) => q("insert into public.ticket_replies (organization_id, ticket_id, body) values ($1, $2, 'עניתי')", [org, id]));
+
+  it("a reply is logged by whoever may change the ticket, and read by whoever reads it", async () => {
+    const id = await open(member, "לתשובה", { team_id: team });
+    await reply(manager, id);
+    expect(await asUser(viewer.id, (q) => count(q, "select 1 from public.ticket_replies where ticket_id = $1", [id]))).toBe(1);
+    expect((await pgError(reply(viewer, id))).code).toBe("42501");
+    const outsider = await createUser("tka-outsider");
+    expect((await pgError(reply(outsider, id))).code).toBe("42501");
+    expect(await asUser(outsider.id, (q) => count(q, "select 1 from public.ticket_replies where ticket_id = $1", [id]))).toBe(0);
+    // a reply is never changed or removed by a person
+    expect((await pgError(asUser(manager.id, (q) => q("update public.ticket_replies set body = 'x' where ticket_id = $1", [id])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("delete from public.ticket_replies where ticket_id = $1", [id])))).code).toBe("42501");
+    // who logged it is the server's
+    expect((await pgError(asUser(manager.id, (q) => q("insert into public.ticket_replies (organization_id, ticket_id, created_by) values ($1, $2, $3)", [org, id, member.id])))).code).toBe("42501");
+    // without the key no reply is logged
+    await grantKeys(org, { tickets: false });
+    expect(await pgError(reply(manager, id))).toMatchObject({ hint: "feature:tickets" });
+    await grantKeys(org, { tickets: true });
+  });
+
+  it("deleting moves a ticket to the bin; only owners and admins remove it for good, and only from the bin", async () => {
+    const id = await open(member, "לסל", { team_id: team });
+    const trash = (u: U, on: boolean) => asUser(u.id, async (q) => (await q(`update public.tickets set deleted_at = ${on ? "now()" : "null"} where id = $1`, [id])).rowCount);
+    // a member (even its owner) does not bin it; the team's manager does
+    expect((await pgError(trash(member, true))).code).toBe("42501");
+    // a live ticket is not removed for good, not even by the owner
+    expect(await asUser(owner.id, async (q) => (await q("delete from public.tickets where id = $1", [id])).rowCount)).toBe(0);
+    expect(await trash(manager, true)).toBe(1);
+    // nothing else changes on a binned ticket, and no reply is logged on it
+    expect(await pgError(asUser(manager.id, (q) => q("update public.tickets set priority = 'high' where id = $1", [id])))).toMatchObject({ hint: "ticket:in_trash" });
+    expect(await pgError(reply(manager, id))).toMatchObject({ hint: "ticket:in_trash" });
+    // the manager takes it out again; binned again, only an owner or admin removes it
+    expect(await trash(manager, false)).toBe(1);
+    expect(await trash(manager, true)).toBe(1);
+    expect(await asUser(manager.id, async (q) => (await q("delete from public.tickets where id = $1", [id])).rowCount)).toBe(0);
+    expect(await asUser(admin.id, async (q) => (await q("delete from public.tickets where id = $1", [id])).rowCount)).toBe(1);
+  });
+
+  it("a binned ticket is neither escalated nor counted, and is removed 30 days after the bin", async () => {
+    const id = await open(owner, "בסל ובאיחור");
+    await asAdmin((q) => q("update public.tickets set response_due_at = now() - interval '1 minute' where id = $1", [id]));
+    await asUser(owner.id, (q) => q("update public.tickets set deleted_at = now() where id = $1", [id]));
+    await asAdmin((q) => q("select app.escalate_tickets()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and response_escalated_at is not null", [id]))).toBe(0);
+    const report = await asUser(owner.id, async (q) =>
+      (await q<{ r: { totals: { created: number } } }>("select public.report_tickets($1, now() - interval '1 day', now() + interval '1 day') as r", [org])).rows[0].r);
+    const live = await asAdmin((q) => count(q, "select 1 from public.tickets where organization_id = $1 and deleted_at is null", [org]));
+    expect(report.totals.created).toBe(live);
+    // not yet 30 days: kept
+    await asAdmin((q) => q("select app.run_tickets_trash_purge()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1", [id]))).toBe(1);
+    await asAdmin((q) => q("update public.tickets set deleted_at = now() - interval '31 days' where id = $1", [id]));
+    await asAdmin((q) => q("insert into public.notifications (organization_id, user_id, type, title, entity_type, entity_id) values ($1, $2, 'ticket', 'x', 'ticket', $3)", [org, owner.id, id]));
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.run_tickets_trash_purge() as n")).rows[0].n)).toBeGreaterThanOrEqual(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1", [id]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where entity_id = $1", [id]))).toBe(0);
+  });
+
+  it("the clocks stop while the ticket waits for the customer, and the due times move by the working time waited", async () => {
+    // a business without working hours: every minute is working time
+    const id = await open(owner, "ממתינה", { priority: "urgent" });
+    const row = () =>
+      asAdmin(async (q) => (await q<{ response_due_at: string; resolve_due_at: string; waiting_since: string | null; rp: number; sp: number }>(
+        "select response_due_at, resolve_due_at, waiting_since, response_paused_minutes as rp, resolve_paused_minutes as sp from public.tickets where id = $1", [id])).rows[0]);
+    const before = await row();
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'waiting' where id = $1", [id]));
+    expect((await row()).waiting_since).not.toBeNull();
+    // the wait began two hours ago (the server's column, set here by hand); the urgent response target (60) would have passed
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set waiting_since = now() - interval '2 hours', created_at = now() - interval '2 hours 10 minutes', response_due_at = now() - interval '1 hour 10 minutes', resolve_due_at = now() + interval '5 hours 50 minutes' where id = $1", [id]);
+    });
+    // still waiting: not escalated (its clock stopped when the wait began, before the due time)
+    await asAdmin((q) => q("select app.escalate_tickets()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.tickets where id = $1 and response_escalated_at is not null", [id]))).toBe(0);
+    const waitingReport = await asUser(owner.id, async (q) =>
+      (await q<{ r: { open: { response_overdue: number } } }>("select public.report_tickets($1, now() - interval '1 day', now() + interval '1 day', $2) as r", [org, owner.id])).rows[0].r);
+    expect(waitingReport.open.response_overdue).toBe(0);
+    // back to work: both clocks move by the two hours waited
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [id]));
+    const after = await row();
+    expect(after.waiting_since).toBeNull();
+    expect(after.rp).toBeGreaterThanOrEqual(120);
+    expect(after.sp).toBeGreaterThanOrEqual(120);
+    expect(Date.parse(after.response_due_at)).toBeGreaterThan(Date.now());
+    expect(Date.parse(after.response_due_at)).toBeGreaterThan(Date.parse(before.response_due_at) - 11 * 60_000);
+    // a clock already late when the wait began keeps its due time
+    await asAdmin((q) => q("update public.tickets set response_due_at = now() - interval '3 hours' where id = $1", [id]));
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'waiting' where id = $1", [id]));
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set waiting_since = now() - interval '1 hour' where id = $1", [id]);
+    });
+    const late = (await row()).response_due_at;
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [id]));
+    expect((await row()).response_due_at).toEqual(late);
+  });
+
+  it("a reply logged during a wait counts the wait so far, so it meets a target that was still in time", async () => {
+    const id = await open(owner, "תשובה בהמתנה", { priority: "urgent" });
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'waiting' where id = $1", [id]));
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set waiting_since = now() - interval '3 hours', created_at = now() - interval '3 hours 30 minutes', response_due_at = now() - interval '2 hours 30 minutes' where id = $1", [id]);
+    });
+    await reply(owner, id);
+    const r = await asAdmin(async (q) => (await q<{ met: boolean; status: string }>("select first_response_at <= response_due_at as met, status from public.tickets where id = $1", [id])).rows[0]);
+    expect(r).toEqual({ met: true, status: "waiting" });
+  });
+
+  it("numbers come from the business's counter (RVW-246), so a removed ticket's number is not given again", async () => {
+    const id = await open(owner, "מספר אחרון");
+    const n = await asAdmin(async (q) => Number((await q<{ n: string }>("select number as n from public.tickets where id = $1", [id])).rows[0].n));
+    await asUser(owner.id, async (q) => {
+      await q("update public.tickets set deleted_at = now() where id = $1", [id]);
+      await q("delete from public.tickets where id = $1", [id]);
+    });
+    const next = await open(owner, "אחריה");
+    expect(await asAdmin(async (q) => Number((await q<{ n: string }>("select number as n from public.tickets where id = $1", [next])).rows[0].n))).toBe(n + 1);
+  });
+
+  it("a ticket resolved with no reply logged is not measured as a missed response", async () => {
+    const report = async () =>
+      (await asUser(owner.id, async (q) =>
+        (await q<{ r: { totals: { response_measured: number } } }>("select public.report_tickets($1, now() - interval '1 day', now() + interval '1 day', $2) as r", [org, admin.id])).rows[0].r)).totals.response_measured;
+    const before = await report();
+    const id = await open(owner, "נפתרה בלי תשובה", { owner_id: admin.id, status: "resolved" });
+    await asAdmin((q) => q("update public.tickets set response_due_at = now() - interval '1 minute' where id = $1", [id]));
+    expect(await report()).toBe(before);
+  });
+
+  it("a very long wait never leaves a ticket with a target without a due time", async () => {
+    const id = await open(owner, "המתנה ארוכה", { priority: "urgent" });
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'waiting' where id = $1", [id]));
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set waiting_since = now() - interval '700 days', created_at = now() - interval '700 days', response_due_at = now() - interval '699 days' where id = $1", [id]);
+    });
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [id]));
+    const r = await asAdmin(async (q) => (await q<{ d: string | null; p: number }>("select response_due_at as d, response_paused_minutes as p from public.tickets where id = $1", [id])).rows[0]);
+    expect(r.d).not.toBeNull();
+    expect(r.p).toBeLessThanOrEqual(500000);
+  });
+
+  it("(983) ב: the old rule's first response is cleared where no reply was logged, kept where one was; twice is the same", async () => {
+    const [bare, answered, late, early] = [await open(owner, "חותמת ישנה"), await open(owner, "עם תשובה"),
+      await open(owner, "באיחור"), await open(owner, "בזמן")];
+    await reply(owner, answered);
+    // the old rule's stamp on all (the server's column, set here by hand); "late" is past its response due time
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set first_response_at = now() - interval '1 hour', response_escalated_at = null where id = any($1)",
+        [[bare, answered, late, early]]);
+      await q("update public.tickets set response_due_at = now() - interval '2 hours' where id = $1", [late]);
+      await q("update public.tickets set response_due_at = now() + interval '2 hours' where id = $1", [early]);
+    });
+    const dir = path.join(process.cwd(), "supabase", "migrations");
+    const file = readdirSync(dir).find((f) => f.endsWith("_tickets_first_response_clear.sql")) as string;
+    for (let i = 0; i < 2; i += 1) await asAdmin((q) => q(readFileSync(path.join(dir, file), "utf8")));
+    const stamp = (id: string) => asAdmin(async (q) => (await q<{ f: string | null }>("select first_response_at as f from public.tickets where id = $1", [id])).rows[0].f);
+    expect(await stamp(bare)).toBeNull();
+    expect(await stamp(answered)).not.toBeNull();
+    // a cleared ticket already late is marked as escalated in the same update, so it is not announced in a burst
+    const marks = (id: string) => asAdmin(async (q) => (await q<{ f: string | null; e: string | null; d: string | null }>(
+      "select first_response_at as f, response_escalated_at as e, response_due_at as d from public.tickets where id = $1", [id])).rows[0]);
+    const lateRow = await marks(late);
+    expect(lateRow.f).toBeNull();
+    expect(lateRow.e).not.toBeNull();
+    expect(lateRow.d).not.toBeNull();
+    expect((await marks(early)).e).toBeNull();
+    expect((await marks(answered)).e).toBeNull();
+    const notices = await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from public.notifications where entity_type = 'ticket' and entity_id = $1", [late])).rows[0].n);
+    await asAdmin((q) => q("select app.escalate_tickets()"));
+    expect(await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from public.notifications where entity_type = 'ticket' and entity_id = $1", [late])).rows[0].n)).toBe(notices);
+    // the setting does nothing for a person
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set first_response_at = now() where id = $1", [bare]);
+    });
+    await asUser(owner.id, async (q) => {
+      await q("select set_config('app.ticket_first_response_clear', 'on', true)");
+      await q("update public.tickets set priority = 'low' where id = $1", [bare]);
+    });
+    expect(await stamp(bare)).not.toBeNull();
+  });
+
+  it("working minutes follow the business's working hours and rest days", async () => {
+    const m = await asAdmin(async (q) => (await q<{ a: string; b: string }>(
+      "select app.ticket_working_minutes($1, now() - interval '90 minutes', now()) as a, app.ticket_working_minutes($1, now(), now() - interval '1 hour') as b", [org])).rows[0]);
+    expect(Math.round(Number(m.a))).toBe(90);
+    expect(Number(m.b)).toBe(0);
   });
 });

@@ -6,7 +6,8 @@ import { fail, ok, type ActionResult } from "@/lib/action-result";
 import type { Database } from "@/lib/database.types";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 
-export type TrashableTable = "leads" | "contacts" | "companies" | "deals";
+// owner (982) ב: binned support tickets share the one recycle bin
+export type TrashableTable = "leads" | "contacts" | "companies" | "deals" | "tickets";
 
 /**
  * Moves a record to the recycle bin (trash = true) or back out of it.

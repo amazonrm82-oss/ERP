@@ -180,6 +180,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "ticket_categories", file: "ticket_categories.csv" },
   { table: "ticket_targets", file: "ticket_targets.csv" },
   { table: "ticket_canned_replies", file: "ticket_canned_replies.csv" },
+  // owner (938) ב: the replies logged on tickets
+  { table: "ticket_replies", file: "ticket_replies.csv" },
   { table: "kb_categories", file: "kb_categories.csv" },
   { table: "kb_articles", file: "kb_articles.csv" },
   // LIB-02: the library items sent to records by a tracked link, and when the customer opened them (never the token)

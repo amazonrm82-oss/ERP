@@ -735,6 +735,9 @@ const RERUN = [
   migrationFile("_project_template_stages.sql"),
   migrationFile("_project_files.sql"),
   migrationFile("_project_files_validate.sql"),
+  // the owner's answers on tickets: app.tickets_check, app.tickets_due, app.tickets_erase, app.escalate_tickets and
+  // public.report_tickets last
+  migrationFile("_tickets_owner_answers.sql"),
   // (946) ב, (969) ב, (950) ב: job_message_may_send, the campaign refusal and enqueue, platform_set_sending_hold last
   migrationFile("_campaign_rate.sql"),
   migrationFile("_campaign_segment_judge.sql"),

@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "סל מחזור" };
 
 type Props = { params: Promise<{ orgId: string }> };
 
-const KIND_LABEL: Record<TrashableTable, string> = { leads: "ליד", contacts: "איש קשר", companies: "חברה", deals: "עסקה" };
+const KIND_LABEL: Record<TrashableTable, string> = { leads: "ליד", contacts: "איש קשר", companies: "חברה", deals: "עסקה", tickets: "פניית שירות" };
 
 // the nightly job (app.purge_trash) deletes what has been in the bin for 30 days
 const purgeDate = (deletedAt: string) => new Date(new Date(deletedAt).getTime() + 30 * 24 * 3600 * 1000).toISOString();

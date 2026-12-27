@@ -22,16 +22,18 @@ export const metadata: Metadata = { title: "פניות שירות" };
 type Props = { params: Promise<{ orgId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 const PRIORITY_TONE: Record<TicketPriority, BadgeTone> = { urgent: "danger", high: "warning", normal: "neutral", low: "neutral" };
-const DUE_TONE: Record<DueState, BadgeTone> = { none: "neutral", met: "success", missed: "danger", late: "danger", due: "neutral" };
+const DUE_TONE: Record<DueState, BadgeTone> = { none: "neutral", met: "success", missed: "danger", late: "danger", due: "neutral", paused: "warning" };
 
 /** The target that matters now: the first response until it came, then the resolution. */
 function targetState(t: TicketListItem): DueState {
   if (t.status === "resolved" || t.status === "closed") return dueState(t.resolve_due_at, t.resolved_at);
+  // owner (944) ב: a waiting ticket's clocks are stopped
+  const now = new Date();
   if (!t.first_response_at) {
-    const response = dueState(t.response_due_at, null);
+    const response = dueState(t.response_due_at, null, now, t.waiting_since);
     if (response === "late") return "late";
   }
-  return dueState(t.resolve_due_at, null);
+  return dueState(t.resolve_due_at, null, now, t.waiting_since);
 }
 
 // TKT-01: the business's support tickets the user reads (RLS: the records' rule on owner and team).
@@ -45,6 +47,7 @@ export default async function TicketsPage({ params, searchParams }: Props) {
   const scope: TicketScope = (TICKET_SCOPES as readonly string[]).includes(raw) ? (raw as TicketScope) : "open";
   const q = firstParam(query.q);
   const { items, more } = await listTickets(orgId, context.user.id, scope, q);
+  const trash = scope === "trash";
   const admin = context.role === "owner" || context.role === "admin";
   const href = (s: TicketScope) => `${ticketsPath(orgId)}?scope=${s}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
 
@@ -79,8 +82,8 @@ export default async function TicketsPage({ params, searchParams }: Props) {
         {items.length === 0 ? (
           <EmptyState
             kind={q ? "search" : "start"}
-            title={q ? "לא נמצאו פניות" : "אין פניות להצגה"}
-            description={canOpen ? "פנייה חדשה נפתחת מהכפתור \"פנייה חדשה\"." : undefined}
+            title={q ? "לא נמצאו פניות" : trash ? "סל המחזור ריק" : "אין פניות להצגה"}
+            description={trash ? "פנייה שנמחקה נשארת כאן 30 יום ואז נמחקת לגמרי." : canOpen ? "פנייה חדשה נפתחת מהכפתור \"פנייה חדשה\"." : undefined}
           />
         ) : (
           <Card>
@@ -126,6 +129,7 @@ export default async function TicketsPage({ params, searchParams }: Props) {
             </Table>
           </Card>
         )}
+        {trash && items.length > 0 ? <p className="text-sm text-ink-soft">פנייה בסל המחזור נמחקת לגמרי 30 יום אחרי שהועברה אליו.</p> : null}
         {more ? <p className="text-sm text-ink-soft">{`מוצגות ${TICKET_LIST_LIMIT} הפניות האחרונות. חפשו לפי נושא כדי למצוא פנייה ישנה יותר.`}</p> : null}
       </div>
     </>

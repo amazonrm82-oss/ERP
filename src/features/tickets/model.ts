@@ -72,16 +72,19 @@ export function targetText(minutes: number | null): string {
   return `${Math.floor(minutes / 60)} שעות ו-${minutes % 60} דקות עבודה`;
 }
 
-export type DueState = "none" | "met" | "missed" | "late" | "due";
+export type DueState = "none" | "met" | "missed" | "late" | "due" | "paused";
 
 /**
  * Where a ticket stands against one target: met / missed (answered after the due time) once done; late (past due, not
- * done) or due (still in time) while open. The same rule as public.report_tickets and app.escalate_tickets.
+ * done) or due (still in time) while open. Owner (944) ב: while the ticket waits for the customer its clock is stopped, so
+ * it is judged at the moment the wait began (late, or paused). The same rule as public.report_tickets and
+ * app.escalate_tickets.
  */
-export function dueState(due: string | null, doneAt: string | null, now: Date = new Date()): DueState {
+export function dueState(due: string | null, doneAt: string | null, now: Date = new Date(), waitingSince: string | null = null): DueState {
   if (!due) return "none";
   const dueTime = Date.parse(due);
   if (doneAt) return Date.parse(doneAt) <= dueTime ? "met" : "missed";
+  if (waitingSince) return dueTime <= Math.min(Date.parse(waitingSince), now.getTime()) ? "late" : "paused";
   return dueTime <= now.getTime() ? "late" : "due";
 }
 
@@ -91,4 +94,5 @@ export const DUE_STATE_LABELS: Record<DueState, string> = {
   missed: "חרגה מהיעד",
   late: "באיחור",
   due: "בזמן",
+  paused: "השעון עצור",
 };

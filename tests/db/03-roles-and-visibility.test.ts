@@ -4323,11 +4323,24 @@ describe("Support tickets and the knowledge base by role (TKT-01, TKT-04)", () =
     expect(await edit("viewer")).toBe(0);
     expect(await edit("manager")).toBe(1);
     expect(await edit("admin")).toBe(1);
-    // deleting: owners, admins and the team's managers; never the member who owns it
+    // owner (938) ב: a reply is logged by whoever may change the ticket; it is read by whoever reads the ticket
+    const reply = (r: string) => asUser(people[r].id, (q) => q("insert into public.ticket_replies (organization_id, ticket_id) values ($1, $2)", [org, othersTeamTicket]));
+    for (const r of ["other", "manager", "admin", "owner"]) await reply(r);
+    for (const r of ["member", "viewer"]) expect((await pgError(reply(r))).code, r).toBe("42501");
+    const replies = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.ticket_replies where ticket_id = $1", [othersTeamTicket]));
+    expect(await replies("other")).toBe(4);
+    expect(await replies("member")).toBe(0);
+    // owner (942) ב: deleting moves it to the bin: owners, admins and the team's managers; never the member who owns it
+    const bin = (r: string) => asUser(people[r].id, async (q) => (await q("update public.tickets set deleted_at = now() where id = $1", [othersTeamTicket])).rowCount);
+    expect((await pgError(bin("other"))).code).toBe("42501");
+    expect(await bin("member")).toBe(0);
+    expect(await bin("manager")).toBe(1);
+    // removing for good: owners and admins only, from the bin
     const del = (r: string) => asUser(people[r].id, async (q) => (await q("delete from public.tickets where id = $1", [othersTeamTicket])).rowCount);
     expect(await del("other")).toBe(0);
     expect(await del("member")).toBe(0);
-    expect(await del("manager")).toBe(1);
+    expect(await del("manager")).toBe(0);
+    expect(await del("admin")).toBe(1);
   });
 
   it("owners and admins manage categories, targets and canned replies; others only read them", async () => {
