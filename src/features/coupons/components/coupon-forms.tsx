@@ -91,7 +91,7 @@ function CouponForm({ orgId, initial, onDone, onCancel }: { orgId: string; initi
           dir="ltr"
           inputMode="numeric"
           autoComplete="off"
-          hint="ריק: בלי הגבלה. שימוש = מסמך שלא בוטל ונושא את הקופון."
+          hint="ריק: בלי הגבלה. שימוש = מסמך שנשלח (טיוטה לא נספרת), לא בוטל ונושא את הקופון."
           defaultValue={typed?.max_uses ?? initial?.maxUses ?? ""}
           error={errors.max_uses}
         />
