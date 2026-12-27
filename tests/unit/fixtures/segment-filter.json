@@ -1,0 +1,122 @@
+{
+  "_comment": "Owner (969) ב: a campaign recipient is judged again against its dynamic segment's saved filter. The same records and filters run through filterToPostgrest (tests/unit/segment-filter-sql.test.ts, which evaluates the PostgREST logic) and through app.segment_filter_holds (tests/db/586-campaign-segment-judge.test.ts). Symbols ($me, $status_new, ...) stand for ids each test makes. 'all' = every record of the object.",
+  "now": "2026-12-27T10:00:00Z",
+  "timeZone": "Asia/Jerusalem",
+  "fields": [
+    { "object": "lead", "key": "size", "type": "number" },
+    { "object": "lead", "key": "tier", "type": "select", "options": ["gold", "silver"] },
+    { "object": "lead", "key": "vip", "type": "checkbox" },
+    { "object": "lead", "key": "renew", "type": "date" },
+    { "object": "lead", "key": "budget", "type": "currency" },
+    { "object": "lead", "key": "note", "type": "text" }
+  ],
+  "records": {
+    "L1": {
+      "object": "lead",
+      "full_name": "דנה כהן", "phone": "050-1234567", "email": "dana@shop.test", "company_name": "חנות הפרחים",
+      "status_id": "$status_new", "source_id": "$source_fb", "owner_id": "$me", "tag_ids": ["$tag_hot"], "score": 40,
+      "created_at": "2026-12-20T08:00:00Z", "last_contacted_at": "2026-12-26T09:00:00Z",
+      "custom_fields": { "size": 12, "tier": "gold", "vip": true, "renew": "2027-01-05", "budget": 150000, "note": "לקוח 50% הנחה" }
+    },
+    "L2": {
+      "object": "lead",
+      "full_name": "יוסי לוי", "phone": null, "email": "yosi@x.test", "company_name": null,
+      "status_id": "$status_won", "source_id": null, "owner_id": "$other", "tag_ids": [], "score": 10,
+      "created_at": "2026-10-01T08:00:00Z", "last_contacted_at": null,
+      "custom_fields": { "size": "12", "tier": "silver", "vip": false }
+    },
+    "L3": {
+      "object": "lead",
+      "full_name": "רונית מזרחי", "phone": "052-7654321", "email": null, "company_name": "",
+      "status_id": "$status_new", "source_id": "$source_fb", "owner_id": null, "tag_ids": ["$tag_cold", "$tag_hot"], "score": 0,
+      "created_at": "2026-12-27T07:00:00Z", "last_contacted_at": "2026-11-01T10:00:00Z",
+      "custom_fields": {}
+    },
+    "C1": {
+      "object": "contact",
+      "full_name": "מיכל אברהם", "city": "חיפה", "preferred_locale": "he", "birth_date": "1990-12-27", "type_id": "$type_a",
+      "owner_id": "$me", "tag_ids": ["$tag_hot"], "created_at": "2026-12-01T00:00:00Z", "custom_fields": {}
+    },
+    "C2": {
+      "object": "contact",
+      "full_name": "אבי שלום", "city": null, "preferred_locale": "en", "birth_date": null, "type_id": null,
+      "owner_id": "$other", "tag_ids": [], "created_at": "2025-01-01T00:00:00Z", "custom_fields": {}
+    }
+  },
+  "cases": [
+    { "name": "text contains", "object": "lead", "c": [["name", "contains", "דנה"]], "expect": ["L1"] },
+    { "name": "text not_contains keeps empty values", "object": "lead", "c": [["phone", "not_contains", "050"]], "expect": ["L2", "L3"] },
+    { "name": "text equals ignores case", "object": "lead", "c": [["email", "equals", "DANA@SHOP.TEST"]], "expect": ["L1"] },
+    { "name": "text equals drops wildcards", "object": "lead", "c": [["email", "equals", "dana@shop.tes*t"]], "expect": ["L1"] },
+    { "name": "text empty (null or empty string)", "object": "lead", "c": [["company", "empty"]], "expect": ["L2", "L3"] },
+    { "name": "text not_empty", "object": "lead", "c": [["company", "not_empty"]], "expect": ["L1"] },
+    { "name": "a percent sign is a wildcard, as PostgREST's ilike", "object": "lead", "c": [["cf:note", "contains", "50%"]], "expect": ["L1"] },
+    { "name": "select is", "object": "lead", "c": [["status", "is", "$status_new"]], "expect": ["L1", "L3"] },
+    { "name": "select is_not keeps empty values", "object": "lead", "c": [["source", "is_not", "$source_fb"]], "expect": ["L2"] },
+    { "name": "select empty", "object": "lead", "c": [["source", "empty"]], "expect": ["L2"] },
+    { "name": "owner is me", "object": "lead", "c": [["owner", "is", "$me"]], "expect": ["L1"], "value_me": true },
+    { "name": "owner is another member", "object": "lead", "c": [["owner", "is", "$other"]], "expect": ["L2"] },
+    { "name": "owner is_not me", "object": "lead", "c": [["owner", "is_not", "$me"]], "expect": ["L2", "L3"], "value_me": true },
+    { "name": "owner empty", "object": "lead", "c": [["owner", "empty"]], "expect": ["L3"] },
+    { "name": "tag has", "object": "lead", "c": [["tag", "has", "$tag_hot"]], "expect": ["L1", "L3"] },
+    { "name": "tag has_not", "object": "lead", "c": [["tag", "has_not", "$tag_hot"]], "expect": ["L2"] },
+    { "name": "tag empty", "object": "lead", "c": [["tag", "empty"]], "expect": ["L2"] },
+    { "name": "number gt", "object": "lead", "c": [["score", "gt", "20"]], "expect": ["L1"] },
+    { "name": "number lt", "object": "lead", "c": [["score", "lt", "20"]], "expect": ["L2", "L3"] },
+    { "name": "number empty (the score is never empty)", "object": "lead", "c": [["score", "empty"]], "expect": [] },
+    { "name": "number not_empty", "object": "lead", "c": [["score", "not_empty"]], "expect": "all" },
+    { "name": "number with a thousands comma", "object": "lead", "c": [["score", "equals", "4,0"]], "expect": ["L1"] },
+    { "name": "date last_days", "object": "lead", "c": [["created", "last_days", "7"]], "expect": ["L1", "L3"] },
+    { "name": "date last_days reads the leading number", "object": "lead", "c": [["created", "last_days", "7abc"]], "expect": ["L1", "L3"] },
+    { "name": "date older_than_days", "object": "lead", "c": [["created", "older_than_days", "30"]], "expect": ["L2"] },
+    { "name": "date this_week (from Sunday)", "object": "lead", "c": [["created", "this_week"]], "expect": ["L3"] },
+    { "name": "date this_month", "object": "lead", "c": [["created", "this_month"]], "expect": ["L1", "L3"] },
+    { "name": "date on_or_after", "object": "lead", "c": [["created", "on_or_after", "2026-12-21"]], "expect": ["L3"] },
+    { "name": "date before", "object": "lead", "c": [["created", "before", "2026-12-21"]], "expect": ["L1", "L2"] },
+    { "name": "date not a calendar day is left out", "object": "lead", "c": [["created", "before", "2026-02-30"]], "expect": "all" },
+    { "name": "date empty", "object": "lead", "c": [["last_contact", "empty"]], "expect": ["L2"] },
+    { "name": "idle days, never contacted counts from creation", "object": "lead", "c": [["no_contact", "idle_days", "30"]], "expect": ["L2", "L3"] },
+    { "name": "idle days takes digits only", "object": "lead", "c": [["no_contact", "idle_days", "30x"]], "expect": "all" },
+    { "name": "custom number compares as JSON (a string never)", "object": "lead", "c": [["cf:size", "gt", "10"]], "expect": ["L1"] },
+    { "name": "custom number equals", "object": "lead", "c": [["cf:size", "equals", "12"]], "expect": ["L1"] },
+    { "name": "custom number empty", "object": "lead", "c": [["cf:size", "empty"]], "expect": ["L3"] },
+    { "name": "custom select is", "object": "lead", "c": [["cf:tier", "is", "gold"]], "expect": ["L1"] },
+    { "name": "custom select is_not", "object": "lead", "c": [["cf:tier", "is_not", "gold"]], "expect": ["L2", "L3"] },
+    { "name": "custom select choice not in its options is left out", "object": "lead", "c": [["cf:tier", "is", "platinum"]], "expect": "all" },
+    { "name": "custom checkbox true", "object": "lead", "c": [["cf:vip", "is_true"]], "expect": ["L1"] },
+    { "name": "custom checkbox false keeps empty values", "object": "lead", "c": [["cf:vip", "is_false"]], "expect": ["L2", "L3"] },
+    { "name": "custom date before compares as text", "object": "lead", "c": [["cf:renew", "before", "2027-01-10"]], "expect": ["L1"] },
+    { "name": "custom date empty", "object": "lead", "c": [["cf:renew", "empty"]], "expect": ["L2", "L3"] },
+    { "name": "custom currency is typed in shekels", "object": "lead", "c": [["cf:budget", "gt", "1000"]], "expect": ["L1"] },
+    { "name": "an unknown field is left out", "object": "lead", "c": [["nope", "is", "x"]], "expect": "all" },
+    { "name": "an operator the kind does not take is left out", "object": "lead", "c": [["status", "contains", "x"]], "expect": "all" },
+    { "name": "a missing value is left out", "object": "lead", "c": [["name", "contains", ""]], "expect": "all" },
+    { "name": "a left-out condition leaves the rest of its group", "object": "lead", "c": [["nope", "is", "x"], ["tag", "has", "$tag_cold"]], "expect": ["L3"] },
+    {
+      "name": "groups: any of (all of status new, owner me) or (score under 5)",
+      "object": "lead",
+      "tree": { "match": "any", "groups": [
+        { "match": "all", "conditions": [{ "field": "status", "op": "is", "value": "$status_new" }, { "field": "owner", "op": "is", "value": "me" }] },
+        { "match": "all", "conditions": [{ "field": "score", "op": "lt", "value": "5" }] }
+      ] },
+      "expect": ["L1", "L3"]
+    },
+    {
+      "name": "groups: all of (any of tag hot, tag cold) and (created this month)",
+      "object": "lead",
+      "tree": { "match": "all", "groups": [
+        { "match": "any", "conditions": [{ "field": "tag", "op": "has", "value": "$tag_hot" }, { "field": "tag", "op": "has", "value": "$tag_cold" }] },
+        { "match": "all", "conditions": [{ "field": "created", "op": "this_month" }] }
+      ] },
+      "expect": ["L1", "L3"]
+    },
+    { "name": "contact text equals", "object": "contact", "c": [["city", "equals", "חיפה"]], "expect": ["C1"] },
+    { "name": "contact plain choice", "object": "contact", "c": [["locale", "is", "en"]], "expect": ["C2"] },
+    { "name": "contact plain choice not in the closed list is left out", "object": "contact", "c": [["locale", "is", "xx"]], "expect": "all" },
+    { "name": "contact birthday on_or_after", "object": "contact", "c": [["birthday", "on_or_after", "1990-01-01"]], "expect": ["C1"] },
+    { "name": "contact type is", "object": "contact", "c": [["type", "is", "$type_a"]], "expect": ["C1"] },
+    { "name": "contact type empty", "object": "contact", "c": [["type", "empty"]], "expect": ["C2"] },
+    { "name": "contact owner is me", "object": "contact", "c": [["owner", "is", "me"]], "expect": ["C1"] },
+    { "name": "contact credit without the money keys is left out", "object": "contact", "c": [["has_credit", "is_true"]], "expect": "all" }
+  ]
+}

@@ -202,6 +202,16 @@ export function readReport(raw: unknown): CampaignReport | null {
   };
 }
 
+/**
+ * Owner (946) ב: a campaign's messages go at half the channel's rate a minute (app.campaign_rate_per_minute; the queue's
+ * own rate is 60/30/20), so every other message of the business keeps at least half of each minute.
+ */
+export const CAMPAIGN_RATE_PER_MINUTE: Record<CampaignChannel, number> = { email: 30, sms: 15, whatsapp: 10 };
+
+/** Under the estimate: what happens at send time ((969) ב: the segment and the consent again; (946) ב: half the rate). */
+export const CAMPAIGN_SEND_NOTE =
+  "לפני כל שליחה בודקים שוב שהנמען עדיין בסגמנט ושיש לו הסכמה לדיוור. הקמפיין נשלח בחצי מהקצב הרגיל, כך שהודעות שירות של העסק (כמו תזכורות לפגישות) לא מחכות מאחוריו.";
+
 /** Why a recipient was skipped (app.campaign_enqueue_one's codes). */
 export const SKIP_REASON_LABELS: Record<string, string> = {
   no_address: "אין כתובת בערוץ",
@@ -211,6 +221,10 @@ export const SKIP_REASON_LABELS: Record<string, string> = {
   template: "התבנית כבר לא מתאימה",
   variables: "לא ניתן למלא את ערכי התבנית",
   channel_unavailable: "הערוץ לא זמין",
+  // owner (969) ב: judged again against the segment when the message is queued (app.campaign_segment_refusal)
+  segment_left: "כבר לא בסגמנט",
+  segment_gone: "הסגמנט נמחק",
+  segment_unjudged: "לא ניתן לבדוק את תנאי הסגמנט",
   error: "שגיאה",
   other: "אחר",
 };
