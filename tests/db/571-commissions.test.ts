@@ -125,10 +125,12 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
     await asAdmin((q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]));
   });
 
-  it("the key is off in every plan and in the fallback; nothing is written without it", async () => {
+  it("the key is pro and up (owner (967) ג), off in the fallback; nothing is written without it", async () => {
     const rows = await asAdmin(async (q) => (await q<{ key: string; on: boolean | null }>("select key, (features ->> 'commissions')::boolean as on from public.plans")).rows);
-    for (const row of rows) expect(row.on, row.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: false, pro: true, business: true };
+    for (const row of rows) expect(row.on, row.key).toBe(expected[row.key]);
     expect(await asAdmin(async (q) => (await q<{ f: boolean }>("select (app.plan_key_defaults() -> 'features' ->> 'commissions')::boolean as f")).rows[0].f)).toBe(false);
+    await setFeatures({ commissions: false });
     expect((await pgError(plan(owner.id, { name: "בסיס", basis: "won_deal", kind: "percent_revenue", rate_bp: 1000 }))).hint).toBe("feature:commissions");
     await setFeatures({ commissions: true, products: true, documents: true, payments: true });
   });

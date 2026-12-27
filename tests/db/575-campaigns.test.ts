@@ -90,11 +90,13 @@ describe("campaigns (CMP-01)", () => {
   const estimate = (who: U, campaign: string) =>
     asUser(who.id, async (q) => (await q<{ r: Record<string, unknown> }>("select public.campaign_estimate($1, $2) as r", [org, campaign])).rows[0].r);
 
-  it("needs the plan key `campaigns`, off in every plan", async () => {
+  it("needs the plan key `campaigns`, basic and up (owner (967) ב)", async () => {
     const plans = await asAdmin(async (q) => (await q<{ key: string; on: boolean | null }>("select key, (features ->> 'campaigns')::boolean as on from public.plans")).rows);
     expect(plans.length).toBeGreaterThan(0);
-    for (const p of plans) expect(p.on, p.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const p of plans) expect(p.on, p.key).toBe(expected[p.key]);
     expect(await asAdmin(async (q) => (await q<{ v: boolean }>("select (app.plan_key_defaults() -> 'features' ->> 'campaigns')::boolean as v")).rows[0].v)).toBe(false);
+    await allow(org, { campaigns: false });
     expect((await pgError(newCampaign(owner))).hint).toBe("feature:campaigns");
     await allow(org, { campaigns: true });
     expect(await newCampaign(owner)).toMatch(/^[0-9a-f-]{36}$/);

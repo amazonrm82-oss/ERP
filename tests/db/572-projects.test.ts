@@ -97,7 +97,8 @@ describe("projects and hours (PRJ-01..PRJ-04)", () => {
   });
 
   it("the plan key gates projects, templates and the module switch", async () => {
-    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
+    // the trial's plan holds the key since (967) ג: the override takes it away
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"projects\": false}' where organization_id = $1", [org]));
     const e0 = await pgError(asUser(member.id, (q) => q("select public.project_create($1, 'בלי מפתח', $2)", [org, deal])));
     expect(e0.hint).toBe("feature:projects");
     expect((await pgError(asUser(admin.id, (q) => q("insert into public.project_templates (organization_id, name) values ($1, 'בלי מפתח')", [org])))).hint).toBe("feature:projects");
@@ -273,7 +274,7 @@ describe("projects and hours (PRJ-01..PRJ-04)", () => {
     await asAdmin((q) => q("update public.time_entries set running_since = now() - interval '61 minutes' where id = $1", [running.id]));
     expect(await asUser(member.id, async (q) => (await one<{ m: number }>(q, "select public.time_entry_stop($1, $2) as m", [org, running.id])).m)).toBe(62);
     // the key gates every write but a delete
-    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"projects\": true}' where organization_id = $1", [org]));
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"projects\": true, \"time_tracking\": false}' where organization_id = $1", [org]));
     expect((await pgError(asUser(member.id, (q) => q("insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 10)", [org, member.id, project])))).hint).toBe("feature:time_tracking");
     expect(await asUser(member.id, async (q) => (await q("delete from public.time_entries where id = $1", [running.id])).rowCount)).toBe(1);
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, FEATURES]));

@@ -46,10 +46,11 @@ describe("special customer prices (PL-04)", () => {
     otherProduct = await insertAs(otherOwner, other, "products", { name: "של אחר", price_agorot: 100 });
   });
 
-  it("the plan key is off in every plan; a new or changed special price needs it, removing one does not", async () => {
+  it("the plan key is pro and up (owner (967) ג); a new or changed special price needs it, removing one does not", async () => {
     const plans = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'customer_prices' as v from public.plans")).rows);
     expect(plans.length).toBeGreaterThan(0);
-    for (const plan of plans) expect(plan.v, plan.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: false, pro: true, business: true };
+    for (const plan of plans) expect(plan.v, plan.key).toBe(expected[plan.key]);
     expect(await asAdmin(async (q) => (await q<{ v: unknown }>("select app.plan_key_defaults() -> 'features' -> 'customer_prices' as v")).rows[0].v)).toBe(false);
 
     const contact = await insertAs(owner, org, "contacts", { first_name: "לקוח" });

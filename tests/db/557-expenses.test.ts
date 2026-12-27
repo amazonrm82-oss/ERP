@@ -6,7 +6,7 @@ afterAll(closePool);
 
 /**
  * EXP-01 (owner, 26 December 2026, answer (903) ג; migration expenses): expenses with categories, a supplier, VAT, a
- * receipt and a deal; a module switch and the plan key `expenses`, off in every plan.
+ * receipt and a deal; a module switch and the plan key `expenses`, basic and up (owner (967) ב).
  */
 describe("expenses (EXP-01)", () => {
   let owner: { id: string };
@@ -44,10 +44,11 @@ describe("expenses (EXP-01)", () => {
     category = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.expense_categories where organization_id = $1 order by position limit 1", [org])).rows[0].id);
   });
 
-  it("the plan key is off in every plan and in app.plan_key_defaults()", async () => {
+  it("the plan key is basic and up (owner (967) ב), off in app.plan_key_defaults()", async () => {
     const plans = await asAdmin((q) => q<{ key: string; on: unknown }>("select key, features -> 'expenses' as on from public.plans"));
     expect(plans.rows.length).toBeGreaterThan(0);
-    for (const plan of plans.rows) expect(plan.on, plan.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const plan of plans.rows) expect(plan.on, plan.key).toBe(expected[plan.key]);
     const fallback = await asAdmin((q) => q<{ v: unknown }>("select app.plan_key_defaults() -> 'features' -> 'expenses' as v"));
     expect(fallback.rows[0].v).toBe(false);
   });

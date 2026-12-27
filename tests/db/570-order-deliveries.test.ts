@@ -9,7 +9,7 @@ type U = { id: string; email: string };
 /**
  * ORD-07: a numbered order's deliveries (a delivery note each), with status, carrier and tracking; the delivered quantities
  * never pass an order line's quantity; lines freeze once the delivery left; shipped_at / delivered_at are the server's; the
- * customer's order page shows the deliveries while the plan holds `order_delivery` (off in every plan, question 902).
+ * customer's order page shows the deliveries while the plan holds `order_delivery` (pro and up, owner (967) ג).
  */
 describe("order deliveries (ORD-07)", () => {
   let owner: U, member: U;
@@ -69,9 +69,10 @@ describe("order deliveries (ORD-07)", () => {
     stageId = pipe.s;
   });
 
-  it("the key is off in every plan; without it no delivery is added, but one is still cancelled", async () => {
-    const plans = await asAdmin((q) => q<{ v: string | null }>("select features ->> 'order_delivery' as v from public.plans"));
-    expect(plans.rows.every((r) => r.v === "false")).toBe(true);
+  it("the key is pro and up (owner (967) ג); without it no delivery is added, but one is still cancelled", async () => {
+    const plans = await asAdmin((q) => q<{ key: string; v: string | null }>("select key, features ->> 'order_delivery' as v from public.plans"));
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: false, pro: true, business: true };
+    for (const r of plans.rows) expect(r.v, r.key).toBe(String(expected[r.key]));
     const { order } = await numberedOrder();
     const delivery = await addDelivery(order);
     await setKey(false);

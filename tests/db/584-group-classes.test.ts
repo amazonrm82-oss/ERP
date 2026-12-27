@@ -72,9 +72,11 @@ describe("group classes (PKG-05)", () => {
     });
   });
 
-  it("the key is off everywhere; a capacity needs it; a class has no lead or contact of its own", async () => {
-    const rows = await asAdmin(async (q) => (await q<{ f: boolean | null }>("select (features ->> 'group_classes')::boolean f from public.plans")).rows);
-    expect(rows.every((r) => r.f === false)).toBe(true);
+  it("the key is basic and up (owner (967) ב); a capacity needs it; a class has no lead or contact of its own", async () => {
+    const rows = await asAdmin(async (q) => (await q<{ key: string; f: boolean | null }>("select key, (features ->> 'group_classes')::boolean f from public.plans")).rows);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const r of rows) expect(r.f, r.key).toBe(expected[r.key]);
+    await setFeatures(org, { group_classes: false });
     expect((await pgError(newClass(inHours(48)))).hint).toBe("feature:group_classes");
     await setFeatures(org, { group_classes: true });
     expect((await pgError(newClass(inHours(48), 1))).code).toBe("23514");

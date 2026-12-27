@@ -18,7 +18,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
  * (quote_lines.alternative) with names on the quote (quotes.alternative_names); the rep's preselection is alternative 1; the
  * quote is sent only whole; the customer accepts exactly one whole alternative (public.quote_public_answer), which becomes the
  * accepted quote's lines and totals and is kept on the decision. A quote without alternatives keeps its fingerprint. Plan key
- * `quote_alternatives` (off in every plan until the owner assigns it, question 902).
+ * `quote_alternatives` (basic and up, owner (967) ב).
  */
 describe("quote alternatives (QUO-21)", () => {
   let owner: U, member: U;
@@ -115,9 +115,10 @@ describe("quote alternatives (QUO-21)", () => {
     stageId = pipe.s;
   });
 
-  it("the key is off in every plan and in the fallback", async () => {
-    const plans = await asAdmin((q) => q<{ v: string | null }>("select features ->> 'quote_alternatives' as v from public.plans"));
-    expect(plans.rows.every((r) => r.v === "false")).toBe(true);
+  it("the key is basic and up (owner (967) ב), off in the fallback", async () => {
+    const plans = await asAdmin((q) => q<{ key: string; v: string | null }>("select key, features ->> 'quote_alternatives' as v from public.plans"));
+    const expected: Record<string, string> = { free: "false", personal: "false", basic: "true", pro: "true", business: "true" };
+    for (const r of plans.rows) expect(r.v, r.key).toBe(expected[r.key]);
     expect((await asAdmin((q) => one<{ v: string }>(q, "select app.plan_key_defaults() -> 'features' ->> 'quote_alternatives' as v"))).v).toBe("false");
   });
 

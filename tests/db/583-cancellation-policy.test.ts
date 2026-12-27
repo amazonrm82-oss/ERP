@@ -69,9 +69,11 @@ describe("cancellation policy (PKG-04)", () => {
     });
   });
 
-  it("the key is off everywhere; switching the policy on needs it, switching it off never does", async () => {
-    const rows = await asAdmin(async (q) => (await q<{ f: boolean | null }>("select (features ->> 'cancellation_policy')::boolean f from public.plans")).rows);
-    expect(rows.every((r) => r.f === false)).toBe(true);
+  it("the key is basic and up (owner (967) ב); switching the policy on needs it, switching it off never does", async () => {
+    const rows = await asAdmin(async (q) => (await q<{ key: string; f: boolean | null }>("select key, (features ->> 'cancellation_policy')::boolean f from public.plans")).rows);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const r of rows) expect(r.f, r.key).toBe(expected[r.key]);
+    await setFeatures(org, { cancellation_policy: false });
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.cancellation_policies (organization_id, enabled, late_cancel_action) values ($1, true, 'use_entry')", [org])))).hint).toBe(
       "feature:cancellation_policy",
     );

@@ -65,8 +65,8 @@ describe("PKG-04: the cancellation policy", () => {
     }
   });
 
-  it("the key: off in the defaults, not built (not on the landing page)", () => {
+  it("the key: off in the defaults, on the landing page since the plans hold it (owner (967) ב)", () => {
     expect(PLAN_KEY_FALLBACK.features).toMatchObject({ cancellation_policy: false });
-    expect(PLAN_CAPABILITIES.find((c) => c.feature === "cancellation_policy")).toMatchObject({ built: false });
+    expect(PLAN_CAPABILITIES.find((c) => c.feature === "cancellation_policy")).toMatchObject({ built: true });
   });
 });

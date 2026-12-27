@@ -74,9 +74,10 @@ describe("bulk price update by percent (PL-05)", () => {
     }
   });
 
-  it("the plan key is off in every plan", async () => {
+  it("the plan key is basic and up (owner (967) ב)", async () => {
     const plans = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'bulk_price_update' as v from public.plans")).rows);
-    for (const plan of plans) expect(plan.v, plan.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const plan of plans) expect(plan.v, plan.key).toBe(expected[plan.key]);
   });
 
   it("a category and its sub-categories, never archived products or another category; preview then apply", async () => {
@@ -118,7 +119,8 @@ describe("bulk price update by percent (PL-05)", () => {
     expect((await pgError(preview(owner, "category", list, 500))).hint).toBe("price_bulk:target");
     // another business's owner learns nothing about this one
     expect((await pgError(asUser(otherOwner.id, (q) => q("select public.price_bulk_preview($1, 'category', $2, 500, 'agora')", [org, top])))).code).toBe("42501");
-    // their own business, without the key
+    // their own business, without the key (the plan holds it since (967) ב: the override takes it away)
+    await on(other, "bulk_price_update", false);
     expect(
       (await pgError(asUser(otherOwner.id, (q) => q("select public.price_bulk_preview($1, 'category', $2, 500, 'agora')", [other, top])))).hint,
     ).toBe("feature:bulk_price_update");

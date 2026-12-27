@@ -32,8 +32,8 @@ describe("PKG-05: classes", () => {
     expect(fillText(10, 10, 3)).toBe("10 מתוך 10 · 3 ממתינים");
   });
 
-  it("the key: off in the defaults, not built (not on the landing page)", () => {
+  it("the key: off in the defaults, on the landing page since the plans hold it (owner (967) ב)", () => {
     expect(PLAN_KEY_FALLBACK.features).toMatchObject({ group_classes: false });
-    expect(PLAN_CAPABILITIES.find((c) => c.feature === "group_classes")).toMatchObject({ built: false });
+    expect(PLAN_CAPABILITIES.find((c) => c.feature === "group_classes")).toMatchObject({ built: true });
   });
 });
