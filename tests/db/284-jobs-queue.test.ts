@@ -98,7 +98,14 @@ const REVIEWED_MD5 = {
   // Wave 5 merge (lane I, CMP-02, then lane J, CNS-11; renumbered 021761-767 to 021696-702 and 021781-785 to 021703-707):
   // each of lane J's four bodies (021704-021707) is the lane's change on top of 021697's (CMP-02's campaign check kept after
   // the pause checks); rechecked by a diff of 021697 against 021704: only CNS-11's pause-start line differs.
-  job_message_may_send: "fdfaf83db78e3dc2194c84a09d49d751",
+  // CMP-02 follow-up, owner (946) ב (_campaign_rate.sql, was fdfaf83d…): 021707's body plus the campaign rate: a job naming
+  // a campaign takes the business's app.campaign_send_rate row (after the business's rate row) and, over
+  // app.campaign_rate_per_minute (half the channel's rate: 30/15/10), waits uncounted for the next minute ('waiting:
+  // campaign_rate', app.campaign_rate_wait moves the business's other due campaign jobs of the channel, never a
+  // pause-marked job or a cap waiter); a passing campaign job counts in both rows. Every other line unchanged, rechecked by
+  // its writer with a diff of the two bodies (three hunks: two declarations, the campaign block before the business's rate,
+  // the campaign row's count after it).
+  job_message_may_send: "ebb7d3effb4cbc42980665deccb5630c",
 };
 
 // MSG-03: the trigger function that writes public.messages from the worker's path (see its test below)

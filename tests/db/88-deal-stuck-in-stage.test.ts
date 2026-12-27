@@ -719,6 +719,10 @@ const RERUN = [
   // PKG-05: app.plan_key_defaults() and app.sample_untouched() last, then the validation
   migrationFile("_group_classes.sql"),
   migrationFile("_group_classes_validate.sql"),
+  // (946) ב, (969) ב, (950) ב: job_message_may_send, the campaign refusal and enqueue, platform_set_sending_hold last
+  migrationFile("_campaign_rate.sql"),
+  migrationFile("_campaign_segment_judge.sql"),
+  migrationFile("_sending_hold_support.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
