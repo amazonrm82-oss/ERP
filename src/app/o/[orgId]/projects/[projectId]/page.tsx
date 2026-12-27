@@ -8,6 +8,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { AddTaskForm } from "@/features/projects/components/add-task-form";
 import { BillHoursForm } from "@/features/projects/components/bill-hours-form";
+import { ProjectStatusCard } from "@/features/project-status/components/project-status-card";
 import { ProjectBudgetForm } from "@/features/projects/components/project-budget-form";
 import { actualAgorot, budgetUsedPercent, minutesToHours } from "@/features/projects/budget";
 import { getOrdersAccess } from "@/features/orders/access";
@@ -398,6 +399,8 @@ export default async function ProjectPage({ params }: Props) {
               </CardBody>
             </Card>
           ) : null}
+
+          {editable && access.inPlan ? <ProjectStatusCard orgId={orgId} projectId={project.id} projectName={project.name} businessName={context.org.name} /> : null}
 
           {editable ? (
             <Card aria-labelledby="project-edit">

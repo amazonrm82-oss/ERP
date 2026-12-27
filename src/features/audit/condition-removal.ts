@@ -37,6 +37,12 @@ export function auditEntryNote(action: string, changes: Json, terms: OrgTerms = 
     if (changes.link === "revoked") return "הקישור לאזור האישי של הלקוח בוטל";
     return null;
   }
+  // PRJ-07: a project's status link for the customer
+  if (action === "project_status_link") {
+    if (changes.link === "created") return "נוצר קישור חדש לעדכון הפרויקט ללקוח (קישור קודם, אם היה, הפסיק לעבוד)";
+    if (changes.link === "revoked") return "הקישור לעדכון הפרויקט ללקוח בוטל";
+    return null;
+  }
   if (action === "statement_link") {
     if (changes.link === "created") return "נוצר קישור חדש לדף החשבון (קישור קודם, אם היה, הפסיק לעבוד)";
     if (changes.link === "revoked") return "הקישור לדף החשבון בוטל";

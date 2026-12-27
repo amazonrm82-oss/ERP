@@ -2204,6 +2204,9 @@ export type ProjectRow = {
   budget_hours: number | null;
   budget_agorot: number | null;
   hourly_rate_agorot: number | null;
+  // PRJ-07: the status update written for the customer (shown on the secret link) and when it was written (server only)
+  customer_status_note: string | null;
+  customer_status_note_at: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -5237,7 +5240,7 @@ export type Database = {
         { name?: string; description?: string | null; stage_id?: string | null; due_days?: number | null; tasks?: Json; auto_on_won?: boolean; auto_pipeline_id?: string | null; is_active?: boolean }
       >;
       // PRJ-01: the organization and template are fixed (column-level grants)
-      projects: Table<ProjectRow, ProjectInsert, Partial<Omit<ProjectInsert, "organization_id" | "template_id">>>;
+      projects: Table<ProjectRow, ProjectInsert, Partial<Omit<ProjectInsert, "organization_id" | "template_id">> & { customer_status_note?: string | null }>;
       // PRJ-02: written only by the server
       project_events: ReadOnlyTable<ProjectEventRow>;
       // PRJ-04: the organization and the person are fixed (column-level grants)
@@ -7355,6 +7358,11 @@ export type Database = {
       // PRJ-05 (migration project_billing): billable hours into a line of a draft order (invoker)
       // PRJ-06 (migration project_budget): budget vs actual of a project (invoker)
       project_budget: { Args: { p_org: string; p_project: string }; Returns: Json };
+      // PRJ-07 (migration project_status_links): the project's secret status link (definer; the page's function is service_role)
+      project_status_link_create: { Args: { p_org: string; p_project: string }; Returns: string };
+      project_status_link_revoke: { Args: { p_org: string; p_project: string }; Returns: boolean };
+      project_status_link_status: { Args: { p_org: string; p_project: string }; Returns: Json };
+      project_status_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       project_bill_hours: {
         Args: { p_org: string; p_project: string; p_entries: string[]; p_unit_price_agorot: number; p_order?: string | null };
         Returns: Json;

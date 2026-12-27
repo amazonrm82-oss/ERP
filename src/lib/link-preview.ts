@@ -108,6 +108,8 @@ export const PREVIEW_TEXTS = {
   ads: { what: "דוח איכות לידים", joiner: "של", description: "תמונה שמורה של מספרי הפרסום, לקריאה בלבד, בקישור אישי." },
   // PTL-02: always generic as well: the portal is never read for a preview (a read counts a view)
   portal: { what: "האזור האישי שלך", joiner: "אצל", description: "הצעות מחיר, מסמכים ותשלומים שמחכים לך, בקישור אישי." },
+  // PRJ-07: always generic as well: the page is never read for a preview (a read counts a view)
+  project: { what: "עדכון פרויקט", joiner: "מאת", description: "מצב הפרויקט שלכם: השלב, ההתקדמות והעדכון האחרון, בקישור אישי." },
   library: { what: "חומר מהעסק", joiner: "מאת", description: "קטלוג, מחירון או מסמך שנשלח אליכם בקישור אישי." },
 } as const;
 
