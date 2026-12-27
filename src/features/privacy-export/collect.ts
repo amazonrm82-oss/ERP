@@ -224,6 +224,10 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const customerPrices = await readByIds(supabase, orgId, "customer_prices", "*", "contact_id", contactIds);
   // TKT-01: the support tickets opened for the person's contacts
   const tickets = await readByIds(supabase, orgId, "tickets", "*", "contact_id", contactIds);
+  // EXP-01, owner (911) ב: the expenses paid to the person's contacts as a supplier (read under RLS: whoever sees costs),
+  // and their receipts, stored like the records' files
+  const expenses = await readByIds(supabase, orgId, "expenses", "*", "supplier_contact_id", contactIds);
+  files.push(...(await readByIds(supabase, orgId, "files", FILE_COLUMNS, "expense_id", uniqueIds(expenses.map((e) => e.id)))));
   // SUB-01..05: the person's recurring billings (on one of their contacts), with their lines, cycles and history
   const recurringBillings = await readByIds(supabase, orgId, "recurring_billings", "*", "contact_id", contactIds);
   const billingIds = uniqueIds(recurringBillings.map((b) => b.id));
@@ -357,6 +361,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     customer_holds: customerHolds,
     customer_prices: customerPrices,
     tickets,
+    expenses,
     order_decisions: orderDecisions,
     accounting_documents: accountingDocuments,
     accounting_document_lines: accountingDocumentLines,

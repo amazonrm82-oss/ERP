@@ -88,6 +88,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - customer_holds: סימוני "לא למכור עד הסדרת חוב" על איש הקשר
 - customer_prices: מחירים מיוחדים שהעסק קבע לאיש הקשר
 - tickets: פניות השירות שנפתחו לאיש הקשר
+- expenses: הוצאות שהעסק שילם לאיש הקשר כספק (סכום, תיאור ומספר המסמך שלו; הקבלות נמצאות בין הקבצים)
 - order_decisions: אישור או דחייה של הזמנה בקישור: שם החותם, מספר זהות, החתימה, כתובת IP, הדפדפן וסיבת הדחייה
 - accounting_documents: מסמכים חשבונאיים (חשבוניות וקבלות) שהופקו מחוץ למערכת ונרשמו על איש הקשר או העסקאות
 - accounting_document_lines: השורות של המסמכים החשבונאיים
@@ -156,6 +157,8 @@ export const PERSON_EXPORT_TABLES = [
   "customer_prices",
   // TKT-01
   "tickets",
+  // EXP-01, owner (911) ב: the expenses paid to the person as a supplier
+  "expenses",
   "payment_promises",
   "recurring_billings",
   "recurring_billing_lines",
@@ -204,8 +207,6 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   approval_requests:
     "APR-02: a staff member's internal request to approve a draft quote's discount or amount (ids, amounts, staff notes); the quote itself is in",
   branches: "the business's branches (BRN-01); not about any customer (a record's branch id is in its row)",
-  expenses:
-    "EXP-01: the business's own costs paid to a supplier (amounts, category, the supplier's document number), visible only to whoever sees costs; a supplier contact's own row is in (owner question)",
   member_default_branches: "a staff member's default branch (BRN-01); not about any customer",
   project_stages: "the business's project stages (PRJ-01); not about any person",
   project_templates: "the business's project templates (PRJ-01); not about any person",
