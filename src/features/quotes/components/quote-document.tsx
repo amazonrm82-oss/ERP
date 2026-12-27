@@ -47,7 +47,8 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
   const sums = groupSubtotals(lines);
   const vatWord = quote.pricesIncludeVat ? t.withVat : t.beforeVat;
   const showVat = quote.noVatReason === null && quote.vatRateBp !== null && quote.vatRateBp > 0;
-  // QUO-21: the alternatives and the total of each (the summary below is the one chosen, else the first)
+  // QUO-21: the alternatives and the total of each (the summary below is the one chosen; before that, owner (927) ב, it leaves
+  // the alternatives out)
   const alternatives = quoteAlternatives(quote.alternativeNames, lines);
   const altTotals = alternativeTotals(quote, lines, alternatives, lines.filter((line) => line.kind === "item" && line.isOptional && !line.alternative && line.optionalSelected).map((line) => line.id));
   const optionalOut = lines.some((line) => line.kind === "item" && line.isOptional && !line.alternative && !line.optionalSelected);

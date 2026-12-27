@@ -156,7 +156,8 @@ export function quotePdfDocument(
   ].filter((note): note is string => note !== null);
   blocks.push({ kind: "totals", rows: totals, notes });
 
-  // QUO-21: each alternative with its total (the summary above is the one accepted, else the first)
+  // QUO-21: each alternative with its total (the summary above is the one accepted; before that, owner (927) ב, it leaves the
+  // alternatives out)
   const alternatives = quoteAlternatives(quote.alternativeNames, lines);
   if (alternatives.length > 0) {
     const extras = lines.filter((line) => line.kind === "item" && line.isOptional && !line.alternative && line.optionalSelected).map((line) => line.id);

@@ -1542,6 +1542,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PKG-05 redefines app.plan_key_defaults(), app.sample_untouched() and app.audit_erase_core() last, then validates its constraints
       "_group_classes.sql",
       "_group_classes_validate.sql",
+      // owner's answers of 27 December 2026: (967) public.plans_public, (917) the coupon's uses, (931) the split writers,
+      // (927) the alternatives' trigger, each last
+      "_wave5_plan_keys.sql",
+      "_coupon_uses_sent.sql",
+      "_commission_splits_admins.sql",
+      "_quote_alternatives_no_preselect.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

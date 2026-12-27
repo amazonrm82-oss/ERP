@@ -15,7 +15,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
 /**
  * QUO-21: a quote with 2..3 alternatives (package A, B, C). An alternative is a group of optional item lines
- * (quote_lines.alternative) with names on the quote (quotes.alternative_names); the rep's preselection is alternative 1; the
+ * (quote_lines.alternative) with names on the quote (quotes.alternative_names); no alternative is preselected ((927) ב); the
  * quote is sent only whole; the customer accepts exactly one whole alternative (public.quote_public_answer), which becomes the
  * accepted quote's lines and totals and is kept on the decision. A quote without alternatives keeps its fingerprint. Plan key
  * `quote_alternatives` (basic and up, owner (967) ב).
@@ -135,7 +135,7 @@ describe("quote alternatives (QUO-21)", () => {
     }
   });
 
-  it("names are 2..3, distinct and trimmed; a line names an existing alternative and is an optional preselected only in 1", async () => {
+  it("names are 2..3, distinct and trimmed; a line names an existing alternative and is an optional, never preselected ((927) ב)", async () => {
     expect((await pgError(draft(["רק אחת"]))).hint).toBe("quote_alternative:names");
     expect((await pgError(draft(["א", " א "]))).hint).toBe("quote_alternative:names");
     const { quote } = await draft([" בסיס ", "מורחב"]);
@@ -145,13 +145,13 @@ describe("quote alternatives (QUO-21)", () => {
     const a1 = await line(quote, 1, "אתר בסיסי", 100000, 1);
     const a2 = await line(quote, 2, "אתר מורחב", 200000, 2);
     const rows = await asAdmin((q) => q<{ id: string; is_optional: boolean; optional_selected: boolean }>("select id, is_optional, optional_selected from public.quote_lines where quote_id = $1", [quote]));
-    expect(Object.fromEntries(rows.rows.map((r) => [r.id, [r.is_optional, r.optional_selected]]))).toEqual({ [a1]: [true, true], [a2]: [true, false] });
+    expect(Object.fromEntries(rows.rows.map((r) => [r.id, [r.is_optional, r.optional_selected]]))).toEqual({ [a1]: [true, false], [a2]: [true, false] });
     // a name in use cannot be removed
     const inUse = await pgError(asUser(member.id, (q) => q("update public.quotes set alternative_names = null where id = $1", [quote])));
     expect([inUse.hint, inUse.message]).toEqual(["quote_alternative:in_use", inUse.message]);
   });
 
-  it("is sent only whole; the stored totals show alternative 1; names and alternatives freeze", async () => {
+  it("is sent only whole; the stored totals leave the alternatives out ((927) ב); names and alternatives freeze", async () => {
     const { quote } = await draft(["בסיס", "מורחב", "פרימיום"]);
     await line(quote, 1, "הקמה", 50000, null);
     await line(quote, 2, "בסיס", 100000, 1);
@@ -160,7 +160,8 @@ describe("quote alternatives (QUO-21)", () => {
     await line(quote, 4, "פרימיום", 300000, 3);
     await send(quote);
     const row = await asAdmin((q) => one<{ net: string }>(q, "select net_total_agorot as net from public.quotes where id = $1", [quote]));
-    expect(Number(row.net)).toBe(150000);
+    // only the line outside the alternatives is counted until the customer picks one
+    expect(Number(row.net)).toBe(50000);
     // a person no longer edits a sent quote (RLS: 0 rows); the server's own writes are refused by the trigger
     const touched = await asUser(member.id, (q) => q("update public.quotes set alternative_names = array['a','b'] where id = $1", [quote]));
     expect(touched.rowCount).toBe(0);

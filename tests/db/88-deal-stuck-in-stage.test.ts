@@ -719,6 +719,12 @@ const RERUN = [
   // PKG-05: app.plan_key_defaults() and app.sample_untouched() last, then the validation
   migrationFile("_group_classes.sql"),
   migrationFile("_group_classes_validate.sql"),
+  // owner's answers of 27 December 2026: (967) public.plans_public, (917) the coupon's uses, (931) the split writers,
+  // (927) the alternatives' trigger, each last
+  migrationFile("_wave5_plan_keys.sql"),
+  migrationFile("_coupon_uses_sent.sql"),
+  migrationFile("_commission_splits_admins.sql"),
+  migrationFile("_quote_alternatives_no_preselect.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

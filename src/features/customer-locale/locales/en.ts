@@ -140,7 +140,7 @@ const texts: CustomerTexts = {
     optionalOutNote: "Optional lines that were not ticked are not included in the total.",
     alternative: (name) => `Option: ${name}`,
     alternativesTitle: "The options in this quote",
-    alternativesNote: "The summary is worked out for the first option.",
+    alternativesNote: "The summary below leaves the options out. Each option's total is shown here; the customer chooses one when accepting the quote.",
     noVat: (reason, note) => `Quote without VAT: ${reason === "other" && note ? note : (EN_NO_VAT[reason] ?? reason)}`,
   },
   orderDoc: {
@@ -220,6 +220,7 @@ const texts: CustomerTexts = {
     replies: DECISION_REPLIES_EN,
     alternativesTitle: "Choose an option",
     alternativesHelp: "This quote holds several options. Choose one; the total follows your choice.",
+    alternativesPick: "Choose an option to accept the quote.",
     optionalTitle: "Optional lines",
     optionalHelp: "Tick what you would like to add to the quote. The total follows your choice.",
     optionalOnly: "The total includes only what you ticked.",
