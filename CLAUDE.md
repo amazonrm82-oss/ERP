@@ -5965,6 +5965,36 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   Tests 64 and 88 end with `_review_1227_retention.sql` and the later files. `tests/e2e/wave5.mjs` (run from `main-flow.mjs`) opens every
   wave 5 screen (RVW-242), with 16 more screenshots on a fourth sample business.
 
+- Owner answers of 27 December 2026, batch two (migrations 021741-021743, 021745, 021761-021763, 021771-021777, applied by the courier
+  (021742, 021762, 021774, 021776 in statement-boundary parts) and md5 checked (65 functions) 27 December 2026; 021744 and 021746 to be
+  pasted by hand by the owner; independent reviews and delta reviews per lane). PRJ (933) ב: a project template may have its own stages
+  (`project_stages.template_id`; a board = a template's own stages once it has any, else the business-wide stages, `app.project_board_of`
+  / `app.project_board_start`; `public.project_template_stages_init` copies the general list; stage names unique per board through
+  `project_stages_board_name_key`, the per-business index dropped by the pasted 021744); `app.projects_guard` (last redefined in 021741)
+  keeps 021718's handover/merge return. (936) ב: `files.project_id` (`files_one_subject` twelve columns), read by the project's rule, added
+  by `app.can_write` + the key + PRM-03 edit scope (`app.project_files_edit_ok`, also in `files_role_limit_insert` and `files_delete`);
+  (975) ב in sensitive mode opening one logs a view on the project's contact, else company, else deal; (978) ב the person-erasure preview
+  lists the person's project files (500, `project_files_truncated`) and `public.privacy_erase_person` (8 arguments; the 7-argument one
+  retired as `app.privacy_erase_person_021745_retired`) removes the ticked ones through the pasted `app.person_erase_project_files_drop`
+  (021746; until pasted such an erasure answers `person_erase:files_unavailable`). `app.audit_erase_core` was last redefined in 021742.
+  CMP (946) ב: campaign messages take half the business rate (`app.campaign_send_rate`, 30/15/10, `app.campaign_rate_wait` with 021707's
+  exclusions; `public.job_message_may_send` last redefined in 021761, test 284's pin); (969) ב every recipient is judged again at queue and
+  send time against its segment (`app.segment_filter_holds` = the list filter in SQL, shared fixture `segment-filter.json`; anything it
+  cannot judge refuses, owner (971) א, (972) א; a lead converted after queueing is judged on its lead row, (979) א);
+  `app.campaign_job_refusal` / `app.campaign_enqueue_one` last redefined in 021762; (950) ב support may place and release the platform
+  sending hold (021763); (951) ב the many-businesses screen lists every business of the person's memberships, each part read under that
+  business's rules. PTL (954) ב a portal link is made also by payment or document recorders for a customer they read (PRM-03 view scope);
+  (955) ב the portal lists accepted quotes and orders; portal-made order links are read-only (`app.order_links.made_by`) and a staff revoke
+  sticks (`revoked_at`); `public.order_public` (test 253's pin), `order_public_decide`, `order_link_create|revoke` last redefined in 021774.
+  ORD (928) ב an order moves to delivered once every item line is delivered (forward only, `app.order_delivery_status_sync`). PKG (964) ב
+  `create_meeting_series` copies a class's capacity. CAL-16 (960) ב a booking with an unpaid deposit is cancelled as the server (no fee)
+  after the page's `deposit_cancel_hours` (default 24, kept on the hold at booking), and only an hour after a reminder of the new service
+  type `booking_deposit` went out (DRAFT templates `notice_kind` 'deposit_reminder', `{קישור לתשלום}`); 3 failed tries leave it planned
+  with a notice; never a paid or moved booking or one with no payment page (pg_cron `crm-booking-deposit-cancel`). The message types, both
+  composers (tests 352/367), `app.job_payload_ok` and `app.job_reference_columns` (tests 381/387/397) were last redefined in 021776.
+  The advisor's findings on `app.booking_deposit_holds`, `app.booking_deposit_template_seeds`, `app.campaign_send_rate` and the new
+  `privacy_erase_person` signature are expected.
+
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
