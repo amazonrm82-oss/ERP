@@ -33,6 +33,8 @@ export const SERVICE_TYPE_FIELDS: Record<ServiceMessageType, readonly MergeField
   instant_reply: ["firstName", "businessName", "businessPhone", "time"],
   // CAP-07 double opt-in (owner (888) ב): the business signs it; the confirmation link comes only through its field
   consent_confirm: ["firstName", "businessName", "businessPhone", "confirmLink"],
+  // CAL-16 (owner (960) ב): the business signs it; the meeting's day and time, the amount, the provider's page only through its field
+  booking_deposit: ["firstName", "businessName", "businessPhone", "date", "time", "amount", "depositPayLink"],
 };
 
 /**

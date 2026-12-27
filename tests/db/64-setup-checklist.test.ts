@@ -1542,6 +1542,15 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PKG-05 redefines app.plan_key_defaults(), app.sample_untouched() and app.audit_erase_core() last, then validates its constraints
       "_group_classes.sql",
       "_group_classes_validate.sql",
+      // PTL-02 (954) ב redefines app.portal_link_check() of _customer_portal.sql last
+      "_portal_link_recorders.sql",
+      // PTL-02 (955) ב redefines the portal's item list, item links, page and open last, then validates the item kind
+      "_portal_accepted_orders.sql",
+      "_portal_accepted_orders_validate.sql",
+      // CAL-16 (960) ב redefines the message types, app.job_payload_ok(), app.job_reference_columns(), both composers, the
+      // English texts and app.meetings_cancellation_policy() last, then validates its constraints
+      "_booking_deposit_cancel.sql",
+      "_booking_deposit_cancel_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

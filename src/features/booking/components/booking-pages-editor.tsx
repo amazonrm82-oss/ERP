@@ -19,6 +19,9 @@ import { addBookingPageAction, deleteBookingPageAction, updateBookingPageAction 
 import type { BookingPageItem } from "../queries";
 import {
   BOOKING_INTRO_MAX,
+  DEPOSIT_CANCEL_HOURS_DEFAULT,
+  DEPOSIT_CANCEL_HOURS_MAX,
+  DEPOSIT_CANCEL_HOURS_MIN,
   BOOKING_QUESTION_MAX,
   BOOKING_QUESTIONS_MAX,
   BOOKING_TITLE_MAX,
@@ -400,6 +403,21 @@ function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, o
             hint="כולל מע״מ. מי שקובע מקבל קישור לתשלום בקישור האישי שלו. ריק = בלי מקדמה."
             defaultValue={values?.deposit ?? (page?.depositAgorot != null ? String(page.depositAgorot / 100) : "")}
             error={errors.deposit}
+          />
+          {/* owner (960) ב: an unpaid deposit cancels the booking after these hours; the customer is told an hour before */}
+          <TextField
+            label="ביטול תור אם המקדמה לא שולמה, אחרי (שעות)"
+            name="deposit_cancel_hours"
+            type="number"
+            inputMode="numeric"
+            min={DEPOSIT_CANCEL_HOURS_MIN}
+            max={DEPOSIT_CANCEL_HOURS_MAX}
+            step={1}
+            dir="ltr"
+            className="max-w-40"
+            hint={`בין ${DEPOSIT_CANCEL_HOURS_MIN} ל-${DEPOSIT_CANCEL_HOURS_MAX} שעות מרגע קביעת התור. שעה לפני הביטול הלקוח מקבל תזכורת עם הקישור לתשלום.`}
+            defaultValue={values?.deposit_cancel_hours ?? String(page?.depositCancelHours ?? DEPOSIT_CANCEL_HOURS_DEFAULT)}
+            error={errors.deposit_cancel_hours}
           />
         </>
       ) : null}

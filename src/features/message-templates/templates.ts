@@ -26,6 +26,7 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   punch_card_notice: "כרטיסייה",
   instant_reply: "מענה מיידי לפנייה",
   consent_confirm: "אישור הרשמה לדיוור",
+  booking_deposit: "תזכורת על מקדמה לתור",
   review_request: "בקשת ביקורת",
   marketing: "שיווק",
 };
@@ -374,6 +375,36 @@ export const DEFAULT_CONSENT_CONFIRMATION_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// CAL-16 (owner's answer (960) ב, migration _booking_deposit_cancel.sql): a booking whose deposit is not paid is cancelled after
+// the booking page's hours; an hour before, one SERVICE message (its own type booking_deposit, server-only mark notice_kind
+// 'deposit_reminder'; constraint message_templates_booking_deposit_mark ties the two) carries the provider's payment page.
+// Seeded by app.seed_booking_deposit_templates with the wording version below the first time one is needed (unit test
+// booking-deposit-cancel and db test 586 keep them equal). DRAFT wording until the lawyer edits it.
+export const BOOKING_DEPOSIT_WORDING_VERSION = "deposit-draft-1";
+
+const BOOKING_DEPOSIT_SMS_BODY = "{שם העסק}: התור ב-{תאריך} בשעה {שעה} מחכה למקדמה של {סכום}. בלי תשלום בשעה הקרובה התור יבוטל. לתשלום: {קישור לתשלום}";
+const BOOKING_DEPOSIT_EMAIL_BODY =
+  "שלום {שם פרטי},\n\nהתור שלכם אצל {שם העסק} ב-{תאריך} בשעה {שעה} מחכה לתשלום המקדמה, {סכום}. אם המקדמה לא תשולם בשעה הקרובה, התור יבוטל והזמן יתפנה.\n\nלתשלום בדף המאובטח של ספק הסליקה: {קישור לתשלום}\n\n{לשאלות - {טלפון העסק}}\n\n{שם העסק}";
+
+export const DEFAULT_BOOKING_DEPOSIT_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: "booking_deposit";
+  subject: string | null;
+  body: string;
+  noticeKind: "deposit_reminder";
+}> = [
+  { name: "מקדמה שלא שולמה: תזכורת (SMS)", channel: "sms", messageType: "booking_deposit", subject: null, body: BOOKING_DEPOSIT_SMS_BODY, noticeKind: "deposit_reminder" },
+  {
+    name: "מקדמה שלא שולמה: תזכורת (אימייל)",
+    channel: "email",
+    messageType: "booking_deposit",
+    subject: "התור שלכם אצל {שם העסק} מחכה למקדמה",
+    body: BOOKING_DEPOSIT_EMAIL_BODY,
+    noticeKind: "deposit_reminder",
+  },
+];
+
 // RET-02 (owner (273); the spec's note on Google's review policy): the request for a Google review after a won deal or a
 // held meeting, SMS and email (server-only mark notice_kind 'review_request'; a template of the type is always the system's),
 // seeded by app.seed_review_request_templates with the wording version below when requests are first switched on;
@@ -406,9 +437,9 @@ export const DEFAULT_REVIEW_REQUEST_TEMPLATES: ReadonlyArray<{
 ];
 
 /**
- * RET-02 / CAP-07: a type only the system's own templates carry (constraints message_templates_review_request_mark and
- * message_templates_consent_confirm_mark); never offered to pick.
+ * RET-02 / CAP-07 / CAL-16: a type only the system's own templates carry (constraints message_templates_review_request_mark,
+ * message_templates_consent_confirm_mark and message_templates_booking_deposit_mark); never offered to pick.
  */
 export function isSystemOnlyType(type: MessageType): boolean {
-  return type === "review_request" || type === "consent_confirm";
+  return type === "review_request" || type === "consent_confirm" || type === "booking_deposit";
 }

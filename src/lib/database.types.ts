@@ -1075,6 +1075,8 @@ export type BookingPageRow = {
   waitlist_enabled: boolean;
   // CAL-16: a deposit with VAT in agorot (100..10,000,000), paid through a payment link; null = none
   deposit_agorot: number | null;
+  // CAL-16 (owner (960) ב): hours after the booking before an unpaid deposit cancels it (1..168, default 24)
+  deposit_cancel_hours: number;
   // TAX-06: ILS only, beside the deposit
   currency: string;
   created_by: string | null;
@@ -1102,6 +1104,7 @@ export type BookingPageInsert = {
   cancel_notice_hours?: number;
   waitlist_enabled?: boolean;
   deposit_agorot?: number | null;
+  deposit_cancel_hours?: number;
 };
 
 // CAL-16: a lead or contact waiting for a day of a booking page (made by booking_submit; the page's managers close it)

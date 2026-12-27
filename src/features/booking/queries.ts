@@ -37,6 +37,8 @@ export type BookingPageItem = {
   // CAL-16: the waitlist and the deposit (agorot)
   waitlistEnabled: boolean;
   depositAgorot: number | null;
+  /** CAL-16 (owner (960) ב): hours after the booking until an unpaid deposit cancels it */
+  depositCancelHours: number;
   questions: BookingQuestion[];
   isActive: boolean;
 };
@@ -47,7 +49,7 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
   const rows = must(
     await supabase
       .from("booking_pages")
-      .select("id, token, user_id, team_id, title, intro, meeting_type_id, source_id, min_notice_minutes, max_days_ahead, slot_step_minutes, cancel_notice_hours, questions, is_active, created_at, branch_id, waitlist_enabled, deposit_agorot")
+      .select("id, token, user_id, team_id, title, intro, meeting_type_id, source_id, min_notice_minutes, max_days_ahead, slot_step_minutes, cancel_notice_hours, questions, is_active, created_at, branch_id, waitlist_enabled, deposit_agorot, deposit_cancel_hours")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true }),
@@ -85,6 +87,7 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
       cancelNoticeHours: row.cancel_notice_hours,
       waitlistEnabled: row.waitlist_enabled,
       depositAgorot: row.deposit_agorot,
+      depositCancelHours: row.deposit_cancel_hours ?? 24,
       branchId: row.branch_id,
       questions: readQuestions(row.questions),
       isActive: row.is_active,

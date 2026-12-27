@@ -95,6 +95,8 @@ export const ENGLISH_SYSTEM_TEMPLATES: readonly { noticeKind: string; channel: s
   { noticeKind: "recurring_card_update", channel: "email" },
   { noticeKind: "consent_confirmation", channel: "sms" },
   { noticeKind: "consent_confirmation", channel: "email" },
+  { noticeKind: "deposit_reminder", channel: "sms" },
+  { noticeKind: "deposit_reminder", channel: "email" },
 ];
 
 /**

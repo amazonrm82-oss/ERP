@@ -184,9 +184,11 @@ describe("message templates (MSG-02)", () => {
     // every type of app.message_types() is accepted, but RET-02's review_request and CAP-07's consent_confirm (owner (888) ב):
     // only the system's own (marked) template
     const types = await asAdmin(async (q) => (await q<{ t: string[] }>("select app.message_types() as t")).rows[0].t);
-    for (const type of types.filter((t) => t !== "review_request" && t !== "consent_confirm")) await add(admin.id, { type, channel: "whatsapp" });
+    // CAL-16 (owner (960) ב): booking_deposit too (constraint message_templates_booking_deposit_mark)
+    for (const type of types.filter((t) => t !== "review_request" && t !== "consent_confirm" && t !== "booking_deposit")) await add(admin.id, { type, channel: "whatsapp" });
     expect((await pgError(add(admin.id, { type: "review_request", channel: "sms" }))).code).toBe("23514");
     expect((await pgError(add(admin.id, { type: "consent_confirm", channel: "sms" }))).code).toBe("23514");
+    expect((await pgError(add(admin.id, { type: "booking_deposit", channel: "sms" }))).code).toBe("23514");
   });
 
   it("names are unique per business, ignoring case", async () => {

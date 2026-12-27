@@ -75,6 +75,20 @@ export function depositAgorotFrom(value: unknown): number | null | undefined {
   return agorot >= DEPOSIT_MIN_AGOROT && agorot <= DEPOSIT_MAX_AGOROT ? agorot : undefined;
 }
 
+/** CAL-16 (owner (960) ב): hours after the booking until an unpaid deposit cancels it (mirrors booking_pages_deposit_cancel_hours_range). */
+export const DEPOSIT_CANCEL_HOURS_MIN = 1;
+export const DEPOSIT_CANCEL_HOURS_MAX = 168;
+export const DEPOSIT_CANCEL_HOURS_DEFAULT = 24;
+
+/** The form's hours: empty = the default (24); a whole number 1..168; anything else = undefined (refused). */
+export function depositCancelHoursFrom(value: unknown): number | undefined {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text === "") return DEPOSIT_CANCEL_HOURS_DEFAULT;
+  if (!/^\d{1,3}$/.test(text)) return undefined;
+  const hours = Number(text);
+  return hours >= DEPOSIT_CANCEL_HOURS_MIN && hours <= DEPOSIT_CANCEL_HOURS_MAX ? hours : undefined;
+}
+
 const fromList = <T extends readonly { value: string }[]>(options: T, fallback: string, message: string) =>
   z
     .preprocess((value) => (typeof value === "string" && value !== "" ? value : fallback), z.enum(options.map((o) => o.value) as [string, ...string[]], { error: message }))

@@ -719,6 +719,15 @@ const RERUN = [
   // PKG-05: app.plan_key_defaults() and app.sample_untouched() last, then the validation
   migrationFile("_group_classes.sql"),
   migrationFile("_group_classes_validate.sql"),
+  // PTL-02 (954) ב: app.portal_link_check last
+  migrationFile("_portal_link_recorders.sql"),
+  // PTL-02 (955) ב: the portal's item list, item links, page and open last, then the validation
+  migrationFile("_portal_accepted_orders.sql"),
+  migrationFile("_portal_accepted_orders_validate.sql"),
+  // CAL-16 (960) ב: the message types, app.job_payload_ok, both composers, the English texts and the cancellation policy
+  // last, then the validation of the template mark and the page's hours
+  migrationFile("_booking_deposit_cancel.sql"),
+  migrationFile("_booking_deposit_cancel_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
