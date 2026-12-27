@@ -46,7 +46,9 @@
 --   only. One not-found rule app.nps_link_usable (unknown token, past its end, public pages closed, no key, the contact in the bin
 --   or gone). Limits after the token lookup, before anything else is read: 120 calls per link and 60 per sender (the keyed IP hash,
 --   scope nps, re-scoped per link by app.nps_link_sender, one of 1,024 buckets in app.nps_link_view_counts, no hash kept) in 10
---   minutes, page and submit together.
+--   minutes, page and submit together. Owner (984) ג: an answer of 0..6 sends one `system` notice (the contact's name and the
+--   score only, linking to the contact) to its owner while an active non-viewer who reads it, else to the active owners and
+--   admins (app.nps_low_score_notice, in its own exception block); nothing for 7..10.
 -- * public.nps_contact_summary (invoker; 021667's body plus the latest response's comment and source) and app.merge_nps_responses
 --   (021667's body plus the requests' move) are redefined.
 -- * message_templates_notice_kind_check, message_templates_message_type_check and the tie message_templates_nps_survey_mark are
@@ -663,6 +665,45 @@ $$;
 revoke all on function public.nps_public(text, text) from public, anon, authenticated;
 grant execute on function public.nps_public(text, text) to service_role;
 
+-- Owner (984) ג: an answer of 0..6 tells the contact's owner while an active non-viewer member who reads the contact, else the
+-- active owners and admins: one `system` notice naming only the contact's name and the score (never the comment), linking to the
+-- contact; nothing for 7..10
+create or replace function app.nps_low_score_notice(p_org uuid, p_contact uuid, p_score integer) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_contact public.contacts;
+  v_name text;
+  v_owner_ok boolean := false;
+  v_count integer := 0;
+begin
+  if p_score is null or p_score > 6 then
+    return 0;
+  end if;
+  select * into v_contact from public.contacts c where c.organization_id = p_org and c.id = p_contact;
+  if v_contact.id is null then
+    return 0;
+  end if;
+  v_name := coalesce(nullif(btrim(coalesce(v_contact.full_name, '')), ''), 'ללא שם');
+  if v_contact.owner_id is not null
+     and exists (select 1 from public.memberships m
+                  where m.organization_id = p_org and m.user_id = v_contact.owner_id and m.status = 'active' and m.role <> 'viewer')
+     and coalesce(app.user_can_read_record(p_org, v_contact.owner_id, v_contact.owner_id, v_contact.team_id), false) then
+    v_owner_ok := true;
+  end if;
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select p_org, u.user_id, 'system', 'סקר המלצה: התקבל ציון נמוך', v_name || ': ציון ' || p_score || ' מתוך 10.', 'contact', p_contact
+    from (select v_contact.owner_id as user_id where v_owner_ok
+          union
+          select m.user_id from public.memberships m
+           where not v_owner_ok and m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin')) u;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+revoke all on function app.nps_low_score_notice(uuid, uuid, integer) from public, anon, authenticated, service_role;
+
 create or replace function public.nps_public_submit(p_token text, p_ip_hash text default null, p_score integer default null,
                                                     p_comment text default null)
 returns jsonb
@@ -707,6 +748,13 @@ begin
     values (v_request.organization_id, v_response, v_comment);
   end if;
   update app.nps_requests r set answered_at = now(), response_id = v_response where r.id = v_request.id;
+  -- owner (984) ג: a low score tells someone; never fails the answer (a lock or serialization conflict is raised so it is retried)
+  begin
+    perform app.nps_low_score_notice(v_request.organization_id, v_request.contact_id, p_score);
+  exception
+    when sqlstate '40P01' or sqlstate '40001' or sqlstate '55P03' then raise;
+    when others then raise warning 'NPS low-score notice not sent (SQLSTATE %)', sqlstate;
+  end;
   return jsonb_build_object('status', 'saved');
 end;
 $$;

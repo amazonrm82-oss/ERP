@@ -267,4 +267,30 @@ describe("the customer's NPS answer page (RET-03, owner (923) א, (976) ב, (977
     expect(await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from public.nps_response_comments where comment = 'מעולה'")).rows[0].n)).toBe(0);
     expect(await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from app.nps_requests where contact_id = $1", [keep])).rows[0].n)).toBe(0);
   });
+
+  it("owner (984) ג: a score of 0..6 tells the contact's owner (else the owners and admins), name and score only; nothing for 7..10", async () => {
+    const notices = (u: U) =>
+      asAdmin(async (q) => (await q<{ title: string; body: string; entity_type: string; entity_id: string }>(
+        "select title, body, entity_type, entity_id from public.notifications where organization_id = $1 and user_id = $2 and title like 'סקר המלצה: התקבל%' order by created_at", [org, u.id])).rows);
+    const before = (await notices(owner)).length;
+    const high = await surveyed();
+    expect(await submit(high.token, 7, "סוד גבוה")).toEqual({ status: "saved" });
+    expect((await notices(owner)).length).toBe(before);
+    // the contact's owner (the owner here) gets it, with the name and the score only
+    const low = await surveyed();
+    expect(await submit(low.token, 4, "תגובה פרטית")).toEqual({ status: "saved" });
+    const got = (await notices(owner)).slice(before);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ entity_type: "contact", entity_id: low.contact });
+    expect(got[0].body).toContain("ציון 4 מתוך 10");
+    expect(JSON.stringify(got)).not.toContain("תגובה פרטית");
+    // an owner who left (or is a viewer) = the active owners and admins
+    const lost = await surveyed();
+    await asAdmin((q) => q("update public.contacts set owner_id = $2 where id = $1", [lost.contact, viewer.id]));
+    const ownerBefore = (await notices(owner)).length;
+    expect(await submit(lost.token, 0)).toEqual({ status: "saved" });
+    expect((await notices(viewer)).length).toBe(0);
+    expect((await notices(owner)).length).toBe(ownerBefore + 1);
+    expect((await notices(member)).length).toBe(0);
+  });
 });
