@@ -5948,7 +5948,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `platform_cost_reviews`, `portal_item_links`, `portal_link_view_counts`, `portal_links` are expected.
 
 - Weekly review 2026-12-27 (migrations 021718-021726, applied by the courier and md5 checked (23 functions) 27 December 2026; 021727
-  to be pasted by hand by the owner: the three purges; an independent review): RVW-240 `public.transfer_records` (last redefined in
+  pasted by hand by the owner, md5 checked 27 December 2026: the three purges; an independent review): RVW-240 `public.transfer_records` (last redefined in
   021718) also moves `projects.owner_id` and answers `projects`; `app.projects_guard` (last redefined in 021718) lets through, without
   the plan key, only the handover's owner move (the `app.owner_transfer_*` settings naming this business and both owners, nothing else
   changed) and the merge's contact/company move (`app.project_merge_move` inside a trigger); RVW-245 trigger `activities_merge_projects`
