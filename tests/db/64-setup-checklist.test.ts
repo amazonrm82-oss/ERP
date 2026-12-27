@@ -1553,6 +1553,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_review_1227_campaigns.sql",
       "_review_1227_gates.sql",
       "_review_1227_retention.sql",
+      // PRJ-01 (933) ב redefines app.deals_project_auto() and public.project_create() last; PRJ-02 (936) ב redefines
+      // app.files_before_insert() and app.audit_erase_core() last (and the files policies), then validates their constraints
+      "_project_template_stages.sql",
+      "_project_files.sql",
+      "_project_files_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

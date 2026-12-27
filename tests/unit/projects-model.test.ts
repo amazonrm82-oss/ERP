@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   boardColumns,
+  boardOf,
+  boardStages,
+  boardsOf,
+  projectFileViewOrder,
+  projectsOnBoard,
   elapsedClock,
   elapsedMinutes,
   formatMinutes,
@@ -90,8 +95,8 @@ describe("projects (PRJ-01..PRJ-04): the pure rules", () => {
 
   it("the board groups projects by stage in order; a project of an unknown stage lands in the first column", () => {
     const stages: ProjectStage[] = [
-      { id: "b", name: "בביצוע", position: 1, kind: "open", color: null },
-      { id: "a", name: "לפני", position: 0, kind: "open", color: null },
+      { id: "b", name: "בביצוע", position: 1, kind: "open", color: null, templateId: null },
+      { id: "a", name: "לפני", position: 0, kind: "open", color: null, templateId: null },
     ];
     const columns = boardColumns(stages, [
       { id: "1", stageId: "b" },
@@ -102,6 +107,37 @@ describe("projects (PRJ-01..PRJ-04): the pure rules", () => {
       ["a", ["2", "3"]],
       ["b", ["1"]],
     ]);
+  });
+
+  it("owner (933) ב: a template's board is its own stages once it has any, else the business-wide board", () => {
+    const stages: ProjectStage[] = [
+      { id: "g2", name: "הושלם", position: 1, kind: "done", color: null, templateId: null },
+      { id: "g1", name: "לפני", position: 0, kind: "open", color: null, templateId: null },
+      { id: "r1", name: "הריסה", position: 0, kind: "open", color: null, templateId: "renovation" },
+    ];
+    expect(boardOf(stages, null)).toBeNull();
+    expect(boardOf(stages, "renovation")).toBe("renovation");
+    expect(boardOf(stages, "plain")).toBeNull();
+    expect(boardStages(stages, null).map((s) => s.id)).toEqual(["g1", "g2"]);
+    expect(boardStages(stages, "plain").map((s) => s.id)).toEqual(["g1", "g2"]);
+    expect(boardStages(stages, "renovation").map((s) => s.id)).toEqual(["r1"]);
+    expect(boardsOf(stages, [{ id: "plain", name: "בסיסי" }, { id: "renovation", name: "שיפוץ" }])).toEqual([
+      { key: null, name: "כללי" },
+      { key: "renovation", name: "שיפוץ" },
+    ]);
+    const projects = [
+      { id: "1", templateId: null },
+      { id: "2", templateId: "plain" },
+      { id: "3", templateId: "renovation" },
+    ];
+    expect(projectsOnBoard(stages, projects, null).map((p) => p.id)).toEqual(["1", "2"]);
+    expect(projectsOnBoard(stages, projects, "renovation").map((p) => p.id)).toEqual(["3"]);
+  });
+
+  it("owner (975) ב: a project file's view is noted on its contact, else company, else deal", () => {
+    expect(projectFileViewOrder({ contactId: "c", companyId: "co", dealId: "d" })).toEqual([["contact", "c"], ["company", "co"], ["deal", "d"]]);
+    expect(projectFileViewOrder({ contactId: null, companyId: null, dealId: "d" })).toEqual([["deal", "d"]]);
+    expect(projectFileViewOrder({ contactId: null, companyId: null, dealId: null })).toEqual([]);
   });
 
   it("the timeline lines name what happened", () => {

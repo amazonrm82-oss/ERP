@@ -242,8 +242,10 @@ describe("removing a person from everywhere (PRV-03)", () => {
     expect((await pgError(erase("deals", lead, { u: owner }))).code).toBe("22023");
     expect(await exists("leads", lead)).toBe(1);
     for (const [fn, role, expected] of [
-      ["public.privacy_erase_person(uuid, text, uuid, jsonb, text, jsonb, boolean)", "anon", false],
-      ["public.privacy_erase_person(uuid, text, uuid, jsonb, text, jsonb, boolean)", "authenticated", true],
+      // 20261006021745 (owner (978) ב) added p_project_files; the 7-argument form is retired into schema app with no grant
+      ["public.privacy_erase_person(uuid, text, uuid, jsonb, text, jsonb, boolean, jsonb)", "anon", false],
+      ["public.privacy_erase_person(uuid, text, uuid, jsonb, text, jsonb, boolean, jsonb)", "authenticated", true],
+      ["app.privacy_erase_person_021745_retired(uuid, text, uuid, jsonb, text, jsonb, boolean)", "authenticated", false],
       ["public.privacy_erase_preview(uuid, text, uuid, jsonb)", "anon", false],
       ["public.privacy_erase_preview(uuid, text, uuid, jsonb)", "authenticated", true],
       ["app.person_erase_set(uuid, text, uuid)", "authenticated", false],

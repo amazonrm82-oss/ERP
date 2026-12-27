@@ -2154,6 +2154,9 @@ export type ProjectStageRow = {
   position: number;
   kind: string;
   color: string | null;
+  // PRJ-01 owner (933) ב (migration project_template_stages): the template whose own board holds it; null = the business-wide
+  // board (set on insert only)
+  template_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -2573,6 +2576,8 @@ export type FileRow = {
   pdf_locale: string | null;
   // EXP-01 (migration expenses): the expense whose receipt this is; null on every other file
   expense_id: string | null;
+  // PRJ-02 owner (936) ב (migration project_files): the project whose own file this is; null on every other file
+  project_id: string | null;
 };
 
 // REC-03 (migration 0104): one row per user and followed record; user_id comes from the session
@@ -5208,7 +5213,7 @@ export type Database = {
       // PRJ-01: managed lists (column-level grants; owners and admins write)
       project_stages: Table<
         ProjectStageRow,
-        { organization_id: string; name: string; position?: number; kind?: string; color?: string | null },
+        { organization_id: string; name: string; position?: number; kind?: string; color?: string | null; template_id?: string | null },
         { name?: string; position?: number; kind?: string; color?: string | null }
       >;
       project_templates: Table<
@@ -5442,6 +5447,7 @@ export type Database = {
           custom_field_key?: string | null;
           library_item_id?: string | null;
           expense_id?: string | null;
+          project_id?: string | null;
         },
         Record<string, never>
       >;
@@ -7091,7 +7097,7 @@ export type Database = {
       // PRV-03: what removing a person takes (owners/admins, second step) and the removal itself (pasted by hand, 020520)
       privacy_erase_preview: { Args: { p_org: string; p_type: string; p_id: string; p_extra?: Json }; Returns: Json };
       privacy_erase_person: {
-        Args: { p_org: string; p_type: string; p_id: string; p_extra: Json; p_reason: string; p_deal_names?: Json; p_person_request?: boolean };
+        Args: { p_org: string; p_type: string; p_id: string; p_extra: Json; p_reason: string; p_deal_names?: Json; p_person_request?: boolean; p_project_files?: Json };
         Returns: Json;
       };
       // GAP-08: a quick sale in one call (invoker): customer, won deal with lines, payment, optional recorded document
@@ -7328,6 +7334,8 @@ export type Database = {
         Returns: string;
       };
       project_progress: { Args: { p_org: string; p_ids: string[] }; Returns: { project_id: string; total: number; done: number }[] };
+      // PRJ-01 owner (933) ב (migration project_template_stages): a template's own board, copied from the business-wide one
+      project_template_stages_init: { Args: { p_org: string; p_template: string }; Returns: number };
       time_entry_stop: { Args: { p_org: string; p_id: string }; Returns: number | null };
       // CHN-03 (migration accountant_access): the accountant's grant and reads (definer, authenticated)
       accountant_access_invite: { Args: { p_org: string; p_email: string }; Returns: string };

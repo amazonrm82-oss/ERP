@@ -9,7 +9,7 @@ import { SUPPORT_LINE } from "@/lib/support";
 import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 import { serverLog } from "@/lib/log-server";
-import { logRecordView, type ViewedRecordType } from "@/features/record-views/log-server";
+import { logProjectFileView, logRecordView, type ViewedRecordType } from "@/features/record-views/log-server";
 
 type Context = { params: Promise<{ orgId: string; fileId: string }> };
 
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const readFile = () =>
     supabase
       .from("files")
-      .select("name, mime_type, storage_path, unconfirmed_since, quote_id, order_id, signature_document_id, sha256, lead_id, contact_id, company_id, deal_id")
+      .select("name, mime_type, storage_path, unconfirmed_since, quote_id, order_id, signature_document_id, sha256, lead_id, contact_id, company_id, deal_id, project_id")
       .eq("organization_id", orgId)
       .eq("id", fileId)
       .maybeSingle();
@@ -64,6 +64,14 @@ export async function GET(request: NextRequest, { params }: Context) {
           ? ["deal", file.deal_id]
           : null;
   if (subject) await logRecordView(orgId, subject[0], subject[1], "file");
+  // owner (975) ב: a project's own file is a view of the project's contact, else company, else deal (the first the person
+  // reads; the project is read with the person's session, so an unreadable project notes nothing)
+  if (!subject && file.project_id) {
+    const project = await supabase.from("projects").select("contact_id, company_id, deal_id").eq("organization_id", orgId).eq("id", file.project_id).maybeSingle();
+    if (!project.error && project.data) {
+      await logProjectFileView(orgId, { contactId: project.data.contact_id, companyId: project.data.company_id, dealId: project.data.deal_id });
+    }
+  }
   const view = request.nextUrl.searchParams.get("view") === "1" && opensInBrowser(file.mime_type);
   // QUO-06 follow-up (owner, 26 October 2026): a quote's PDF is served only after its bytes match the SHA-256 the server
   // kept when it wrote the file; never through a signed link, so nothing else can be served in its place. A PDF kept before

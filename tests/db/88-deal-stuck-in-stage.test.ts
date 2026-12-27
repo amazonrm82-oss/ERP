@@ -730,6 +730,11 @@ const RERUN = [
   migrationFile("_review_1227_campaigns.sql"),
   migrationFile("_review_1227_gates.sql"),
   migrationFile("_review_1227_retention.sql"),
+  // PRJ-01 (933) ב / PRJ-02 (936) ב: app.deals_project_auto, public.project_create, app.files_before_insert and
+  // app.audit_erase_core last (and the files policies), then the validation
+  migrationFile("_project_template_stages.sql"),
+  migrationFile("_project_files.sql"),
+  migrationFile("_project_files_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

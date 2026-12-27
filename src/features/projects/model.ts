@@ -1,6 +1,7 @@
 // PRJ-01..PRJ-04: the pure rules of projects and hours (no database), shared by the pages and the unit tests.
 
-export type ProjectStage = { id: string; name: string; position: number; kind: "open" | "done"; color: string | null };
+// templateId: the template whose own board holds the stage (owner (933) ב); null = the business-wide board
+export type ProjectStage = { id: string; name: string; position: number; kind: "open" | "done"; color: string | null; templateId: string | null };
 
 export type TemplateTask = { title: string; days: number; owner: string; type: "todo" | "call" | "meeting" };
 
@@ -187,4 +188,47 @@ export function boardColumns<P extends { stageId: string }>(stages: ProjectStage
     stage,
     projects: projects.filter((project) => project.stageId === stage.id || (index === 0 && !known.has(project.stageId))),
   }));
+}
+
+/**
+ * Owner (933) ב: the board of a template is its own stages once it has any; a project with no template, or a template with
+ * none of its own, stands on the business-wide board (stages with no template). The same rule as app.project_board_of.
+ * Answers the board's key: the template's id, or null for the business-wide board.
+ */
+export function boardOf(stages: Pick<ProjectStage, "templateId">[], templateId: string | null): string | null {
+  return templateId !== null && stages.some((stage) => stage.templateId === templateId) ? templateId : null;
+}
+
+/** The stages of a board (the template's own, else the business-wide ones), in the board's order. */
+export function boardStages<S extends ProjectStage>(stages: S[], templateId: string | null): S[] {
+  const board = boardOf(stages, templateId);
+  return stages.filter((stage) => stage.templateId === board).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+}
+
+/** The boards there are: the business-wide one first, then each template that has stages of its own (by the given order). */
+export function boardsOf<T extends { id: string; name: string }>(stages: Pick<ProjectStage, "templateId">[], templates: T[]): Array<{ key: string | null; name: string }> {
+  const own = new Set(stages.map((stage) => stage.templateId).filter((id): id is string => id !== null));
+  return [{ key: null, name: "כללי" }, ...templates.filter((template) => own.has(template.id)).map((template) => ({ key: template.id, name: template.name }))];
+}
+
+/** The projects on a board: a template's board shows its projects; the business-wide one every project whose board is it. */
+export function projectsOnBoard<P extends { templateId: string | null }>(stages: Pick<ProjectStage, "templateId">[], projects: P[], board: string | null): P[] {
+  return projects.filter((project) => boardOf(stages, project.templateId) === board);
+}
+
+/**
+ * Owner (975) ב: the records a project file's view is noted on (sensitive mode), in order: its contact, its company, its
+ * deal (the ones the project names); the first the person reads takes it.
+ */
+export function projectFileViewOrder(project: {
+  contactId: string | null;
+  companyId: string | null;
+  dealId: string | null;
+}): Array<["contact" | "company" | "deal", string]> {
+  const order: Array<["contact" | "company" | "deal", string | null]> = [
+    ["contact", project.contactId],
+    ["company", project.companyId],
+    ["deal", project.dealId],
+  ];
+  return order.filter((entry): entry is ["contact" | "company" | "deal", string] => entry[1] !== null);
 }

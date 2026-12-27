@@ -19,7 +19,7 @@ const SUBMISSION_COLUMNS = "id, form_id, form_name, status, lead_id, payload, cr
 // RVW-214: the saved card of an automatic charge (SUB-07): whether it is on and the card for display only, never staff fields
 const RECURRING_CHARGE_METHOD_COLUMNS = "id, billing_id, enabled, card_last4, card_exp_month, card_exp_year, card_saved_at, created_at";
 const FILE_COLUMNS =
-  "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, uploaded_by, created_at, storage_path";
+  "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, project_id, uploaded_by, created_at, storage_path";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -271,6 +271,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     .join(",");
   const projects = await readLinked(supabase, orgId, "projects", "*", projectFilter || null);
   const projectEvents = await readByIds(supabase, orgId, "project_events", "*", "project_id", uniqueIds(projects.map((p) => p.id)), "created_at");
+  // PRJ-02 owner (936) ב: and their own files, listed and stored like the records' files
+  files.push(...(await readByIds(supabase, orgId, "files", FILE_COLUMNS, "project_id", uniqueIds(projects.map((p) => p.id)))));
 
   // SGN-02: the documents sent to the person for signature (their filled text) from their leads, contacts and deals, and the
   // documents on other records (a company's, another deal's) that name them (`people`, review 1); the signatures on them
