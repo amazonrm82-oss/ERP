@@ -759,12 +759,16 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
   });
 
   it("(983) ב: the old rule's first response is cleared where no reply was logged, kept where one was; twice is the same", async () => {
-    const [bare, answered] = [await open(owner, "חותמת ישנה"), await open(owner, "עם תשובה")];
+    const [bare, answered, late, early] = [await open(owner, "חותמת ישנה"), await open(owner, "עם תשובה"),
+      await open(owner, "באיחור"), await open(owner, "בזמן")];
     await reply(owner, answered);
-    // the old rule's stamp on both (the server's column, set here by hand)
+    // the old rule's stamp on all (the server's column, set here by hand); "late" is past its response due time
     await asAdmin(async (q) => {
       await q("set local session_replication_role = replica");
-      await q("update public.tickets set first_response_at = now() - interval '1 hour' where id = any($1)", [[bare, answered]]);
+      await q("update public.tickets set first_response_at = now() - interval '1 hour', response_escalated_at = null where id = any($1)",
+        [[bare, answered, late, early]]);
+      await q("update public.tickets set response_due_at = now() - interval '2 hours' where id = $1", [late]);
+      await q("update public.tickets set response_due_at = now() + interval '2 hours' where id = $1", [early]);
     });
     const dir = path.join(process.cwd(), "supabase", "migrations");
     const file = readdirSync(dir).find((f) => f.endsWith("_tickets_first_response_clear.sql")) as string;
@@ -772,6 +776,18 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
     const stamp = (id: string) => asAdmin(async (q) => (await q<{ f: string | null }>("select first_response_at as f from public.tickets where id = $1", [id])).rows[0].f);
     expect(await stamp(bare)).toBeNull();
     expect(await stamp(answered)).not.toBeNull();
+    // a cleared ticket already late is marked as escalated in the same update, so it is not announced in a burst
+    const marks = (id: string) => asAdmin(async (q) => (await q<{ f: string | null; e: string | null; d: string | null }>(
+      "select first_response_at as f, response_escalated_at as e, response_due_at as d from public.tickets where id = $1", [id])).rows[0]);
+    const lateRow = await marks(late);
+    expect(lateRow.f).toBeNull();
+    expect(lateRow.e).not.toBeNull();
+    expect(lateRow.d).not.toBeNull();
+    expect((await marks(early)).e).toBeNull();
+    expect((await marks(answered)).e).toBeNull();
+    const notices = await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from public.notifications where entity_type = 'ticket' and entity_id = $1", [late])).rows[0].n);
+    await asAdmin((q) => q("select app.escalate_tickets()"));
+    expect(await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from public.notifications where entity_type = 'ticket' and entity_id = $1", [late])).rows[0].n)).toBe(notices);
     // the setting does nothing for a person
     await asAdmin(async (q) => {
       await q("set local session_replication_role = replica");

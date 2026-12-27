@@ -183,6 +183,7 @@ export async function logCannedReplyAction(orgId: string, ticketId: string, repl
     .select("body")
     .eq("organization_id", orgId)
     .eq("id", replyId)
+    .eq("is_active", true)
     .maybeSingle();
   if (readError) return fail(dbErrorMessage(readError));
   if (!canned) return fail("התגובה המוכנה כבר לא ברשימה. רעננו את הדף.");
