@@ -15,11 +15,14 @@
 --   writable business, the key refuses with feature:projects); removing: the uploader or an admin, while they read the
 --   project (files_delete). The storage policies need no change: record_files_insert takes the uploader's own waiting row,
 --   record_files_delete the uploader or an admin of a file that is not a document's, payment's, quote's or order's.
--- * Erasure: app.audit_erase_core (021716's body plus one block) also erases the audit entries of the files of a project
+-- * Erasure: app.audit_erase_core (021719's body plus one block) also erases the audit entries of the files of a project
 --   that is gone and named the erased record (021686 already erases the project's own entries).
 -- * Merge and purge: a project's files follow the project, never a record; a purge leaves the project and its files.
--- Redefined from their latest versions: the files_select, files_insert and files_delete policies and
--- app.files_before_insert (021651's), app.audit_erase_core (021716's).
+-- * PRM-03 / PRM-04: adding (the restrictive files_role_limit_insert, 021636's, plus a project clause) and removing
+--   (files_delete) a project's file need the caller's custom-role and pipeline edit scope on the project's deal
+--   (app.project_files_edit_ok over app.project_deal_scope_ok 'edit'), as editing the project itself.
+-- Redefined from their latest versions: files_role_limit_insert (021636's), the files_select, files_insert and files_delete policies and
+-- app.files_before_insert (021651's), app.audit_erase_core (021719's).
 -- No statement starts with drop (the constraint is replaced by alter table ... drop constraint if exists, as 021651 did);
 -- nothing is deleted; every statement is safe to run twice.
 
@@ -47,6 +50,29 @@ alter table public.files add constraint files_one_subject
                       library_item_id, signature_document_id, expense_id, project_id) = 1) not valid;
 
 create index if not exists files_project_idx on public.files (organization_id, project_id);
+
+-- PRM-03 / PRM-04: a project's file is added or removed only within the edit scope the caller's custom role and pipeline
+-- rules give on the project's deal (the narrowing projects_deal_scope_update applies to the project itself); a project
+-- with no deal is not narrowed. Members only; the server (no session) is not narrowed.
+create or replace function app.project_files_edit_ok(p_org uuid, p_project uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_deal uuid;
+begin
+  if auth.uid() is null then
+    return true;
+  end if;
+  if not app.is_member(p_org) then
+    return false;
+  end if;
+  select pj.deal_id into v_deal from public.projects pj where pj.organization_id = p_org and pj.id = p_project;
+  return v_deal is null or app.project_deal_scope_ok(p_org, v_deal, 'edit');
+end;
+$$;
+revoke all on function app.project_files_edit_ok(uuid, uuid) from public, anon, service_role;
+grant execute on function app.project_files_edit_ok(uuid, uuid) to authenticated;
 
 -- policies: 021651's files_select, files_insert and files_delete, with the project added
 alter policy files_select on public.files
@@ -144,10 +170,13 @@ alter policy files_delete on public.files
                                 -- never got its object (it would block the PDF for good); the prefix above already asks for one
                                 when quote_id is not null or order_id is not null
                                 then unconfirmed_since is not null
-                                -- PRJ-01 (936) ב: a project's file, by its uploader or an admin who reads the project
+                                -- PRJ-01 (936) ב: a project's file, by its uploader or an admin who reads the project, within
+                                -- their custom role's and pipeline rules' edit scope on its deal (PRM-03 / PRM-04)
                                 when project_id is not null
                                 then exists (select 1 from public.projects pj
                                               where pj.organization_id = files.organization_id and pj.id = files.project_id)
+                                     and (not (select app.my_edit_limited())
+                                          or app.project_files_edit_ok(organization_id, project_id))
                                 else app.can_read_activity_subject(lead_id, contact_id, company_id, deal_id)
                                      and (activity_id is null
                                           or exists (select 1 from public.activities a
@@ -155,6 +184,12 @@ alter policy files_delete on public.files
                            end
              end);
 
+
+-- 021636's files_role_limit_insert, plus: a project's file needs the edit scope on the project's deal
+alter policy files_role_limit_insert on public.files
+  with check (not (select app.my_edit_limited())
+              or (not app.my_subjects_edit_none(organization_id, lead_id, contact_id, company_id, deal_id)
+                  and (project_id is null or app.project_files_edit_ok(organization_id, project_id))));
 
 -- 021651's app.files_before_insert: the outsider guard adds a writable business for a project's file, and a project's
 -- file needs the key
@@ -225,7 +260,7 @@ end;
 $function$;
 revoke all on function app.files_before_insert() from public, anon, authenticated;
 
--- app.audit_erase_core: 021716's body plus the PRJ-01 (936) ב block (the files of a gone project)
+-- app.audit_erase_core: 021719's body plus the PRJ-01 (936) ב block (the files of a gone project)
 CREATE OR REPLACE FUNCTION app.audit_erase_core(p_org uuid, p_type text, p_id uuid, p_actor uuid)
  RETURNS integer
  LANGUAGE plpgsql
@@ -248,6 +283,8 @@ declare
   v_notes integer := 0;
   -- SGN-02 (234) ב: the documents of other records that name the person
   v_named integer := 0;
+  -- RVW-241 (021719): the entries of expenses that named the person as supplier
+  v_expenses integer := 0;
 begin
   if v_col is null then
     raise exception 'unknown record type' using errcode = '22023';
@@ -273,7 +310,7 @@ begin
   -- ids in their entries, and for notes by every record they were ever linked to
   for v_child in
     select distinct a.entity_type, a.entity_id from public.audit_log a
-     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'customer_prices', 'projects' /* PRJ-01 review M5 */) and a.entity_id is not null
+     where a.organization_id = p_org and a.entity_type in ('tasks', 'files', 'activities', 'deal_lines', 'quotes', 'orders', 'accounting_documents', 'payments', 'customer_holds', 'punch_cards', 'recurring_billings', 'customer_prices', 'projects' /* PRJ-01 review M5 */, 'nps_responses', 'referral_links' /* RVW-241 */) and a.entity_id is not null
        and (a.changes ->> v_col = p_id::text or a.changes -> v_col ->> 'old' = p_id::text or a.changes -> v_col ->> 'new' = p_id::text)
     union
     select 'activities', l.activity_id from app.activity_audit_links l
@@ -665,6 +702,19 @@ begin
     v_named := app.signature_documents_erase_named(p_org, p_type, p_id, v_row, v_deals);
   end if;
 
+  -- RVW-241 (021719): the entries of an expense that name the contact or company as its supplier (supplier_contact_id /
+  -- supplier_company_id as a value, or the old or new side of a change). Only those entries: the expense's other history
+  -- and the row itself (supplier_name, description) are kept, as bookkeeping records are for 7 years (owner (968) א)
+  if p_type in ('contacts', 'companies') then
+    update public.audit_log a set changes = '{"erased": true}'::jsonb
+     where a.organization_id = p_org and a.entity_type = 'expenses' and a.entity_id is not null
+       and a.action <> 'erase' and a.changes is distinct from '{"erased": true}'::jsonb
+       and (a.changes ->> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) = p_id::text
+            or a.changes -> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) ->> 'old' = p_id::text
+            or a.changes -> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) ->> 'new' = p_id::text);
+    get diagnostics v_expenses = row_count;
+  end if;
+
   -- CAL-16 / PKG-04 / PKG-05 (review of 26 December 2026): the person's waitlist entries, class enrollments and policy events
   -- (all gone with the record by cascade, so their delete entries name the person): every entry of them is erased below with
   -- the rest; a policy event's waive reason (staff may have named the customer), on one still kept, is emptied
@@ -735,6 +785,7 @@ begin
 
   v_count := v_count + v_notes;
   v_count := v_count + v_named;
+  v_count := v_count + v_expenses;
   insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
   values (p_org, p_actor, 'erase', p_type, p_id, jsonb_build_object('entries', v_count));
   return v_count;

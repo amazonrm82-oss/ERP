@@ -50,6 +50,11 @@ export default async function ProjectsPage({ params, searchParams }: Props) {
   const today = zoneDate(new Date(), context.org.timeZone);
   const stageOptions = boardStages(stages, board).map((stage) => ({ id: stage.id, name: stage.name }));
   const stageName = new Map(stages.map((stage) => [stage.id, stage.name]));
+  // owner (933) ב: a project that still stands in a stage of another board (its template got stages of its own later) keeps
+  // that stage in its select until it moves, as on the project card
+  const offBoard = (project: Project) => !stageOptions.some((stage) => stage.id === project.stageId);
+  const optionsFor = (project: Project) =>
+    offBoard(project) ? [{ id: project.stageId, name: stageName.get(project.stageId) ?? "שלב קודם" }, ...stageOptions] : stageOptions;
   const overdueCount = projects.filter((project) => isProjectOverdue(project, today)).length;
   const percentOf = (project: Project) => {
     const counts = progress.get(project.id);
@@ -118,12 +123,13 @@ export default async function ProjectsPage({ params, searchParams }: Props) {
                         <Meter value={percent} max={100} kind="progress" decorative tone={percent === 100 ? "done" : "bar"} />
                       </div>
                     ) : null}
+                    {offBoard(project) ? <p className="text-sm text-ink-soft">שלב מלוח אחר</p> : null}
                     <StageSelect
                       orgId={orgId}
                       projectId={project.id}
                       projectName={project.name}
                       stageId={project.stageId}
-                      stages={stageOptions}
+                      stages={optionsFor(project)}
                       disabled={!canEditRecordHint(context, project.ownerId)}
                     />
                   </article>

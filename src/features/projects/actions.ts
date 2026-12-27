@@ -32,6 +32,9 @@ import { projectPath, projectSettingsPath, projectsPath } from "./paths";
 
 const uuid = z.string().uuid();
 const NAME_TAKEN = "כבר יש שם כזה ברשימה. בחרו שם אחר.";
+// owner (933) ב: until 20261006021744 is pasted, a stage name is unique in the whole business, so a template's board can
+// clash with another board's name
+const STAGE_NAME_TAKEN = "שם השלב כבר בשימוש בעסק. בחרו שם אחר.";
 
 function text(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -213,7 +216,7 @@ export async function addStageAction(orgId: string, _prev: FormState, formData: 
   if (last.error) return fail(dbErrorMessage(last.error), { values: formValues(formData) });
   const position = (last.data?.[0]?.position ?? -1) + 1;
   const { error } = await context.supabase.from("project_stages").insert({ organization_id: orgId, position, template_id: templateId, ...read.values });
-  if (error) return fail(error.code === "23505" ? NAME_TAKEN : dbErrorMessage(error, "לא הצלחנו להוסיף את השלב."), { values: formValues(formData) });
+  if (error) return fail(error.code === "23505" ? STAGE_NAME_TAKEN : dbErrorMessage(error, "לא הצלחנו להוסיף את השלב."), { values: formValues(formData) });
   revalidatePath(projectSettingsPath(orgId));
   revalidateProjects(orgId);
   return ok();
@@ -225,7 +228,7 @@ export async function updateStageAction(orgId: string, stageId: string, _prev: F
   const read = stageValues(formData);
   if (!read.ok) return fail(FORM_INVALID, { fieldErrors: read.fieldErrors, values: formValues(formData) });
   const { data, error } = await context.supabase.from("project_stages").update(read.values).eq("organization_id", orgId).eq("id", stageId).select("id");
-  if (error) return fail(error.code === "23505" ? NAME_TAKEN : dbErrorMessage(error, "לא הצלחנו לשמור את השלב."), { values: formValues(formData) });
+  if (error) return fail(error.code === "23505" ? STAGE_NAME_TAKEN : dbErrorMessage(error, "לא הצלחנו לשמור את השלב."), { values: formValues(formData) });
   if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidatePath(projectSettingsPath(orgId));
   revalidateProjects(orgId);
@@ -272,7 +275,13 @@ export async function initTemplateStagesAction(orgId: string, templateId: string
   const context = await actionContext(orgId, templateId);
   if (!context.ok) return context;
   const { error } = await context.supabase.rpc("project_template_stages_init", { p_org: orgId, p_template: templateId });
-  if (error) return fail(error.code === "42501" ? "רק בעלים ומנהלי מערכת יכולים לשנות את השלבים." : dbErrorMessage(error, "לא הצלחנו ליצור את השלבים."));
+  if (error) {
+    if (error.code === "42501") return fail("רק בעלים ומנהלי מערכת יכולים לשנות את השלבים.");
+    // before 20261006021744 is pasted, a stage name is unique in the whole business, so copying the board clashes (two clicks
+    // at once answer project_template:has_stages: the database takes a lock per template)
+    if (error.code === "23505") return fail("שם השלב כבר בשימוש בעסק, ולכן אי אפשר עדיין להעתיק את השלבים לתבנית. פנו לתמיכה.");
+    return fail(dbErrorMessage(error, "לא הצלחנו ליצור את השלבים."));
+  }
   revalidatePath(projectSettingsPath(orgId));
   revalidateProjects(orgId);
   return ok();

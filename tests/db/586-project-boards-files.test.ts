@@ -29,7 +29,7 @@ describe("project boards per template and project files (933 ב, 936 ב)", () =>
   let generalDone: string;
   let deal: string;
 
-  const FEATURES = JSON.stringify({ projects: true });
+  const FEATURES = JSON.stringify({ projects: true, custom_roles: true, granular_permissions: true });
 
   beforeAll(async () => {
     owner = await createUser("prjb-owner");
@@ -168,6 +168,44 @@ describe("project boards per template and project files (933 ב, 936 ב)", () =>
     await asAdmin((q) => q("delete from public.projects where id = $1", [id]));
     expect(await asAdmin((q) => count(q, "select 1 from public.files where id = $1", [kept]))).toBe(0);
     expect(await asAdmin((q) => count(q, "select 1 from app.orphan_files where storage_path = $1", [`${org}/${kept}`]))).toBe(1);
+  });
+
+  it("PRM-03: a project's files are added and removed only within the custom role's edit scope on the project's deal", async () => {
+    // the deal is the owner's; the member owns the project and reads the deal (view all) but may not edit deals
+    const pipe = await defaultPipeline(org);
+    const won = pipe.stages.find((s) => s.kind === "won")!.id;
+    const ownerDeal = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה של בעלים', $2, $3) returning id", [org, pipe.pipelineId, won])).id,
+    );
+    const project = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.projects (organization_id, name, deal_id, owner_id) values ($1, 'פרויקט מצומצם', $2, $3) returning id", [org, ownerDeal, member.id])).id,
+    );
+    const free = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.projects (organization_id, name) values ($1, 'בלי עסקה') returning id", [org])).id);
+    const before = await asUser(member.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.files (organization_id, project_id, name, mime_type, size_bytes) values ($1, $2, 'לפני.pdf', 'application/pdf', 1) returning id", [org, project])).id,
+    );
+    const role = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'בלי עריכת עסקאות', 'member', $2, '{}') returning id",
+        [org, JSON.stringify({ deal: { view: "all", edit: "none" } })])).id,
+    );
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, member.id, role]));
+    try {
+      await asUser(member.id, async (q) => {
+        expect(await count(q, "select 1 from public.projects where id = $1", [project])).toBe(1);
+        expect(await count(q, "select 1 from public.files where id = $1", [before])).toBe(1);
+        expect((await q("delete from public.files where id = $1", [before])).rowCount).toBe(0);
+      });
+      expect((await pgError(asUser(member.id, (q) => q("insert into public.files (organization_id, project_id, name, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 1)", [org, project])))).code).toBe("42501");
+      // a project with no deal is not narrowed
+      expect(await asUser(member.id, async (q) => (await q("insert into public.files (organization_id, project_id, name, mime_type, size_bytes) values ($1, $2, 'y.pdf', 'application/pdf', 1)", [org, free])).rowCount)).toBe(1);
+    } finally {
+      await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, member.id]));
+    }
+    // without the role the same member adds and removes
+    await asUser(member.id, async (q) => {
+      await q("insert into public.files (organization_id, project_id, name, mime_type, size_bytes) values ($1, $2, 'z.pdf', 'application/pdf', 1)", [org, project]);
+      expect((await q("delete from public.files where id = $1", [before])).rowCount).toBe(1);
+    });
   });
 
   it("a person's erasure also erases the audit entries of the files of a gone project that named the erased contact", async () => {

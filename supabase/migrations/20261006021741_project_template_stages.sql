@@ -14,7 +14,7 @@
 -- * app.project_stage_on_board(org, stage, template) / app.project_board_start(org, template) (definers, members only):
 --   the board rule and a template's start stage on its board (the template's start stage while it is on the board, else
 --   the board's first open stage, else its first stage).
--- * app.projects_guard (021679's body): the default stage is the board's start; a person's or the server's insert, or a
+-- * app.projects_guard (021718's body, which keeps transfer_records' and a merge's moves past the key): the default stage is the board's start; a person's or the server's insert, or a
 --   change of the stage or the template, must leave the project on its template's board (hint project:stage_board).
 --   Existing projects are not judged again until their stage changes.
 -- * app.project_templates_guard (021679's body): a start stage set or changed must be on the template's board (hint
@@ -136,7 +136,8 @@ $$;
 revoke all on function app.project_stages_guard() from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- Projects: the default stage and the board (021679's body)
+-- Projects: the default stage and the board (021718's body: the outsider return, its two server moves, the key; then
+-- the board's start stage and the board check)
 -- ----------------------------------------------------------------------------
 create or replace function app.projects_guard() returns trigger
 language plpgsql security definer
@@ -146,6 +147,20 @@ declare
   v_kind text;
 begin
   if auth.uid() is not null and not app.is_member(new.organization_id) then
+    return new;
+  end if;
+  -- RVW-240 / RVW-245 (021718): two server moves pass the plan check, so a business that lost the key can still hand
+  -- its projects over and merge records: public.transfer_records' owner move (its transaction-local settings name this
+  -- business, the old and the new owner, and nothing else of the row changes), and a merge's move of the duplicate's
+  -- links (app.merge_projects, inside a trigger, marked by app.project_merge_move; only contact_id or company_id change)
+  if tg_op = 'UPDATE'
+     and ((current_setting('app.owner_transfer_org', true) = new.organization_id::text
+           and current_setting('app.owner_transfer_from', true) = old.owner_id::text
+           and current_setting('app.owner_transfer_to', true) = new.owner_id::text
+           and (to_jsonb(new) - array['owner_id', 'updated_at', 'updated_by']) = (to_jsonb(old) - array['owner_id', 'updated_at', 'updated_by']))
+          or (pg_trigger_depth() > 1 and current_setting('app.project_merge_move', true) = 'on'
+              and (to_jsonb(new) - array['contact_id', 'company_id', 'updated_at', 'updated_by'])
+                  = (to_jsonb(old) - array['contact_id', 'company_id', 'updated_at', 'updated_by']))) then
     return new;
   end if;
   if auth.uid() is not null and not coalesce(app.org_has_feature(new.organization_id, 'projects'), false) then
@@ -258,6 +273,8 @@ begin
   if not exists (select 1 from public.project_templates t where t.organization_id = p_org and t.id = p_template) then
     raise exception 'the template is not available' using errcode = 'P0001', hint = 'project:template';
   end if;
+  -- two calls at once: the second waits and then answers project_template:has_stages, never a name clash
+  perform pg_advisory_xact_lock(hashtextextended('project_template_stages:' || p_template::text, 0));
   if exists (select 1 from public.project_stages s where s.organization_id = p_org and s.template_id = p_template) then
     raise exception 'the template has stages of its own' using errcode = 'P0001', hint = 'project_template:has_stages';
   end if;
