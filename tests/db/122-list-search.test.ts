@@ -155,7 +155,8 @@ describe("one normalized search for the lists (FXC-11)", () => {
         )
       ).rows,
     );
-    expect(fns.map((f) => f.arg)).toEqual(["companies", "contacts", "deals", "leads", "products", "tasks"]);
+    // RVW-251 (_review_1227_search_text.sql): kb_articles and tickets
+    expect(fns.map((f) => f.arg)).toEqual(["companies", "contacts", "deals", "kb_articles", "leads", "products", "tasks", "tickets"]);
     for (const f of fns) {
       expect(f, f.arg).toMatchObject({ definer: false, config: null, anon: false, authed: true });
     }
