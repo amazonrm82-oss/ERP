@@ -184,10 +184,37 @@ and build this CRM here instead. The old code is preserved on the branch
    `_whatsapp_automatic_answers.sql`, `_whatsapp_automatic_answers_validate.sql`. Accepted (review): an exact copy of a
    collection step a lead rule already stores passes the save check (it can never send: a lead holds no documents, and the line is
    written once a day); a definer restore of a rule skips the save trigger, as before.
-   Owner, 26 December 2026, answer (904) ב (approved, not built yet; its own "In use" line once built, database tests and an independent
+   Owner, 26 December 2026, answer (904) ב (built, see "In use (PTL-02 …)"; its own "In use" line once built, database tests and an independent
    review): the customer portal (PTL-02..PTL-04) is ONE secret-link page under this rule's approved pattern (service_role definer only,
    rate limits, never framed, no-referrer, no cookies), gathering that customer's quotes, documents, signature documents and payment
    links; no sign-in, no portal users, no one-time codes (PTL-01/05 not in wave 5).
+   In use (PTL-02..PTL-04, owner 26 December 2026, answer (904) ב, this rule's secret-link pattern; migrations 021708 and 021709
+   (validates `quote_link_tokens_made_by_known`, `document_link_tokens_made_by_known`), applied by the courier (021708 in two
+   statement-boundary parts) and md5 checked (66 functions with BAL-05 and CAL-16/PKG-04/PKG-05) 27 December 2026; an independent
+   review and two delta reviews): the customer portal (`src/features/customer-portal/public-server.ts`, page `/f/portal/<token>`,
+   route `GET /f/portal/<token>/go/<ref>`), which calls only `public.portal_public()` and `public.portal_open()` (service_role). The
+   page answers the business's display name, logo, colour and built-with line, the customer's name as documents name it, and per
+   section while its plan key holds, the newest 50 items with `more`: quotes sent or viewed, on offer, the newest sent version, not
+   revoked; active documents of `app.document_link_types()` with a live record, not `imported_at`, not revoked; pending payment
+   links whose source is open (title, amount, last day, the provider's https page). Never an id; quotes and documents carry an opaque
+   `ref`; signature documents are not shown (owner question). Scope: a contact's portal shows items naming that contact, or naming no
+   contact whose deal's contact it is; a company's portal shows items through its own deals, else the item's own company; an item
+   naming a contact with no deal is never in a company portal. `public.portal_open()` answers `/f/quote|doc/<t>` or `{gone}`: the item
+   token is derived from the portal token (SHA-512, base64url), only its SHA-256 kept, one more live link made by `'portal'` through
+   the existing issuers; it never ends a link it did not make (at the cap it ends the item's oldest portal link, else makes nothing),
+   and takes the item's link row first, under its lock. Staff revokes are honoured: `app.quote_links.reminders_stopped_at` and the new
+   server-only `app.document_links.revoked_at` (set by `public.document_link_revoke` and `app.audit_log_document_link_erase`, cleared
+   by `public.document_link_create` and a person's send through `app.document_message_link_issue`, all last redefined in 021708); a
+   revoke made before those marks is read the same way (`app.portal_quote_revoked` / `app.portal_document_revoked`, no backfill; none
+   such existed on hosted, checked 27 December 2026). A portal's item links are revoked with it (new link, off, or its row's delete,
+   trigger `portal_links_before_delete`). One not-found rule `app.portal_link_usable` (unknown or revoked token, closed public pages, no
+   `customer_portal` key, customer in the bin or gone), the token re-checked under the row's lock. Limits after the lookup: 120 per
+   link and 60 per sender (keyed IP hash scope `portal`, re-scoped per link, 1,024 buckets) in 10 minutes, page and opener together;
+   OPS-02 guard first; preview bots and prefetches read nothing. Links in `app.portal_links` (no grants, SHA-256 only, one per contact or
+   company, cascades with the customer) through `public.portal_link_create` / `_revoke` / `_status` (definer, owners and admins who read
+   the customer; create needs a writable business and the key), audited `portal_link` without the token. Plan key `customer_portal`
+   off everywhere and not in `plans_public`. Never framed, no-referrer, no cookies. In the eslint allow-list. The advisor's findings on
+   the three staff definers and the three app tables are expected.
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
@@ -5890,6 +5917,35 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.job_payload_ok` in 021697. The advisor's findings on `campaign_approve`, `campaign_cancel`, `campaign_estimate`,
   `campaign_set_recipients`, `platform_consent_alerts`, `platform_sending_hold`, `platform_set_sending_hold`, `sending_hold_for`,
   `app.platform_sending_holds` and `app.ticket_escalation_failures` are expected.
+- Wave 5 group balance, Meta cost reminder, booking waitlist and deposits, cancellation policy and classes (BAL-05, backlog 24, CAL-16,
+  PKG-04, PKG-05; migrations 021710-021717, applied by the courier (021712, 021714, 021716 in statement-boundary parts) and md5 checked
+  27 December 2026; an independent review and delta reviews per lane, and an integration review). New plan keys, OFF everywhere and in
+  `app.plan_key_defaults` (last redefined in 021716): `group_balance`, `booking_waitlist`, `booking_deposits`, `cancellation_policy`,
+  `group_classes`; none in `plans_public`. BAL-05 `public.company_group_balance(org, company)` (invoker, `jit = off`,
+  `enable_nestloop = off`): BAL-01's rights and keys plus `group_balance`, the union of each live company's BAL-01 scope under the root
+  (walking through binned companies, their own rows left out), each row once under one company, BAL-02/03 debt and aging, PAY-03 credit
+  through one `money_allocation_state` call, plus negative opening balances; partial (names only) unless the caller reads every company
+  and money row (`app.company_group_counts`, definer, counts only, the companies_select rule and the PRM-03 limit on the root); over 200
+  companies `too_many` (a number only to a full reader); test 581 is its speed bound; the card hides on any read error. Backlog 24:
+  `app.platform_cost_reviews` and `public.platform_meta_cost_review` / `platform_meta_cost_checked` (owner and finance, aal2, the
+  current Jerusalem quarter only, logged once `meta_cost.checked`), a card on `/admin` and `/admin/costs`. CAL-16:
+  `public.booking_waitlist_entries` (written only by `booking_submit`, 30 new a page an hour, `app.booking_waitlist_hour_cap()`, recorded
+  in `app.booking_requests` as `invalid`, never closing a page) and a deposit per booking page (`booking_pages.deposit_agorot`) made as an
+  LNK-02 payment link through its existing insert (fake provider only), `meetings.deposit_link_id` server only, shown on the personal
+  page; a move through the personal link (transaction-local `app.booking_move_from`, honoured only without a session) moves the deposit
+  and is never a cancel; a cancel or no-show cancels a pending deposit link. `public.booking_submit`, `booking_manage_change`,
+  `booking_page_public` and `booking_manage_public` were last redefined in 021712 (test 253's pins). PKG-04:
+  `public.cancellation_policies` (one row per business) and `public.meeting_policy_events` (server written, cascade with the person):
+  trigger `meetings_cancellation_policy` (before `meetings_punch_card_use`) acts automatically only on the customer's own cancel (no
+  session) and on no-shows: a late action uses a punch-card entry or makes a fee task; a paid deposit is kept only for a fee action,
+  otherwise refunded by a task; a staff cancel only refunds a paid deposit (`staff_cancel`); `public.meeting_policy_waive` (owners,
+  admins, managers) never waives a refund. PKG-05: `meetings.capacity` and `public.class_enrollments` (enrolment under the class row lock,
+  waitlist promoted automatically, attendance only after the start, an absence runs the no-show action), `public.class_counts` (definer,
+  counts only, the meetings_select rule) and `public.class_editable`. Rosters show only people the reader reads. `app.audit_erase_core`
+  and `app.sample_untouched` were last redefined in 021716 (the person's waitlist entries, enrollments and policy events reached by
+  erasure; policy events in the person export without `waive_reason`). The advisor's findings on `class_counts`, `meeting_policy_waive`,
+  `platform_meta_cost_checked`, `platform_meta_cost_review`, `portal_link_create|revoke|status` and the app tables
+  `platform_cost_reviews`, `portal_item_links`, `portal_link_view_counts`, `portal_links` are expected.
 
 ### Checklist for every new table (the tests enforce most of it)
 
