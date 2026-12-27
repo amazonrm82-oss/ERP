@@ -165,7 +165,7 @@ export default async function TicketPage({ params }: Props) {
           <Card aria-labelledby="ticket-replies-title">
             <CardHeader id="ticket-replies-title" title="תגובות מוכנות" />
             <CardBody>
-              <CannedRepliesPanel replies={replies.filter((r) => r.isActive)} phoneE164={ticket.contactPhone} />
+              <CannedRepliesPanel orgId={orgId} ticketId={ticket.id} replies={replies.filter((r) => r.isActive)} phoneE164={ticket.contactPhone} canLog={editable} />
             </CardBody>
           </Card>
         </div>

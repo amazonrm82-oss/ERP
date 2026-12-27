@@ -14,7 +14,7 @@ import { textSearchFilter } from "@/lib/search";
 import { pick } from "@/lib/validation";
 
 import { getTicketsAccess } from "./access";
-import { TICKET_STATUSES } from "./model";
+import { TICKET_CHANNELS, TICKET_STATUSES } from "./model";
 import { ticketPath, ticketSettingsPath, ticketsPath } from "./paths";
 import { TICKET_FIELDS, ticketCategorySchema, ticketReplySchema, ticketSchema } from "./schema";
 
@@ -164,6 +164,32 @@ export async function logTicketReplyAction(orgId: string, ticketId: string, _pre
   if (error) {
     return fail(error.code === "42501" ? CANNOT_WRITE : dbErrorMessage(error, "לא הצלחנו לרשום את התשובה. נסו שוב."), { values: formValues(formData) });
   }
+  refresh(orgId, ticketId);
+  return ok(undefined, "התשובה נרשמה.");
+}
+
+/**
+ * Owner (981) ג: a canned reply logged as a reply given to the customer ("רישום כתשובה"), through the same reply log. The
+ * note is the reply's own text as the business saved it (read here, at most 5,000 characters); copying it or opening
+ * WhatsApp alone logs nothing.
+ */
+export async function logCannedReplyAction(orgId: string, ticketId: string, replyId: string, channel: unknown): Promise<ActionResult> {
+  if (!validArg(z.enum(TICKET_CHANNELS), channel)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, ticketId, replyId);
+  if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN);
+  const { data: canned, error: readError } = await context.supabase
+    .from("ticket_canned_replies")
+    .select("body")
+    .eq("organization_id", orgId)
+    .eq("id", replyId)
+    .maybeSingle();
+  if (readError) return fail(dbErrorMessage(readError));
+  if (!canned) return fail("התגובה המוכנה כבר לא ברשימה. רעננו את הדף.");
+  const { error } = await context.supabase
+    .from("ticket_replies")
+    .insert({ organization_id: orgId, ticket_id: ticketId, channel, body: canned.body.slice(0, 5000) });
+  if (error) return fail(error.code === "42501" ? CANNOT_WRITE : dbErrorMessage(error, "לא הצלחנו לרשום את התשובה. נסו שוב."));
   refresh(orgId, ticketId);
   return ok(undefined, "התשובה נרשמה.");
 }
