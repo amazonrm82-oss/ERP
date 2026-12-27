@@ -311,3 +311,105 @@ export async function seedAccessScreens(orgId) {
     "record-share": `${org}/leads/${lead}`,
   };
 }
+
+/**
+ * Runs SQL as a signed-in member (role authenticated with the member's JWT claims), in one transaction, so every policy,
+ * grant and trigger judges it as it judges the app. `work` gets a query function. LOCAL ONLY, like sql().
+ */
+export async function asUser(userId, work) {
+  const client = new pg.Client({ connectionString: DB });
+  await client.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated", aal: "aal1" })]);
+    await client.query("set local role authenticated");
+    const result = await work(async (text, params = []) => (await client.query(text, params)).rows);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+// RVW-242: the plan keys of wave 5's screens (off in every plan until the owner assigns them, question 902) and the keys
+// those screens lean on. Turned on for ONE test business only, through its own overrides (local stack only).
+export const WAVE5_KEYS = [
+  "expenses", "customer_prices", "coupons", "stage_checklists", "call_scripts", "forecast_categories", "nps_surveys",
+  "referral_links", "quote_alternatives", "order_delivery", "commissions", "projects", "time_tracking", "tickets",
+  "knowledge_base", "campaigns", "customer_portal", "group_balance", "booking_waitlist", "booking_deposits",
+  "cancellation_policy", "group_classes",
+  // what they lean on (most are in the trial plan already; listed so the test does not depend on it)
+  "products", "price_lists", "discounts", "quotes", "orders", "documents", "payments", "payment_links", "balances",
+  "collection", "segments", "booking_page", "consents",
+];
+
+/** RVW-242: the wave 5 keys on, the modules that are off by default (orders, expenses, projects, tickets) switched on. */
+export async function enableWave5(orgId) {
+  await sql("update public.subscriptions set feature_overrides = feature_overrides || $2::jsonb where organization_id = $1", [
+    orgId,
+    JSON.stringify(Object.fromEntries(WAVE5_KEYS.map((key) => [key, true]))),
+  ]);
+  // a booking page of its own (CAL-16's settings are on its form), whatever the trial's allowance
+  await sql("update public.subscriptions set limit_overrides = limit_overrides || '{\"max_booking_pages\": null}'::jsonb where organization_id = $1", [orgId]);
+  await sql(
+    `insert into public.org_modules (organization_id, orders_enabled, expenses_enabled, projects_enabled, tickets_enabled)
+     values ($1, true, true, true, true)
+     on conflict (organization_id) do update
+       set orders_enabled = true, expenses_enabled = true, projects_enabled = true, tickets_enabled = true`,
+    [orgId],
+  );
+}
+
+/** The business's own calendar day, `offset` days from today (YYYY-MM-DD in Asia/Jerusalem). */
+export function businessDay(offset = 0) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(Date.now() + offset * 86_400_000));
+}
+
+/**
+ * RVW-242: wave 5's main screens for the screenshot comparison, on a business of their own (a fourth sample), so they never
+ * change an older shot. Every row is written as the owner (their policies and triggers decide); nothing depends on the hour.
+ * Returns the paths of its screens.
+ */
+export async function seedWave5Screens(orgId, email) {
+  const [{ id: me }] = await sql("select id from auth.users where email = $1", [email]);
+  await enableWave5(orgId);
+  const org = `/o/${orgId}`;
+  const ids = await asUser(me, async (q) => {
+    await q(
+      "insert into public.expenses (organization_id, spent_on, amount_agorot, vat_agorot, supplier_name, description) values ($1, $2, 11800, 1800, 'חומרי בניין בע\"מ', 'צבע ומברשות')",
+      [orgId, businessDay(0)],
+    );
+    await q("insert into public.expenses (organization_id, spent_on, amount_agorot, vat_agorot, supplier_name) values ($1, $2, 45000, 0, 'דלק')", [orgId, businessDay(0)]);
+    const [{ id: project }] = await q("insert into public.projects (organization_id, name, description) values ($1, 'שיפוץ מטבח, דהן', 'פירוק, אינסטלציה, ריצוף וארונות') returning id", [orgId]);
+    await q("insert into public.projects (organization_id, name) values ($1, 'משרדים, כץ משפטים')", [orgId]);
+    const [{ id: ticket }] = await q(
+      "insert into public.tickets (organization_id, subject, description, priority) values ($1, 'הארון במטבח לא נסגר', 'הלקוחה מבקשת טכנאי השבוע.', 'high') returning id",
+      [orgId],
+    );
+    await q("insert into public.tickets (organization_id, subject) values ($1, 'בקשה לחשבונית מתוקנת')", [orgId]);
+    await q("insert into public.kb_articles (organization_id, title, body, is_published) values ($1, 'איך מתאמים ביקור טכנאי', 'שלושה צעדים:\n- לבדוק את היומן\n- לאשר מול הלקוח\n- לשלוח תזכורת', true)", [orgId]);
+    const [{ id: segment }] = await q("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'לקוחות חורף') returning id", [orgId]);
+    const [{ id: template }] = await q(
+      "insert into public.message_templates (organization_id, name, channel, message_type, subject, body) values ($1, 'מבצע חורף', 'email', 'marketing', 'מבצע חורף', 'פרסומת: שלום {שם פרטי}') returning id",
+      [orgId],
+    );
+    const [{ id: campaign }] = await q(
+      "insert into public.campaigns (organization_id, name, channel, segment_id, message_template_id) values ($1, 'מבצע חורף ללקוחות', 'email', $2, $3) returning id",
+      [orgId, segment, template],
+    );
+    return { project, ticket, campaign };
+  });
+  return {
+    expenses: `${org}/expenses`,
+    "projects-board": `${org}/projects`,
+    project: `${org}/projects/${ids.project}`,
+    tickets: `${org}/tickets`,
+    ticket: `${org}/tickets/${ids.ticket}`,
+    knowledge: `${org}/knowledge`,
+    campaign: `${org}/campaigns/${ids.campaign}`,
+    "consent-report": `${org}/settings/privacy/consents`,
+  };
+}
