@@ -38,7 +38,14 @@
 --   field of this type only), filled only with the provider's stored page.
 -- * The cancel comes at the deadline, or an hour after the reminder ended (sent, or refused by the queue), whichever is later
 --   (app.booking_deposit_cancel_at; a reminder still in the queue holds it; a customer with no usable address, or no template,
---   is cancelled at the deadline); never at or after the meeting's start (then it is left to staff). The sweep then cancels the
+--   is cancelled at the deadline); never at or after the meeting's start (then it is left to staff). A reminder that stays queued
+--   because no provider serves its channel holds the cancel until the meeting starts: the automatic cancel needs a working
+--   channel. The channel is therefore chosen among the customer's usable ones by app.message_channel_asked (a worker asked for
+--   it in the last day) first, and only when none is asked by the address order above. A reminder that fails to queue (an
+--   error, or the template not sendable) is not a decision: the hold stays pending and is tried again after 15 minutes, then
+--   an hour (`tries`, `retry_at`); after the third failed try nothing is cancelled automatically (`gave_up_at`): the booking
+--   stays planned and the meeting's owner (else the active owners and admins) get one `system` notice that the reminder could
+--   not be sent and the booking needs a decision by hand. The sweep then cancels the
 --   meeting as the server (JWT claims set aside), marked in the transaction-local
 --   `app.deposit_unpaid_cancel` (the meeting id, honoured only without a session): app.meetings_cancellation_policy (021714's
 --   body plus one block) then cancels the pending link, as for any cancel, and records nothing else: the customer's side, no
@@ -161,6 +168,10 @@ create table if not exists app.booking_deposit_holds (
                                                     'not_reminded', 'pending')),
   job_id           uuid,
   job_channel      text check (job_channel in ('email', 'sms')),
+  -- failed tries to queue the reminder (at most 3), the next try, and the end of trying (then never cancelled automatically)
+  tries            integer not null default 0,
+  retry_at         timestamptz,
+  gave_up_at       timestamptz,
   cancelled_at     timestamptz,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -174,6 +185,9 @@ create table if not exists app.booking_deposit_holds (
   constraint booking_deposit_holds_contact_fk foreign key (organization_id, contact_id)
     references public.contacts (organization_id, id) on delete set null (contact_id)
 );
+alter table app.booking_deposit_holds add column if not exists tries integer not null default 0;
+alter table app.booking_deposit_holds add column if not exists retry_at timestamptz;
+alter table app.booking_deposit_holds add column if not exists gave_up_at timestamptz;
 create index if not exists booking_deposit_holds_link_idx on app.booking_deposit_holds (organization_id, link_id);
 create index if not exists booking_deposit_holds_lead_idx on app.booking_deposit_holds (organization_id, lead_id);
 create index if not exists booking_deposit_holds_contact_idx on app.booking_deposit_holds (organization_id, contact_id);
@@ -285,6 +299,11 @@ begin
     return null;
   end if;
   v_sms := v_phone is not null and coalesce(app.sms_channel_open(p_org), false);
+  -- a channel a worker serves (asked in the last day) first: a reminder no provider sends would hold the cancel to the start
+  if (v_sms and coalesce(app.message_channel_asked('sms'), false))
+     <> (v_email is not null and coalesce(app.message_channel_asked('email'), false)) then
+    return case when v_sms and coalesce(app.message_channel_asked('sms'), false) then 'sms' else 'email' end;
+  end if;
   if v_preferred = 'email' and v_email is not null then
     return 'email';
   elsif v_preferred in ('sms', 'phone', 'whatsapp') and v_sms then
@@ -442,6 +461,10 @@ declare
   v_problem text;
   v_outcome text;
   v_job uuid;
+  v_tries integer := 0;
+  v_gave_up timestamptz;
+  v_zone text;
+  v_tell uuid[];
 begin
   begin
     select * into v_customer from app.booking_deposit_customer(p_org, p_meeting);
@@ -493,14 +516,51 @@ begin
       v_outcome := 'failed';
       v_job := null;
   end;
+  -- (delta review) a reminder that failed to queue is not a decision: tried again after 15 minutes, then an hour; after the
+  -- third failed try the hold ends without any automatic cancel and staff are told once
+  if v_outcome in ('failed', 'template') then
+    select h.tries into v_tries from app.booking_deposit_holds h where h.organization_id = p_org and h.meeting_id = p_meeting.id;
+    v_tries := coalesce(v_tries, 0) + 1;
+    if v_tries < 3 then
+      insert into app.booking_deposit_holds (id, organization_id, meeting_id, link_id, lead_id, contact_id, due_at, outcome, tries,
+                                             retry_at)
+      values (v_id, p_org, p_meeting.id, p_link, v_customer.o_lead, v_customer.o_contact, p_due, 'pending', v_tries,
+              now() + case when v_tries = 1 then interval '15 minutes' else interval '1 hour' end)
+      on conflict (organization_id, meeting_id) do update
+         set lead_id = excluded.lead_id, contact_id = excluded.contact_id, tries = excluded.tries, retry_at = excluded.retry_at,
+             updated_at = now()
+       where app.booking_deposit_holds.outcome = 'pending';
+      return 'retry';
+    end if;
+    v_gave_up := now();
+  end if;
   insert into app.booking_deposit_holds (id, organization_id, meeting_id, link_id, lead_id, contact_id, due_at, outcome, job_id,
-                                         job_channel)
+                                         job_channel, tries, gave_up_at)
   values (v_id, p_org, p_meeting.id, p_link, v_customer.o_lead, v_customer.o_contact, p_due, v_outcome, v_job,
-          case when v_job is not null then v_channel end)
+          case when v_job is not null then v_channel end, v_tries, v_gave_up)
   on conflict (organization_id, meeting_id) do update
      set lead_id = excluded.lead_id, contact_id = excluded.contact_id, outcome = excluded.outcome, job_id = excluded.job_id,
-         job_channel = excluded.job_channel, updated_at = now()
+         job_channel = excluded.job_channel, tries = greatest(app.booking_deposit_holds.tries, excluded.tries),
+         retry_at = null, gave_up_at = excluded.gave_up_at, updated_at = now()
    where app.booking_deposit_holds.outcome = 'pending';
+  if v_gave_up is not null then
+    -- the meeting's owner while an active non-viewer; else the active owners and admins
+    select array_agg(m.user_id) into v_tell from public.memberships m
+     where m.organization_id = p_org and m.status = 'active'
+       and ((p_meeting.owner_id is not null and m.user_id = p_meeting.owner_id and m.role <> 'viewer')
+            or (not exists (select 1 from public.memberships r
+                             where r.organization_id = p_org and r.user_id = p_meeting.owner_id
+                               and r.status = 'active' and r.role <> 'viewer')
+                and m.role in ('owner', 'admin')));
+    v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = p_org));
+    insert into public.notifications (organization_id, user_id, type, title, body)
+    select p_org, u, 'system', 'תזכורת המקדמה לא נשלחה',
+           left('לא הצלחנו לשלוח ללקוח את התזכורת על המקדמה לתור ל-'
+                || to_char(p_meeting.starts_at at time zone v_zone, 'DD.MM.YYYY HH24:MI')
+                || '. התור לא בוטל, וצריך להחליט עליו ידנית.', 1000)
+      from unnest(coalesce(v_tell, '{}'::uuid[])) u;
+    return 'gave_up';
+  end if;
   return v_outcome;
 end;
 $$;
@@ -539,7 +599,7 @@ declare
   v_status text;
   v_finished timestamptz;
 begin
-  if p_hold.id is null or p_hold.outcome = 'pending' then
+  if p_hold.id is null or p_hold.outcome = 'pending' or p_hold.gave_up_at is not null then
     return null;
   end if;
   if p_hold.outcome <> 'queued' or p_hold.job_id is null then
@@ -659,7 +719,7 @@ begin
     return 'off';
   end if;
   select * into v_hold from app.booking_deposit_holds h where h.organization_id = p_org and h.meeting_id = p_meeting for update;
-  if v_hold.cancelled_at is not null then
+  if v_hold.cancelled_at is not null or v_hold.gave_up_at is not null then
     return 'closed';
   end if;
   -- the deadline kept on the hold when the booking was made (review 7)
@@ -671,6 +731,9 @@ begin
   end if;
   -- the reminder first, always (also when the business came back late): from an hour before the deadline
   if v_hold.id is null or v_hold.outcome = 'pending' then
+    if v_hold.retry_at is not null and now() < v_hold.retry_at then
+      return 'waiting';
+    end if;
     if now() >= v_due - interval '1 hour' then
       return app.booking_deposit_remind(p_org, v_m, v_link.id, v_due, v_hold.id);
     end if;
@@ -714,7 +777,7 @@ begin
     with cand as (
       select m.organization_id as org, m.id as meeting_id, m.starts_at, h.id as hold_id, h.outcome,
              coalesce(h.due_at, l.created_at + make_interval(hours => coalesce(p.deposit_cancel_hours, 24))) as due_at,
-             j.status as job_status, j.finished_at, h.updated_at as hold_updated_at
+             j.status as job_status, j.finished_at, h.updated_at as hold_updated_at, h.retry_at, h.gave_up_at
         from public.meetings m
         join public.payment_links l on l.organization_id = m.organization_id and l.id = m.deposit_link_id
         join app.booking_manage_links bl on bl.organization_id = m.organization_id and bl.meeting_id = m.id
@@ -725,7 +788,7 @@ begin
          and m.starts_at > now()
          and l.status = 'pending' and l.hosted_url is not null
          and m.created_at <= l.created_at + interval '1 second'
-         and h.cancelled_at is null
+         and h.cancelled_at is null and h.gave_up_at is null
     ),
     due as (
       select c.*,
@@ -736,7 +799,8 @@ begin
     ),
     ready as (
       select d.* from due d
-       where (coalesce(d.outcome, 'pending') = 'pending' and d.due_at - interval '1 hour' <= now())
+       where (coalesce(d.outcome, 'pending') = 'pending' and d.due_at - interval '1 hour' <= now()
+              and (d.retry_at is null or d.retry_at <= now()))
           or (d.outcome is not null and d.outcome <> 'pending'
               and coalesce(d.job_status, '') not in ('queued', 'running', 'failed')
               and d.cancel_at <= now() and d.cancel_at < d.starts_at)
@@ -761,7 +825,7 @@ begin
   loop
     begin
       v_result := app.booking_deposit_step(v_row.org, v_row.meeting_id, v_row.due_at);
-      if v_result in ('cancelled', 'queued', 'no_customer', 'no_address', 'no_template', 'template', 'failed') then
+      if v_result in ('cancelled', 'queued', 'no_customer', 'no_address', 'no_template', 'gave_up') then
         v_done := v_done + 1;
       end if;
     exception when others then

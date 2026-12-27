@@ -298,6 +298,47 @@ describe("an unpaid deposit cancels the booking (CAL-16, owner (960) ב)", () =>
     expect(await statusOf(racing.id)).toBe("planned");
   });
 
+  it("a reminder that fails to queue is tried three times, then the booking is left planned and the owner told", async () => {
+    const failing = await book("20:00", 23.5);
+    const bodies = await asAdmin(async (q) => (await q<{ id: string; body: string }>("select id, body from public.message_templates where organization_id = $1 and notice_kind = 'deposit_reminder'", [org])).rows);
+    // an outside link makes the system's template not sendable
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.message_templates set body = body || ' www.example-outside.com' where organization_id = $1 and notice_kind = 'deposit_reminder'", [org]);
+    });
+    const tries = () => asAdmin(async (q) => (await q<{ tries: number; retry_at: string | null; gave_up_at: string | null; outcome: string }>("select tries, retry_at, gave_up_at, outcome from app.booking_deposit_holds where meeting_id = $1", [failing.id])).rows[0]);
+    const retryNow = () => asAdmin((q) => q("update app.booking_deposit_holds set retry_at = now() - interval '1 minute', due_at = due_at - interval '2 hours' where meeting_id = $1", [failing.id]));
+    try {
+      await sweep();
+      const first = await tries();
+      expect(first).toMatchObject({ tries: 1, outcome: "pending", gave_up_at: null });
+      expect(Date.parse(first.retry_at!) - Date.now()).toBeGreaterThan(10 * 60_000);
+      // before the next try's time: nothing
+      await sweep();
+      expect((await tries()).tries).toBe(1);
+      await retryNow();
+      await sweep();
+      const second = await tries();
+      expect(second).toMatchObject({ tries: 2, outcome: "pending" });
+      expect(Date.parse(second.retry_at!) - Date.now()).toBeGreaterThan(50 * 60_000);
+      await retryNow();
+      await sweep();
+      const last = await tries();
+      expect(last).toMatchObject({ tries: 3, outcome: "template" });
+      expect(last.gave_up_at).not.toBeNull();
+      // never cancelled automatically, the deadline long passed
+      await sweep();
+      expect(await statusOf(failing.id)).toBe("planned");
+      const notices = await asAdmin(async (q) => (await q<{ user_id: string }>("select user_id from public.notifications where organization_id = $1 and title = 'תזכורת המקדמה לא נשלחה'", [org])).rows);
+      expect(notices.map((r) => r.user_id)).toEqual([rep.id]);
+    } finally {
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        for (const t of bodies) await q("update public.message_templates set body = $2 where id = $1", [t.id, t.body]);
+      });
+    }
+  });
+
   it("the sweep keeps the caller's lock_timeout", async () => {
     const kept = await asAdmin(async (q) => {
       await q("set local lock_timeout = '7s'");
