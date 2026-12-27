@@ -179,6 +179,8 @@ describe("an English customer gets only English templates (HEB-07, (678) ב)", (
       ).rows,
     );
     expect(rows.map((r) => r.t)).toEqual([
+      // CAL-16 (owner (960) ב): the unpaid deposit's reminder
+      "booking_deposit_holds",
       "collection_reminders_sent",
       // CAP-07 double opt-in: the confirmation of an awaiting consent
       "consent_confirmations",

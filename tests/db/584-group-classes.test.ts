@@ -83,6 +83,42 @@ describe("group classes (PKG-05)", () => {
     ).toBe("23514");
   });
 
+  it("owner (964) ב: a weekly series copies the capacity to every meeting; each meeting changes on its own", async () => {
+    await setFeatures(org, { group_classes: true });
+    const day = (h: number) => ({ starts_at: inHours(h), ends_at: inHours(h + 1) });
+    const made = await asUser(rep.id, async (q) =>
+      (
+        await q<{ r: { ids: string[] } }>("select public.create_meeting_series($1, $2, $3, '{}') as r", [
+          org,
+          JSON.stringify({ title: "יוגה שבועית", meeting_type_id: type, capacity: 8 }),
+          JSON.stringify([day(24 * 3), day(24 * 10), day(24 * 17)]),
+        ])
+      ).rows[0].r,
+    );
+    expect(made.ids).toHaveLength(3);
+    const caps = async () =>
+      asAdmin(async (q) => (await q<{ id: string; capacity: number }>("select id, capacity from public.meetings where id = any($1) order by series_index", [made.ids])).rows.map((r) => r.capacity));
+    expect(await caps()).toEqual([8, 8, 8]);
+    await asUser(rep.id, (q) => q("update public.meetings set capacity = 12 where id = $1", [made.ids[1]]));
+    expect(await caps()).toEqual([8, 12, 8]);
+    // a series still judges each capacity: out of range is refused, and a non-number is invalid
+    expect(
+      (await pgError(asUser(rep.id, (q) => q("select public.create_meeting_series($1, $2, $3, '{}')", [org, JSON.stringify({ title: "x", capacity: 1 }), JSON.stringify([day(200), day(368)])])))).code,
+    ).toBe("23514");
+    expect(
+      (await pgError(asUser(rep.id, (q) => q("select public.create_meeting_series($1, $2, $3, '{}')", [org, JSON.stringify({ title: "x", capacity: "many" }), JSON.stringify([day(200), day(368)])])))).hint,
+    ).toBe("meeting_series:invalid");
+    // without the key the series is refused as a single class is
+    await setFeatures(org, { group_classes: false });
+    try {
+      expect(
+        (await pgError(asUser(rep.id, (q) => q("select public.create_meeting_series($1, $2, $3, '{}')", [org, JSON.stringify({ title: "x", capacity: 5 }), JSON.stringify([day(200), day(368)])])))).hint,
+      ).toBe("feature:group_classes");
+    } finally {
+      await setFeatures(org, { group_classes: true });
+    }
+  });
+
   it("enrolled while there is room, then waitlisted; one live enrollment per person; a cancel moves the first one waiting up", async () => {
     const m = await newClass(inHours(48));
     expect((await enroll(m, contacts[0])).status).toBe("enrolled");

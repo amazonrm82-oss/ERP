@@ -417,7 +417,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
             company={contact.company_id ? { id: contact.company_id, name: contact.companyName } : null}
             recipient={{ name, phoneE164: contact.phone_e164, email: contact.email }}
           />
-          {/* PTL-02..PTL-04: the customer's portal link (owners and admins, plan key customer_portal) */}
+          {/* PTL-02..PTL-04: the customer's portal link (owners, admins, payment or document recorders; plan key customer_portal) */}
           <PortalLinkCard orgId={orgId} customer={{ kind: "contact", id: contact.id }} recipient={{ name, phoneE164: contact.phone_e164, email: contact.email }} />
 
           <RelatedDealsCard

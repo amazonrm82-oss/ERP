@@ -94,7 +94,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // CAP-07 double opt-in (_double_opt_in.sql, was 02508ef4…): 021636's body plus one consent_confirm branch (owner (888) ב; payload
   // consent_confirmation_id: app.consent_confirmation_refusal, the link {קישור לאישור} to /f/prefs/) and one link block that mints
   // it last through app.consent_confirmation_link_issue and lists it in `links`; rechecked by a diff of the bodies; test 547.
-  "app.email_compose_core(uuid,uuid,text)": "be365ffbe9e8744599d6ec7ed8567ef2",
+  // CAL-16 owner (960) ב (_booking_deposit_cancel.sql, was be365ffb…): 021642's body plus two declarations, one booking_deposit
+  // branch (as the SMS composer's) and the provider's stored page in `links` when the text holds {קישור לתשלום}; rechecked by a
+  // diff of the bodies; test 586.
+  "app.email_compose_core(uuid,uuid,text)": "26503a9274767c0a053320b9e8822aa1",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

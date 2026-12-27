@@ -1,12 +1,14 @@
 import { z } from "zod";
 
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+import { ORDER_STATUS_LABELS, type OrderStatus } from "@/features/orders/schema";
 import { sendablePayUrl } from "@/features/payment-links/share";
 
 // PTL-02..PTL-04 (owner (904) ב): the customer's portal page, from public.portal_public(token, ip_hash) (service_role only).
 // The answer holds no ids: the business's display name and brand, the customer's name, and per section (null while the
 // business lacks that section's plan key) the newest 50 items with public fields only. A quote or document item
-// carries an opaque `ref` that opens it only through this portal (GET /f/portal/<token>/go/<ref>).
+// carries an opaque `ref` that opens it only through this portal (GET /f/portal/<token>/go/<ref>). Owner (955) ב: accepted
+// quotes and orders too, read-only (an order with a ref only where the portal may open its one link).
 
 /** The customer's link: 64 base64url characters (only its SHA-256 is kept). */
 export const PORTAL_LINK_TOKEN = /^[A-Za-z0-9_-]{64}$/;
@@ -17,7 +19,7 @@ export const publicPortalPath = (token: string) => `/f/portal/${token}`;
 export const portalOpenPath = (token: string, ref: string) => `/f/portal/${token}/go/${ref}`;
 
 /** The item pages an opened item may lead to, and nothing else (the database answers the path). */
-export const PORTAL_ITEM_PATH = /^\/f\/(quote|doc)\/[A-Za-z0-9_-]{64}$/;
+export const PORTAL_ITEM_PATH = /^\/f\/(quote|doc|order)\/[A-Za-z0-9_-]{64}$/;
 
 const money = z.coerce.number().int();
 const text = z.string().nullable();
@@ -35,12 +37,18 @@ const answerSchema = z.object({
   quotes: section(z.object({ number: text, title: text, total_agorot: money, valid_until: day.nullable(), ref })),
   documents: section(z.object({ type: z.string(), number: text, doc_date: day, amount_agorot: money, ref })),
   payment_links: section(z.object({ title: text, amount_agorot: money, expires_on: day.nullable(), url: z.string() })),
+  // owner (955) ב: read-only; optional so the page keeps working against a database without them
+  accepted_quotes: section(z.object({ number: text, title: text, total_agorot: money, accepted_on: day.nullable(), ref })).optional(),
+  // an order carries a ref only where the portal may open it (else the customer uses the link the business sent)
+  orders: section(z.object({ number: text, status: z.string(), total_agorot: money, order_date: day, ref: ref.optional() })).optional(),
   built_with: z.boolean(),
 });
 
 export type PortalQuote = { number: string | null; title: string | null; totalAgorot: number; validUntil: string | null; ref: string };
 export type PortalDocument = { typeLabel: string; number: string | null; docDate: string; amountAgorot: number; ref: string };
 export type PortalPayment = { title: string | null; amountAgorot: number; expiresOn: string | null; url: string };
+export type PortalAcceptedQuote = { number: string | null; title: string | null; totalAgorot: number; acceptedOn: string | null; ref: string };
+export type PortalOrder = { number: string | null; statusLabel: string; totalAgorot: number; orderDate: string; ref: string | null };
 type Section<T> = { items: T[]; more: number } | null;
 
 export type PublicPortal = {
@@ -51,6 +59,8 @@ export type PublicPortal = {
   quotes: Section<PortalQuote>;
   documents: Section<PortalDocument>;
   payments: Section<PortalPayment>;
+  acceptedQuotes: Section<PortalAcceptedQuote>;
+  orders: Section<PortalOrder>;
   builtWith: boolean;
 };
 
@@ -79,11 +89,25 @@ export function publicPortalFrom(data: unknown): PublicPortal | null {
       const url = sendablePayUrl(p.url);
       return url ? { title: p.title, amountAgorot: p.amount_agorot, expiresOn: p.expires_on, url } : null;
     }),
+    acceptedQuotes: map(a.accepted_quotes ?? null, (q) => ({
+      number: q.number,
+      title: q.title,
+      totalAgorot: q.total_agorot,
+      acceptedOn: q.accepted_on,
+      ref: q.ref,
+    })),
+    orders: map(a.orders ?? null, (o) => ({
+      number: o.number,
+      statusLabel: ORDER_STATUS_LABELS[o.status as OrderStatus] ?? "הזמנה",
+      totalAgorot: o.total_agorot,
+      orderDate: o.order_date,
+      ref: o.ref ?? null,
+    })),
     builtWith: a.built_with,
   };
 }
 
 /** True when nothing is waiting for the customer in any section the business has. */
 export function portalEmpty(p: PublicPortal): boolean {
-  return [p.quotes, p.documents, p.payments].every((s) => !s || s.items.length === 0);
+  return [p.quotes, p.documents, p.payments, p.acceptedQuotes, p.orders].every((s) => !s || s.items.length === 0);
 }

@@ -83,9 +83,14 @@ describe("message types: marketing and service (CNS-07)", () => {
     );
     // RET-02: review_request is a marketing type (not in the service list); CAP-07 (owner (888) ב): consent_confirm is a
     // service type that goes only with its confirmation (test 547)
-    expect(lists).toEqual({ all: [...SERVICE, "consent_confirm", "review_request", "marketing"], service: [...SERVICE, "consent_confirm"] });
-    for (const type of lists.all.filter((t) => t !== "consent_confirm")) await enqueue(org, { channel: "email", lead_id: lead, message_type: type });
+    // CAL-16 (owner (960) ב): booking_deposit is a service type that goes only with its hold row (test 586)
+    expect(lists).toEqual({
+      all: [...SERVICE, "consent_confirm", "booking_deposit", "review_request", "marketing"],
+      service: [...SERVICE, "consent_confirm", "booking_deposit"],
+    });
+    for (const type of lists.all.filter((t) => t !== "consent_confirm" && t !== "booking_deposit")) await enqueue(org, { channel: "email", lead_id: lead, message_type: type });
     expect((await pgError(enqueue(org, { channel: "email", lead_id: lead, message_type: "consent_confirm" }))).hint).toBe("job:payload");
+    expect((await pgError(enqueue(org, { channel: "email", lead_id: lead, message_type: "booking_deposit" }))).hint).toBe("job:payload");
   });
 
   it("opt-out + service = sent; opt-out + marketing = refused; marketing needs a grant of the channel", async () => {

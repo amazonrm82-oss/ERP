@@ -176,6 +176,8 @@ describe("CNS-07: a closed list of message types; service is a closed list too",
       ["instant_reply", "service"],
       // CAP-07 double opt-in (owner (888) ב)
       ["consent_confirm", "service"],
+      // CAL-16 (owner (960) ב)
+      ["booking_deposit", "service"],
       // RET-02: a review request is marketing
       ["review_request", "marketing"],
       ["marketing", "marketing"],
@@ -184,7 +186,7 @@ describe("CNS-07: a closed list of message types; service is a closed list too",
     for (const bad of ["service", "promo", 1]) {
       expect(await handler(job({ channel: "sms", lead_id: lead, message_type: bad }))).toEqual({ status: "failed", error: "payload", final: true });
     }
-    expect(maySend).toHaveBeenCalledTimes(10);
+    expect(maySend).toHaveBeenCalledTimes(11);
   });
 
   it("the types and the service list mirror the migration", () => {

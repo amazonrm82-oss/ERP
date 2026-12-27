@@ -9,7 +9,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
 import { createClassAction } from "../actions";
-import { CAPACITY_MAX, CAPACITY_MIN } from "../schema";
+import { CAPACITY_MAX, CAPACITY_MIN, CLASS_WEEKS_MAX } from "../schema";
 
 /** PKG-05: a new class (a meeting with a capacity). */
 export function NewClassForm({ orgId, today, types }: { orgId: string; today: string; types: Array<{ id: string; name: string }> }) {
@@ -49,6 +49,20 @@ export function NewClassForm({ orgId, today, types }: { orgId: string; today: st
             hint={`בין ${CAPACITY_MIN} ל-${CAPACITY_MAX}. מי שנרשם אחרי שהשיעור מלא נכנס לרשימת המתנה.`}
             defaultValue={v?.capacity ?? "10"}
             error={errors.capacity}
+          />
+          <TextField
+            label="מספר מפגשים שבועיים"
+            name="weeks"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={CLASS_WEEKS_MAX}
+            step={1}
+            dir="ltr"
+            className="max-w-40"
+            hint="1 = מפגש אחד. יותר מ-1 יוצר מפגש בכל שבוע באותו יום ושעה, עם אותו מספר מקומות. אפשר לשנות כל מפגש בנפרד."
+            defaultValue={v?.weeks ?? "1"}
+            error={errors.weeks}
           />
           <TextField label="מיקום (לא חובה)" name="location" maxLength={500} defaultValue={v?.location ?? ""} error={errors.location} />
           <FormError message={failure?.message} />

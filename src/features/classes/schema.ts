@@ -14,7 +14,10 @@ export const ATTENDANCE_LABELS: Record<Attendance, string> = { attended: "הגי
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "שעה לא תקינה");
 
-export const CLASS_FIELD_NAMES = ["title", "meeting_type_id", "date", "start_time", "end_time", "capacity", "location"] as const;
+export const CLASS_FIELD_NAMES = ["title", "meeting_type_id", "date", "start_time", "end_time", "capacity", "location", "weeks"] as const;
+
+/** PKG-05 (964) ב: a class may repeat weekly; the series copies the capacity to every meeting (1 = one meeting). */
+export const CLASS_WEEKS_MAX = 52;
 
 export const classSchema = z
   .object({
@@ -29,6 +32,14 @@ export const classSchema = z
       .min(CAPACITY_MIN, `מספר משתתפים בין ${CAPACITY_MIN} ל-${CAPACITY_MAX}`)
       .max(CAPACITY_MAX, `מספר משתתפים בין ${CAPACITY_MIN} ל-${CAPACITY_MAX}`),
     location: z.string().trim().max(500, "עד 500 תווים").optional().transform((v) => (v ? v : null)),
+    weeks: z.preprocess(
+      (v) => (v === "" || v === undefined || v === null ? 1 : v),
+      z.coerce
+        .number({ message: `מספר מפגשים בין 1 ל-${CLASS_WEEKS_MAX}` })
+        .int("מספר שלם")
+        .min(1, `מספר מפגשים בין 1 ל-${CLASS_WEEKS_MAX}`)
+        .max(CLASS_WEEKS_MAX, `מספר מפגשים בין 1 ל-${CLASS_WEEKS_MAX}`),
+    ),
   })
   .refine((v) => v.end_time > v.start_time, { path: ["end_time"], message: "השיעור צריך להיגמר אחרי שהוא מתחיל" });
 

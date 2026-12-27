@@ -10,13 +10,13 @@ import { siteOrigin } from "@/lib/site-origin";
 
 import { PORTAL_LINK_TOKEN, publicPortalPath } from "./public";
 
-// PTL-02..PTL-04: the customer's portal link, with the user's session. The database decides who may (owners and admins, for a
+// PTL-02..PTL-04: the customer's portal link, with the user's session. The database decides who may (owners, admins and payment or document recorders, owner (954) ב, for a
 // customer they read; making it needs the plan key and a writable business) and for which customer (a contact or a company,
 // not in the recycle bin).
 
 export type PortalCustomer = { kind: "contact" | "company"; id: string };
 
-const CANNOT = "רק בעלים ומנהלי מערכת יוצרים ומבטלים קישור לאזור האישי של לקוח.";
+const CANNOT = "רק בעלים, מנהלי מערכת ומי שרושם תשלומים או מסמכים יוצרים ומבטלים קישור לאזור האישי של לקוח.";
 const writeError = (error: { code?: string; message?: string; hint?: string }) => (error.code === "42501" ? CANNOT : dbErrorMessage(error));
 const args = (orgId: string, customer: PortalCustomer) => ({
   p_org: orgId,

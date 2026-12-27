@@ -130,7 +130,8 @@ describe("HEB-07 review 1: adding an English system template back", () => {
       .at(-1)!;
     const sql = readFileSync(join(dir, latest), "utf8");
     const pairs = [...sql.matchAll(/^\s+\((\d+), '([a-z_]+)', '(sms|email|whatsapp)', '[a-z_]+', '/gm)].map((m) => `${m[2]}/${m[3]}`);
-    expect(pairs.length).toBe(28);
+    // 29 and 30 since 021776 (CAL-16, owner (960) ב)
+    expect(pairs.length).toBe(30);
     expect(new Set(ENGLISH_SYSTEM_TEMPLATES.map((e) => `${e.noticeKind}/${e.channel}`))).toEqual(new Set(pairs));
   });
 

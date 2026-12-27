@@ -551,7 +551,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     // `order_delivery`) to the full page; the status page and every not-found, unavailable and rate-limited branch are
     // unchanged (rechecked 26 December 2026 against the matrix above)
     // ORD-07 review (021674): the tracking link is null while app.qr_external_off holds the business; rule rechecked
-    "public.order_public(text,text)": "91beff1e4b8f96b4425f6997997d618e",
+    // PTL-02 (955) ב review (_portal_accepted_orders.sql): only the `fingerprint` value changed: null on a link the customer
+    // portal made (app.order_links.made_by = 'portal', read-only); the status page and every not-found, unavailable and
+    // rate-limited branch are unchanged (rechecked 27 December 2026 against the matrix above)
+    "public.order_public(text,text)": "2d0c6456c92eb1c8a88359c7e187a6e3",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)
     // BRN-02 (branch_answers, owner (546) א) adds only `branch` (name, address, working hours of the page's active branch,

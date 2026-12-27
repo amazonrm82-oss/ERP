@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { meetingTimes } from "@/features/meetings/schema";
+import { weeklySeriesTimes } from "@/features/meetings/series";
 import { getOrgContext } from "@/features/shell/queries";
 import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
@@ -27,6 +28,19 @@ export async function createClassAction(orgId: string, _prev: FormState, formDat
   if (!parsed.success) return invalid(parsed.error, formData);
   const v = parsed.data;
   const { org } = await getOrgContext(orgId);
+  if (v.weeks > 1) {
+    // owner (964) ב: a weekly series, the capacity copied to every meeting (public.create_meeting_series, all or nothing);
+    // each meeting is then changed on its own
+    const { error } = await context.supabase.rpc("create_meeting_series", {
+      p_org: orgId,
+      p_meeting: { title: v.title, meeting_type: "in_person", meeting_type_id: v.meeting_type_id, location: v.location, capacity: v.capacity },
+      p_times: weeklySeriesTimes(v.date, v.start_time, v.end_time, org.timeZone, v.weeks),
+      p_participants: [],
+    });
+    if (error) return fail(dbErrorMessage(error, SAVE_FAILED), { values: formValues(formData) });
+    revalidatePath(classesPath(orgId));
+    return { ok: true, message: `נוצרו ${v.weeks} מפגשים שבועיים.` };
+  }
   const times = meetingTimes(v.date, v.start_time, v.end_time, org.timeZone);
   const { data, error } = await context.supabase
     .from("meetings")

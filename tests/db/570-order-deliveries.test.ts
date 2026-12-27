@@ -204,4 +204,48 @@ describe("order deliveries (ORD-07)", () => {
       await asAdmin((q) => q("update app.qr_external_blocks set blocked = false where organization_id = $1", [org]));
     }
   });
+
+  it("owner (928) ב: the order becomes delivered once every item line was delivered; forward only; never a cancelled order", async () => {
+    const status = (order: string) => asAdmin((q) => one<{ s: string }>(q, "select status as s from public.orders where id = $1", [order])).then((r) => r.s);
+    const { order, line } = await numberedOrder();
+    expect(await status(order)).toBe("new");
+    const a = await addDelivery(order);
+    const b = await addDelivery(order);
+    await addLine(a, line, 3);
+    await addLine(b, line, 2);
+    // shipped is not delivered
+    await setStatus(a, "shipped");
+    await setStatus(b, "shipped");
+    expect(await status(order)).toBe("new");
+    await setStatus(a, "delivered");
+    expect(await status(order)).toBe("new");
+    await setStatus(b, "delivered");
+    expect(await status(order)).toBe("delivered");
+    // a server change: the order's audit entry names no person
+    const audit = await asAdmin((q) =>
+      one<{ actor: string | null }>(
+        q,
+        "select actor_id as actor from public.audit_log where entity_type = 'orders' and entity_id = $1 and action = 'update' and changes::text like '%delivered%' order by created_at desc limit 1",
+        [order],
+      ),
+    );
+    expect(audit).toBeDefined();
+    expect(audit.actor).toBeNull();
+    // forward only: a returned delivery leaves the order as it is
+    await setStatus(b, "returned");
+    expect(await status(order)).toBe("delivered");
+
+    // a cancelled order is never moved; nor is one still short of a line
+    const second = await numberedOrder();
+    const c = await addDelivery(second.order);
+    await addLine(c, second.line, 4);
+    await setStatus(c, "delivered");
+    expect(await status(second.order)).toBe("new");
+    const third = await numberedOrder();
+    const d = await addDelivery(third.order);
+    await addLine(d, third.line, 5);
+    await asAdmin((q) => q("update public.orders set status = 'cancelled' where id = $1", [third.order]));
+    await setStatus(d, "cancelled");
+    expect(await status(third.order)).toBe("cancelled");
+  });
 });

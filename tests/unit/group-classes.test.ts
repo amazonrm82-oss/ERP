@@ -24,6 +24,11 @@ describe("PKG-05: classes", () => {
     expect(classSchema.safeParse({ ...base, capacity: "501" }).success).toBe(false);
     expect(classSchema.safeParse({ ...base, title: " " }).success).toBe(false);
     expect(capacitySchema.safeParse({ capacity: "2" }).success).toBe(true);
+    // owner (964) ב: weekly meetings, 1 (the default) to 52
+    expect(classSchema.parse(base).weeks).toBe(1);
+    expect(classSchema.parse({ ...base, weeks: "8" }).weeks).toBe(8);
+    expect(classSchema.safeParse({ ...base, weeks: "53" }).success).toBe(false);
+    expect(classSchema.safeParse({ ...base, weeks: "0" }).success).toBe(false);
   });
 
   it("how full a class is, in words", () => {
