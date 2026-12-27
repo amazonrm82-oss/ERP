@@ -8,25 +8,27 @@ import { logRecordView } from "@/features/record-views/log-server";
 import { getOrgContext } from "@/features/shell/queries";
 import { getTicketsAccess } from "@/features/tickets/access";
 import { CannedRepliesPanel } from "@/features/tickets/components/canned-replies-panel";
-import { TicketStatusButtons } from "@/features/tickets/components/ticket-controls";
+import { BinnedTicketButtons, TicketStatusButtons } from "@/features/tickets/components/ticket-controls";
+import { TicketReplies } from "@/features/tickets/components/ticket-replies";
 import { TicketForm } from "@/features/tickets/components/ticket-form";
 import { dueState, DUE_STATE_LABELS, TICKET_CHANNEL_LABELS, TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from "@/features/tickets/model";
 import { ticketsPath } from "@/features/tickets/paths";
-import { getTicket, getTicketPeople, listCannedReplies, listTicketCategories } from "@/features/tickets/queries";
+import { getTicket, getTicketPeople, listCannedReplies, listTicketCategories, listTicketReplies } from "@/features/tickets/queries";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "פנייה" };
 
 type Props = { params: Promise<{ orgId: string; ticketId: string }> };
 
-function TargetLine({ label, due, doneAt }: { label: string; due: string | null; doneAt: string | null }) {
-  const state = dueState(due, doneAt);
+function TargetLine({ label, due, doneAt, waitingSince }: { label: string; due: string | null; doneAt: string | null; waitingSince: string | null }) {
+  // owner (944) ב: while the ticket waits for the customer its clock is stopped
+  const state = dueState(due, doneAt, new Date(), waitingSince);
   return (
     <div className="flex flex-wrap items-center gap-2">
       <dt className="text-ink-soft">{label}</dt>
       <dd className="flex flex-wrap items-center gap-2">
         {due ? <span>{`עד ${formatDateTime(due)}`}</span> : <span>בלי יעד</span>}
-        {state !== "none" ? <Badge tone={state === "met" ? "success" : state === "due" ? "neutral" : "danger"}>{DUE_STATE_LABELS[state]}</Badge> : null}
+        {state !== "none" ? <Badge tone={state === "met" ? "success" : state === "due" ? "neutral" : state === "paused" ? "warning" : "danger"}>{DUE_STATE_LABELS[state]}</Badge> : null}
       </dd>
     </div>
   );
@@ -39,17 +41,23 @@ export default async function TicketPage({ params }: Props) {
   const [context, access] = await Promise.all([getOrgContext(orgId), getTicketsAccess(orgId)]);
   const ticket = await getTicket(orgId, ticketId);
   if (!ticket) notFound();
-  const [categories, people, replies] = await Promise.all([
+  const [categories, people, replies, logged] = await Promise.all([
     listTicketCategories(orgId),
     getTicketPeople(orgId),
     listCannedReplies(orgId),
+    listTicketReplies(orgId, ticketId),
     // PRV-05 (review LOW 6): the ticket shows its contact's name and phone, so it is a view of the contact (logged only
     // in sensitive information mode)
     ticket.contact_id ? logRecordView(orgId, "contact", ticket.contact_id) : Promise.resolve(),
   ]);
   // review LOW 4: without the plan key a ticket is read-only on this screen
-  const editable = context.canWrite && access.inPlan;
-  const canDelete = editable && (context.role === "owner" || context.role === "admin" || context.role === "manager");
+  const binned = ticket.deleted_at !== null;
+  const mayChange = context.canWrite && access.inPlan;
+  // owner (942) ב: nothing changes on a binned ticket but taking it out of the bin
+  const editable = mayChange && !binned;
+  const canDelete = mayChange && (context.role === "owner" || context.role === "admin" || context.role === "manager");
+  const canPurge = mayChange && (context.role === "owner" || context.role === "admin");
+  const memberName = new Map(people.members.map((m) => [m.id, m.name]));
 
   return (
     <>
@@ -60,6 +68,16 @@ export default async function TicketPage({ params }: Props) {
       />
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
+          {binned ? (
+            <Card>
+              <CardBody>
+                <div className="space-y-3">
+                  <p className="text-sm text-ink">{`הפנייה בסל המחזור מאז ${formatDateTime(ticket.deleted_at as string)}. היא תימחק לגמרי 30 יום אחרי שהועברה אליו.`}</p>
+                  <BinnedTicketButtons orgId={orgId} ticketId={ticket.id} canRestore={canDelete} canPurge={canPurge} />
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
           {editable ? (
             <Card>
               <CardBody>
@@ -119,10 +137,29 @@ export default async function TicketPage({ params }: Props) {
             <CardHeader id="ticket-targets-title" title="יעדי זמן" />
             <CardBody>
               <dl className="space-y-2 text-sm">
-                <TargetLine label="מענה ראשון" due={ticket.response_due_at} doneAt={ticket.first_response_at} />
-                <TargetLine label="פתרון" due={ticket.resolve_due_at} doneAt={ticket.resolved_at} />
+                <TargetLine label="מענה ראשון" due={ticket.response_due_at} doneAt={ticket.first_response_at} waitingSince={ticket.waiting_since} />
+                <TargetLine label="פתרון" due={ticket.resolve_due_at} doneAt={ticket.resolved_at} waitingSince={ticket.waiting_since} />
               </dl>
-              <p className="mt-3 text-sm text-ink-soft">היעדים נספרים בשעות העבודה של העסק. מענה ראשון נרשם כשהפנייה יוצאת מ&quot;חדשה&quot;.</p>
+              <p className="mt-3 text-sm text-ink-soft">
+                היעדים נספרים בשעות העבודה של העסק. מענה ראשון נרשם כשרושמים תשובה ללקוח. בזמן שהפנייה ממתינה ללקוח השעון עצור.
+              </p>
+            </CardBody>
+          </Card>
+          <Card aria-labelledby="ticket-log-title">
+            <CardHeader id="ticket-log-title" title="תשובות ללקוח" />
+            <CardBody>
+              <TicketReplies
+                orgId={orgId}
+                ticketId={ticket.id}
+                editable={editable}
+                replies={logged.map((r) => ({
+                  id: r.id,
+                  channel: r.channel,
+                  body: r.body,
+                  byName: r.createdBy ? (memberName.get(r.createdBy) ?? null) : null,
+                  at: formatDateTime(r.createdAt),
+                }))}
+              />
             </CardBody>
           </Card>
           <Card aria-labelledby="ticket-replies-title">

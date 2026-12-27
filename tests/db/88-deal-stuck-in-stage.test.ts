@@ -719,6 +719,9 @@ const RERUN = [
   // PKG-05: app.plan_key_defaults() and app.sample_untouched() last, then the validation
   migrationFile("_group_classes.sql"),
   migrationFile("_group_classes_validate.sql"),
+  // the owner's answers on tickets: app.tickets_check, app.tickets_due, app.tickets_erase, app.escalate_tickets and
+  // public.report_tickets last
+  migrationFile("_tickets_owner_answers.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

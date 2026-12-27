@@ -54,6 +54,9 @@ describe("support tickets: the app mirrors the database", () => {
     expect(dueState("2026-12-26T09:00:00Z", null, now)).toBe("late");
     expect(dueState("2026-12-26T09:00:00Z", "2026-12-26T08:00:00Z", now)).toBe("met");
     expect(dueState("2026-12-26T09:00:00Z", "2026-12-26T09:30:00Z", now)).toBe("missed");
+    // owner (944) ב: a waiting ticket is judged when its wait began
+    expect(dueState("2026-12-26T09:00:00Z", null, now, "2026-12-26T08:00:00Z")).toBe("paused");
+    expect(dueState("2026-12-26T09:00:00Z", null, now, "2026-12-26T09:30:00Z")).toBe("late");
   });
 
   it("a target is said in working hours or days", () => {

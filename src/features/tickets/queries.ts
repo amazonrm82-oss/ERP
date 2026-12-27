@@ -30,17 +30,17 @@ function narrow<T extends { status: string; priority: string; channel: string }>
 // TKT-01 .. TKT-04: every read runs with the user's session, so RLS decides which tickets are seen (the records' rule on
 // owner and team, plus the ticket's creator).
 
-export type TicketScope = "open" | "mine" | "closed" | "all";
-export const TICKET_SCOPES: readonly TicketScope[] = ["open", "mine", "closed", "all"];
-export const TICKET_SCOPE_LABELS: Record<TicketScope, string> = { open: "פתוחות", mine: "שלי", closed: "סגורות ונפתרו", all: "הכל" };
+export type TicketScope = "open" | "mine" | "closed" | "all" | "trash";
+export const TICKET_SCOPES: readonly TicketScope[] = ["open", "mine", "closed", "all", "trash"];
+export const TICKET_SCOPE_LABELS: Record<TicketScope, string> = { open: "פתוחות", mine: "שלי", closed: "סגורות ונפתרו", all: "הכל", trash: "סל המחזור" };
 
 export type TicketListItem = Narrowed<Pick<
   TicketRow,
-  "id" | "number" | "subject" | "status" | "priority" | "channel" | "owner_id" | "category_id" | "contact_id" | "company_id" | "created_at" | "first_response_at" | "resolved_at" | "response_due_at" | "resolve_due_at"
+  "id" | "number" | "subject" | "status" | "priority" | "channel" | "owner_id" | "category_id" | "contact_id" | "company_id" | "created_at" | "first_response_at" | "resolved_at" | "response_due_at" | "resolve_due_at" | "waiting_since" | "deleted_at"
 >> & { ownerName: string | null; categoryName: string | null; customerName: string | null };
 
 const LIST_COLUMNS =
-  "id, number, subject, status, priority, channel, owner_id, category_id, contact_id, company_id, created_at, first_response_at, resolved_at, response_due_at, resolve_due_at";
+  "id, number, subject, status, priority, channel, owner_id, category_id, contact_id, company_id, created_at, first_response_at, resolved_at, response_due_at, resolve_due_at, waiting_since, deleted_at";
 
 export const TICKET_LIST_LIMIT = 200;
 
@@ -58,13 +58,16 @@ async function names(table: "contacts" | "companies", ids: string[], orgId: stri
 export async function listTickets(orgId: string, userId: string, scope: TicketScope, query: string): Promise<{ items: TicketListItem[]; more: boolean }> {
   const supabase = await createClient();
   let request = supabase.from("tickets").select(LIST_COLUMNS).eq("organization_id", orgId);
+  // owner (942) ב: binned tickets show only in the recycle bin scope
+  request = scope === "trash" ? request.not("deleted_at", "is", null) : request.is("deleted_at", null);
   if (scope === "open") request = request.in("status", [...OPEN_TICKET_STATUSES]);
   if (scope === "mine") request = request.eq("owner_id", userId).in("status", [...OPEN_TICKET_STATUSES]);
   if (scope === "closed") request = request.in("status", ["resolved", "closed"]);
   // the subject (no computed search field on tickets): an exact substring, case-insensitive; LIKE's own characters dropped
   const term = query.replace(/[%_\\]/g, "").trim().slice(0, 100);
   if (term !== "") request = request.ilike("subject", `%${term}%`);
-  const rows = must(await request.order("created_at", { ascending: false }).order("id").limit(TICKET_LIST_LIMIT + 1), "tickets");
+  const ordered = scope === "trash" ? request.order("deleted_at", { ascending: false }) : request.order("created_at", { ascending: false });
+  const rows = must(await ordered.order("id").limit(TICKET_LIST_LIMIT + 1), "tickets");
   const more = rows.length > TICKET_LIST_LIMIT;
   const shown = rows.slice(0, TICKET_LIST_LIMIT);
   const [members, categories, contacts, companies] = await Promise.all([
@@ -113,6 +116,31 @@ export async function getTicket(orgId: string, ticketId: string): Promise<Ticket
     contactPhone: c?.phone_e164 ?? null,
     companyName: ticket.company_id ? co?.name?.trim() || "חברה" : null,
   };
+}
+
+export type TicketReply = { id: string; channel: TicketChannel; body: string | null; createdBy: string | null; createdAt: string };
+
+/** Owner (938) ב: the replies logged on a ticket, newest first (RLS: whoever reads the ticket). */
+export async function listTicketReplies(orgId: string, ticketId: string): Promise<TicketReply[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("ticket_replies")
+      .select("id, channel, body, created_by, created_at")
+      .eq("organization_id", orgId)
+      .eq("ticket_id", ticketId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(200),
+    "ticket_replies",
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    channel: (TICKET_CHANNELS as readonly string[]).includes(r.channel) ? (r.channel as TicketChannel) : "other",
+    body: r.body,
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+  }));
 }
 
 export type TicketCategory = { id: string; name: string; isActive: boolean };

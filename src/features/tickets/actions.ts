@@ -16,12 +16,13 @@ import { pick } from "@/lib/validation";
 import { getTicketsAccess } from "./access";
 import { TICKET_STATUSES } from "./model";
 import { ticketPath, ticketSettingsPath, ticketsPath } from "./paths";
-import { TICKET_FIELDS, ticketCategorySchema, ticketSchema } from "./schema";
+import { TICKET_FIELDS, ticketCategorySchema, ticketReplySchema, ticketSchema } from "./schema";
 
 // TKT-01 .. TKT-04: tickets and their lists, written with the user's session (RLS decides). Any writer opens a ticket;
 // whoever may edit it changes it; owners and admins manage the categories, the targets and the canned replies.
 
 const CANNOT_WRITE = "אין לכם הרשאה לשנות את הפנייה הזו.";
+const CANNOT_DELETE = "רק בעלים, מנהלי מערכת ומנהלי הצוות יכולים להעביר פנייה לסל המחזור ולשחזר אותה.";
 // TKT review 2: without the plan key tickets are read-only (the database refuses too, hint feature:tickets)
 const NOT_IN_PLAN = "פניות שירות לא כלולות בחבילה של העסק, ולכן אי אפשר לפתוח או לשנות פניות. כדי לחזור לעבוד עם פניות, שדרגו את החבילה.";
 
@@ -90,16 +91,81 @@ export async function setTicketStatusAction(orgId: string, ticketId: string, sta
   return ok();
 }
 
-/** Deletes a ticket (owners, admins and the team's managers; RLS decides). */
+/**
+ * Owner (942) ב: deleting moves a ticket to the recycle bin (owners, admins and the team's managers; the database decides).
+ * A binned ticket is removed for good 30 days later.
+ */
 export async function deleteTicketAction(orgId: string, ticketId: string): Promise<ActionResult> {
   const context = await actionContext(orgId, ticketId);
   if (!context.ok) return context;
   if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN);
-  const { data, error } = await context.supabase.from("tickets").delete().eq("organization_id", orgId).eq("id", ticketId).select("id");
-  if (error) return fail(dbErrorMessage(error));
-  if (data.length === 0) return fail("רק בעלים, מנהלי מערכת ומנהלי הצוות יכולים למחוק פנייה.");
-  refresh(orgId);
+  const { data, error } = await context.supabase
+    .from("tickets")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("organization_id", orgId)
+    .eq("id", ticketId)
+    .is("deleted_at", null)
+    .select("id");
+  if (error) return fail(error.code === "42501" ? CANNOT_DELETE : dbErrorMessage(error));
+  if (data.length === 0) return fail(CANNOT_DELETE);
+  refresh(orgId, ticketId);
   redirect(ticketsPath(orgId));
+}
+
+/** Takes a ticket out of the recycle bin (the same people who may bin it). */
+export async function restoreTicketAction(orgId: string, ticketId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, ticketId);
+  if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN);
+  const { data, error } = await context.supabase
+    .from("tickets")
+    .update({ deleted_at: null })
+    .eq("organization_id", orgId)
+    .eq("id", ticketId)
+    .not("deleted_at", "is", null)
+    .select("id");
+  if (error) return fail(error.code === "42501" ? CANNOT_DELETE : dbErrorMessage(error));
+  if (data.length === 0) return fail(CANNOT_DELETE);
+  refresh(orgId, ticketId);
+  return ok(undefined, "הפנייה שוחזרה.");
+}
+
+/** Removes a binned ticket for good (owners and admins only; the database decides). */
+export async function purgeTicketAction(orgId: string, ticketId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, ticketId);
+  if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN);
+  const { data, error } = await context.supabase
+    .from("tickets")
+    .delete()
+    .eq("organization_id", orgId)
+    .eq("id", ticketId)
+    .not("deleted_at", "is", null)
+    .select("id");
+  if (error) return fail(dbErrorMessage(error));
+  if (data.length === 0) return fail("רק בעלים ומנהלי מערכת מוחקים פנייה לצמיתות, ורק מסל המחזור.");
+  refresh(orgId);
+  redirect(`${ticketsPath(orgId)}?scope=trash`);
+}
+
+/**
+ * Owner (938) ב: logs a reply given to the customer. The first one is the ticket's first response (the database stamps it,
+ * and a "new" ticket becomes "open"). Whoever may change the ticket logs it; nothing is sent from here.
+ */
+export async function logTicketReplyAction(orgId: string, ticketId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId, ticketId);
+  if (!context.ok) return context;
+  if (!(await inPlan(orgId))) return fail(NOT_IN_PLAN, { values: formValues(formData) });
+  const parsed = ticketReplySchema.safeParse(pick(formData, ["channel", "body"]));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const { error } = await context.supabase
+    .from("ticket_replies")
+    .insert({ organization_id: orgId, ticket_id: ticketId, channel: parsed.data.channel, body: parsed.data.body });
+  if (error) {
+    return fail(error.code === "42501" ? CANNOT_WRITE : dbErrorMessage(error, "לא הצלחנו לרשום את התשובה. נסו שוב."), { values: formValues(formData) });
+  }
+  refresh(orgId, ticketId);
+  return ok(undefined, "התשובה נרשמה.");
 }
 
 /** The company picker of the ticket form: live companies whose folded name holds the query (RLS decides). */

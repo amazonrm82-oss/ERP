@@ -4958,6 +4958,25 @@ export type TicketRow = {
   customer_deleted_at: string | null;
   // TKT review 2: server only, the last time a resolved or closed ticket was opened again
   reopened_at: string | null;
+  // owner (942) ב: in the recycle bin since (moved in and out by owners, admins and the team's managers)
+  deleted_at: string | null;
+  // owner (938) ב: server only, the last reply logged (public.ticket_replies)
+  last_reply_at: string | null;
+  // owner (944) ב: server only, when the current wait for the customer began, and the working minutes each clock stopped
+  waiting_since: string | null;
+  response_paused_minutes: number;
+  resolve_paused_minutes: number;
+};
+
+// owner (938) ב: a reply logged on a ticket (who and when are the server's; never changed or removed by a person)
+export type TicketReplyRow = {
+  id: string;
+  organization_id: string;
+  ticket_id: string;
+  channel: string;
+  body: string | null;
+  created_by: string | null;
+  created_at: string;
 };
 
 // TKT-03: one row per business and priority (working minutes; null = no target)
@@ -5581,7 +5600,13 @@ export type Database = {
       tickets: Table<
         TicketRow,
         { organization_id: string; subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null },
-        Partial<{ subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null }>
+        Partial<{ subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null; deleted_at?: string | null }>
+      >;
+      // owner (938) ב: the reply log (insert only)
+      ticket_replies: Table<
+        TicketReplyRow,
+        { organization_id: string; ticket_id: string; channel?: TicketReplyRow["channel"]; body?: string | null },
+        Record<string, never>
       >;
       // TKT-03: seeded per priority; no delete
       ticket_targets: Table<

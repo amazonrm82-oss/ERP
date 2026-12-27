@@ -88,6 +88,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - customer_holds: סימוני "לא למכור עד הסדרת חוב" על איש הקשר
 - customer_prices: מחירים מיוחדים שהעסק קבע לאיש הקשר
 - tickets: פניות השירות שנפתחו לאיש הקשר
+- ticket_replies: התשובות שנרשמו בפניות האלה (ערוץ והערה)
 - order_decisions: אישור או דחייה של הזמנה בקישור: שם החותם, מספר זהות, החתימה, כתובת IP, הדפדפן וסיבת הדחייה
 - accounting_documents: מסמכים חשבונאיים (חשבוניות וקבלות) שהופקו מחוץ למערכת ונרשמו על איש הקשר או העסקאות
 - accounting_document_lines: השורות של המסמכים החשבונאיים
@@ -156,6 +157,7 @@ export const PERSON_EXPORT_TABLES = [
   "customer_prices",
   // TKT-01
   "tickets",
+  "ticket_replies",
   "payment_promises",
   "recurring_billings",
   "recurring_billing_lines",

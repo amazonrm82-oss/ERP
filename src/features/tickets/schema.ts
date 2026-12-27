@@ -27,6 +27,12 @@ export const ticketSchema = z.object({
 
 export type TicketValues = z.infer<typeof ticketSchema>;
 
+/** Owner (938) ב: a reply logged on a ticket (the database keeps the same rules: the closed channels, a note up to 5,000). */
+export const ticketReplySchema = z.object({
+  channel: choice(TICKET_CHANNELS, "phone"),
+  body: optionalText(5000, "ההערה ארוכה מדי (עד 5,000 תווים)."),
+});
+
 export const ticketCategorySchema = z.object({
   name: requiredText(60, "יש לתת שם לקטגוריה.", "השם ארוך מדי (עד 60 תווים)."),
 });
