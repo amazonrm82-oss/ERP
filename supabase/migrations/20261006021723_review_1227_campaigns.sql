@@ -82,7 +82,6 @@ begin
     return null;
   end if;
   return 'campaign_recipient_gone';
-  return null;
 end;
 $$;
 revoke all on function app.campaign_job_refusal(app.jobs) from public, anon, authenticated, service_role;

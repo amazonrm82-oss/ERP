@@ -1,9 +1,9 @@
 -- =============================================================================
 -- RVW-248 and RVW-250 (weekly review of 27 December 2026): gates and stamps
 -- =============================================================================
--- * RVW-248: public.referral_forms (021668's body plus one condition) answers only while the business holds the
---   referral_links key, as public.referral_link_summary beside it does (a business without the capability no longer hands
---   its web forms' tokens to the card).
+-- * RVW-248: public.referral_forms (021668's body plus two conditions) answers only a person who can write (app.can_write:
+--   never a viewer or a support session) while the business holds the referral_links key, as public.referral_link_summary
+--   beside it checks the key (no longer every member's list of the web forms' tokens).
 -- * RVW-250 (א): app.nps_interval_months and app.nps_today (021667 / 021670 bodies) answer only a member of the business, or
 --   a call with no session (the reminder job, the survey's server path, triggers fired without one); anyone else gets null.
 -- * RVW-250 (ב): the touch triggers of projects, commission_plans, commission_splits and time_entries also run on insert,
@@ -21,7 +21,8 @@ as $$
     from public.forms f
    where f.organization_id = p_org and f.kind = 'form' and f.is_active
      and app.is_member(p_org)
-     -- RVW-248: only while the business holds the capability
+     -- RVW-248: only to a person who can write (never a viewer or a support session), while the business holds the capability
+     and app.can_write(p_org)
      and coalesce(app.org_has_feature(p_org, 'referral_links'), false)
    order by f.name, f.id
    limit 100

@@ -66,8 +66,9 @@ describe("referral links (RET-04)", () => {
     expect((await pgError(makeLink(member, c, form.id))).code).toBe("23505");
     const c2 = await contact("לקוח שני");
     expect((await pgError(makeLink(owner, c2, otherForm.id))).hint).toBe("referral_link:form");
-    // any member lists the active web forms; an outsider gets none
-    expect(await asUser(viewer.id, async (q) => (await q("select * from public.referral_forms($1)", [org])).rowCount)).toBe(1);
+    // a writer lists the active web forms; a viewer and an outsider get none (RVW-248, _review_1227_gates.sql)
+    expect(await asUser(member.id, async (q) => (await q("select * from public.referral_forms($1)", [org])).rowCount)).toBe(1);
+    expect(await asUser(viewer.id, async (q) => (await q("select * from public.referral_forms($1)", [org])).rowCount)).toBe(0);
     expect(await asUser(stranger.id, async (q) => (await q("select * from public.referral_forms($1)", [org])).rowCount)).toBe(0);
     expect((await pgError(makeLink(viewer, c2, form.id))).code).toBe("42501");
     expect((await pgError(makeLink(stranger, c2, form.id))).code).toBe("42501");

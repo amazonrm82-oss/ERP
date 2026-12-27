@@ -2,7 +2,7 @@
 -- RVW-245 (weekly review of 27 December 2026), second part: undoing an import keeps records someone worked on
 -- =============================================================================
 -- app.import_record_worked: 021688's body plus the review's lines: a project on the contact, company or deal; a campaign
--- message queued to the lead or contact; a stage checklist item ticked on the deal and a commission split of it. None is
+-- recipient row of the lead or contact (any status but skipped); a stage checklist item ticked on the deal and a commission split of it. None is
 -- made by an import, so each one is work (the rule of app.sample_untouched, which already counts projects). Hours are logged
 -- on projects and tasks, which are counted already.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
@@ -68,8 +68,8 @@ begin
         -- RVW-91: a message sent or received (MSG-03), or a prefill link made for it (BIZ-05), as app.sample_untouched
         or exists (select 1 from public.messages x where x.organization_id = p_org and x.lead_id = p_id)
         or exists (select 1 from app.prefill_links x where x.organization_id = p_org and x.lead_id = p_id)
-        -- RVW-245 (021721): a campaign message queued to it (an import queues none)
-        or exists (select 1 from public.campaign_recipients x where x.organization_id = p_org and x.lead_id = p_id and x.status = 'queued');
+        -- RVW-245 (021721): put on a campaign's recipient list (any row but one the sweep skipped; an import makes none)
+        or exists (select 1 from public.campaign_recipients x where x.organization_id = p_org and x.lead_id = p_id and x.status <> 'skipped');
   elsif p_type = 'contact' then
     return exists (select 1 from public.quotes x where x.organization_id = p_org and x.contact_id = p_id)
         -- ORD-01: an order is always made after the import
@@ -129,9 +129,9 @@ begin
         or exists (select 1 from public.messages x where x.organization_id = p_org and x.contact_id = p_id)
         -- TKT-01: a ticket opened for it (an import opens none)
         or exists (select 1 from public.tickets x where x.organization_id = p_org and x.contact_id = p_id)
-        -- RVW-245 (021721): a project opened for it, or a campaign message queued to it (an import makes neither)
+        -- RVW-245 (021721): a project opened for it, or put on a campaign's recipient list (an import makes neither)
         or exists (select 1 from public.projects x where x.organization_id = p_org and x.contact_id = p_id)
-        or exists (select 1 from public.campaign_recipients x where x.organization_id = p_org and x.contact_id = p_id and x.status = 'queued')
+        or exists (select 1 from public.campaign_recipients x where x.organization_id = p_org and x.contact_id = p_id and x.status <> 'skipped')
         or exists (select 1 from app.prefill_links x where x.organization_id = p_org and x.contact_id = p_id)
         -- RVW-128 (DOC-07): a live invoice issue request on the contact (an import makes none)
         or exists (select 1 from app.invoice_issue_requests x where x.organization_id = p_org

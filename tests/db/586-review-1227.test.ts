@@ -83,18 +83,30 @@ describe("weekly review of 27 December 2026", () => {
     const other = await asUser(owner.id, async (q) =>
       (await one<{ id: string }>(q, "insert into public.expenses (organization_id, spent_on, amount_agorot, vat_agorot, supplier_name) values ($1, '2026-12-01', 500, 0, 'ספק אחר') returning id", [org])).id,
     );
+    // a later change of the expense that does not name the supplier
+    await asUser(owner.id, (q) => q("update public.expenses set amount_agorot = 1200 where id = $1", [expense]));
     await asUser(owner.id, (q) => q("update public.contacts set deleted_at = now() where id = $1", [person]));
     await asUser(owner.id, (q) => q("delete from public.contacts where id = $1", [person]));
     await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, person]));
-    for (const [type, id] of [["nps_responses", nps], ["referral_links", link], ["expenses", expense]] as const) {
+    for (const [type, id] of [["nps_responses", nps], ["referral_links", link]] as const) {
       expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = $1 and entity_id = $2", [type, id])), type).toBeGreaterThan(0);
       expect(
         await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = $1 and entity_id = $2 and changes <> '{\"erased\": true}'::jsonb", [type, id])),
         type,
       ).toBe(0);
     }
-    // the expense itself is kept, and another expense's entries are untouched
-    expect(await asAdmin((q) => count(q, "select 1 from public.expenses where id = $1", [expense]))).toBe(1);
+    // the expense: only the entries that name the supplier (its insert) are erased; the change
+    // of the amount stays, and the row keeps its supplier name (bookkeeping, owner (968) א)
+    const entries = await asAdmin(async (q) =>
+      (await q<{ erased: boolean; supplier: boolean }>(
+        "select changes = '{\"erased\": true}'::jsonb as erased, changes::text like '%' || $2 || '%' as supplier from public.audit_log where entity_type = 'expenses' and entity_id = $1",
+        [expense, person],
+      )).rows,
+    );
+    expect(entries.filter((e) => e.erased).length).toBeGreaterThanOrEqual(1);
+    expect(entries.filter((e) => !e.erased).length).toBeGreaterThan(0);
+    expect(entries.filter((e) => !e.erased && e.supplier)).toHaveLength(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.expenses where id = $1 and supplier_name = 'יימחק'", [expense]))).toBe(1);
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'expenses' and entity_id = $1 and changes <> '{\"erased\": true}'::jsonb", [other]))).toBeGreaterThan(0);
   });
 
@@ -121,9 +133,12 @@ describe("weekly review of 27 December 2026", () => {
     expect((await add("שלישית")).number).toBe(second.number + 1);
   });
 
-  it("RVW-248: the referral forms answer only while the business holds the key", async () => {
+  it("RVW-248: the referral forms answer only a writer, while the business holds the key", async () => {
     const forms = () => asUser(owner.id, async (q) => count(q, "select 1 from public.referral_forms($1)", [org]));
     expect(await forms()).toBeGreaterThan(0);
+    // never a viewer
+    const viewer = await addMember(org, owner.id, "viewer", "r1227-viewer");
+    expect(await asUser(viewer.id, async (q) => count(q, "select 1 from public.referral_forms($1)", [org]))).toBe(0);
     await keys(org, { referral_links: false });
     expect(await forms()).toBe(0);
     await keys(org, { referral_links: true });

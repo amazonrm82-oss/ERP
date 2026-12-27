@@ -4,9 +4,10 @@
 -- app.audit_erase_core: 021716's body plus
 -- * 'nps_responses' and 'referral_links' in the list of child kinds: both carry contact_id and go with the contact by cascade,
 --   so their entries (a recommendation score and its day, a referral link) are erased with the contact's;
--- * one block: every entry of an expense that ever named the erased contact or company as its supplier
---   (supplier_contact_id / supplier_company_id, as a value, or the old or new side of a change). The expense row is kept,
---   as every business record is; its supplier link was already set to null by the purge.
+-- * one block: the entries of an expense that name the erased contact or company as its supplier (supplier_contact_id /
+--   supplier_company_id, as a value, or the old or new side of a change), and only those; the expense's other entries and
+--   the row itself (supplier_name, description) are kept: bookkeeping records, 7 years (owner (968) א). Its supplier link
+--   was already set to null by the purge.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
 
 -- 021716's body plus the RVW-241 lines
@@ -32,6 +33,8 @@ declare
   v_notes integer := 0;
   -- SGN-02 (234) ב: the documents of other records that name the person
   v_named integer := 0;
+  -- RVW-241 (021719): the entries of expenses that named the person as supplier
+  v_expenses integer := 0;
 begin
   if v_col is null then
     raise exception 'unknown record type' using errcode = '22023';
@@ -434,19 +437,17 @@ begin
     v_named := app.signature_documents_erase_named(p_org, p_type, p_id, v_row, v_deals);
   end if;
 
-  -- RVW-241 (021719): every entry of an expense that ever named the contact or company as its supplier (the expense itself is
-  -- kept: it is the business's record, and the purge already set its supplier to null; its entries may hold the supplier's
-  -- name or a description naming the person)
+  -- RVW-241 (021719): the entries of an expense that name the contact or company as its supplier (supplier_contact_id /
+  -- supplier_company_id as a value, or the old or new side of a change). Only those entries: the expense's other history
+  -- and the row itself (supplier_name, description) are kept, as bookkeeping records are for 7 years (owner (968) א)
   if p_type in ('contacts', 'companies') then
-    for v_child in
-      select distinct a.entity_type, a.entity_id from public.audit_log a
-       where a.organization_id = p_org and a.entity_type = 'expenses' and a.entity_id is not null
-         and (a.changes ->> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) = p_id::text
-              or a.changes -> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) ->> 'old' = p_id::text
-              or a.changes -> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) ->> 'new' = p_id::text)
-    loop
-      v_children := v_children || (v_child.entity_type || ':' || v_child.entity_id);
-    end loop;
+    update public.audit_log a set changes = '{"erased": true}'::jsonb
+     where a.organization_id = p_org and a.entity_type = 'expenses' and a.entity_id is not null
+       and a.action <> 'erase' and a.changes is distinct from '{"erased": true}'::jsonb
+       and (a.changes ->> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) = p_id::text
+            or a.changes -> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) ->> 'old' = p_id::text
+            or a.changes -> (case p_type when 'contacts' then 'supplier_contact_id' else 'supplier_company_id' end) ->> 'new' = p_id::text);
+    get diagnostics v_expenses = row_count;
   end if;
 
   -- CAL-16 / PKG-04 / PKG-05 (review of 26 December 2026): the person's waitlist entries, class enrollments and policy events
@@ -519,6 +520,7 @@ begin
 
   v_count := v_count + v_notes;
   v_count := v_count + v_named;
+  v_count := v_count + v_expenses;
   insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
   values (p_org, p_actor, 'erase', p_type, p_id, jsonb_build_object('entries', v_count));
   return v_count;
