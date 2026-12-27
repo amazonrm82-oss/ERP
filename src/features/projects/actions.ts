@@ -12,7 +12,7 @@ import { isCalendarDate } from "@/lib/calendar-date";
 import type { Json } from "@/lib/database.types";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { TIME_ZONE } from "@/lib/app";
-import { zonedIso } from "@/lib/format";
+import { parseMoneyToAgorot, zonedIso } from "@/lib/format";
 import { isUuid, paths } from "@/lib/paths";
 import { saveOrder } from "@/lib/reorder";
 
@@ -376,4 +376,45 @@ export async function deleteTemplateAction(orgId: string, templateId: string): P
   if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidatePath(projectSettingsPath(orgId));
   return ok();
+}
+
+const BUDGET_HOURS_MAX = 100000;
+
+/**
+ * PRJ-06: the project's budget (hours, money before VAT) and its price for an hour. Written with the person's own session
+ * under the projects rules; an empty field clears the value.
+ */
+export async function updateProjectBudgetAction(orgId: string, projectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId, projectId);
+  if (!context.ok) return context;
+  const fieldErrors: Record<string, string> = {};
+  const hoursText = text(formData, "budget_hours").replace(/,/g, "");
+  let budgetHours: number | null = null;
+  if (hoursText !== "") {
+    if (!/^\d+(\.\d{1,2})?$/.test(hoursText) || Number(hoursText) <= 0 || Number(hoursText) > BUDGET_HOURS_MAX) fieldErrors.budget_hours = "כתבו מספר שעות, למשל 40 או 12.5.";
+    else budgetHours = Number(hoursText);
+  }
+  const money = (key: string, max: number): number | null => {
+    const raw = text(formData, key);
+    if (raw === "") return null;
+    const agorot = parseMoneyToAgorot(raw);
+    if (agorot === null || agorot <= 0 || agorot > max) {
+      fieldErrors[key] = "כתבו סכום בשקלים, למשל 2500.";
+      return null;
+    }
+    return agorot;
+  };
+  const budgetAgorot = money("budget_amount", 1_000_000_000_000);
+  const rateAgorot = money("hourly_rate", 100_000_000);
+  if (Object.keys(fieldErrors).length > 0) return fail(FORM_INVALID, { fieldErrors, values: formValues(formData) });
+  const { data, error } = await context.supabase
+    .from("projects")
+    .update({ budget_hours: budgetHours, budget_agorot: budgetAgorot, hourly_rate_agorot: rateAgorot })
+    .eq("organization_id", orgId)
+    .eq("id", projectId)
+    .select("id");
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשמור. נסו שוב."), { values: formValues(formData) });
+  if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidateProjects(orgId, projectId);
+  return { ok: true, message: "התקציב נשמר." };
 }

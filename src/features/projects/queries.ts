@@ -7,6 +7,7 @@ import { must } from "@/lib/db-read";
 import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
+import { projectBudgetFrom, type ProjectBudget } from "./budget";
 import { readTemplateTasks, type Project, type ProjectStage, type ProjectTemplate } from "./model";
 
 /**
@@ -361,4 +362,12 @@ export async function billedLineOrders(orgId: string, lineIds: string[]): Promis
   const supabase = await createClient();
   const rows = must(await supabase.from("order_lines").select("id, order_id").eq("organization_id", orgId).in("id", ids), "billed order lines");
   return new Map(rows.map((row) => [row.id, row.order_id]));
+}
+
+/** PRJ-06: budget vs actual (public.project_budget, under the person's own rights); null when it cannot be read. */
+export async function getProjectBudget(orgId: string, projectId: string): Promise<ProjectBudget | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("project_budget", { p_org: orgId, p_project: projectId });
+  if (error) return null;
+  return projectBudgetFrom(data);
 }

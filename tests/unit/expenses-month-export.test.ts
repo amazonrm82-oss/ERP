@@ -18,6 +18,8 @@ const expense: Expense = {
   reference: "4512",
   dealId: null,
   dealName: null,
+  projectId: null,
+  projectName: null,
   receipts: [
     { id: "f1", name: "a.pdf", mimeType: "application/pdf", sizeBytes: 10, waiting: false },
     { id: "f2", name: "b.pdf", mimeType: "application/pdf", sizeBytes: 10, waiting: true },

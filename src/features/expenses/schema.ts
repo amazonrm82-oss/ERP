@@ -20,6 +20,7 @@ export const EXPENSE_FIELDS = [
   "supplier_contact_id",
   "supplier_name",
   "deal_id",
+  "project_id",
   "description",
   "reference",
 ] as const;
@@ -38,6 +39,7 @@ export const expenseSchema = z
     supplier_contact_id: optionalId,
     supplier_name: optionalText(120, "שם הספק ארוך מדי (עד 120 תווים)."),
     deal_id: optionalId,
+    project_id: optionalId,
     description: optionalText(500, "התיאור ארוך מדי (עד 500 תווים)."),
     reference: optionalText(60, "מספר המסמך ארוך מדי (עד 60 תווים)."),
   })

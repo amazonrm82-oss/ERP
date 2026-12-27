@@ -746,6 +746,8 @@ export type ExpenseRow = {
   description: string | null;
   reference: string | null;
   deal_id: string | null;
+  // PRJ-06: the project the expense belongs to
+  project_id: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -763,6 +765,7 @@ export type ExpenseWrite = {
   description?: string | null;
   reference?: string | null;
   deal_id?: string | null;
+  project_id?: string | null;
 };
 
 // LIB-01 (migration content_library): the content library's managed list of categories (seeded; owners/admins write)
@@ -2197,6 +2200,10 @@ export type ProjectRow = {
   due_date: string | null;
   completed_at: string | null;
   template_applied_at: string | null;
+  // PRJ-06: the budget (hours, money before VAT) and the project's price for an hour
+  budget_hours: number | null;
+  budget_agorot: number | null;
+  hourly_rate_agorot: number | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -2216,6 +2223,9 @@ export type ProjectInsert = {
   team_id?: string | null;
   start_date?: string;
   due_date?: string | null;
+  budget_hours?: number | null;
+  budget_agorot?: number | null;
+  hourly_rate_agorot?: number | null;
 };
 
 // PRJ-02: a line of a project's timeline (written only by the server)
@@ -7343,6 +7353,8 @@ export type Database = {
       project_template_stages_init: { Args: { p_org: string; p_template: string }; Returns: number };
       time_entry_stop: { Args: { p_org: string; p_id: string }; Returns: number | null };
       // PRJ-05 (migration project_billing): billable hours into a line of a draft order (invoker)
+      // PRJ-06 (migration project_budget): budget vs actual of a project (invoker)
+      project_budget: { Args: { p_org: string; p_project: string }; Returns: Json };
       project_bill_hours: {
         Args: { p_org: string; p_project: string; p_entries: string[]; p_unit_price_agorot: number; p_order?: string | null };
         Returns: Json;

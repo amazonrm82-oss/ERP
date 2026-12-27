@@ -29,6 +29,9 @@ export type Expense = {
   reference: string | null;
   dealId: string | null;
   dealName: string | null;
+  // PRJ-06: the project it belongs to (the name only when the person reads it)
+  projectId: string | null;
+  projectName: string | null;
   receipts: ExpenseReceipt[];
   createdBy: string | null;
 };
@@ -45,11 +48,12 @@ type Row = {
   description: string | null;
   reference: string | null;
   deal_id: string | null;
+  project_id: string | null;
   created_by: string | null;
 };
 
 const EXPENSE_COLUMNS =
-  "id, spent_on, category_id, supplier_company_id, supplier_contact_id, supplier_name, amount_agorot, vat_agorot, description, reference, deal_id, created_by";
+  "id, spent_on, category_id, supplier_company_id, supplier_contact_id, supplier_name, amount_agorot, vat_agorot, description, reference, deal_id, project_id, created_by";
 
 export async function listExpenseCategories(orgId: string): Promise<ExpenseCategory[]> {
   const supabase = await createClient();
@@ -60,7 +64,7 @@ export async function listExpenseCategories(orgId: string): Promise<ExpenseCateg
   return rows.map((row) => ({ id: row.id, name: row.name, isActive: row.is_active, position: row.position }));
 }
 
-async function namesById(orgId: string, table: "companies" | "contacts" | "deals", ids: string[]): Promise<Map<string, string>> {
+async function namesById(orgId: string, table: "companies" | "contacts" | "deals" | "projects", ids: string[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const supabase = await createClient();
@@ -72,6 +76,9 @@ async function namesById(orgId: string, table: "companies" | "contacts" | "deals
     }
     if (table === "companies") {
       return must(await supabase.from("companies").select("id, name").eq("organization_id", orgId).in("id", chunk).order("id").range(from, to), table);
+    }
+    if (table === "projects") {
+      return must(await supabase.from("projects").select("id, name").eq("organization_id", orgId).in("id", chunk).order("id").range(from, to), table);
     }
     return must(await supabase.from("deals").select("id, name").eq("organization_id", orgId).in("id", chunk).order("id").range(from, to), table);
   };
@@ -108,10 +115,11 @@ async function receiptsOf(orgId: string, ids: string[]): Promise<Map<string, Exp
 }
 
 async function shape(orgId: string, rows: Row[], categories: ExpenseCategory[]): Promise<Expense[]> {
-  const [companies, contacts, deals, receipts] = await Promise.all([
+  const [companies, contacts, deals, projects, receipts] = await Promise.all([
     namesById(orgId, "companies", rows.flatMap((r) => (r.supplier_company_id ? [r.supplier_company_id] : []))),
     namesById(orgId, "contacts", rows.flatMap((r) => (r.supplier_contact_id ? [r.supplier_contact_id] : []))),
     namesById(orgId, "deals", rows.flatMap((r) => (r.deal_id ? [r.deal_id] : []))),
+    namesById(orgId, "projects", rows.flatMap((r) => (r.project_id ? [r.project_id] : []))),
     receiptsOf(orgId, rows.map((r) => r.id)),
   ]);
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
@@ -137,6 +145,8 @@ async function shape(orgId: string, rows: Row[], categories: ExpenseCategory[]):
       reference: row.reference,
       dealId: row.deal_id,
       dealName: row.deal_id ? (deals.get(row.deal_id) ?? null) : null,
+      projectId: row.project_id,
+      projectName: row.project_id ? (projects.get(row.project_id) ?? null) : null,
       receipts: receipts.get(row.id) ?? [],
       createdBy: row.created_by,
     };

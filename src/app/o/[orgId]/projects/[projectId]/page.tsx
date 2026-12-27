@@ -8,6 +8,8 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { AddTaskForm } from "@/features/projects/components/add-task-form";
 import { BillHoursForm } from "@/features/projects/components/bill-hours-form";
+import { ProjectBudgetForm } from "@/features/projects/components/project-budget-form";
+import { actualAgorot, budgetUsedPercent, minutesToHours } from "@/features/projects/budget";
 import { getOrdersAccess } from "@/features/orders/access";
 import { orderPath } from "@/features/orders/paths";
 import { ProjectFileUploader } from "@/features/projects/components/project-file-uploader";
@@ -23,6 +25,7 @@ import { projectsPath } from "@/features/projects/paths";
 import {
   billedLineOrders,
   getProject,
+  getProjectBudget,
   getProjectsAccess,
   linkedNames,
   listProjectEvents,
@@ -38,7 +41,7 @@ import { ALLOWED_TYPES, formatBytes, opensInBrowser } from "@/features/files/typ
 import { isAdminRole } from "@/features/settings/permissions";
 import { listMembers } from "@/features/settings/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
-import { formatDate, formatDateTime, zoneDate } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { isUuid, paths } from "@/lib/paths";
 import { PageHeader } from "@/components/ui/page-header";
 
@@ -69,6 +72,8 @@ export default async function ProjectPage({ params }: Props) {
     getProjectsAccess(orgId),
     listProjectFiles(orgId, projectId),
   ]);
+  // PRJ-06: budget vs actual (a failed read hides the card)
+  const budget = access.inPlan ? await getProjectBudget(orgId, projectId) : null;
   const [entries, running] = access.timeInPlan
     ? await Promise.all([listTimeEntries(orgId, { projectId }), runningEntry(orgId, context.user.id)])
     : [[], null];
@@ -267,6 +272,77 @@ export default async function ProjectPage({ params }: Props) {
             </CardBody>
           </Card>
 
+          {budget ? (
+            <Card aria-labelledby="project-budget">
+              <CardHeader id="project-budget" title="תקציב מול ביצוע" />
+              <CardBody className="space-y-4">
+                <dl className="grid gap-3 text-md sm:grid-cols-2">
+                  <div>
+                    <dt className="text-sm text-ink-soft">שעות</dt>
+                    <dd className="space-y-1">
+                      <p>
+                        {budget.budgetHours !== null
+                          ? `${formatNumber(minutesToHours(budget.minutes))} מתוך ${formatNumber(budget.budgetHours)} שעות${budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours) !== null ? ` (${budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours)}%)` : ""}`
+                          : `${formatNumber(minutesToHours(budget.minutes))} שעות (אין תקציב שעות)`}
+                      </p>
+                      {budget.budgetHours !== null ? (
+                        <Meter
+                          value={Math.min(100, budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours) ?? 0)}
+                          max={100}
+                          kind="progress"
+                          decorative
+                          tone={(budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours) ?? 0) > 100 ? "alert" : "bar"}
+                        />
+                      ) : null}
+                      {budget.hoursPartial ? <p className="text-sm text-ink-soft">רק השעות שאתם רואים.</p> : null}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">שווי השעות</dt>
+                    <dd>
+                      {budget.hoursWorthAgorot !== null
+                        ? formatMoney(budget.hoursWorthAgorot)
+                        : budget.hourlyRateAgorot === null
+                          ? "אין מחיר לשעה"
+                          : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">{'הוצאות (לפני מע"מ)'}</dt>
+                    <dd>{budget.costsShown ? `${formatMoney(budget.expensesAgorot ?? 0)}${budget.expenseCount ? ` (${budget.expenseCount})` : ""}` : "מוצג למי שרואה עלויות"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">{'בפועל מול תקציב (לפני מע"מ)'}</dt>
+                    <dd>
+                      {actualAgorot(budget) === null
+                        ? "—"
+                        : budget.budgetAgorot !== null
+                          ? `${formatMoney(actualAgorot(budget))} מתוך ${formatMoney(budget.budgetAgorot)} (${budgetUsedPercent(actualAgorot(budget) ?? 0, budget.budgetAgorot)}%)`
+                          : formatMoney(actualAgorot(budget))}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">{'נמכר (העסקה, לפני מע"מ)'}</dt>
+                    <dd>{budget.soldAgorot !== null ? formatMoney(budget.soldAgorot) : "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">נשאר מהמכירה</dt>
+                    <dd>{budget.soldAgorot !== null && actualAgorot(budget) !== null ? formatMoney(budget.soldAgorot - (actualAgorot(budget) ?? 0)) : "—"}</dd>
+                  </div>
+                </dl>
+                {editable ? (
+                  <ProjectBudgetForm
+                    orgId={orgId}
+                    projectId={project.id}
+                    budgetHours={budget.budgetHours !== null ? String(budget.budgetHours) : ""}
+                    budgetAmount={budget.budgetAgorot !== null ? String(budget.budgetAgorot / 100) : ""}
+                    hourlyRate={budget.hourlyRateAgorot !== null ? String(budget.hourlyRateAgorot / 100) : ""}
+                  />
+                ) : null}
+              </CardBody>
+            </Card>
+          ) : null}
+
           {access.timeInPlan ? (
             <Card aria-labelledby="project-time">
               <CardHeader id="project-time" title="שעות" />
@@ -314,7 +390,7 @@ export default async function ProjectPage({ params }: Props) {
                     orgId={orgId}
                     projectId={project.id}
                     minutesLabel={formatMinutes(unbilledMinutes)}
-                    defaultPrice=""
+                    defaultPrice={budget?.hourlyRateAgorot ? String(budget.hourlyRateAgorot / 100) : ""}
                     drafts={drafts.map((draft) => ({ id: draft.id, label: `טיוטה מ-${formatDate(draft.createdAt)}` }))}
                   />
                 ) : null}

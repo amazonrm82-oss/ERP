@@ -27,6 +27,7 @@ import {
   removeExpenseReceiptAction,
   renameExpenseCategoryAction,
   searchExpenseDealsAction,
+  searchExpenseProjectsAction,
   setExpenseCategoryActiveAction,
   updateExpenseAction,
 } from "../actions";
@@ -45,9 +46,11 @@ type FieldName =
   | "supplier_contact_id"
   | "supplier_name"
   | "deal_id"
+  | "project_id"
+  | "projects_on"
   | "description"
   | "reference";
-type Values = Partial<Record<FieldName | `${"supplier_company_id" | "supplier_contact_id" | "deal_id"}__label`, string>>;
+type Values = Partial<Record<FieldName | `${"supplier_company_id" | "supplier_contact_id" | "deal_id" | "project_id"}__label`, string>>;
 
 /** Uploads a receipt: a row on the server, the object straight to Storage, then the server checks what arrived. */
 async function uploadReceipt(orgId: string, expenseId: string, file: File): Promise<string | null> {
@@ -65,6 +68,9 @@ function ExpenseFields({ orgId, categories, values, errors }: { orgId: string; c
   const [supplierKind, setSupplierKind] = useState(values.supplier_kind || "name");
   const [vatMode, setVatMode] = useState<VatMode>((values.vat_mode as VatMode) || "included");
   const searchDeals = useCallback((query: string) => searchExpenseDealsAction(orgId, query), [orgId]);
+  const searchProjects = useCallback((query: string) => searchExpenseProjectsAction(orgId, query), [orgId]);
+  // PRJ-06: the project link shows while the business uses projects, or on an expense that already has one
+  const projectsOn = values.projects_on === "1" || Boolean(values.project_id);
   // a switched-off category stays on the expense that holds it, and is not offered to others
   const offered = categories.filter((c) => c.isActive || c.id === values.category_id);
   return (
@@ -118,6 +124,20 @@ function ExpenseFields({ orgId, categories, values, errors }: { orgId: string; c
         hint="הוצאה שמשויכת לעסקה נספרת ברווחיות שלה."
         className="sm:col-span-2"
       />
+      {projectsOn ? (
+        <>
+          <input type="hidden" name="projects_on" value="1" />
+          <SearchPicker
+            label="פרויקט (רשות)"
+            name="project_id"
+            initial={choice(values.project_id, values.project_id__label)}
+            search={searchProjects}
+            placeholder="הקלידו שם פרויקט"
+            hint="הוצאה שמשויכת לפרויקט נספרת בתקציב שלו."
+            className="sm:col-span-2"
+          />
+        </>
+      ) : null}
       <TextField label="מספר המסמך של הספק" name="reference" maxLength={60} autoComplete="off" defaultValue={values.reference ?? ""} error={errors?.reference} />
       <TextareaField label="תיאור" name="description" maxLength={500} rows={2} defaultValue={values.description ?? ""} error={errors?.description} className="sm:col-span-2" />
     </div>
