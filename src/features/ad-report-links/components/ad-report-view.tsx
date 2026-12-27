@@ -79,7 +79,7 @@ function Rows({ caption, first, rows, empty, costs = false, relevantCost = false
  * ADS-06: the shared lead quality report as stored when it was made: the totals, then per campaign, per campaign and ad, and
  * per platform. Numbers and marketing labels only.
  */
-export function AdReportView({ report }: { report: PublicAdReport }) {
+export function AdReportView({ report, showExpiry = true }: { report: PublicAdReport; showExpiry?: boolean }) {
   const kpis = [
     { label: "לידים", value: formatNumber(report.totals.leads) },
     { label: "רלוונטיים", value: `${formatNumber(report.totals.relevant)} (${rate(report.totals.relevantRate)})` },
@@ -98,7 +98,8 @@ export function AdReportView({ report }: { report: PublicAdReport }) {
   return (
     <div className="space-y-6">
       <p className="text-sm text-ink-soft">
-        תמונה שמורה מ-{day(report.takenOn)}, לקריאה בלבד. המספרים לא מתעדכנים. הקישור בתוקף עד {day(report.expiresOn)}.
+        תמונה שמורה מ-{day(report.takenOn)}, לקריאה בלבד. המספרים לא מתעדכנים.
+        {showExpiry ? ` הקישור בתוקף עד ${day(report.expiresOn)}.` : null}
       </p>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {kpis.map((k) => (

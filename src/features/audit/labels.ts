@@ -180,6 +180,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   accounting_documents: "מסמך חשבונאי",
   // ADS-06
   ad_report_links: "קישור לדוח איכות הלידים",
+  agency_reports: "דוח חודשי ללקוח",
   // DOC-02
   accounting_document_lines: "שורה במסמך חשבונאי",
   payments: "תשלום",
@@ -311,6 +312,7 @@ export const ACTION_LABELS: Record<string, string> = {
   document_link: "קישור ללקוח למסמך",
   // ADS-06: a shared snapshot of the lead quality report (created / revoked; never the token)
   ad_report_link: "קישור לדוח איכות הלידים",
+  agency_report: "דוח חודשי ללקוח",
   // LIB-02: a library item sent to the record by a tracked link (created / revoked; never the token)
   library_link: "קישור לפריט מהספרייה",
   // BIZ-05: a prefill form sent to the record by a personal link (created / revoked; never the token)

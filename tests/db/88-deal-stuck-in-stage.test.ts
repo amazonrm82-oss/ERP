@@ -748,6 +748,8 @@ const RERUN = [
   // last, then the validation of the template mark and the page's hours
   migrationFile("_booking_deposit_cancel.sql"),
   migrationFile("_booking_deposit_cancel_validate.sql"),
+  // CHN-02: app.plan_key_defaults() last (the agency_reports key)
+  migrationFile("_agency_reports.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -135,6 +135,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *     (src/features/customer-portal/public-server.ts): public.portal_public() and portal_open() only;
  *   - the shared lead quality report (ADS-06, owner's answer (790) א: one function for service_role, numbers only)
  *     (src/features/ad-report-links/public-server.ts): public.ad_report_public() only;
+ *   - the monthly report to a client (CHN-02, ADS-06's pattern; an approved report only)
+ *     (src/features/agency-reports/public-server.ts): public.agency_report_public() only;
  *   - the public business page (BIZ-01, owner 11 November 2026, answer (271) ב)
  *     (src/features/business-page/public-server.ts): public.business_page_public() and
  *     business_page_submit() only;

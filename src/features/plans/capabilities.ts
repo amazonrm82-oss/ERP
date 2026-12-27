@@ -146,6 +146,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "booking_deposits", label: "מקדמה בקביעת תור, בקישור תשלום", built: false },
   { feature: "cancellation_policy", label: "מדיניות ביטול: ירידת כניסה או דמי ביטול", built: false },
   { feature: "group_classes", label: "שיעורים קבוצתיים: קיבולת, רשימת המתנה ונוכחות", built: false },
+  // CHN-02 (owner (902) ב): off in every plan until the owner assigns it; needs ad_platforms too (owner question)
+  { feature: "agency_reports", label: "דוח חודשי ללקוח: לידים, איכות, עסקאות והחזר על הפרסום, באישור לפני שיוצא", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

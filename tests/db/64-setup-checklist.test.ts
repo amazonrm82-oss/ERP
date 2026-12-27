@@ -1572,6 +1572,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // English texts and app.meetings_cancellation_policy() last, then validates its constraints
       "_booking_deposit_cancel.sql",
       "_booking_deposit_cancel_validate.sql",
+      // CHN-02 redefines app.plan_key_defaults() last (the agency_reports key)
+      "_agency_reports.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
