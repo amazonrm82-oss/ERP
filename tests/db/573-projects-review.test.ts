@@ -278,11 +278,14 @@ describe("projects review fixes", () => {
     ]);
     expect((onLoose as { project_id: string }).project_id).toBe(project);
     expect(await asUser(manager.id, async (q) => (await q("delete from public.projects where id = $1", [project])).rowCount)).toBe(0);
+    // RVW-244 (_review_1227_project_hours.sql): hours logged on the project itself keep it from being deleted
+    expect((await pgError(asUser(admin.id, (q) => q("delete from public.projects where id = $1", [project])))).hint).toBe("project:has_hours");
+    expect(await asAdmin((q) => count(q, "select 1 from public.time_entries where id = $1", [projectOnly]))).toBe(1);
+    await asUser(member.id, (q) => q("delete from public.time_entries where id = $1", [projectOnly]));
     expect(await asUser(admin.id, async (q) => (await q("delete from public.projects where id = $1", [project])).rowCount)).toBe(1);
     await asAdmin(async (q) => {
       expect(await count(q, "select 1 from public.tasks where id = any($1) and project_id is null", [[parent, sub]])).toBe(2);
       expect(await count(q, "select 1 from public.time_entries where id = any($1) and project_id is null", [[onSub, (onLoose as { id: string }).id]])).toBe(2);
-      expect(await count(q, "select 1 from public.time_entries where id = $1", [projectOnly])).toBe(0);
     });
     // and the FK's own set-null on a sub-task reached first is not refused
     const p2 = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.projects (organization_id, name) values ($1, 'שני') returning id", [org])).id);

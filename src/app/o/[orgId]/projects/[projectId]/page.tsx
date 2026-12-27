@@ -297,7 +297,7 @@ export default async function ProjectPage({ params }: Props) {
                     action={deleteProjectAction.bind(null, orgId, project.id)}
                     pendingText="מוחקים…"
                     variant="danger-ghost"
-                    confirm="למחוק את הפרויקט? המשימות שלו יישארו, בלי הפרויקט. השעות שנרשמו עליו בלי משימה והקבצים שלו יימחקו."
+                    confirm="למחוק את הפרויקט? המשימות שלו יישארו, בלי הפרויקט, והקבצים שלו יימחקו. פרויקט שנרשמו עליו שעות לא נמחק: סמנו אותו כהושלם."
                   >
                     מחיקת הפרויקט
                   </ActionButton>
