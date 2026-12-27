@@ -52,6 +52,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   segments: "סגמנט",
   // CMP-01
   campaigns: "קמפיין",
+  sequences: "רצף",
   // SEG-03
   campaign_costs: "עלות קמפיין",
   ad_platform_settings: "הגדרות פלטפורמות פרסום",

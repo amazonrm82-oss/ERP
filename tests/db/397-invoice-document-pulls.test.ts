@@ -98,7 +98,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // email or SMS, no other subject or person); rechecked by a diff of the bodies
   // CMP-02 (_campaign_sending.sql, was e98fe30e…): 021642's body plus the optional campaign_id and campaign_recipient_id (both or
   // neither, marketing only, no person, rule, file, deal, event time or other subject); rechecked by a diff of the bodies
-  "app.job_payload_ok": "66cfa8bc8bfccc58caa28cadc84171ee",
+  // CMP-04 (_message_sequences.sql, was 66cfa8bc…): 021697's body plus sequence_id, sequence_enrollment_id and sequence_step (all or
+  // none, marketing only, never with a campaign's ids or another subject); rechecked by a diff of the bodies
+  "app.job_payload_ok": "9cb3746dcda7f83500e88180a10d25dc",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

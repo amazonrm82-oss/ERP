@@ -734,6 +734,12 @@ const RERUN = [
   migrationFile("_campaign_rate.sql"),
   migrationFile("_campaign_segment_judge.sql"),
   migrationFile("_sending_hold_support.sql"),
+  // WA-07 (utility templates): the campaign template rule, estimate, refusal and enqueue last, then the validation
+  migrationFile("_campaign_whatsapp_utility.sql"),
+  migrationFile("_campaign_whatsapp_utility_validate.sql"),
+  // CMP-04: app.campaign_rate_wait(), app.job_payload_ok() and public.job_message_may_send() last (sequences)
+  migrationFile("_message_sequences.sql"),
+  migrationFile("_message_sequences_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

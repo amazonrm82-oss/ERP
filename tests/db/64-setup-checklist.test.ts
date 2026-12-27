@@ -1558,6 +1558,13 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_rate.sql",
       "_campaign_segment_judge.sql",
       "_sending_hold_support.sql",
+      // WA-07 (utility templates) redefines app.campaign_template_problem(), app.campaign_estimate_of(),
+      // app.campaign_job_refusal() and app.campaign_enqueue_one() last, then validates its constraint
+      "_campaign_whatsapp_utility.sql",
+      "_campaign_whatsapp_utility_validate.sql",
+      // CMP-04 redefines app.campaign_rate_wait(), app.job_payload_ok() and public.job_message_may_send() last (sequences)
+      "_message_sequences.sql",
+      "_message_sequences_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

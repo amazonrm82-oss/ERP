@@ -642,6 +642,53 @@ export type CampaignRecipientRow = {
   created_at: string;
 };
 
+// CMP-04: a sequence of messages, tasks and waits (status and activation are the server's)
+export type SequenceRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  object_type: string;
+  steps: Json;
+  stop_on_reply: boolean;
+  stop_on_status: boolean;
+  status: string;
+  activated_at: string | null;
+  activated_by: string | null;
+  archived_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SequenceWrite = {
+  name?: string;
+  steps?: Json;
+  stop_on_reply?: boolean;
+  stop_on_status?: boolean;
+};
+
+export type SequenceInsert = SequenceWrite & { organization_id: string; name: string; object_type: string };
+
+// CMP-04: one record enrolled in a sequence (written by the server only)
+export type SequenceEnrollmentRow = {
+  id: string;
+  organization_id: string;
+  sequence_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  status: string;
+  stop_reason: string | null;
+  step_index: number;
+  next_run_at: string;
+  baseline_status_id: string | null;
+  job_ids: string[];
+  enrolled_by: string | null;
+  enrolled_at: string;
+  ended_at: string | null;
+  created_at: string;
+};
+
 // SEG-03: a campaign cost entered by hand (a source and/or a campaign name, a month's first day, agorot in ILS)
 // ADS-02 .. ADS-04 (migration ad_platforms): the business's two switches (off by default; owners/admins write)
 export type AdPlatformSettingsRow = {
@@ -6177,6 +6224,8 @@ export type Database = {
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
       campaigns: Table<CampaignRow, CampaignInsert, CampaignWrite>;
       campaign_recipients: ReadOnlyTable<CampaignRecipientRow>;
+      sequences: Table<SequenceRow, SequenceInsert, SequenceWrite>;
+      sequence_enrollments: ReadOnlyTable<SequenceEnrollmentRow>;
       // SEG-03: owners, admins and managers write; everyone in the business reads; column grants
       // LIB-01: the content library (kind is set on insert only)
       expense_categories: Table<ExpenseCategoryRow, ExpenseCategoryWrite & { organization_id: string; name: string }, ExpenseCategoryWrite>;
@@ -6735,6 +6784,10 @@ export type Database = {
       campaign_cancel: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       // CMP-03: the campaign report (invoker, counts only)
       campaign_report: { Args: { p_org: string; p_campaign: string }; Returns: Json };
+      // CMP-04: sequences (owners and admins)
+      sequence_set_status: { Args: { p_org: string; p_sequence: string; p_status: string }; Returns: Json };
+      sequence_enroll: { Args: { p_org: string; p_sequence: string; p_ids: string[]; p_segment?: string | null }; Returns: Json };
+      sequence_unenroll: { Args: { p_org: string; p_enrollment: string }; Returns: Json };
       calendar_feed_create: { Args: { p_org: string }; Returns: string };
       calendar_feed_revoke: { Args: { p_org: string }; Returns: undefined };
       calendar_feed_events: { Args: { p_token: string }; Returns: Json };

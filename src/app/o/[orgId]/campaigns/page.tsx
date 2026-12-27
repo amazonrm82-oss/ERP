@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { ForwardIcon, MailIcon } from "@/components/ui/icons";
@@ -19,6 +20,7 @@ import { campaignPath } from "@/features/campaigns/paths";
 import { campaignTemplateOptions, listCampaigns } from "@/features/campaigns/queries";
 import { SEGMENT_OBJECT_LABELS } from "@/features/segments/model";
 import { listSegments } from "@/features/segments/queries";
+import { sequencesPath } from "@/features/sequences/paths";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate } from "@/lib/format";
@@ -45,7 +47,15 @@ export default async function CampaignsPage({ params }: Props) {
 
   return (
     <>
-      <PageHeader title="קמפיינים" description="הודעת שיווק לסגמנט באימייל, SMS או WhatsApp: רק למי שנתן הסכמה, עם הערכת עלות ואישור לפני השליחה." />
+      <PageHeader
+        title="קמפיינים"
+        description="הודעת שיווק לסגמנט באימייל, SMS או WhatsApp: רק למי שנתן הסכמה, עם הערכת עלות ואישור לפני השליחה."
+        actions={
+          <ButtonLink variant="secondary" href={sequencesPath(orgId)}>
+            רצפים
+          </ButtonLink>
+        }
+      />
       <div className="space-y-6">
         {!inPlan ? (
           <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">

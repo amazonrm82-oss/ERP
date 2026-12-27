@@ -60,7 +60,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // email or SMS, no other subject or person); rechecked by a diff of the bodies
   // CMP-02 (_campaign_sending.sql, was e98fe30e…): 021642's body plus the optional campaign_id and campaign_recipient_id (both or
   // neither, marketing only, no person, rule, file, deal, event time or other subject); rechecked by a diff of the bodies
-  "app.job_payload_ok": "66cfa8bc8bfccc58caa28cadc84171ee",
+  // CMP-04 (_message_sequences.sql, was 66cfa8bc…): 021697's body plus sequence_id, sequence_enrollment_id and sequence_step (all or
+  // none, marketing only, never with a campaign's ids or another subject); rechecked by a diff of the bodies
+  "app.job_payload_ok": "9cb3746dcda7f83500e88180a10d25dc",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

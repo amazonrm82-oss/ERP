@@ -72,6 +72,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   // CMP-01: the campaigns and their recipients (ids, states and codes)
   { table: "campaigns", file: "campaigns.csv" },
   { table: "campaign_recipients", file: "campaign_recipients.csv" },
+  // CMP-04: the sequences and their enrollments (ids, states and codes)
+  { table: "sequences", file: "sequences.csv" },
+  { table: "sequence_enrollments", file: "sequence_enrollments.csv" },
   // SEG-03: the campaign costs entered by hand
   { table: "campaign_costs", file: "campaign_costs.csv" },
   // EXP-01: the expenses and their categories (receipts are rows of files.csv, expense_id)
