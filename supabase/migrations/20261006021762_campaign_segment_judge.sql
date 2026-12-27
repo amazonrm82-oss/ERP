@@ -10,24 +10,28 @@
 --   CLOSED field list (each built-in field of the lead and contact lists, and the business's active custom fields of the
 --   record type by FILTER_KINDS) and each kind's closed operator list (OPS_BY_KIND). Same rules as the list: a value is
 --   trimmed; a condition that does not fit its field (unknown or inactive field, an operator the kind does not take, a
---   missing value, a choice not in a closed list, a non-uuid id, a number or a date that does not read) is LEFT OUT, as the
+--   missing value, a choice not in a closed list or a custom select's options, a number or a date that does not read) is LEFT OUT, as the
 --   list leaves it out; a group with nothing left is left out, and a filter with nothing left holds for every live record;
 --   text compares as PostgREST's ilike (an "equals" without wildcards); a custom number or checkbox compares as JSON, other
 --   custom values as text; dates in the business's zone (weeks from Sunday); "me" is the person who prepared the list.
---   Answers true or false, or NULL when it cannot judge: a filter that does not read as a list filter (filterTreeSchema),
---   or a condition on a field it does not compute (a formula, a roll-up with a stored figure). A gone or binned record
---   answers false. Where the list offered a field only by the viewer's role or plan (has_credit with the money keys,
---   has_debt / has_overdue_debt with the ledger keys, customer_status: owners and admins), the field counts only while the
---   person who prepared the list is an active owner or admin with those keys, else it is left out; their values are read
---   from the same kept facts the computed fields read. Lead's choices: an id choice (status, source, type, owner, tag,
---   company, branch) is compared as given, also when the choice no longer exists (the list would leave the condition out;
---   here it then matches no one for "is"/"has", the safe side). Shared fixture tests/unit/fixtures/segment-filter.json:
---   the unit test runs filterToPostgrest and evaluates its logic, test 586 runs this function, on the same records.
+--   Answers true or false, or NULL when it cannot judge (the recipient is then refused, the safe side): a filter that does
+--   not read as a list filter (filterTreeSchema); a roll-up with a stored figure; a formula without a current stored value
+--   (one with a current stored value is compared as the list compares stored_formulas); a choice id that is not a live
+--   option of the business (a status, source, type, company, branch or tag that is gone or not the business's, an owner or
+--   a custom user field's member who is not an active member), for every operator; "me" without a preparer or on a field
+--   whose list has no "me"; a field the list offered only by the viewer's role or plan (has_credit with the money keys,
+--   has_debt / has_overdue_debt with the ledger keys, customer_status) while the person who prepared the list is no longer
+--   an active owner or admin, or the business lost the keys (their values are read from the same kept facts the computed
+--   fields read); a number JavaScript's Number() reads otherwise (a 0x / 0b / 0o prefix, an exponent past 300). A gone or
+--   binned record answers false. Shared fixture tests/unit/fixtures/segment-filter.json: the unit test runs
+--   filterToPostgrest and evaluates its logic, test 586 runs this function, on the same records.
 -- * app.campaign_segment_refusal(campaign, recipient) (definer, no grants): null when the recipient is still in the
 --   campaign's segment, else campaign_segment_gone (the segment was deleted), campaign_segment_left (a static segment no
 --   longer holds the record, the segment is now of the other record type, or a dynamic segment's filter no longer holds) or
 --   campaign_segment_unjudged (the filter cannot be judged; the safe side: nothing is sent).
--- * app.campaign_job_refusal (021701's body): the segment check last (the send check refuses the job with that code);
+-- * app.campaign_job_refusal (021723's body, RVW-247's converted-lead path kept): on both accepting paths the segment check
+--   last (the send check refuses the job with that code; on the converted path the segment is judged against the recipient
+--   row's lead, the record the segment was about, so a lead no longer in it is refused: fail closed, owner (969) ב);
 --   app.campaign_enqueue_one (021698's body): the same check after the record's, the recipient skipped segment_left |
 --   segment_gone | segment_unjudged (labels in SKIP_REASON_LABELS and REFUSED).
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
@@ -104,6 +108,8 @@ declare
   v_company uuid;
   v_ops text[];
   v_pat text;
+  v_stored jsonb;
+  v_live boolean;
 begin
   -- the field: the lists' built-in fields (filterFields), then the business's active custom fields of the record type
   if p_field like 'cf:%' then
@@ -119,11 +125,29 @@ begin
     if v_cf_type is null then
       return -1;
     end if;
-    if v_cf_type in ('formula', 'rollup') then
-      -- a stored formula, or a roll-up's stored business-wide figure: offered by the list, not computed here
+    if v_cf_type = 'rollup' then
+      -- a roll-up's stored business-wide figure: offered by the list (a non-partial one), not judged here
       return case when v_bool then null else -1 end;
     end if;
-    v_kind := case v_cf_type
+    if v_cf_type = 'formula' then
+      -- the record's stored formula values while current (app.stored_formula_of's rule without its reader check: the
+      -- preparer's list read the same stored column), else NULL (cannot judge); a missing key = empty
+      select s.fields into v_stored
+        from public.stored_formula_values s
+        join public.computed_field_states st on st.organization_id = s.organization_id and st.object_type = s.object_type
+       where s.organization_id = p_org and s.object_type = p_object and s.record_id = (p_row ->> 'id')::uuid
+         and s.stale_since is null and s.generation = st.generation
+         and (not st.uses_today or s.computed_on = app.computed_today(p_org));
+      if v_stored is null then
+        return null;
+      end if;
+      v_kind := 'number';
+      v_json := v_stored -> v_cf;
+      select case when f.computed ->> 'format' = 'currency' then 100 end into v_scale
+        from public.field_definitions f
+       where f.organization_id = p_org and f.object_type = p_object and f.key = v_cf;
+    end if;
+    v_kind := coalesce(v_kind, case v_cf_type
                 when 'text' then 'text' when 'long_text' then 'text' when 'rich_text' then 'text'
                 when 'number' then 'number' when 'currency' then 'number' when 'percent' then 'number'
                 when 'rating' then 'number' when 'duration' then 'number' when 'autonumber' then 'number'
@@ -132,14 +156,16 @@ begin
                 when 'phone' then 'text' when 'email' then 'text' when 'url' then 'text'
                 when 'il_id' then 'text' when 'il_company_id' then 'text' when 'address' then 'text'
                 when 'record_link' then 'presence' when 'file' then 'presence'
-                else null end;
+                else null end);
     if v_kind is null then
       return -1;
     end if;
     if v_cf_type = 'currency' then
       v_scale := 100;
     end if;
-    if v_kind in ('number', 'checkbox') then
+    if v_cf_type = 'formula' then
+      null;
+    elsif v_kind in ('number', 'checkbox') then
       v_json := p_row -> 'custom_fields' -> v_cf;
     else
       v_text := p_row -> 'custom_fields' ->> v_cf;
@@ -182,21 +208,23 @@ begin
     end if;
     if v_col is null then
       -- the fields the list offers only to an owner or admin with the plan's keys (moneyColumnsEnabled,
-      -- debtColumnsEnabled, customerColumnsEnabled): judged by the person who prepared the list
+      -- debtColumnsEnabled, customerColumnsEnabled): judged only while the person who prepared the list is still an active
+      -- owner or admin and the business has the keys, else NULL (cannot judge: refused)
       v_computed := p_field;
       select true into v_admin from public.memberships m
        where m.organization_id = p_org and m.user_id = p_me and m.status = 'active' and m.role in ('owner', 'admin');
+      -- (review) the field cannot be judged for them: NULL (the recipient is refused), never left out
       if not coalesce(v_admin, false) then
-        return -1;
+        return null;
       end if;
       if v_computed = 'has_credit' and not (coalesce(app.org_has_feature(p_org, 'payments'), false)
                                             and coalesce(app.org_has_feature(p_org, 'documents'), false)) then
-        return -1;
+        return null;
       end if;
       if v_computed in ('has_debt', 'has_overdue_debt') and not (coalesce(app.org_has_feature(p_org, 'balances'), false)
                                                                  and coalesce(app.org_has_feature(p_org, 'documents'), false)
                                                                  and coalesce(app.org_has_feature(p_org, 'payments'), false)) then
-        return -1;
+        return null;
       end if;
       v_company := nullif(p_row ->> 'company_id', '')::uuid;
       if v_computed = 'has_credit' then
@@ -288,6 +316,10 @@ begin
       v_res := v_text ilike v_pat;
     end if;
   elsif v_kind in ('select', 'user') then
+    -- (review) "me" without a preparer, or on a field whose list has no "me" (a custom user field): cannot judge
+    if v_value = 'me' and (p_me is null or v_kind <> 'user') and (v_cf is null or v_cf_type = 'user') and v_plain is null then
+      return null;
+    end if;
     v_chosen := case when v_kind = 'user' and v_value = 'me' then p_me::text else v_value end;
     -- a choice of the field's own list: a closed list of codes, a custom select's options, or an id
     if v_plain is not null and not (v_value = any (v_plain)) then
@@ -302,7 +334,35 @@ begin
     elsif v_chosen is not null and lower(v_chosen) ~ v_uuid then
       v_literal := lower(v_chosen);
     else
-      return -1;
+      -- (review) not an id of the business's list: cannot judge
+      return null;
+    end if;
+    -- (review) a choice that is no longer a live option of the business (a status, source, type, company or branch that is
+    -- gone; an owner or a custom user field's member who is no longer active) cannot be judged, for every operator
+    if v_cf is not null and v_cf_type = 'user' then
+      if v_literal !~ v_uuid then
+        return null;
+      end if;
+      select true into v_live from public.memberships m
+       where m.organization_id = p_org and m.user_id = v_literal::uuid and m.status = 'active';
+    elsif v_cf is null and v_plain is null then
+      v_live := case p_field
+        when 'status' then exists (select 1 from public.lead_statuses x where x.organization_id = p_org and x.id = v_literal::uuid)
+        when 'source' then exists (select 1 from public.lead_sources x where x.organization_id = p_org and x.id = v_literal::uuid)
+        when 'last_source' then exists (select 1 from public.lead_sources x where x.organization_id = p_org and x.id = v_literal::uuid)
+        when 'type' then exists (select 1 from public.record_type_options x
+                                  where x.organization_id = p_org and x.object_type = 'contact' and x.id = v_literal::uuid)
+        when 'primary_company' then exists (select 1 from public.companies x
+                                             where x.organization_id = p_org and x.id = v_literal::uuid and x.deleted_at is null)
+        when 'branch' then exists (select 1 from public.branches x where x.organization_id = p_org and x.id = v_literal::uuid)
+        when 'owner' then exists (select 1 from public.memberships m
+                                   where m.organization_id = p_org and m.user_id = v_literal::uuid and m.status = 'active')
+        else false end;
+    else
+      v_live := true;
+    end if;
+    if not coalesce(v_live, false) then
+      return null;
     end if;
     if p_op = 'is' then
       v_res := v_text = v_literal;
@@ -310,8 +370,10 @@ begin
       v_res := v_text is null or v_text <> v_literal;
     end if;
   elsif v_kind = 'tag' then
-    if lower(v_value) !~ v_uuid then
-      return -1;
+    -- (review) a tag that is not one of the business's: cannot judge
+    if lower(v_value) !~ v_uuid
+       or not exists (select 1 from public.tags x where x.organization_id = p_org and x.id = lower(v_value)::uuid) then
+      return null;
     end if;
     if p_op = 'has' then
       v_res := (p_row -> 'tag_ids') @> jsonb_build_array(lower(v_value));
@@ -320,8 +382,16 @@ begin
     end if;
   elsif v_kind = 'number' then
     v_typed := replace(v_value, ',', '');
+    -- (review) a value JavaScript's Number() reads otherwise than SQL (a 0x / 0b / 0o prefix, an exponent past a double's
+    -- range): cannot judge
+    if v_typed ~* '^0[xbo]' then
+      return null;
+    end if;
     if v_typed !~ '^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$' then
       return -1;
+    end if;
+    if v_typed ~* 'e[+-]?[0-9]+$' and abs(substring(v_typed from '(?i)e([+-]?[0-9]+)$')::numeric) > 300 then
+      return null;
     end if;
     begin
       v_num := v_typed::numeric;
@@ -528,7 +598,8 @@ revoke all on function app.campaign_segment_refusal(public.campaigns, public.cam
   from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The campaign's own refusal at send time: 021701's body plus the segment check
+-- The campaign's own refusal at send time: 021723's body (RVW-247's converted-lead path kept) plus the segment check on
+-- both of its accepting paths
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_job_refusal(p_job app.jobs) returns text
 language plpgsql stable security definer
@@ -578,14 +649,29 @@ begin
   end if;
   select * into v_r from public.campaign_recipients r
    where r.organization_id = p_job.organization_id and r.id = (p_job.payload ->> 'campaign_recipient_id')::uuid;
-  if v_r.id is null or v_r.campaign_id <> v_c.id or v_r.status <> 'queued' or v_r.job_id is distinct from p_job.id
-     or v_r.lead_id::text is distinct from (p_job.payload ->> 'lead_id')
-     or v_r.contact_id::text is distinct from (p_job.payload ->> 'contact_id') then
+  if v_r.id is null or v_r.campaign_id <> v_c.id or v_r.status <> 'queued' or v_r.job_id is distinct from p_job.id then
     return 'campaign_recipient_gone';
   end if;
-  -- owner (969) ב: the recipient is still in the campaign's segment now (a static segment: still a member; a dynamic one:
-  -- its saved filter holds for the record, app.segment_filter_holds; cannot judge = refused)
-  return app.campaign_segment_refusal(v_c, v_r);
+  -- RVW-247 (ב) (021723): the job still names the recipient's own record, or the recipient is a lead converted since into
+  -- the contact the job now names (app.convert_waiting_messages moves a waiting message to the lead's contact only when the
+  -- address for its channel is the same, so it is the same agreed address); anything else (a merge, another record) stays
+  -- refused
+  if v_r.lead_id::text is not distinct from (p_job.payload ->> 'lead_id')
+     and v_r.contact_id::text is not distinct from (p_job.payload ->> 'contact_id') then
+    -- owner (969) ב: still in the campaign's segment (a static segment: still a member; a dynamic one: its filter holds
+    -- for the recipient row's record, the converted lead itself on the converted path; cannot judge = refused)
+    return app.campaign_segment_refusal(v_c, v_r);
+  end if;
+  if v_r.lead_id is not null and not (p_job.payload ? 'lead_id')
+     and coalesce(p_job.payload ->> 'contact_id', '') ~ v_uuid
+     and exists (select 1 from public.leads l
+                  where l.organization_id = p_job.organization_id and l.id = v_r.lead_id
+                    and l.converted_contact_id = (p_job.payload ->> 'contact_id')::uuid) then
+    -- owner (969) ב: still in the campaign's segment (a static segment: still a member; a dynamic one: its filter holds
+    -- for the recipient row's record, the converted lead itself on the converted path; cannot judge = refused)
+    return app.campaign_segment_refusal(v_c, v_r);
+  end if;
+  return 'campaign_recipient_gone';
 end;
 $$;
 revoke all on function app.campaign_job_refusal(app.jobs) from public, anon, authenticated, service_role;

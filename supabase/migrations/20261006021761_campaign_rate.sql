@@ -12,7 +12,8 @@
 --   earlier check and right before the business's own rate, takes the business's campaign row (after the business's rate
 --   row, the same order on every path); over the campaign rate the job waits for the next minute, uncounted ('waiting:
 --   campaign_rate'), and app.campaign_rate_wait moves the business's other due campaign messages of the channel with it
---   (at most 500, id order, skip locked; never a job a pause holds or marked, never a cap waiter), so they do not churn the
+--   (at most 500, id order, skip locked; never a job a pause holds or marked, never one that waited through a finished
+--   long pause or platform hold (app.message_move_waiting's 021707 exclusions), never a cap waiter), so they do not churn the
 --   queue one claim at a time. A campaign message that passes counts in the business's rate (60/30/20) AND the campaign's,
 --   so at least half of every minute is left for every other message. Every other line unchanged.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
@@ -45,15 +46,29 @@ language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
+  v_resumed timestamptz;
+  v_released timestamptz;
   v_moved integer;
 begin
+  -- app.message_move_waiting's exclusions (021707): a finished pause or platform hold of more than 24 hours covers the jobs
+  -- that waited through it (app.job_waited_through, the send check's rule); moving such a job would strip its evidence
+  select p.resumed_at into v_resumed
+    from public.org_sending_pauses p
+   where p.organization_id = p_org and not p.paused and p.paused_at is not null and p.resumed_at is not null
+     and p.resumed_at - p.paused_at > interval '24 hours';
+  select h.released_at into v_released
+    from app.platform_sending_holds h
+   where h.organization_id = p_org and not h.held and h.held_at is not null and h.released_at is not null
+     and h.released_at - h.held_at > interval '24 hours';
   with picked as (
     select j.id from app.jobs j
      where j.organization_id = p_org and j.next_run_at <= now() and j.id <> p_except
-       and j.kind = 'message.send' and j.status = 'queued'
+       and j.kind = 'message.send' and j.status in ('queued', 'failed')
        and j.payload ? 'campaign_id' and (j.payload ->> 'channel') = p_channel
        and j.pause_due_at is null and j.cap_wait is null
-       and coalesce(j.last_error, '') <> 'waiting:sending_paused'
+       and j.last_error is distinct from 'waiting:sending_paused'
+       and (v_resumed is null or not app.job_waited_through(j.created_at, j.pause_due_at, j.next_run_at, j.last_error, v_resumed))
+       and (v_released is null or not app.job_waited_through(j.created_at, j.pause_due_at, j.next_run_at, j.last_error, v_released))
      order by j.id
      limit 500
      for update skip locked

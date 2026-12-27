@@ -37,7 +37,7 @@ type Fixture = {
   timeZone: string;
   fields: Array<{ object: string; key: string; type: string; options?: string[] }>;
   records: Record<string, Record<string, unknown> & { object: string }>;
-  cases: Array<{ name: string; object: "lead" | "contact"; c?: string[][]; tree?: unknown; expect: string[] | "all" }>;
+  cases: Array<{ name: string; object: "lead" | "contact"; c?: string[][]; tree?: unknown; expect: string[] | "all"; sql?: "unjudged" }>;
 };
 const fixture = JSON.parse(readFileSync(join(process.cwd(), "tests/unit/fixtures/segment-filter.json"), "utf8")) as Fixture;
 
@@ -130,10 +130,56 @@ describe("the segment filter in SQL (969) ב", () => {
         }
         return out;
       });
+      if (c.sql === "unjudged") {
+        // the list leaves the condition out; the database cannot judge it, so every recipient would be refused
+        expect(Object.values(answers).every((a) => a === null)).toBe(true);
+        return;
+      }
       expect(Object.values(answers).every((a) => a !== null)).toBe(true);
       expect(names.filter((n) => answers[n] === true)).toEqual(c.expect === "all" ? names : c.expect);
     });
   }
+
+  it("cannot judge a choice that is no longer a live option, 'me' without a preparer, or a number JavaScript reads otherwise", async () => {
+    const one = (field: string, op: string, value: string, who: string | null = me.id, record = recordIds.L1, object = "lead") =>
+      asAdmin(
+        async (q) =>
+          (
+            await q<{ r: boolean | null }>("select app.segment_filter_holds($1, $2, $3::jsonb, $4, $5, $6::timestamptz) as r", [
+              org,
+              object,
+              JSON.stringify({ match: "all", groups: [{ match: "all", conditions: [{ field, op, value }] }] }),
+              record,
+              who,
+              fixture.now,
+            ])
+          ).rows[0].r,
+      );
+    const gone = "00000000-0000-4000-8000-0000000000aa";
+    // a status, source, tag or type that is not the business's, for every operator
+    for (const op of ["is", "is_not"]) expect(await one("status", op, gone), `status ${op}`).toBeNull();
+    expect(await one("source", "is_not", gone)).toBeNull();
+    for (const op of ["has", "has_not"]) expect(await one("tag", op, gone), `tag ${op}`).toBeNull();
+    expect(await one("type", "is_not", gone, me.id, recordIds.C1, "contact")).toBeNull();
+    expect(await one("status", "is_not", "not-an-id")).toBeNull();
+    // an owner who is no longer an active member
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, other.id]));
+    try {
+      expect(await one("owner", "is_not", other.id)).toBeNull();
+    } finally {
+      await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, other.id]));
+    }
+    expect(await one("owner", "is_not", other.id)).toBe(true);
+    // "me" without the person who prepared the list
+    expect(await one("owner", "is", "me", null)).toBeNull();
+    expect(await one("owner", "is", "me")).toBe(true);
+    // a number Number() reads otherwise than SQL
+    expect(await one("score", "gt", "0x10")).toBeNull();
+    expect(await one("score", "gt", "1e400")).toBeNull();
+    expect(await one("score", "gt", "1e2")).toBe(false);
+    // a preparer who is no longer an owner or admin cannot judge a field the list offered only to them
+    expect(await one("customer_status", "is", "active", other.id, recordIds.C1, "contact")).toBeNull();
+  });
 
   it("cannot judge a filter that does not read as a list filter, or a stored formula; a gone record does not hold", async () => {
     const holds = (filter: unknown, record = recordIds.L1) =>
@@ -141,13 +187,26 @@ describe("the segment filter in SQL (969) ב", () => {
     expect(await holds({ match: "all" })).toBeNull();
     expect(await holds({ match: "some", groups: [{ match: "all", conditions: [{ field: "name", op: "contains", value: "x" }] }] })).toBeNull();
     expect(await holds({ match: "all", groups: [{ match: "all", conditions: [{ field: "name", op: "contains", value: 5 }] }] })).toBeNull();
-    await asAdmin((q) =>
-      q("insert into public.field_definitions (organization_id, object_type, key, label, field_type, computed) values ($1, 'lead', 'calc', 'calc', 'formula', '{\"kind\":\"formula\",\"expression\":\"1\"}'::jsonb)", [org]).catch(() => undefined),
-    );
-    const formula = await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int as n from public.field_definitions where organization_id = $1 and key = 'calc'", [org])).rows[0].n);
-    if (formula === 1) {
-      expect(await holds({ match: "all", groups: [{ match: "all", conditions: [{ field: "cf:calc", op: "gt", value: "1" }] }] })).toBeNull();
-    }
+    // a formula field: compared by its current stored value; without one it cannot be judged
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(
+        "insert into public.field_definitions (organization_id, object_type, key, label, field_type, computed) values ($1, 'lead', 'calc', 'calc', 'formula', '{\"kind\":\"formula\",\"expression\":\"1\"}'::jsonb) on conflict (organization_id, object_type, key) do nothing",
+        [org],
+      );
+      await q("insert into public.computed_field_states (organization_id, object_type, generation) values ($1, 'lead', 1) on conflict (organization_id, object_type) do nothing", [org]);
+      await q(
+        `insert into public.stored_formula_values (organization_id, object_type, lead_id, fields, generation)
+         select $1, 'lead', $2, '{"calc": 7}'::jsonb, s.generation from public.computed_field_states s where s.organization_id = $1 and s.object_type = 'lead'
+         on conflict (organization_id, lead_id) do update set fields = excluded.fields, generation = excluded.generation, stale_since = null`,
+        [org, recordIds.L1],
+      );
+    });
+    const calc = { match: "all", groups: [{ match: "all", conditions: [{ field: "cf:calc", op: "gt", value: "5" }] }] };
+    expect(await holds(calc)).toBe(true);
+    expect(await holds(calc, recordIds.L2)).toBeNull();
+    await asAdmin((q) => q("update public.stored_formula_values set stale_since = now() where organization_id = $1 and lead_id = $2", [org, recordIds.L1]));
+    expect(await holds(calc)).toBeNull();
     expect(await holds({ match: "all", groups: [{ match: "all", conditions: [{ field: "name", op: "contains", value: "דנה" }] }] }, "00000000-0000-4000-8000-000000000000")).toBe(false);
   });
 });
@@ -275,6 +334,39 @@ describe("campaign recipients judged against the segment, at half the rate (969)
     expect(second.reason).toMatch(/^consent_/);
   });
 
+  it("a lead converted between the queue and the send (RVW-247's path) is judged against the segment as the lead", async () => {
+    await clearQueue();
+    await restore();
+    const id = await approved("הומר", dynamicSegment);
+    await sweep();
+    const r = await recipient(id, leads[3]);
+    expect(r.status).toBe("queued");
+    // the state app.convert_waiting_messages leaves: the lead converted into a contact, the waiting job moved to it
+    const contact = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, email) values ($1, 'נמען', 's3@example.test') returning id", [org])).rows[0].id,
+    );
+    await asAdmin(async (q) => {
+      // the conversion's own triggers are left out: only its end state matters here
+      await q("set local session_replication_role = replica");
+      await q("update public.leads set converted_contact_id = $2, converted_at = now() where id = $1", [leads[3], contact]);
+      await q("update app.jobs set payload = (payload - 'lead_id') || jsonb_build_object('contact_id', $2::text) where id = $1", [r.job_id, contact]);
+    });
+    const refusal = () =>
+      asAdmin(async (q) => (await q<{ r: string | null }>("select app.campaign_job_refusal(j) as r from app.jobs j where j.id = $1", [r.job_id])).rows[0].r);
+    // still in the segment (judged on the lead): the campaign's own check passes
+    expect(await refusal()).toBeNull();
+    // the lead no longer matches the segment: refused (fail closed)
+    const other = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and id <> $2 limit 1", [org, statusHot])).rows[0].id);
+    await asAdmin((q) => q("update public.leads set status_id = $2 where id = $1", [leads[3], other]));
+    expect(await refusal()).toBe("campaign_segment_left");
+    // another record entirely stays refused as before
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.leads set converted_contact_id = null, converted_at = null, status_id = $2 where id = $1", [leads[3], statusHot]);
+    });
+    expect(await refusal()).toBe("campaign_recipient_gone");
+  });
+
   it("a deleted segment, or a filter that cannot be judged, sends nothing", async () => {
     await clearQueue();
     await restore();
@@ -344,5 +436,29 @@ describe("campaign recipients judged against the segment, at half the rate (969)
     );
     const plain = (await claim()).find((j) => !j.payload.campaign_id && j.payload.lead_id === leads[3])!;
     expect(await maySend(plain)).toMatchObject({ may_send: true });
+
+    // the batch move never frees a job that waited through a finished pause of more than 24 hours (021707's rule)
+    const waited = claimed[2].id;
+    await asAdmin(async (q) => {
+      // the pause's stamps are the server's: its trigger is left out for this arrangement
+      await q("set local session_replication_role = replica");
+      await q("update app.jobs set next_run_at = now() - interval '90 minutes', created_at = now() - interval '2 hours', last_error = null where id = $1", [waited]);
+      await q(
+        `insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, false, null)
+         on conflict (organization_id) do nothing`,
+        [org],
+      );
+      await q("update public.org_sending_pauses set paused = false, paused_at = now() - interval '30 hours', resumed_at = now() - interval '1 hour' where organization_id = $1", [org]);
+    });
+    try {
+      await asAdmin((q) => q("select app.campaign_rate_wait($1, gen_random_uuid(), 'email', now() + interval '1 minute')", [org]));
+      const after = await asAdmin(async (q) => (await q<{ due: boolean; e: string | null }>("select next_run_at <= now() as due, last_error as e from app.jobs where id = $1", [waited])).rows[0]);
+      expect(after).toEqual({ due: true, e: null });
+    } finally {
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.org_sending_pauses set paused_at = now() - interval '2 hours', resumed_at = now() - interval '1 hour' where organization_id = $1", [org]);
+      });
+    }
   });
 });

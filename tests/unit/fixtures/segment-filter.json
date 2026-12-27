@@ -117,6 +117,6 @@
     { "name": "contact type is", "object": "contact", "c": [["type", "is", "$type_a"]], "expect": ["C1"] },
     { "name": "contact type empty", "object": "contact", "c": [["type", "empty"]], "expect": ["C2"] },
     { "name": "contact owner is me", "object": "contact", "c": [["owner", "is", "me"]], "expect": ["C1"] },
-    { "name": "contact credit without the money keys is left out", "object": "contact", "c": [["has_credit", "is_true"]], "expect": "all" }
+    { "name": "contact credit without the money keys: the list leaves it out, the database cannot judge it", "object": "contact", "c": [["has_credit", "is_true"]], "expect": "all", "sql": "unjudged" }
   ]
 }

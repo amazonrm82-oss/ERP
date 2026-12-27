@@ -1,5 +1,6 @@
-// CHN-06: one screen for a person in several businesses (owner (951) ב: every business they are an active member of, an
-// accountant or an advisor too): the notices, tasks and money waiting of each business, each computed separately with
+// CHN-06: one screen for a person in several businesses (owner (951) ב: every business they are an active member of, in
+// any role; an accountant's access through CHN-03's grant is not a membership, so such businesses are not listed here):
+// the notices, tasks and money waiting of each business, each computed separately with
 // their own rights there (their own session and role; no function reads across businesses) and shown on its own card,
 // never added up across businesses. Pure parts, so the unit test uses them.
 

@@ -6,12 +6,10 @@
 --     the contact only when the lead's address for the channel equals the contact's, and the recipient row still names the
 --     lead; that job is no longer refused 'campaign_recipient_gone' (which lost an agreed message and counted it failed).
 --     The send check judges consent again on the contact's address. A merge stays refused (finding 9 of the CMP review).
--- (א) no change (lead's choice): for a dynamic segment the database does not judge the segment's filter again;
---     public.campaign_set_recipients takes the ids the preparer's own session found through the list's filter (the app's
---     filterToPostgrest, under the preparer's RLS), and every id must be a live record of the segment's type the preparer
---     reads. Only the person who prepared the list may approve it (021701), an owner, admin or manager who could equally edit
---     the segment, so the segment is a label the approver vouches for; consent is judged per address at the estimate, the
---     queue and the send.
+-- (א) superseded by owner (969) ב (_campaign_segment_judge.sql): public.campaign_set_recipients still takes the ids the
+--     preparer's own session found through the list's filter, and every recipient is now judged again against the segment
+--     (a static segment's members, a dynamic segment's filter through app.segment_filter_holds) when its message is queued
+--     and when it goes; consent is judged per address at the estimate, the queue and the send.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
 
 -- 021701's body, the recipient lines only
