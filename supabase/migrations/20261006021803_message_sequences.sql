@@ -69,7 +69,9 @@ alter table app.whatsapp_sends add constraint whatsapp_sends_automatic_shape
              and category in ('utility', 'marketing') and sent_by is null)) not valid;
 
 -- ----------------------------------------------------------------------------
--- The steps rule (null = fine). p_strict: also as it would be sent now (each template sendable, approved)
+-- The steps rule (null = fine). It judges the steps' shape only (kinds, numbers, the templates named being of the business,
+-- of the channel and marketing; p_strict: also as it would be sent now, each template sendable, approved); it judges no
+-- caller's rights, which the callers judge (the check trigger, public.sequence_set_status)
 -- ----------------------------------------------------------------------------
 create or replace function app.sequence_steps_problem(p_org uuid, p_steps jsonb, p_strict boolean) returns text
 language plpgsql stable security definer

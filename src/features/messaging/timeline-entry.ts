@@ -51,6 +51,11 @@ export const REFUSED: Record<string, string> = {
   too_long: "לא נשלחה: ארוכה מדי.",
   // CMP-02: a campaign's message refused at send time (app.campaign_job_refusal)
   campaign_cancelled: "לא נשלחה: הקמפיין בוטל.",
+  // CMP-04: a sequence's message refused at send time (app.sequence_job_refusal); a paused one goes again on resume
+  sequence_stopped: "לא נשלחה: הרצף נעצר לרשומה הזו.",
+  sequence_paused: "לא נשלחה: הרצף הושהה. היא תישלח שוב כשהרצף יחודש.",
+  sequence_changed: "לא נשלחה: הרצף השתנה.",
+  sequence_gone: "לא נשלחה: הרצף נמחק.",
   campaign_changed: "לא נשלחה: הקמפיין השתנה.",
   campaign_gone: "לא נשלחה: הקמפיין נמחק.",
   campaign_recipient_gone: "לא נשלחה: הנמען הוסר מהקמפיין.",

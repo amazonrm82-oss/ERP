@@ -165,7 +165,7 @@ export function CampaignForm({ orgId, campaignId, initial, segments, templates }
               max={72}
               defaultValue={failure?.values?.ab_wait_hours ?? String(initial?.abWaitHours ?? 4)}
               error={failure?.fieldErrors?.ab_wait_hours}
-              hint="הזוכה נבחר לפי פתיחות כשספירת פתיחות פועלת בעסק. אחרת בעלים או מנהל מערכת בוחרים אותו."
+              hint="השעות נספרות מההודעה הראשונה של הבדיקה שנשלחה בפועל. הזוכה נבחר לפי פתיחות כשספירת פתיחות פועלת בעסק; אחרת בעלים או מנהל מערכת בוחרים אותו."
             />
           </div>
         </fieldset>

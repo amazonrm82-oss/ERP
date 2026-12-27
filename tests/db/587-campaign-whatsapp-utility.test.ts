@@ -141,6 +141,27 @@ describe("a WhatsApp campaign with a utility template (WA-07)", () => {
     expect(await asAdmin(async (q) => Number((await q<{ b: string }>("select balance_agorot as b from app.whatsapp_balances where organization_id = $1", [org])).rows[0].b))).toBe(9992);
   });
 
+  it("review 6: a utility campaign message never takes the wallet below 0 (no service overdraft): it waits for the balance", async () => {
+    const id = await campaign(utility, ["first_name", "business_name"], "עדכון בלי יתרה");
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [lead]]));
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]));
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    await asAdmin((q) => q("select app.run_campaigns(20000)"));
+    const job = await asAdmin(async (q) => (await q<{ j: string }>("select job_id as j from public.campaign_recipients where campaign_id = $1", [id])).rows[0].j);
+    const balance = () => asAdmin(async (q) => Number((await q<{ b: string }>("select balance_agorot as b from app.whatsapp_balances where organization_id = $1", [org])).rows[0].b));
+    const left = await balance();
+    // 5 agorot left: the utility price (8) would need the overdraft
+    await asAdmin((q) => q("select app.whatsapp_balance_move($1, 'charge', $2, 'marketing', gen_random_uuid(), null, null, date_trunc('month', now())::date)", [org, -(left - 5)]));
+    const claimed = await asService(async (q) => (await q<{ r: { id: string; lease: string }[] }>("select public.claim_jobs(array['message.send'], 100, 120, array['whatsapp']) as r")).rows[0].r);
+    const held = claimed.find((j) => j.id === job)!;
+    const check = await asService(async (q) => (await q<{ r: { may_send: boolean } }>("select public.job_message_may_send($1, $2) as r", [held.id, held.lease])).rows[0].r);
+    expect(check.may_send).toBe(true);
+    const answer = await asService(async (q) => (await q<{ r: Record<string, unknown> }>("select public.whatsapp_job_compose($1, $2) as r", [held.id, held.lease])).rows[0].r);
+    expect(answer).toEqual({ refused: "whatsapp_balance" });
+    expect(await balance()).toBe(5);
+    await asAdmin((q) => q("select app.whatsapp_balance_move($1, 'grant', 10000, null, null, null, null)", [org]));
+  });
+
   it("at send time a withdrawn grant refuses the utility campaign's message (the marketing rule)", async () => {
     const id = await campaign(utility, ["first_name", "business_name"], "עדכון והסרה");
     await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [lead]]));

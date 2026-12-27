@@ -697,6 +697,8 @@ export type SequenceEnrollmentRow = {
   next_run_at: string;
   baseline_status_id: string | null;
   job_ids: string[];
+  // review 4: server only; the message steps a pause refused, queued again on resume
+  resend_steps: number[];
   enrolled_by: string | null;
   enrolled_at: string;
   ended_at: string | null;

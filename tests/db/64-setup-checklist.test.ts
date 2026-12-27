@@ -1589,6 +1589,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_sequence_manager_enroll.sql",
       // owner (992) ב redefines app.sequence_stop_reason() of _message_sequences.sql last (a contact's deal closed won or lost)
       "_sequence_deal_closed_stop.sql",
+      // the CMP-04 review redefines app.run_sequences(), app.sequence_stop_reason(), app.sequence_cancel_jobs(), app.sequence_stop(), app.sequence_job_refusal(), app.sequence_step_one(), public.sequence_set_status() and app.campaign_cancel_jobs() last
+      "_sequence_review.sql",
+      // then validates its constraint
+      "_sequence_review_validate.sql",
+      // the WA-07/CMP-05 review redefines public.whatsapp_job_compose(), app.run_campaigns(), public.campaign_ab_status() and app.email_compose_core() last
+      "_campaign_ab_wallet_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

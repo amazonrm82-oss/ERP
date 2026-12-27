@@ -762,6 +762,12 @@ const RERUN = [
   migrationFile("_sequence_manager_enroll.sql"),
   // owner (992) ב redefines app.sequence_stop_reason() of _message_sequences.sql last (a contact's deal closed won or lost)
   migrationFile("_sequence_deal_closed_stop.sql"),
+  // the CMP-04 review redefines app.run_sequences(), app.sequence_stop_reason(), app.sequence_cancel_jobs(), app.sequence_stop(), app.sequence_job_refusal(), app.sequence_step_one(), public.sequence_set_status() and app.campaign_cancel_jobs() last
+  migrationFile("_sequence_review.sql"),
+  // then validates its constraint
+  migrationFile("_sequence_review_validate.sql"),
+  // the WA-07/CMP-05 review redefines public.whatsapp_job_compose(), app.run_campaigns(), public.campaign_ab_status() and app.email_compose_core() last
+  migrationFile("_campaign_ab_wallet_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

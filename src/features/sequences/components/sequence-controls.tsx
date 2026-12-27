@@ -63,6 +63,9 @@ export function SequenceControls({ orgId, sequenceId, status, objectType, canWri
             </Button>
           ) : null}
           {status === "active" || status === "paused" ? (
+            <p className="w-full text-sm text-ink-soft">השהיה עוצרת גם הודעות שכבר ממתינות לשליחה. כשמחדשים, כל הודעה כזו נשלחת פעם אחת, והרצף ממשיך מאותו שלב.</p>
+          ) : null}
+          {status === "active" || status === "paused" ? (
             <ConfirmButton
               variant="danger"
               size="md"

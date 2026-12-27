@@ -148,6 +148,16 @@ describe("email blocks and the subject test (CMP-05)", () => {
     await asAdmin((q) => q("update app.jobs set send_checked_lease = lease_id, usage_counted = true where id = $1", [jobId]));
     return asService(async (q) => (await q<{ r: Record<string, unknown> }>("select public.email_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).rows[0].r);
   };
+  // review 7: the test's wait counts from its first message actually sent (a sent message row of a test job)
+  const markSent = (id: string, ago: string) =>
+    asAdmin((q) =>
+      q(
+        `insert into public.messages (organization_id, contact_id, channel, direction, status, job_id, created_at)
+         select r.organization_id, r.contact_id, 'email', 'outbound', 'sent', r.job_id, now() - $2::interval
+           from public.campaign_recipients r where r.campaign_id = $1 and r.variant is not null and r.job_id is not null`,
+        [id, ago],
+      ),
+    );
   const clearQueue = () => asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
 
   it("the composer answers the blocks filled and lists the button's link as clickable", async () => {
@@ -175,7 +185,11 @@ describe("email blocks and the subject test (CMP-05)", () => {
     const job = (await rows(id))[0].job_id!;
     await asAdmin((q) => q("insert into app.qr_external_blocks (organization_id, blocked, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set blocked = true", [org]));
     try {
+      const tokens = () => asAdmin(async (q) => Number((await q<{ n: string }>("select count(*)::text as n from app.consent_preference_tokens where organization_id = $1", [org])).rows[0].n));
+      const before = await tokens();
       expect((await compose(job)).refused).toBe("link_blocked");
+      // review 8: refused before any link is minted (the unsubscribe token included)
+      expect(await tokens()).toBe(before);
     } finally {
       await asAdmin((q) => q("delete from app.qr_external_blocks where organization_id = $1", [org]));
     }
@@ -253,8 +267,8 @@ describe("email blocks and the subject test (CMP-05)", () => {
     expect(tracking.open).toMatch(/^https:\/\/mexuz\.test\/api\/email\/o\/[0-9a-f]{64}$/);
     expect(tracking.links).toEqual({});
     const token = tracking.open.split("/").pop()!;
+    await markSent(id, "2 hours");
     await asService((q) => q("select public.email_track($1, 'open', null)", [token]));
-    await asAdmin((q) => q("update public.campaigns set ab_test_started_at = now() - interval '2 hours' where id = $1", [id]));
     await sweep();
     const c = await asAdmin(async (q) => (await q<Record<string, unknown>>("select ab_winner, ab_decided_how from public.campaigns where id = $1", [id])).rows[0]);
     expect(c).toEqual({ ab_winner: "b", ab_decided_how: "opens" });
@@ -276,8 +290,19 @@ describe("email blocks and the subject test (CMP-05)", () => {
     await sweep();
     const r = await rows(id);
     const aRow = r.find((x) => x.variant === "a")!;
-    // no opens yet after the wait: still waiting for the owner
-    await asAdmin((q) => q("update public.campaigns set ab_test_started_at = now() - interval '2 hours' where id = $1", [id]));
+    // review 7: marked long ago but nothing sent yet: the wait has not begun
+    await asAdmin((q) => q("update public.campaigns set ab_test_started_at = now() - interval '5 hours' where id = $1", [id]));
+    await asAdmin((q) =>
+      q(
+        "insert into app.email_tracking_stats (job_id, organization_id, contact_id, email_at, opens, first_open_at, last_open_at) select $1, $2, contact_id, now(), 2, now(), now() from public.campaign_recipients where id = $3",
+        [aRow.job_id, org, aRow.id],
+      ),
+    );
+    await sweep();
+    expect((await rows(id)).filter((x) => x.status === "pending")).toHaveLength(2);
+    await asAdmin((q) => q("delete from app.email_tracking_stats where job_id = $1", [aRow.job_id]));
+    // sent 2 hours ago with no opens yet: still waiting for the owner
+    await markSent(id, "2 hours");
     await sweep();
     expect((await rows(id)).filter((x) => x.status === "pending")).toHaveLength(2);
     await asAdmin((q) =>

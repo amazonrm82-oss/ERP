@@ -289,6 +289,57 @@ describe("sequences (CMP-04)", () => {
     await due(id);
     await run();
     expect(await state()).toMatchObject({ status: "stopped", stop_reason: "deal_closed" });
+    // review 2: a close day picked in the past still stops a later enrollment once the deal moves after it
+    expect(await asUser(owner.id, async (q) => (await q<{ r: { added: number } }>("select public.sequence_enroll($1, $2, $3::uuid[], null) as r", [org, id, [person]])).rows[0].r)).toMatchObject({ added: 1 });
+    await asAdmin((q) => q("update public.deals set stage_id = $2 where id = $1", [deal, open[0].id]));
+    await asAdmin((q) => q("update public.deals set stage_id = $2, closed_at = now() - interval '10 days' where id = $1", [deal, won.id]));
+    await due(id);
+    await run();
+    expect(await asAdmin(async (q) => (await q<{ s: string; r: string }>("select status as s, stop_reason as r from public.sequence_enrollments where sequence_id = $1 and contact_id = $2 order by enrolled_at desc limit 1", [id, person])).rows[0])).toEqual({ s: "stopped", r: "deal_closed" });
+  });
+
+  it("review 4: a pause refuses the waiting messages and a resume sends each again once, from its own step", async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    const id = await sequence(owner, [{ kind: "email", template_id: tpl }, { kind: "task", title: "משימת השהיה", due_days: 1 }, { kind: "wait", days: 4 }, { kind: "email", template_id: tpl2 }], { name: "השהיה" });
+    await setStatus(owner, id, "active");
+    const p1 = await insertLead(owner.id, org, { full_name: "מושהה", email: "p1@example.test", owner_id: owner.id });
+    await consent(p1, "granted");
+    await enroll(owner, id, [p1]);
+    await run();
+    const first = await enrollment(id, p1);
+    expect(first).toMatchObject({ status: "active", step_index: 3 });
+    const job0 = first.job_ids[0];
+    // review 5: what was counted for the job comes back when it is refused
+    await asAdmin((q) => q("update app.jobs set usage_counted = true, email_counted_on = current_date where id = $1", [job0]));
+    await setStatus(owner, id, "paused");
+    expect(await jobStatus(job0)).toMatchObject({ s: "refused", e: "refused:sequence_paused" });
+    expect(await asAdmin(async (q) => (await q<Record<string, unknown>>("select usage_counted as u, email_counted_on as d from app.jobs where id = $1", [job0])).rows[0])).toEqual({ u: false, d: null });
+    const paused = await asAdmin(async (q) => (await q<{ r: number[]; j: string[] }>("select resend_steps as r, job_ids as j from public.sequence_enrollments where id = $1", [first.id])).rows[0]);
+    expect(paused).toEqual({ r: [0], j: [] });
+    const tasks = () => asAdmin((q) => count(q, "select 1 from public.tasks where organization_id = $1 and lead_id = $2 and title = 'משימת השהיה'", [org, p1]));
+    expect(await tasks()).toBe(1);
+    await setStatus(owner, id, "active");
+    await run();
+    const again = await enrollment(id, p1);
+    // the message goes again once, the pointer stays (no task twice, the wait not restarted)
+    expect(again).toMatchObject({ status: "active", step_index: 3 });
+    expect(again.job_ids).toHaveLength(1);
+    const payload = await asAdmin(async (q) => (await q<{ p: Record<string, unknown> }>("select payload as p from app.jobs where id = $1", [again.job_ids[0]])).rows[0].p);
+    expect(payload).toMatchObject({ sequence_step: 0, template_id: tpl });
+    expect(await tasks()).toBe(1);
+    expect(await asAdmin(async (q) => (await q<{ r: number[] }>("select resend_steps as r from public.sequence_enrollments where id = $1", [first.id])).rows[0].r)).toEqual([]);
+    // a job a worker held at the pause is refused at its send check, and the resume takes it too
+    const held = (await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r)).find((j) => j.id === again.job_ids[0])!;
+    expect(held).toBeDefined();
+    await setStatus(owner, id, "paused");
+    const check = await asService(async (q) => (await q<{ r: { may_send: boolean; reason?: string } }>("select public.job_message_may_send($1, $2) as r", [held.id, held.lease])).rows[0].r);
+    expect(check).toMatchObject({ may_send: false, reason: "sequence_paused" });
+    await asAdmin((q) => q("update app.jobs set status = 'refused', lease_id = null, locked_until = null, last_error = 'refused:sequence_paused' where id = $1", [held.id]));
+    await setStatus(owner, id, "active");
+    expect(await asAdmin(async (q) => (await q<{ r: number[] }>("select resend_steps as r from public.sequence_enrollments where id = $1", [first.id])).rows[0].r)).toEqual([0]);
+    await run();
+    expect((await enrollment(id, p1)).job_ids).toHaveLength(1);
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
   });
 
   it("archiving ends every active enrollment; a paused sequence runs nothing", async () => {
@@ -331,5 +382,24 @@ describe("sequences (CMP-04)", () => {
     expect(await ok({ ...base, ...seq, message_type: "requested_document" })).toBe(false);
     expect(await ok({ ...base, ...seq, campaign_id: a, campaign_recipient_id: b })).toBe(false);
     expect(await ok({ ...base, ...seq, sequence_step: 25 })).toBe(false);
+  });
+  it("review 1 and 9: businesses take turns; at most 50 sequences a business", async () => {
+    await run();
+    const turns = await asAdmin((q) => count(q, "select 1 from app.sequence_business_turns where organization_id = $1", [org]));
+    expect(turns).toBeLessThanOrEqual(1);
+    const id = await sequence(owner, [{ kind: "wait", days: 1 }, { kind: "email", template_id: tpl }], { name: "תור" });
+    await setStatus(owner, id, "active");
+    const t1 = await insertLead(owner.id, org, { full_name: "תור", email: "t1@example.test", owner_id: owner.id });
+    await consent(t1, "granted");
+    await enroll(owner, id, [t1]);
+    await run();
+    const served = await asAdmin(async (q) => (await q<{ s: Date }>("select served_at as s from app.sequence_business_turns where organization_id = $1", [org])).rows[0]?.s);
+    expect(served).toBeInstanceOf(Date);
+    // the cap
+    const n = await asAdmin((q) => count(q, "select 1 from public.sequences where organization_id = $1", [org]));
+    for (let i = n; i < 50; i++) await sequence(owner, [{ kind: "email", template_id: tpl }], { name: `מילוי ${i}` });
+    expect((await pgError(sequence(manager, [{ kind: "email", template_id: tpl }], { name: "51" }))).hint).toBe("sequences:max");
+    // an outsider gets RLS's refusal, never the count
+    expect((await pgError(asUser(outsider.id, (q) => q("insert into public.sequences (organization_id, name, object_type, steps) values ($1, 'x', 'lead', '[]')", [org])))).code).toBe("42501");
   });
 });

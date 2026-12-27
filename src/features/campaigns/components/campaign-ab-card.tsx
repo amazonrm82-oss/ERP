@@ -24,6 +24,8 @@ export function CampaignAbCard({ orgId, campaignId, status, canPick }: { orgId: 
           <p className="text-sm text-ink-soft">
             מ-{formatDateTime(status.decideFrom)} הזוכה נבחר לפי פתיחות, כשספירת פתיחות פועלת בעסק ויש הבדל ביניהם. אחרת בחרו אותו כאן.
           </p>
+        ) : status.waiting ? (
+          <p className="text-sm text-ink-soft">שעות ההמתנה נספרות מההודעה הראשונה של הבדיקה שנשלחה בפועל.</p>
         ) : null}
         <table className="w-full text-sm">
           <thead>

@@ -54,7 +54,8 @@ $$;
 revoke all on function app.email_blocks_text(jsonb) from public, anon, authenticated, service_role;
 grant execute on function app.email_blocks_text(jsonb) to authenticated;
 
--- null = the list is fine
+-- null = the list is fine. It judges the blocks' shape only (types, lengths, an https button link); it judges no caller's
+-- rights, which the caller judges (the trigger below)
 create or replace function app.email_blocks_problem(p_blocks jsonb) returns text
 language plpgsql immutable
 set search_path = ''
