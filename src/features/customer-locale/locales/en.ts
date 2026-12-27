@@ -141,6 +141,7 @@ const texts: CustomerTexts = {
     alternative: (name) => `Option: ${name}`,
     alternativesTitle: "The options in this quote",
     alternativesNote: "The summary below leaves the options out. Each option's total is shown here; the customer chooses one when accepting the quote.",
+    scheduleAlternativesNote: "The schedule's amounts follow the option chosen when the quote is accepted.",
     noVat: (reason, note) => `Quote without VAT: ${reason === "other" && note ? note : (EN_NO_VAT[reason] ?? reason)}`,
   },
   orderDoc: {

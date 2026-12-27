@@ -1553,6 +1553,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // (914) the approval reference functions and app.deal_lines_json last, then the validation
       "_customer_price_source.sql",
       "_customer_price_source_validate.sql",
+      // review of (914)/(927): app.order_lines_check, app.recurring_billing_lines_check, the line copies, the approval
+      // reference and the two reports last, then the validation
+      "_customer_price_review.sql",
+      "_customer_price_review_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

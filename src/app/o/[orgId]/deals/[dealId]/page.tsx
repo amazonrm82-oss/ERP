@@ -382,6 +382,7 @@ export default async function DealPage({ params, searchParams }: Props) {
             dealId={deal.id}
             ownerId={deal.owner_id}
             mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin")}
+            readsAll={context.role === "manager" && canEdit}
           />
           <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}

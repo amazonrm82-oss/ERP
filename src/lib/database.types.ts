@@ -3493,6 +3493,9 @@ export type CustomerPriceRow = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // server-only: the role and time of the person who last set the price, its VAT mode or its dates (review of (914))
+  written_by_role: string | null;
+  written_at: string | null;
 };
 type CustomerPriceWrite = {
   price_agorot?: number;
@@ -3579,6 +3582,8 @@ export type RecurringBillingLineRow = {
   price_source: string;
   price_list_id: string | null;
   price_list_name: string | null;
+  // server-only: the special price a copied deal line named (review of (914))
+  customer_price_id: string | null;
   currency: string;
   created_at: string;
   updated_at: string;

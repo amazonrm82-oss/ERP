@@ -19,7 +19,7 @@ const SUBMISSION_COLUMNS = "id, form_id, form_name, status, lead_id, payload, cr
 // RVW-214: the saved card of an automatic charge (SUB-07): whether it is on and the card for display only, never staff fields
 const RECURRING_CHARGE_METHOD_COLUMNS = "id, billing_id, enabled, card_last4, card_exp_month, card_exp_year, card_saved_at, created_at";
 const FILE_COLUMNS =
-  "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, uploaded_by, created_at, storage_path";
+  "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, expense_id, uploaded_by, created_at, storage_path";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 

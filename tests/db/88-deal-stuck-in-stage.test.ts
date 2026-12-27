@@ -730,6 +730,10 @@ const RERUN = [
   // (914) the approval reference functions and app.deal_lines_json last, then the validation
   migrationFile("_customer_price_source.sql"),
   migrationFile("_customer_price_source_validate.sql"),
+  // review of (914)/(927): app.order_lines_check, app.recurring_billing_lines_check, the line copies, the approval reference
+  // and the two reports last, then the validation
+  migrationFile("_customer_price_review.sql"),
+  migrationFile("_customer_price_review_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

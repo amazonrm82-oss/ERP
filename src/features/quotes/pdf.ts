@@ -167,27 +167,36 @@ export function quotePdfDocument(
     blocks.push({ kind: "section", title: q.alternativesTitle, text: text.join("\n") });
   }
 
-  // GAP-09: the payment schedule, each step with its share of the total
+  // GAP-09: the payment schedule, each step with its share of the total; with alternatives not chosen yet (review of (927))
+  // the shares only, and a line that the amounts follow the chosen alternative
   if (schedule.length > 0) {
+    const sharesOnly = alternatives.length > 0 && !accepted;
     blocks.push({ kind: "heading", text: t.scheduleTitle });
     blocks.push({
       kind: "table",
       label: t.scheduleTitle,
-      columns: [
-        { title: p.scheduleStep, width: 46, align: "start" },
-        { title: p.scheduleDue, width: 24, align: "start" },
-        { title: p.schedulePercent, width: 12, align: "end" },
-        { title: p.scheduleAmount, width: 18, align: "end" },
-      ],
+      columns: sharesOnly
+        ? [
+            { title: p.scheduleStep, width: 52, align: "start" },
+            { title: p.scheduleDue, width: 30, align: "start" },
+            { title: p.schedulePercent, width: 18, align: "end" },
+          ]
+        : [
+            { title: p.scheduleStep, width: 46, align: "start" },
+            { title: p.scheduleDue, width: 24, align: "start" },
+            { title: p.schedulePercent, width: 12, align: "end" },
+            { title: p.scheduleAmount, width: 18, align: "end" },
+          ],
       rows: schedule.map((step) => ({
         cells: [
           { text: step.name, bold: true },
           [step.dueDate ? f.date(`${step.dueDate}T12:00:00Z`) : null, step.milestone].filter(Boolean).join(", "),
           percentText(step.percentBp),
-          f.money(step.amountAgorot),
+          ...(sharesOnly ? [] : [f.money(step.amountAgorot)]),
         ],
       })),
     });
+    if (sharesOnly) blocks.push({ kind: "paragraph", text: q.scheduleAlternativesNote, muted: true });
   }
   // TAX-02: the bank details stored when the quote was sent, while the design shows them
   const bank = design.showBankDetailsQuote ? quote.bankDetails : null;

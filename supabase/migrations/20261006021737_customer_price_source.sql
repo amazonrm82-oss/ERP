@@ -16,7 +16,7 @@
 --   customer_prices (hint feature:customer_prices), a product line, and app.customer_price_claim_problem (DEFINER, granted
 --   to authenticated for the triggers; a member of the business only): the special price exists, is for the line's product,
 --   belongs to the document's customer (its contact or company, the deal's contact or company, or one of those contacts'
---   companies), applies today in the business's zone, and the line's unit price equals it carried into the document's VAT
+--   companies), applies on the document's day (a quote's or order's date; a deal line: today in the business's zone), and the line's unit price equals it carried into the document's VAT
 --   mode (app.product_line_price at the business's rate, else the platform's rate of the day). Refused with hint
 --   'customer_price:claim'.
 -- * Approvals (APR-01 / DSC-02) judge it like a price list's price: app.approval_line_reference (DEFINER, no grants) uses the
@@ -40,30 +40,22 @@ create index if not exists order_lines_customer_price_idx on public.order_lines 
 
 do $$
 begin
-  if exists (select 1 from pg_constraint where conname = 'deal_lines_price_source_check' and conrelid = 'public.deal_lines'::regclass) then
-    alter table public.deal_lines drop constraint deal_lines_price_source_check;
-  end if;
+  alter table public.deal_lines drop constraint if exists deal_lines_price_source_check;
   if not exists (select 1 from pg_constraint where conname = 'deal_lines_price_source_known' and conrelid = 'public.deal_lines'::regclass) then
     alter table public.deal_lines add constraint deal_lines_price_source_known
       check (price_source in ('product', 'price_list', 'manual', 'customer_price')) not valid;
   end if;
-  if exists (select 1 from pg_constraint where conname = 'quote_lines_price_source_check' and conrelid = 'public.quote_lines'::regclass) then
-    alter table public.quote_lines drop constraint quote_lines_price_source_check;
-  end if;
+  alter table public.quote_lines drop constraint if exists quote_lines_price_source_check;
   if not exists (select 1 from pg_constraint where conname = 'quote_lines_price_source_known' and conrelid = 'public.quote_lines'::regclass) then
     alter table public.quote_lines add constraint quote_lines_price_source_known
       check (price_source in ('product', 'price_list', 'manual', 'customer_price')) not valid;
   end if;
-  if exists (select 1 from pg_constraint where conname = 'order_lines_price_source_check' and conrelid = 'public.order_lines'::regclass) then
-    alter table public.order_lines drop constraint order_lines_price_source_check;
-  end if;
+  alter table public.order_lines drop constraint if exists order_lines_price_source_check;
   if not exists (select 1 from pg_constraint where conname = 'order_lines_price_source_known' and conrelid = 'public.order_lines'::regclass) then
     alter table public.order_lines add constraint order_lines_price_source_known
       check (price_source in ('product', 'price_list', 'manual', 'customer_price')) not valid;
   end if;
-  if exists (select 1 from pg_constraint where conname = 'recurring_billing_lines_price_source_check' and conrelid = 'public.recurring_billing_lines'::regclass) then
-    alter table public.recurring_billing_lines drop constraint recurring_billing_lines_price_source_check;
-  end if;
+  alter table public.recurring_billing_lines drop constraint if exists recurring_billing_lines_price_source_check;
   if not exists (select 1 from pg_constraint where conname = 'recurring_billing_lines_price_source_known' and conrelid = 'public.recurring_billing_lines'::regclass) then
     alter table public.recurring_billing_lines add constraint recurring_billing_lines_price_source_known
       check (price_source in ('product', 'price_list', 'manual', 'customer_price')) not valid;
@@ -99,7 +91,8 @@ $$;
 -- The claim
 -- ----------------------------------------------------------------------------
 create or replace function app.customer_price_claim_problem(p_org uuid, p_product uuid, p_customer_price uuid, p_deal uuid,
-                                                            p_contact uuid, p_company uuid, p_unit bigint, p_mode boolean)
+                                                            p_contact uuid, p_company uuid, p_unit bigint, p_mode boolean,
+                                                            p_day date)
 returns text
 language plpgsql stable security definer
 set search_path = ''
@@ -133,7 +126,9 @@ begin
   if not (v_price.contact_id = any (v_contacts) or v_price.company_id = any (v_companies)) then
     return 'claim';
   end if;
-  v_day := (now() at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)))::date;
+  -- the document's own day (a quote's or order's date; a deal's line: today in the business's zone), the day the app
+  -- picked the price for: the price must be valid then, and a VAT-inclusive price converts at that day's rate (review)
+  v_day := coalesce(p_day, (now() at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)))::date);
   if (v_price.valid_from is not null and v_price.valid_from > v_day) or (v_price.valid_to is not null and v_price.valid_to < v_day) then
     return 'claim';
   end if;
@@ -147,8 +142,8 @@ begin
   return null;
 end;
 $$;
-revoke all on function app.customer_price_claim_problem(uuid, uuid, uuid, uuid, uuid, uuid, bigint, boolean) from public, anon, service_role;
-grant execute on function app.customer_price_claim_problem(uuid, uuid, uuid, uuid, uuid, uuid, bigint, boolean) to authenticated;
+revoke all on function app.customer_price_claim_problem(uuid, uuid, uuid, uuid, uuid, uuid, bigint, boolean, date) from public, anon, service_role;
+grant execute on function app.customer_price_claim_problem(uuid, uuid, uuid, uuid, uuid, uuid, bigint, boolean, date) to authenticated;
 
 -- whether a write takes, moves or reprices a special-price claim (a person's write only)
 create or replace function app.customer_price_claimed(p_op text, p_new_source text, p_old_source text, p_new_ref uuid, p_old_ref uuid,
@@ -182,7 +177,7 @@ begin
   end if;
   select d.contact_id, d.company_id into v_deal from public.deals d where d.organization_id = new.organization_id and d.id = new.deal_id;
   if app.customer_price_claim_problem(new.organization_id, new.product_id, new.customer_price_id, new.deal_id,
-                                      v_deal.contact_id, v_deal.company_id, new.unit_price_agorot, new.price_includes_vat) is not null then
+                                      v_deal.contact_id, v_deal.company_id, new.unit_price_agorot, new.price_includes_vat, null) is not null then
     raise exception 'the special price does not apply to this line' using errcode = 'P0001', hint = 'customer_price:claim';
   end if;
   return new;
@@ -207,10 +202,10 @@ begin
   if not app.org_has_feature(new.organization_id, 'customer_prices') then
     raise exception 'special prices are not in this plan' using errcode = 'P0001', hint = 'feature:customer_prices';
   end if;
-  select q.deal_id, q.contact_id, q.company_id, q.prices_include_vat into v_doc
+  select q.deal_id, q.contact_id, q.company_id, q.prices_include_vat, q.quote_date as day into v_doc
     from public.quotes q where q.organization_id = new.organization_id and q.id = new.quote_id;
   if app.customer_price_claim_problem(new.organization_id, new.product_id, new.customer_price_id, v_doc.deal_id,
-                                      v_doc.contact_id, v_doc.company_id, new.unit_price_agorot, v_doc.prices_include_vat) is not null then
+                                      v_doc.contact_id, v_doc.company_id, new.unit_price_agorot, v_doc.prices_include_vat, v_doc.day) is not null then
     raise exception 'the special price does not apply to this line' using errcode = 'P0001', hint = 'customer_price:claim';
   end if;
   return new;
@@ -235,10 +230,10 @@ begin
   if not app.org_has_feature(new.organization_id, 'customer_prices') then
     raise exception 'special prices are not in this plan' using errcode = 'P0001', hint = 'feature:customer_prices';
   end if;
-  select o.deal_id, o.contact_id, o.company_id, o.prices_include_vat into v_doc
+  select o.deal_id, o.contact_id, o.company_id, o.prices_include_vat, o.order_date as day into v_doc
     from public.orders o where o.organization_id = new.organization_id and o.id = new.order_id;
   if app.customer_price_claim_problem(new.organization_id, new.product_id, new.customer_price_id, v_doc.deal_id,
-                                      v_doc.contact_id, v_doc.company_id, new.unit_price_agorot, v_doc.prices_include_vat) is not null then
+                                      v_doc.contact_id, v_doc.company_id, new.unit_price_agorot, v_doc.prices_include_vat, v_doc.day) is not null then
     raise exception 'the special price does not apply to this line' using errcode = 'P0001', hint = 'customer_price:claim';
   end if;
   return new;

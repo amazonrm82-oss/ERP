@@ -124,8 +124,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.invoice_documents_sync_status": "4c929e3c6d492acc728e4b50b21abf01",
   // owner (472) ג: 021097's body plus `d.imported_at is null` only
   "public.report_debt_aging": "59de07c845905e7a99b323109867857f",
-  // owner (472) ג: 021144's body plus `d.imported_at is null` only
-  "public.report_money_waiting": "e497e602146f8c48f248b0958b9272c0",
+  // owner (472) ג: 021144's body plus `d.imported_at is null` only; review of (927) (_customer_price_review.sql): the quotes part
+  // counts an unanswered quote with alternatives at its base plus its cheapest alternative (app.quote_alternatives_floor),
+  // rechecked: nothing else changed
+  "public.report_money_waiting": "3a9661c4b1715ce3cf5ecd91eb450c5a",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];

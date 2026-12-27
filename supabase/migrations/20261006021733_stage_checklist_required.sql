@@ -16,7 +16,8 @@
 --   to a lost stage or to another pipeline. A bulk move already skips such a deal; a bulk undo that moves forward is refused
 --   and reported as skipped like any refused row.
 -- * The count is app.deal_checklist_missing (DEFINER, granted to authenticated for the trigger: a member of the deal's
---   business only, else 0; it answers a number only).
+--   business only, and only for a deal the caller reads (the record rule, the deputy rule or a live share), else 0; it
+--   answers a number only).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 create or replace function app.deal_checklist_missing(p_org uuid, p_deal uuid, p_from uuid, p_to uuid) returns integer
@@ -31,6 +32,15 @@ begin
     return 0;
   end if;
   if not app.org_has_feature(p_org, 'stage_checklists') or app.import_write_running(p_org, 'deal') then
+    return 0;
+  end if;
+  -- only for a deal the caller reads (review): the record rule, the HEB-08 deputy rule or a live share (the deals_select
+  -- policies' rule; a share's editor moves the stage too); for any other deal it answers 0 and tells nothing
+  if not exists (select 1 from public.deals d
+                  where d.organization_id = p_org and d.id = p_deal
+                    and (app.can_read_record(p_org, d.owner_id, d.team_id)
+                         or (d.organization_id, d.id) in (select r.organization_id, r.id from app.deputy_readable('deal') r)
+                         or (d.organization_id, d.id) in (select s.organization_id, s.id from app.my_shares('deal', 'view') s))) then
     return 0;
   end if;
   select s.pipeline_id, s.position, s.kind::text as kind into v_from from public.stages s where s.organization_id = p_org and s.id = p_from;

@@ -86,6 +86,8 @@ const texts = {
     alternative: (name: string) => `חלופה: ${name}`,
     alternativesTitle: "החלופות בהצעה",
     alternativesNote: "הסיכום למטה בלי החלופות. הסכום של כל חלופה מופיע כאן, והלקוח בוחר אחת מהן באישור ההצעה.",
+    // review of (927): before the choice the schedule shows shares only
+    scheduleAlternativesNote: "הסכומים של לוח התשלומים נקבעים לפי החלופה שתיבחר באישור ההצעה.",
     noVat: (reason: NoVatReason, note: string | null) => `הצעה בלי מע"מ: ${reason === "other" && note ? note : NO_VAT_REASON_LABELS[reason]}`,
   },
   orderDoc: {

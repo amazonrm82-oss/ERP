@@ -284,7 +284,12 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
         </section>
 
         {/* GAP-09: the payment schedule, each step with its share of the total */}
-        <ScheduleSection rows={schedule} id="quote-schedule" locale={locale} />
+        <ScheduleSection
+          rows={schedule}
+          id="quote-schedule"
+          locale={locale}
+          amountsNote={alternatives.length > 0 && quote.status !== "accepted" ? q.scheduleAlternativesNote : null}
+        />
 
         {/* TAX-02: the bank details stored when the quote was sent, while the design shows them */}
         <BankSection bank={design.showBankDetailsQuote ? quote.bankDetails : null} id="quote-bank" locale={locale} />

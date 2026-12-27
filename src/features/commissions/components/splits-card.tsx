@@ -13,14 +13,17 @@ type Props = {
   ownerId: string | null;
   // owners and admins (owner (931) ב; the database decides again)
   mayEdit: boolean;
+  // the deal team's manager, who reads every share but changes none (review of (931)): the owner's remainder, read only
+  readsAll?: boolean;
 };
 
 /**
  * CMS-03: how the deal's commission is split. Whatever the shares leave goes to the deal's owner; without shares the owner
  * takes it all. Shown only while the business's plan holds `commissions`. A person sees their own share, the shares of people
- * whose commissions they may see, and every share of a deal they may split or, as the deal team's manager, edit (RLS); the owner's remainder only then.
+ * whose commissions they may see, and every share of a deal they may split or, as the deal team's manager, edit (RLS); the owner's
+ * remainder only then (to the manager read only).
  */
-export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit }: Props) {
+export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit, readsAll = false }: Props) {
   if (!(await orgHasFeature(orgId, "commissions"))) return null;
   const [splits, members] = await Promise.all([listDealSplits(orgId, dealId), listMembers(orgId)]);
   if (splits.length === 0 && !mayEdit) return null;
@@ -47,11 +50,11 @@ export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit }: 
                 ) : null}
               </li>
             ))}
-            {mayEdit ? (
-            <li className="text-ink-soft">
-              {ownerId ? `${names.get(ownerId) ?? "האחראי"} (אחראי): ` : "בלי אחראי: "}
-              <span dir="ltr">{bpText(10000 - total)}</span>
-            </li>
+            {mayEdit || readsAll ? (
+              <li className="text-ink-soft">
+                {ownerId ? `${names.get(ownerId) ?? "האחראי"} (אחראי): ` : "בלי אחראי: "}
+                <span dir="ltr">{bpText(10000 - total)}</span>
+              </li>
             ) : null}
           </ul>
         )}

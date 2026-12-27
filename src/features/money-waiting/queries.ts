@@ -37,6 +37,8 @@ export type MoneyQuote = {
   ownerId: string | null;
   ownerName: string | null;
   customerName: string | null;
+  // review of (927): alternatives not chosen yet, so the amount is the base plus the cheapest alternative
+  cheapestAlternative: boolean;
 };
 
 export type MoneyDebt = {
@@ -131,6 +133,7 @@ export async function getMoneyWaiting(orgId: string, ownerId: string | null): Pr
         ownerId: row.owner_id,
         ownerName: nameOf(row.owner_id),
         customerName: row.customer_name,
+        cheapestAlternative: row.cheapest_alternative,
       })) ?? null,
     debts:
       data.debts?.rows.map((row) => ({

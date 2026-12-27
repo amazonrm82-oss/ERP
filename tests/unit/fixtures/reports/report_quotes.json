@@ -12,7 +12,8 @@
     "acceptance_rate": null,
     "accepted_amount": 59000,
     "accepted_measured": 1,
-    "avg_hours_to_accept": 0.0
+    "avg_hours_to_accept": 0.0,
+    "open_cheapest_alternatives": 0
   },
   "by_owner": [
     {

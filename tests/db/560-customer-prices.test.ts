@@ -250,3 +250,229 @@ describe("a special price as a line's price source (PL-04, (914) א)", () => {
     expect(await asAdmin(async (q) => (await q<{ s: string; r: string | null }>("select price_source as s, customer_price_id as r from public.quote_lines where id = $1", [ok])).rows[0])).toEqual({ s: "customer_price", r: null });
   });
 });
+
+// review of (914): removing a special price (its own delete, or a merge that drops the duplicate's) only clears the
+// reference on a numbered order, a sent quote and a won deal; nothing else of the line changes
+describe("a special price removed under a closed document (review of (914))", () => {
+  it("delete and merge clear the reference on a numbered order, a sent quote and a won deal", async () => {
+    const owner = await createUser("cp914r-owner");
+    const org = await createOrg(owner.id, "עסק מחיר ללקוח 2");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true, \"orders\": true}' where organization_id = $1", [org]);
+      await q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]);
+    });
+    const ins = (table: string, fields: Record<string, unknown>) =>
+      asUser(owner.id, async (q) => {
+        const keys = Object.keys(fields);
+        const sql = `insert into public.${table} (organization_id, ${keys.join(", ")}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")}) returning id`;
+        return (await q<{ id: string }>(sql, [org, ...keys.map((k) => fields[k])])).rows[0].id;
+      });
+    const product = await ins("products", { name: "מוצר", price_agorot: 10000 });
+    const stages = await asAdmin(async (q) =>
+      (await q<{ p: string; open: string; won: string }>(
+        `select p.id as p,
+                (select s.id from public.stages s where s.pipeline_id = p.id and s.kind = 'open' order by s.position limit 1) as open,
+                (select s.id from public.stages s where s.pipeline_id = p.id and s.kind = 'won' order by s.position limit 1) as won
+           from public.pipelines p where p.organization_id = $1 and p.is_default`, [org])).rows[0]);
+
+    const setUp = async (name: string) => {
+      const contact = await ins("contacts", { first_name: name });
+      const special = await ins("customer_prices", { product_id: product, contact_id: contact, price_agorot: 8000 });
+      const claim = { product_id: product, unit_price_agorot: 8000, price_source: "customer_price", customer_price_id: special, quantity: 1 };
+      const order = await ins("orders", { contact_id: contact });
+      const orderLine = await ins("order_lines", { order_id: order, name: "x", ...claim });
+      await asUser(owner.id, (q) => q("select public.order_confirm($1, $2)", [org, order]));
+      const quote = await ins("quotes", { title: "הצעה", contact_id: contact });
+      const quoteLine = await ins("quote_lines", { quote_id: quote, name: "x", ...claim });
+      await asUser(owner.id, (q) => q("select public.quote_send($1, $2)", [org, quote]));
+      const deal = await ins("deals", { name: "עסקה", pipeline_id: stages.p, stage_id: stages.open, contact_id: contact });
+      const dealLine = await ins("deal_lines", { deal_id: deal, description: "x", ...claim });
+      await asUser(owner.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, stages.won]));
+      return { contact, special, orderLine, quoteLine, dealLine };
+    };
+    const lines = async (s: { orderLine: string; quoteLine: string; dealLine: string }) =>
+      asAdmin(async (q) =>
+        (await q<{ t: string; s: string; r: string | null; u: string }>(
+          `select 'order' as t, price_source as s, customer_price_id as r, unit_price_agorot::text as u from public.order_lines where id = $1
+           union all select 'quote', price_source, customer_price_id, unit_price_agorot::text from public.quote_lines where id = $2
+           union all select 'deal', price_source, customer_price_id, unit_price_agorot::text from public.deal_lines where id = $3`,
+          [s.orderLine, s.quoteLine, s.dealLine])).rows);
+    const cleared = [
+      { t: "order", s: "customer_price", r: null, u: "8000" },
+      { t: "quote", s: "customer_price", r: null, u: "8000" },
+      { t: "deal", s: "customer_price", r: null, u: "8000" },
+    ];
+
+    // the special price removed by an owner
+    const a = await setUp("לקוח א");
+    await asUser(owner.id, (q) => q("delete from public.customer_prices where id = $1", [a.special]));
+    expect(await lines(a)).toEqual(cleared);
+
+    // a merge whose kept contact has its own special price for the product: the duplicate's goes
+    const b = await setUp("לקוח ב");
+    const keep = await ins("contacts", { first_name: "נשאר" });
+    await ins("customer_prices", { product_id: product, contact_id: keep, price_agorot: 9000 });
+    await asUser(owner.id, (q) => q("select public.merge_records($1, 'contact', $2, $3, '{}'::jsonb)", [org, keep, b.contact]));
+    expect(await asAdmin((q) => count(q, "select 1 from public.customer_prices where id = $1", [b.special]))).toBe(0);
+    expect(await lines(b)).toEqual(cleared);
+
+    // a person still cannot clear the reference alone on a numbered order's line (RLS keeps the row out of reach)
+    const c = await setUp("לקוח ג");
+    const touched = await asUser(owner.id, async (q) => (await q("update public.order_lines set customer_price_id = null where id = $1", [c.orderLine])).rowCount);
+    expect(touched).toBe(0);
+    expect((await lines(c))[0]).toEqual({ t: "order", s: "customer_price", r: c.special, u: "8000" });
+  });
+});
+
+// review of (914): a special price is the approval reference only while an owner or admin wrote it last
+describe("who wrote a special price decides whether approvals take it (review of (914))", () => {
+  it("a price a catalog-permission member set is judged like a typed one; an owner's save makes it the reference", async () => {
+    const owner = await createUser("cp914s-owner");
+    const org = await createOrg(owner.id, "עסק מחיר ללקוח 3");
+    const keeper = await addMember(org, owner.id, "member", "cp914s-keeper");
+    const seller = await addMember(org, owner.id, "member", "cp914s-seller");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true, \"approvals\": true, \"granular_permissions\": true}' where organization_id = $1", [org]);
+      await q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]);
+    });
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, '{edit_catalog}')", [org, keeper.id]));
+    const ins = (u: { id: string }, table: string, fields: Record<string, unknown>) =>
+      asUser(u.id, async (q) => {
+        const keys = Object.keys(fields);
+        const sql = `insert into public.${table} (organization_id, ${keys.join(", ")}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")}) returning id`;
+        return (await q<{ id: string }>(sql, [org, ...keys.map((k) => fields[k])])).rows[0].id;
+      });
+    const stamp = async (id: string) =>
+      asAdmin(async (q) => (await q<{ r: string | null; set: boolean }>("select written_by_role as r, written_at is not null as set from public.customer_prices where id = $1", [id])).rows[0]);
+    const product = await ins(owner, "products", { name: "מוצר", price_agorot: 10000 });
+    const contact = await ins(seller, "contacts", { first_name: "לקוח" });
+    const special = await ins(keeper, "customer_prices", { product_id: product, contact_id: contact, price_agorot: 8000 });
+    expect(await stamp(special)).toEqual({ r: "member", set: true });
+    // the stamp is the server's: no client writes it
+    expect((await pgError(asUser(owner.id, (q) => q("update public.customer_prices set written_by_role = 'owner' where id = $1", [special])))).code).toBe("42501");
+
+    await asUser(owner.id, (q) =>
+      q("insert into public.approval_rules (organization_id, kind, threshold_bp, requester_roles, approver_kind, approver_role) values ($1, 'quote_discount', 500, '{member}', 'role', 'admin')", [org]),
+    );
+    const quoteWith = async () => {
+      const quote = await ins(seller, "quotes", { title: "הצעה", contact_id: contact });
+      await ins(seller, "quote_lines", { quote_id: quote, name: "x", quantity: 1, product_id: product, unit_price_agorot: 8000, price_source: "customer_price", customer_price_id: special });
+      return quote;
+    };
+    // the member's price is not a reference: a 20% cut below the catalog needs approval
+    const first = await quoteWith();
+    expect((await pgError(asUser(seller.id, (q) => q("select public.quote_send($1, $2)", [org, first])))).hint).toBe("approval:required");
+    // a note-only change by the owner keeps the member's stamp
+    await asUser(owner.id, (q) => q("update public.customer_prices set note = 'הערה' where id = $1", [special]));
+    expect(await stamp(special)).toEqual({ r: "member", set: true });
+    // the owner saves the price again: now it is the reference and the quote goes without approval
+    await asUser(owner.id, (q) => q("update public.customer_prices set valid_to = '2099-12-31' where id = $1", [special]));
+    expect(await stamp(special)).toEqual({ r: "owner", set: true });
+    const second = await quoteWith();
+    await asUser(seller.id, (q) => q("select public.quote_send($1, $2)", [org, second]));
+    // the member changes the price: the stamp goes back to the member
+    await asUser(keeper.id, (q) => q("update public.customer_prices set price_agorot = 7000 where id = $1", [special]));
+    expect(await stamp(special)).toEqual({ r: "member", set: true });
+  });
+});
+
+// review of (914): the claim converts a VAT-inclusive special price at the document's own day's rate
+describe("a special price on a document dated before a VAT change (review of (914))", () => {
+  it("is carried at the rate of the quote's date, not today's", async () => {
+    const owner = await createUser("cp914v-owner");
+    const org = await createOrg(owner.id, "עסק מחיר ללקוח 4");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true}' where organization_id = $1", [org]);
+      await q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]);
+    });
+    const ins = (table: string, fields: Record<string, unknown>) =>
+      asUser(owner.id, async (q) => {
+        const keys = Object.keys(fields);
+        const sql = `insert into public.${table} (organization_id, ${keys.join(", ")}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")}) returning id`;
+        return (await q<{ id: string }>(sql, [org, ...keys.map((k) => fields[k])])).rows[0].id;
+      });
+    const product = await ins("products", { name: "מוצר", price_agorot: 20000 });
+    const contact = await ins("contacts", { first_name: "לקוח" });
+    // 117.00 with VAT: 100.00 before VAT at 17% (2024), 99.15 at 18% (from 2025)
+    const special = await ins("customer_prices", { product_id: product, contact_id: contact, price_agorot: 11700, price_includes_vat: true });
+    const quote = await ins("quotes", { title: "הצעה ישנה", contact_id: contact });
+    // the quote's date is the server's (a draft made in 2024)
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.quotes set quote_date = '2024-06-01' where id = $1", [quote]);
+    });
+    const claim = (unit: number) =>
+      ins("quote_lines", { quote_id: quote, name: "x", quantity: 1, product_id: product, unit_price_agorot: unit, price_source: "customer_price", customer_price_id: special });
+    expect((await pgError(claim(9915))).hint).toBe("customer_price:claim");
+    await claim(10000);
+  });
+});
+
+// review of (914): every copy of a line keeps the special price it names
+describe("copies keep the special price a line names (review of (914))", () => {
+  it("version, duplicate, order from a quote or a deal, the deal from an accepted quote and a recurring billing", async () => {
+    const owner = await createUser("cp914c-owner");
+    const org = await createOrg(owner.id, "עסק מחיר ללקוח 5");
+    await asAdmin(async (q) => {
+      await q(
+        "update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true, \"orders\": true, \"recurring_billing\": true, \"payments\": true, \"documents\": true}' where organization_id = $1",
+        [org],
+      );
+      await q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]);
+    });
+    const ins = (table: string, fields: Record<string, unknown>) =>
+      asUser(owner.id, async (q) => {
+        const keys = Object.keys(fields);
+        const sql = `insert into public.${table} (organization_id, ${keys.join(", ")}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")}) returning id`;
+        return (await q<{ id: string }>(sql, [org, ...keys.map((k) => fields[k])])).rows[0].id;
+      });
+    const call = <T>(sql: string, params: unknown[]) => asUser(owner.id, async (q) => (await q<{ r: T }>(sql, params)).rows[0].r);
+    const refs = (table: string, column: string, id: string) =>
+      asAdmin(async (q) => (await q<{ r: string | null }>(`select customer_price_id as r from public.${table} where ${column} = $1 and product_id is not null`, [id])).rows.map((r) => r.r));
+
+    const product = await ins("products", { name: "מוצר", price_agorot: 10000, billing: "monthly" });
+    const contact = await ins("contacts", { first_name: "לקוח" });
+    const special = await ins("customer_prices", { product_id: product, contact_id: contact, price_agorot: 8000 });
+    const claim = { product_id: product, unit_price_agorot: 8000, price_source: "customer_price", customer_price_id: special, quantity: 1 };
+    const stages = await asAdmin(async (q) =>
+      (await q<{ p: string; open: string; won: string }>(
+        `select p.id as p,
+                (select s.id from public.stages s where s.pipeline_id = p.id and s.kind = 'open' order by s.position limit 1) as open,
+                (select s.id from public.stages s where s.pipeline_id = p.id and s.kind = 'won' order by s.position limit 1) as won
+           from public.pipelines p where p.organization_id = $1 and p.is_default`, [org])).rows[0]);
+
+    // a quote: a new version and a duplicate keep it
+    const quoteDeal = await ins("deals", { name: "עסקה להצעה", pipeline_id: stages.p, stage_id: stages.open, contact_id: contact });
+    const quote = await ins("quotes", { title: "הצעה", deal_id: quoteDeal, contact_id: contact });
+    await ins("quote_lines", { quote_id: quote, name: "x", ...claim });
+    await call("select public.quote_send($1, $2) as r", [org, quote]);
+    const version = await call<string>("select public.quote_new_version($1, $2) as r", [org, quote]);
+    expect(await refs("quote_lines", "quote_id", version)).toEqual([special]);
+    const duplicate = await call<{ quote: string }>("select public.quote_duplicate($1, $2) as r", [org, quote]);
+    expect(await refs("quote_lines", "quote_id", duplicate.quote)).toEqual([special]);
+    // accepted: the order from the quote and the deal's lines from it keep it
+    await asAdmin((q) => q("update public.quotes set status = 'accepted' where id = $1", [quote]));
+    const fromQuote = await call<string>("select public.order_from_quote($1, $2) as r", [org, quote]);
+    expect(await refs("order_lines", "order_id", fromQuote)).toEqual([special]);
+    await asAdmin((q) => q("select app.quote_deal_lines_replace(q, $2) from public.quotes q where q.id = $1", [quote, quoteDeal]));
+    expect(await refs("deal_lines", "deal_id", quoteDeal)).toEqual([special]);
+
+    // a won deal: its order and its recurring billing (and each cycle's order) keep it
+    const deal = await ins("deals", { name: "עסקה", pipeline_id: stages.p, stage_id: stages.open, contact_id: contact });
+    await ins("deal_lines", { deal_id: deal, description: "x", ...claim });
+    await asUser(owner.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, stages.won]));
+    const fromDeal = await call<string>("select public.order_from_deal($1, $2) as r", [org, deal]);
+    expect(await refs("order_lines", "order_id", fromDeal)).toEqual([special]);
+    const billing = await call<{ id: string }>("select public.recurring_billing_from_deal($1, $2) as r", [org, deal]);
+    expect(await refs("recurring_billing_lines", "billing_id", billing.id)).toEqual([special]);
+    const cycleOrder = await asAdmin(async (q) => {
+      await q("insert into public.org_modules (organization_id, orders_enabled) values ($1, true) on conflict (organization_id) do update set orders_enabled = true", [org]);
+      return (await q<{ r: string }>("select app.recurring_cycle_order($1, $2, $3) as r", [org, billing.id, owner.id])).rows[0].r;
+    });
+    expect(await refs("order_lines", "order_id", cycleOrder)).toEqual([special]);
+    // the special price removed clears it on a cancelled billing's line too
+    await asUser(owner.id, (q) => q("update public.recurring_billings set status = 'cancelled', cancel_reason = 'בדיקה' where id = $1", [billing.id]));
+    await asUser(owner.id, (q) => q("delete from public.customer_prices where id = $1", [special]));
+    expect(await refs("recurring_billing_lines", "billing_id", billing.id)).toEqual([null]);
+  });
+});

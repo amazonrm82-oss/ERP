@@ -78,11 +78,13 @@
         "valid_until": null,
         "total_agorot": 59000,
         "amount_agorot": 59000,
-        "customer_name": null
+        "customer_name": null,
+        "cheapest_alternative": false
       }
     ],
     "count": 1,
-    "amount": 59000
+    "amount": 59000,
+    "cheapest_alternatives": 0
   },
   "overdue": {
     "deals": 1,

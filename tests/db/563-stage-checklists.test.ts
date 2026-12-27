@@ -227,5 +227,14 @@ describe("a required checklist item blocks the move forward in the database (PLB
     // a stage with no required item asks nothing
     const plain = await newDeal(open[1].id);
     await move(plain, won);
+
+    // review: the count answers only for a deal the caller reads; another member (visibility 'own') learns nothing
+    const other = await newDeal(open[0].id);
+    const member = await addMember(org, owner.id, "member", "plb919-member");
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const missing = (u: { id: string }) =>
+      asUser(u.id, async (q) => (await q<{ n: number }>("select app.deal_checklist_missing($1, $2, $3, $4) as n", [org, other, open[0].id, open[1].id])).rows[0].n);
+    expect(await missing(owner)).toBe(1);
+    expect(await missing(member)).toBe(0);
   });
 });

@@ -266,4 +266,35 @@ describe("quote alternatives (QUO-21)", () => {
     const alts = await asAdmin((q) => q<{ a: number }>("select alternative as a from public.quote_lines where quote_id = $1 order by position", [v]));
     expect(alts.rows.map((r) => r.a)).toEqual([1, 2]);
   });
+
+  it("review of (927): before the choice, money waiting and the quotes report count the base plus the cheapest alternative", async () => {
+    const report = () =>
+      asUser(member.id, async (q) =>
+        (await one<{ r: { totals: { open_amount: number; open_cheapest_alternatives: number } } }>(q, "select public.report_quotes($1, now() - interval '1 day', now() + interval '1 day', $2) as r", [org, member.id])).r.totals,
+      );
+    const before = await report();
+    const { quote } = await draft(["יקרה", "זולה"]);
+    await line(quote, 1, "בסיס", 1000, null);
+    await line(quote, 2, "חלופה יקרה", 5000, 1, true);
+    await line(quote, 3, "חלופה זולה", 3000, 2, true);
+    await send(quote);
+    const cheapest = Number(await choiceTotal(quote, [1, 3]));
+    const stored = await asAdmin((q) => one<{ t: string }>(q, "select total_agorot::text as t from public.quotes where id = $1", [quote]));
+    expect(Number(stored.t)).toBeLessThan(cheapest);
+    const money = await asUser(member.id, async (q) =>
+      (await one<{ r: { quotes: { cheapest_alternatives: number; rows: { id: string; total_agorot: number; cheapest_alternative: boolean }[] } } }>(q, "select public.report_money_waiting($1, $2) as r", [org, member.id])).r.quotes,
+    );
+    expect(money.rows.find((r) => r.id === quote)).toMatchObject({ total_agorot: cheapest, cheapest_alternative: true });
+    expect(money.cheapest_alternatives).toBeGreaterThanOrEqual(1);
+    const after = await report();
+    expect(after.open_amount - before.open_amount).toBe(cheapest);
+    expect(after.open_cheapest_alternatives - before.open_cheapest_alternatives).toBe(1);
+    // an outsider's call answers nothing; after acceptance the stored totals stand (the floor answers null)
+    const floor = (u: U) => asUser(u.id, async (q) => (await one<{ f: unknown }>(q, "select app.quote_alternatives_floor($1, $2) as f", [org, quote])).f);
+    expect(await floor(member)).toEqual({ net_total_agorot: expect.any(Number), total_agorot: cheapest });
+    const stranger = await createUser("qalt-stranger");
+    expect(await floor(stranger)).toBeNull();
+    await asAdmin((q) => q("update public.quotes set status = 'accepted' where id = $1", [quote]));
+    expect(await floor(member)).toBeNull();
+  });
 });
