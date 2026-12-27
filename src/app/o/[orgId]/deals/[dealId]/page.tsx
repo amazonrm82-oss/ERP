@@ -376,12 +376,12 @@ export default async function DealPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <DealProfitCard orgId={orgId} dealId={deal.id} />
           </Suspense>
-          {/* CMS-03: the commission split (only with the commissions key) */}
+          {/* CMS-03: the commission split (only with the commissions key); owner (931) ב: owners and admins split it */}
           <CommissionSplitsCard
             orgId={orgId}
             dealId={deal.id}
             ownerId={deal.owner_id}
-            mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin" || (context.role === "manager" && canEdit))}
+            mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin")}
           />
           <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}

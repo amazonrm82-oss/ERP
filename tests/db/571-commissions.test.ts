@@ -158,9 +158,13 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
     await assign(rep.id, tenPercent);
     await assign(rep2.id, tenPercent);
     const d = await deal(rep.id, 100000, m1, { team });
-    // a member does not split; the team's manager does; the shares never pass 100%
+    // a member does not split, nor (owner (931) ב) the team's manager; owners and admins do; the shares never pass 100%
     expect((await pgError(asUser(rep2.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]))))).toMatchObject({ code: "42501" });
-    await asUser(manager.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]));
+    expect((await pgError(asUser(manager.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]))))).toMatchObject({ code: "42501" });
+    await asUser(admin.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]));
+    // the manager reads the split but neither changes nor removes it
+    expect(await asUser(manager.id, async (q) => (await q("update public.commission_splits set share_bp = 2000 where deal_id = $1", [d])).rowCount)).toBe(0);
+    expect(await asUser(manager.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(0);
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 8000)", [org, d, admin.id])))).hint).toBe("commission_split:over");
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 100)", [org, d, viewer.id])))).hint).toBe("commission_split:member");
     // the split's person and the team's manager read it; the deal's owner (a member) does not see a colleague's share

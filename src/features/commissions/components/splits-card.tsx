@@ -11,14 +11,14 @@ type Props = {
   orgId: string;
   dealId: string;
   ownerId: string | null;
-  // owners and admins, or a manager who may edit the deal (the database decides again)
+  // owners and admins (owner (931) ב; the database decides again)
   mayEdit: boolean;
 };
 
 /**
  * CMS-03: how the deal's commission is split. Whatever the shares leave goes to the deal's owner; without shares the owner
  * takes it all. Shown only while the business's plan holds `commissions`. A person sees their own share, the shares of people
- * whose commissions they may see, and every share of a deal they may write splits on (RLS); the owner's remainder only then.
+ * whose commissions they may see, and every share of a deal they may split or, as the deal team's manager, edit (RLS); the owner's remainder only then.
  */
 export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit }: Props) {
   if (!(await orgHasFeature(orgId, "commissions"))) return null;

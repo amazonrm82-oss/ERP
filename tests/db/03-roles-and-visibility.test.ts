@@ -4244,21 +4244,23 @@ describe("Commissions by role (CMS-01 .. CMS-04, owner (908) א)", () => {
     expect(await asUser(people.manager.id, (q) => count(q, "select 1 from public.commission_plan_members where organization_id = $1", [org]))).toBe(0);
   });
 
-  it("splits: owners, admins and the deal team's manager; members and viewers never", async () => {
+  it("splits: owners and admins only (owner (931) ב); the deal team's manager reads them; members and viewers never", async () => {
     const split = (r: string, user: string, share: number) =>
       asUser(people[r].id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, $4)", [org, dealId, user, share]));
-    for (const r of ["member", "viewer"]) expect((await pgError(split(r, people.admin.id, 100))).code, r).toBe("42501");
-    await split("manager", people.admin.id, 1000);
+    for (const r of ["member", "viewer", "manager"]) expect((await pgError(split(r, people.admin.id, 100))).code, r).toBe("42501");
+    await split("admin", people.admin.id, 1000);
     await split("admin", people.owner.id, 1000);
     await split("owner", people.manager.id, 1000);
-    // a split is seen by its person, by whoever may see that person's commissions and by whoever writes the deal's splits;
-    // the deal's owner (a member) and a viewer see no colleague's share
+    // a split is seen by its person, by whoever may see that person's commissions, by whoever writes the deal's splits and
+    // by the deal team's manager; the deal's owner (a member) and a viewer see no colleague's share
     expect(await asUser(people.member.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(0);
     expect(await asUser(people.viewer.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(0);
     expect(await asUser(people.manager.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(3);
     expect(await asUser(people.admin.id, (q) => count(q, "select 1 from public.commission_splits where deal_id = $1", [dealId]))).toBe(3);
     expect(await asUser(people.member.id, async (q) => (await q("update public.commission_splits set share_bp = 1 where deal_id = $1", [dealId])).rowCount)).toBe(0);
-    expect(await asUser(people.manager.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1 and user_id = $2", [dealId, people.owner.id])).rowCount)).toBe(1);
+    expect(await asUser(people.manager.id, async (q) => (await q("update public.commission_splits set share_bp = 1 where deal_id = $1", [dealId])).rowCount)).toBe(0);
+    expect(await asUser(people.manager.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1 and user_id = $2", [dealId, people.owner.id])).rowCount)).toBe(0);
+    expect(await asUser(people.admin.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1 and user_id = $2", [dealId, people.owner.id])).rowCount)).toBe(1);
   });
 
   it("statements: a member sees their own, the manager the team's, owners and admins everyone (908) א", async () => {

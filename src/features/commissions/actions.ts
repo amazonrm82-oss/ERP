@@ -24,7 +24,7 @@ import {
 import { commissionsPath, commissionSettingsPath, commissionStatementPath } from "./paths";
 
 // CMS-01 .. CMS-04. Every write goes through the user's session: RLS and the database's guards decide (owners and admins
-// for plans, rules and members; owners, admins and the deal team's manager for splits; approval through its definer RPC).
+// for plans, rules and members; owners and admins for splits too, owner (931) ב; approval through its definer RPC).
 
 const NAME_TAKEN = "כבר יש תוכנית עמלה בשם הזה. בחרו שם אחר.";
 
