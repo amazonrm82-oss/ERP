@@ -86,6 +86,8 @@ describe("the customer's NPS answer page (RET-03, owner (923) א, (976) ב, (977
         [org],
       );
       await q("insert into public.org_message_settings (organization_id, window_from, window_until, skip_rest_days) values ($1, '00:00', '23:59', false) on conflict (organization_id) do update set window_from = '00:00', window_until = '23:59', skip_rest_days = false", [org]);
+      // a worker asked for email and SMS lately (else the send answers `unavailable`)
+      await q("update app.message_channels_asked set last_asked_at = now() where channel in ('email', 'sms')");
     });
   });
 
@@ -292,5 +294,43 @@ describe("the customer's NPS answer page (RET-03, owner (923) א, (976) ב, (977
     expect((await notices(viewer)).length).toBe(0);
     expect((await notices(owner)).length).toBe(ownerBefore + 1);
     expect((await notices(member)).length).toBe(0);
+  });
+
+  it("review of 27 December 2026: the definer judges the caller's read rule itself; no envelope details or no worker = refused", async () => {
+    const c = await contact(org, owner, { email: "review@example.test" });
+    await grant(org, c);
+    // a member who does not read the owner's contact under `own` visibility, calling the definer directly: not found
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      const direct = await asUser(member.id, async (q) => (await q<{ r: R }>("select app.nps_survey_enqueue($1, $2, null) as r", [org, c])).rows[0].r);
+      expect(direct).toEqual({ ok: false, reason: "not_found" });
+    } finally {
+      await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
+    // the marketing envelope needs the business's address
+    await asAdmin((q) => q("update public.org_document_settings set address_line = null, city = null where organization_id = $1", [org]));
+    try {
+      expect(await send(owner, org, c)).toEqual({ ok: false, reason: "business_details" });
+    } finally {
+      await asAdmin((q) => q("update public.org_document_settings set address_line = 'הרצל 1', city = 'תל אביב' where organization_id = $1", [org]));
+    }
+    // no worker asked for email in the last day: nothing queued
+    await asAdmin((q) => q("update app.message_channels_asked set last_asked_at = now() - interval '2 days' where channel = 'email'"));
+    try {
+      expect(await send(owner, org, c)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from app.nps_requests where contact_id = $1", [c])).rows[0].n)).toBe(0);
+    } finally {
+      await asAdmin((q) => q("update app.message_channels_asked set last_asked_at = now() where channel = 'email'"));
+    }
+    expect(await send(owner, org, c)).toMatchObject({ ok: true });
+  });
+
+  it("the comment drops every invisible character of the project's class but keeps its line breaks", async () => {
+    const s = await surveyed();
+    const dirty = "א" + String.fromCodePoint(0x61c, 0xad, 0x180e, 0x200b, 0x2066, 0xfe0f, 0xe0041) + "ב\r\nשורה שנייה\t.";
+    expect(await submit(s.token, 9, dirty)).toEqual({ status: "saved" });
+    const stored = await asAdmin(async (q) =>
+      (await q<{ comment: string }>("select c.comment from public.nps_response_comments c join app.nps_requests r on r.response_id = c.response_id where r.id = $1", [s.request.id])).rows[0].comment);
+    expect(stored).toBe("אב\nשורה שנייה.");
   });
 });

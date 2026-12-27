@@ -55,7 +55,7 @@ describe("NPS survey page (RET-03 follow-up)", () => {
   });
 
   it("every refusal of public.nps_survey_send has the person's words; the page speaks Hebrew and English", () => {
-    for (const reason of ["not_found", "not_permitted", "feature_off", "rate", "open", "no_address", "no_consent", "no_template", "no_english_template"]) {
+    for (const reason of ["not_found", "not_permitted", "feature_off", "rate", "open", "no_address", "no_consent", "no_template", "no_english_template", "business_details", "unavailable"]) {
       expect(NPS_SURVEY_REFUSALS[reason], reason).toBeTruthy();
       expect(sql()).toContain(`'${reason}'`);
     }
