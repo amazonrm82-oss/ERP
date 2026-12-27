@@ -25,8 +25,9 @@ import { vatRateAt, type DocumentVat, type VatRate } from "@/features/tax/rates"
  *   computes each line's total with app.document_totals on that line alone.
  */
 
-export type DealLineSource = "product" | "price_list" | "manual";
-export const DEAL_LINE_SOURCES: readonly DealLineSource[] = ["product", "price_list", "manual"];
+// PL-04 (owner (914) א): "customer_price" = the customer's special price (customer_price_id names it)
+export type DealLineSource = "product" | "price_list" | "manual" | "customer_price";
+export const DEAL_LINE_SOURCES: readonly DealLineSource[] = ["product", "price_list", "manual", "customer_price"];
 
 export function isDealLineSource(value: unknown): value is DealLineSource {
   return typeof value === "string" && (DEAL_LINE_SOURCES as readonly string[]).includes(value);
@@ -68,11 +69,12 @@ export type NamedPriceList = PriceListForPricing & { id: string; name: string };
 
 export type PulledPrice = {
   priceAgorot: number;
-  // a special price (PL-04) is stored as the person's own price ("manual"): the approval rules judge it
-  // against the catalog price, as a typed discount
+  // a special price (PL-04) is its own source, "customer_price" (owner (914) א): the line names it and the database
+  // judges the claim; the approval rules take it as the reference while it applies, as a price list's price
   source: DealLineSource;
   priceListId: string | null;
   priceListName: string | null;
+  customerPriceId: string | null;
   special: boolean;
 };
 
@@ -94,14 +96,14 @@ export function pulledPrice(
   if (picked !== null) {
     const includes = product.vatKind === "taxable" && picked.priceIncludesVat;
     const priceAgorot = productPriceFor({ priceAgorot: picked.priceAgorot, priceIncludesVat: includes, vatKind: product.vatKind }, lineIncludesVat, rateBp);
-    return { priceAgorot, source: "manual", priceListId: null, priceListName: null, special: true };
+    return { priceAgorot, source: "customer_price", priceListId: null, priceListName: null, customerPriceId: picked.id, special: true };
   }
   const unit = unitPriceFor(product, list, quantity, day);
   const priceAgorot = productPriceFor({ priceAgorot: unit.priceAgorot, priceIncludesVat: unit.priceIncludesVat, vatKind: product.vatKind }, lineIncludesVat, rateBp);
   if (unit.source === "product" || list === null) {
-    return { priceAgorot, source: "product", priceListId: null, priceListName: null, special: false };
+    return { priceAgorot, source: "product", priceListId: null, priceListName: null, customerPriceId: null, special: false };
   }
-  return { priceAgorot, source: "price_list", priceListId: list.id, priceListName: list.name, special: false };
+  return { priceAgorot, source: "price_list", priceListId: list.id, priceListName: list.name, customerPriceId: null, special: false };
 }
 
 export type StoredLinePrice = { unitPriceAgorot: number; quantity: number; source: DealLineSource; hasProduct: boolean };

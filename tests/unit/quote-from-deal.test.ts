@@ -18,6 +18,7 @@ const base: DealLine = {
   source: "manual",
   priceListId: null,
   priceListName: null,
+  customerPriceId: null,
   billing: null,
   bundleDisplay: null,
   bundleParts: [],

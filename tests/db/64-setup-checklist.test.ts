@@ -1550,6 +1550,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_quote_alternatives_no_preselect.sql",
       // (915) app.coupon_use_take last
       "_coupon_judged_at_send.sql",
+      // (914) the approval reference functions and app.deal_lines_json last, then the validation
+      "_customer_price_source.sql",
+      "_customer_price_source_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

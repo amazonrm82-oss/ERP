@@ -7,7 +7,7 @@ import { z } from "zod";
 import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
 import { customerSpecialPrices, priceListTiers, readPricedProduct } from "@/features/deal-lines/queries";
-import { lineTotal, pulledPrice } from "@/features/deal-lines/pricing";
+import { lineTotal, pulledPrice, type DealLineSource } from "@/features/deal-lines/pricing";
 import { totalsErrorMessage } from "@/features/tax/calc";
 import { fail, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
@@ -179,7 +179,7 @@ async function addLine(orgId: string, orderId: string, formData: FormData): Prom
   const order = await readOrder(supabase, orgId, orderId);
   if (!order) return fail(NOT_FOUND_OR_FORBIDDEN, { values });
 
-  let price: { agorot: number; source: "product" | "price_list" | "manual"; listId: string | null };
+  let price: { agorot: number; source: DealLineSource; listId: string | null; customerPriceId: string | null };
   let description = input.description;
   if (input.productId) {
     const product = await readPricedProduct(supabase, orgId, input.productId);
@@ -193,13 +193,13 @@ async function addLine(orgId: string, orderId: string, formData: FormData): Prom
         customerSpecialPrices(supabase, orgId, { contactId: order.contactId, companyId: order.companyId }, product.id),
       ]);
       const pulled = pulledPrice(product, pricing.list ? { ...pricing.list, lines: tiers } : null, input.quantity, pricing.day, pricing.includesVat, pricing.rateBp, special);
-      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
+      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId, customerPriceId: pulled.customerPriceId };
     } else {
-      price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
+      price = { agorot: input.unitPriceAgorot, source: "manual", listId: null, customerPriceId: null };
     }
   } else {
     if (input.unitPriceAgorot === null) return fail(PRICE_MISSING, { fieldErrors: { unit_price: PRICE_MISSING }, values });
-    price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
+    price = { agorot: input.unitPriceAgorot, source: "manual", listId: null, customerPriceId: null };
   }
   // the line's amount must be sound before the database works it out again (discount above the line, too large a total)
   const checked = lineTotal(
@@ -235,6 +235,7 @@ async function addLine(orgId: string, orderId: string, formData: FormData): Prom
     ...(input.productId === null ? { vat_exempt: input.vatExempt ?? false, billing: input.billing ?? "one_time" } : {}),
     price_source: price.source,
     price_list_id: price.listId,
+    customer_price_id: price.customerPriceId,
   });
   if (error) return fail(writeError(error), { values });
   revalidateOrder(orgId, order);

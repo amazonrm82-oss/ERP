@@ -136,11 +136,14 @@ export const QUICK_PRODUCT_FIELD_NAMES = ["name", "sku", "price"] as const;
 export const SOURCE_LABELS = {
   product: "מחיר המוצר",
   manual: "מחיר שהוקלד",
+  // PL-04 (owner (914) א): the customer's special price
+  customer_price: "מחיר ללקוח",
 } as const;
 
-/** "מחירון: סיטונאי", "מחיר המוצר" or "מחיר שהוקלד": where a line's price came from. */
+/** "מחירון: סיטונאי", "מחיר המוצר", "מחיר ללקוח" or "מחיר שהוקלד": where a line's price came from. */
 export function priceSourceText(source: string, listName: string | null): string {
   if (source === "price_list") return listName ? `מחירון: ${listName}` : "ממחירון";
+  if (source === "customer_price") return SOURCE_LABELS.customer_price;
   return source === "product" ? SOURCE_LABELS.product : SOURCE_LABELS.manual;
 }
 

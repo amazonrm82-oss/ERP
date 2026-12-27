@@ -16,7 +16,7 @@ import { textSearchFilter } from "@/lib/search";
 import { pick } from "@/lib/validation";
 
 import { customerSpecialPrices, priceListTiers, readDealLines, readDealPricing, readPricedProduct, type DealPricing } from "./queries";
-import { lineTotal, priceOnEdit, pulledPrice, type PulledPrice } from "./pricing";
+import { lineTotal, priceOnEdit, pulledPrice, type DealLineSource, type PulledPrice } from "./pricing";
 import { isBilling } from "./recurring";
 import { DEAL_LINE_FIELD_NAMES, DEAL_LINES_MAX, dealLineSchema, QUICK_PRODUCT_FIELD_NAMES, quickProductSchema } from "./schema";
 
@@ -99,7 +99,7 @@ async function addLine(orgId: string, dealId: string, formData: FormData): Promi
   if (lines.length >= DEAL_LINES_MAX) return fail(TOO_MANY, { values });
   const pricing = await readDealPricing(context.supabase, orgId, read.deal, lines, read.timeZone);
 
-  let price: { agorot: number; source: "product" | "price_list" | "manual"; listId: string | null };
+  let price: { agorot: number; source: DealLineSource; listId: string | null; customerPriceId: string | null };
   let special = false;
   if (input.productId) {
     const product = await readPricedProduct(context.supabase, orgId, input.productId);
@@ -107,14 +107,14 @@ async function addLine(orgId: string, dealId: string, formData: FormData): Promi
     if (input.unitPriceAgorot === null) {
       const pulled = await automaticPrice(context, orgId, pricing, read.deal, product.id, input.quantity);
       if (!pulled) return fail(PRODUCT_GONE, { values });
-      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
+      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId, customerPriceId: pulled.customerPriceId };
       special = pulled.special;
     } else {
-      price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
+      price = { agorot: input.unitPriceAgorot, source: "manual", listId: null, customerPriceId: null };
     }
   } else {
     if (input.unitPriceAgorot === null) return fail(PRICE_MISSING, { fieldErrors: { unit_price: PRICE_MISSING }, values });
-    price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
+    price = { agorot: input.unitPriceAgorot, source: "manual", listId: null, customerPriceId: null };
   }
   const amounts = { quantity: input.quantity, unitPriceAgorot: price.agorot, discountBp: input.discountBp, discountAgorot: input.discountAgorot };
   const fieldErrors = checkAmounts(amounts, pricing.includesVat);
@@ -138,6 +138,7 @@ async function addLine(orgId: string, dealId: string, formData: FormData): Promi
     ...(input.productId === null ? { billing: input.billing ?? "one_time" } : {}),
     price_source: price.source,
     price_list_id: price.listId,
+    customer_price_id: price.customerPriceId,
   });
   if (error) return fail(writeError(error), { values });
   revalidateDeal(orgId, dealId);
@@ -169,14 +170,15 @@ async function updateLine(orgId: string, dealId: string, lineId: string, formDat
     input.unitPriceAgorot,
     input.quantity,
   );
-  let patch: { unit_price_agorot: number; price_source: "product" | "price_list" | "manual"; price_list_id: string | null } = {
+  let patch: { unit_price_agorot: number; price_source: DealLineSource; price_list_id: string | null; customer_price_id: string | null } = {
     unit_price_agorot: stored.unitPriceAgorot,
     price_source: stored.source,
     price_list_id: stored.priceListId,
+    customer_price_id: stored.customerPriceId,
   };
   if (decision === "missing") return fail(PRICE_MISSING, { fieldErrors: { unit_price: PRICE_MISSING }, values });
   if (decision === "manual" && input.unitPriceAgorot !== null) {
-    patch = { unit_price_agorot: input.unitPriceAgorot, price_source: "manual", price_list_id: null };
+    patch = { unit_price_agorot: input.unitPriceAgorot, price_source: "manual", price_list_id: null, customer_price_id: null };
   } else if (decision === "pull" && stored.productId) {
     const read = await readDeal(context, orgId, dealId);
     if (read.error) return fail(dbErrorMessage(read.error), { values });
@@ -184,14 +186,14 @@ async function updateLine(orgId: string, dealId: string, lineId: string, formDat
     const pricing = await readDealPricing(context.supabase, orgId, read.deal, lines, read.timeZone);
     const pulled = await automaticPrice(context, orgId, pricing, read.deal, stored.productId, input.quantity);
     if (!pulled) return fail(PRODUCT_GONE, { values });
-    patch = { unit_price_agorot: pulled.priceAgorot, price_source: pulled.source, price_list_id: pulled.priceListId };
+    patch = { unit_price_agorot: pulled.priceAgorot, price_source: pulled.source, price_list_id: pulled.priceListId, customer_price_id: pulled.customerPriceId };
   }
   const amounts = { quantity: input.quantity, unitPriceAgorot: patch.unit_price_agorot, discountBp: input.discountBp, discountAgorot: input.discountAgorot };
   const fieldErrors = checkAmounts(amounts, stored.priceIncludesVat);
   if (fieldErrors) return fail(Object.values(fieldErrors)[0], { fieldErrors, values });
 
   // a list price kept as it was keeps its list (and its name, even when the list was removed)
-  const sameList = patch.price_source === stored.source && patch.price_list_id === stored.priceListId;
+  const sameList = patch.price_source === stored.source && patch.price_list_id === stored.priceListId && patch.customer_price_id === stored.customerPriceId;
   const { data, error } = await context.supabase
     .from("deal_lines")
     .update({
@@ -202,7 +204,7 @@ async function updateLine(orgId: string, dealId: string, lineId: string, formDat
       discount_agorot: input.discountAgorot,
       ...(stored.productId === null && input.vatExempt !== null ? { vat_exempt: input.vatExempt } : {}),
       ...(stored.productId === null && input.billing !== null ? { billing: input.billing } : {}),
-      ...(sameList ? {} : { price_source: patch.price_source, price_list_id: patch.price_list_id }),
+      ...(sameList ? {} : { price_source: patch.price_source, price_list_id: patch.price_list_id, customer_price_id: patch.customer_price_id }),
     })
     .eq("organization_id", orgId)
     .eq("deal_id", dealId)

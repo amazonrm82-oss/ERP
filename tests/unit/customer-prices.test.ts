@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { pulledPrice } from "@/features/deal-lines/pricing";
+import { priceSourceText } from "@/features/deal-lines/schema";
 import { pickSpecialPrice, specialPriceApplies, type SpecialPrice } from "@/features/price-lists/customer-price";
 import type { PricedProduct } from "@/features/price-lists/price";
 
@@ -32,9 +33,10 @@ describe("PL-04: special customer prices", () => {
     expect(pickSpecialPrice([null, null], "2026-06-01")).toBeNull();
   });
 
-  it("wins over the price list, and is stored as the person's own price (judged against the catalog)", () => {
+  it("wins over the price list, and is stored as its own source naming the special price (owner (914) א)", () => {
     const pulled = pulledPrice(product, list, 1, "2026-06-01", false, 1800, [special({})]);
-    expect(pulled).toEqual({ priceAgorot: 8000, source: "manual", priceListId: null, priceListName: null, special: true });
+    expect(pulled).toEqual({ priceAgorot: 8000, source: "customer_price", priceListId: null, priceListName: null, customerPriceId: special({}).id, special: true });
+    expect(priceSourceText("customer_price", null)).toBe("מחיר ללקוח");
     // without one the list applies as before
     expect(pulledPrice(product, list, 1, "2026-06-01", false, 1800)).toMatchObject({ priceAgorot: 9000, source: "price_list", special: false });
   });

@@ -114,7 +114,8 @@ export async function applyTemplateToQuote(supabase: Client, orgId: string, quot
       if (!product) return null;
       const list = pricing.list ? { ...pricing.list, lines: tiers.filter((tier) => tier.productId === id) } : null;
       const pulled = pulledPrice(product, list, quantity, pricing.day, pricing.includesVat, pricing.rateBp);
-      return { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
+      // no special price is asked for here, so the source is never "customer_price"
+      return { agorot: pulled.priceAgorot, source: pulled.source === "customer_price" ? "manual" : pulled.source, listId: pulled.priceListId };
     },
   );
 

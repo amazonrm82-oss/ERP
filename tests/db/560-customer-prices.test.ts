@@ -178,3 +178,75 @@ describe("special customer prices (PL-04)", () => {
     expect(after.find((r) => r.record_id === sampleCompany!.record_id)?.removable).toBe(false);
   });
 });
+
+// Owner (914) א (migration customer_price_source): a special price is its own price source on a line, judged on the server,
+// and the approval rules take it as the reference price while it applies
+describe("a special price as a line's price source (PL-04, (914) א)", () => {
+  it("a person's claim is judged: the customer's, for the product, in its dates, at its price, with the key; approvals use it", async () => {
+    const owner = await createUser("cp914-owner");
+    const org = await createOrg(owner.id, "עסק מחיר ללקוח");
+    const member = await addMember(org, owner.id, "member", "cp914-member");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"customer_prices\": true, \"approvals\": true}' where organization_id = $1", [org]);
+      await q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]);
+    });
+    const ins = (u: { id: string }, table: string, fields: Record<string, unknown>) =>
+      asUser(u.id, async (q) => {
+        const keys = Object.keys(fields);
+        const sql = `insert into public.${table} (organization_id, ${keys.join(", ")}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")}) returning id`;
+        return (await q<{ id: string }>(sql, [org, ...keys.map((k) => fields[k])])).rows[0].id;
+      });
+    const product = await ins(owner, "products", { name: "מוצר", price_agorot: 10000 });
+    const mine = await ins(member, "contacts", { first_name: "לקוח" });
+    const stranger = await ins(member, "contacts", { first_name: "אחר" });
+    const special = await ins(owner, "customer_prices", { product_id: product, contact_id: mine, price_agorot: 8000 });
+    const theirs = await ins(owner, "customer_prices", { product_id: product, contact_id: stranger, price_agorot: 7000 });
+    const expired = await asAdmin(async (q) => {
+      const p2 = (await q<{ id: string }>("insert into public.products (organization_id, name, price_agorot) values ($1, 'שני', 10000) returning id", [org])).rows[0].id;
+      const id = (await q<{ id: string }>("insert into public.customer_prices (organization_id, product_id, contact_id, price_agorot, valid_to) values ($1, $2, $3, 8000, '2020-01-01') returning id", [org, p2, mine])).rows[0].id;
+      return { id, product: p2 };
+    });
+    const quote = await ins(member, "quotes", { title: "הצעה", contact_id: mine });
+    const line = (fields: Record<string, unknown>) =>
+      ins(member, "quote_lines", { quote_id: quote, name: "שורה", quantity: 1, price_source: "customer_price", ...fields });
+
+    // another customer's price, a wrong amount, an expired price, no reference: refused
+    expect((await pgError(line({ product_id: product, unit_price_agorot: 7000, customer_price_id: theirs }))).hint).toBe("customer_price:claim");
+    expect((await pgError(line({ product_id: product, unit_price_agorot: 7500, customer_price_id: special }))).hint).toBe("customer_price:claim");
+    expect((await pgError(line({ product_id: expired.product, unit_price_agorot: 8000, customer_price_id: expired.id }))).hint).toBe("customer_price:claim");
+    expect((await pgError(line({ product_id: product, unit_price_agorot: 8000 }))).hint).toBe("customer_price:claim");
+    // a reference with another source breaks the shape
+    expect((await pgError(ins(member, "quote_lines", { quote_id: quote, name: "x", quantity: 1, product_id: product, unit_price_agorot: 8000, price_source: "manual", customer_price_id: special }))).code).toBe("23514");
+    // without the key
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"customer_prices\": false}' where organization_id = $1", [org]));
+    expect((await pgError(line({ product_id: product, unit_price_agorot: 8000, customer_price_id: special }))).hint).toBe("feature:customer_prices");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"customer_prices\": true}' where organization_id = $1", [org]));
+    // the right claim is kept, and a changed price must still match
+    const ok = await line({ product_id: product, unit_price_agorot: 8000, customer_price_id: special });
+    expect(await asAdmin(async (q) => (await q<{ s: string; r: string }>("select price_source as s, customer_price_id as r from public.quote_lines where id = $1", [ok])).rows[0])).toEqual({ s: "customer_price", r: special });
+    expect((await pgError(asUser(member.id, (q) => q("update public.quote_lines set unit_price_agorot = 7900 where id = $1", [ok])))).hint).toBe("customer_price:claim");
+
+    // deal and order lines judge the claim the same way
+    const pipeline = await asAdmin(async (q) =>
+      (await q<{ p: string; s: string }>("select p.id as p, s.id as s from public.pipelines p join public.stages s on s.pipeline_id = p.id where p.organization_id = $1 and p.is_default and s.kind = 'open' order by s.position limit 1", [org])).rows[0]);
+    const deal = await ins(member, "deals", { name: "עסקה", pipeline_id: pipeline.p, stage_id: pipeline.s, contact_id: mine });
+    expect((await pgError(ins(member, "deal_lines", { deal_id: deal, description: "x", quantity: 1, product_id: product, unit_price_agorot: 7000, price_source: "customer_price", customer_price_id: theirs }))).hint).toBe("customer_price:claim");
+    await ins(member, "deal_lines", { deal_id: deal, description: "x", quantity: 1, product_id: product, unit_price_agorot: 8000, price_source: "customer_price", customer_price_id: special });
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"orders\": true}' where organization_id = $1", [org]));
+    const order = await ins(member, "orders", { contact_id: mine });
+    expect((await pgError(ins(member, "order_lines", { order_id: order, name: "x", quantity: 1, product_id: product, unit_price_agorot: 9000, price_source: "customer_price", customer_price_id: special }))).hint).toBe("customer_price:claim");
+    await ins(member, "order_lines", { order_id: order, name: "x", quantity: 1, product_id: product, unit_price_agorot: 8000, price_source: "customer_price", customer_price_id: special });
+
+    // approvals: a 20% cut below the catalog is the customer's own price, so no approval is needed; typed by hand it is
+    await asUser(owner.id, (q) =>
+      q("insert into public.approval_rules (organization_id, kind, threshold_bp, requester_roles, approver_kind, approver_role) values ($1, 'quote_discount', 500, '{member}', 'role', 'admin')", [org]),
+    );
+    await asUser(member.id, (q) => q("select public.quote_send($1, $2)", [org, quote]));
+    const manualQuote = await ins(member, "quotes", { title: "ידני", contact_id: mine });
+    await ins(member, "quote_lines", { quote_id: manualQuote, name: "ידני", quantity: 1, product_id: product, unit_price_agorot: 8000, price_source: "manual" });
+    expect((await pgError(asUser(member.id, (q) => q("select public.quote_send($1, $2)", [org, manualQuote])))).hint).toBe("approval:required");
+    // the special price removed: the line keeps its source, the reference falls back to the catalog
+    await asUser(owner.id, (q) => q("delete from public.customer_prices where id = $1", [special]));
+    expect(await asAdmin(async (q) => (await q<{ s: string; r: string | null }>("select price_source as s, customer_price_id as r from public.quote_lines where id = $1", [ok])).rows[0])).toEqual({ s: "customer_price", r: null });
+  });
+});

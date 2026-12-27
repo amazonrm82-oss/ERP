@@ -727,6 +727,9 @@ const RERUN = [
   migrationFile("_quote_alternatives_no_preselect.sql"),
   // (915) app.coupon_use_take last
   migrationFile("_coupon_judged_at_send.sql"),
+  // (914) the approval reference functions and app.deal_lines_json last, then the validation
+  migrationFile("_customer_price_source.sql"),
+  migrationFile("_customer_price_source_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

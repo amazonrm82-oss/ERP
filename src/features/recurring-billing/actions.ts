@@ -172,7 +172,8 @@ export async function addBillingLineAction(orgId: string, billingId: string, _pr
       );
       const tiers = pricing.list ? await priceListTiers(context.supabase, orgId, pricing.list.id, [product.id]) : [];
       const pulled = pulledPrice(product, pricing.list ? { ...pricing.list, lines: tiers } : null, input.quantity, pricing.day, billing.prices_include_vat, pricing.rateBp);
-      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
+      // no special price is asked for here, so the source is never "customer_price"
+      price = { agorot: pulled.priceAgorot, source: pulled.source === "customer_price" ? "manual" : pulled.source, listId: pulled.priceListId };
     } else {
       price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
     }
