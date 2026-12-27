@@ -1575,7 +1575,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.campaign_job_refusal() and app.campaign_enqueue_one() last, then validates its constraint
       "_campaign_whatsapp_utility.sql",
       "_campaign_whatsapp_utility_validate.sql",
-      // CMP-04 redefines app.campaign_rate_wait(), app.job_payload_ok() and public.job_message_may_send() last (sequences)
+      // CMP-04 redefines app.campaign_rate_wait(), app.job_payload_ok(), app.job_reference_columns(), app.jobs_unreferenced(),
+      // public.job_message_may_send(), app.sample_untouched() and app.import_record_worked() last (sequences)
       "_message_sequences.sql",
       "_message_sequences_validate.sql",
       // CMP-05 redefines app.run_campaigns(), app.campaign_job_refusal(), app.campaign_enqueue_one(), app.job_payload_ok()

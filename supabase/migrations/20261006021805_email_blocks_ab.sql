@@ -11,7 +11,7 @@
 --     unchanged (merge fields, lengths, the envelope, the send rule). Trigger message_templates_email_blocks (every writer)
 --     refuses blocks on anything but a marketing email template without a system mark, a list that breaks the rule, and a
 --     body that is not the blocks' text (hint message_template:blocks); a template saved without blocks keeps a plain body.
---     The composer (app.email_compose_core, 021642's body; test 367's pin) answers the blocks filled with the same values as
+--     The composer (app.email_compose_core, 021781's body; test 367's pin) answers the blocks filled with the same values as
 --     the body (`blocks`), and the button links among the clickable `links`, only for a marketing message; a button link while
 --     the platform's outside-link switch holds the business (app.qr_external_off) refuses the message ('link_blocked'). The
 --     worker draws the HTML part from the blocks (every text escaped, a button a link only when it is one of `links`), and
@@ -24,8 +24,8 @@
 --     winner is set: after the wait, by OPENS when the campaign's messages were counted (EML-06; the two variants' opens
 --     differ and at least one was opened), else an owner or admin picks it (public.campaign_ab_pick, any time after the test
 --     started). Then the rest go with the winner. A 'b' message carries subject_variant 'b' in its payload (app.job_payload_ok,
---     021793's body: only 'b', email and a campaign only); the composer takes the campaign's subject_b for it, refused
---     'campaign_changed' when it is gone; app.campaign_job_refusal (021791's body) refuses a 'b' job of a campaign without
+--     021803's body: only 'b', email and a campaign only); the composer takes the campaign's subject_b for it, refused
+--     'campaign_changed' when it is gone; app.campaign_job_refusal (021801's body) refuses a 'b' job of a campaign without
 --     one. public.campaign_ab_status answers the test's state and counts per variant (queued, sent, opened) to its readers.
 --     A campaign is done only once nothing is pending, so it never ends while a winner is awaited.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
@@ -408,7 +408,7 @@ $$;
 revoke all on function app.run_campaigns(integer) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The campaign's refusal at send time: 021791's body plus the second subject
+-- The campaign's refusal at send time: 021801's body plus the second subject
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_job_refusal(p_job app.jobs) returns text
 language plpgsql stable security definer
@@ -490,7 +490,7 @@ $$;
 revoke all on function app.campaign_job_refusal(app.jobs) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- One recipient into the queue: 021791's body plus the 'b' variant's mark
+-- One recipient into the queue: 021801's body plus the 'b' variant's mark
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_enqueue_one(p_campaign public.campaigns, p_recipient public.campaign_recipients)
 returns text
@@ -590,7 +590,7 @@ $$;
 revoke all on function app.campaign_enqueue_one(public.campaigns, public.campaign_recipients) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The queue payload: 021793's body plus subject_variant
+-- The queue payload: 021803's body plus subject_variant
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.job_payload_ok(p_kind text, p_payload jsonb)
  RETURNS boolean
@@ -608,6 +608,7 @@ AS $function$
                                'sender_check_id', 'signature_document_id', 'form_submission_id',
                                'collection_document_id', 'review_request_id', 'quote_id', 'document_id',
                                'recurring_charge_id', 'consent_confirmation_id', 'campaign_id', 'campaign_recipient_id',
+                               'booking_deposit_id', 'nps_request_id',
                                'sequence_id', 'sequence_enrollment_id', 'sequence_step', 'subject_variant'))
            from jsonb_object_keys(p_payload) k), false)
       and jsonb_typeof(p_payload -> 'channel') = 'string'
@@ -730,6 +731,35 @@ AS $function$
                                            'collection_document_id', 'form_submission_id', 'review_request_id', 'punch_card_id',
                                            'meeting_id', 'quote_id', 'document_id', 'recurring_charge_id'])))
       and ((p_payload ->> 'message_type') is distinct from 'consent_confirm' or p_payload ? 'consent_confirmation_id')
+      -- CAL-16 follow-up (owner (960) ב): the unpaid deposit a reminder is about (the composers re-read its hold row, the meeting
+      -- and the link); type booking_deposit only and always with it, to the meeting's own lead or contact, by email or SMS, with
+      -- no files, person, rule, button, deal, sender check or other subject
+      and (not (p_payload ? 'booking_deposit_id')
+           or (jsonb_typeof(p_payload -> 'booking_deposit_id') = 'string'
+               and (p_payload ->> 'booking_deposit_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'booking_deposit'
+               and (p_payload ->> 'channel') in ('email', 'sms')
+               and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'reply_to_user_id', 'sent_by_user_id',
+                                           'automation_id', 'pressed_by_user_id', 'sender_check_id', 'signature_document_id',
+                                           'collection_document_id', 'form_submission_id', 'review_request_id', 'punch_card_id',
+                                           'meeting_id', 'quote_id', 'document_id', 'recurring_charge_id', 'consent_confirmation_id',
+                                           'campaign_id', 'campaign_recipient_id'])))
+      and ((p_payload ->> 'message_type') is distinct from 'booking_deposit' or p_payload ? 'booking_deposit_id')
+      -- RET-03 follow-up (owner (977) א): the NPS survey a message is (the composers re-read its request row and mint the link);
+      -- type nps_survey only and always with it, to the request's contact, by email or SMS, with no files, person, rule, button,
+      -- deal, sender check or other subject
+      and (not (p_payload ? 'nps_request_id')
+           or (jsonb_typeof(p_payload -> 'nps_request_id') = 'string'
+               and (p_payload ->> 'nps_request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'nps_survey'
+               and p_payload ? 'contact_id'
+               and (p_payload ->> 'channel') in ('email', 'sms')
+               and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'reply_to_user_id', 'sent_by_user_id',
+                                           'automation_id', 'pressed_by_user_id', 'sender_check_id', 'signature_document_id',
+                                           'collection_document_id', 'form_submission_id', 'review_request_id', 'punch_card_id',
+                                           'meeting_id', 'quote_id', 'document_id', 'recurring_charge_id', 'consent_confirmation_id',
+                                           'campaign_id', 'campaign_recipient_id', 'booking_deposit_id'])))
+      and ((p_payload ->> 'message_type') is distinct from 'nps_survey' or p_payload ? 'nps_request_id')
       -- CMP-02: a campaign's message names its campaign and its recipient row, both or neither (the send check re-reads both,
       -- app.campaign_job_refusal); marketing only, to the recipient's own lead or contact, with no files, person, rule,
       -- button, deal, event time, sender check or other subject
@@ -765,7 +795,8 @@ AS $function$
                                            'reply_to_user_id', 'sent_by_user_id', 'automation_id', 'pressed_by_user_id',
                                            'sender_check_id', 'signature_document_id', 'collection_document_id',
                                            'form_submission_id', 'review_request_id', 'punch_card_id', 'meeting_id', 'quote_id',
-                                           'document_id', 'recurring_charge_id', 'consent_confirmation_id', 'event_at'])))
+                                           'document_id', 'recurring_charge_id', 'consent_confirmation_id', 'event_at',
+                                           'booking_deposit_id', 'nps_request_id'])))
       and (not (p_payload ? 'event_at')
            or (jsonb_typeof(p_payload -> 'event_at') = 'string'
                and (p_payload ->> 'event_at')
@@ -1059,7 +1090,7 @@ $function$;
 revoke all on function app.job_payload_ok(text, jsonb) from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- The email composer: 021642's body plus the second subject and the blocks
+-- The email composer: 021781's body plus the second subject and the blocks
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.email_compose_core(p_job uuid, p_lease uuid, p_site_url text)
  RETURNS jsonb
@@ -1109,6 +1140,9 @@ declare
   -- SUB-08, owner (789) ב: the provider's stored card page and the failed charge's amount
   v_card_url text;
   v_card_amount bigint;
+  -- CAL-16 follow-up (owner (960) ב): the unpaid deposit's payment page and amount
+  v_deposit_url text;
+  v_deposit_amount bigint;
   v_adoc public.accounting_documents;
   v_offset integer;
   v_card public.punch_cards;
@@ -1501,6 +1535,24 @@ begin
       return jsonb_build_object('refused', v_problem);
     end if;
     v_links := jsonb_build_object('קישור לאישור', '/f/prefs/');
+  elsif v_type = 'booking_deposit' then
+    -- CAL-16 follow-up (owner (960) ב): the reminder of a booking's unpaid deposit, an hour before the booking is cancelled; the
+    -- one rule decides (app.booking_deposit_refusal), and the payment page is only the provider's stored https page
+    v_problem := app.booking_deposit_refusal(v_org.id, v_job, v_lead, v_contact, v_template);
+    if v_problem is not null then
+      return jsonb_build_object('refused', v_problem);
+    end if;
+    select m.* into v_meeting from public.meetings m
+      join app.booking_deposit_holds h on h.organization_id = m.organization_id and h.meeting_id = m.id
+     where h.organization_id = v_org.id and h.id::text = (v_job.payload ->> 'booking_deposit_id');
+    select l.hosted_url, l.amount_agorot into v_deposit_url, v_deposit_amount from public.payment_links l
+     where l.organization_id = v_org.id and l.id = v_meeting.deposit_link_id;
+    v_rep := coalesce(v_meeting.owner_id, v_rep);
+    v_values := v_values || jsonb_build_object(
+      'תאריך', app.sms_hebrew_date((v_meeting.starts_at at time zone v_zone)::date, true),
+      'שעה', to_char(v_meeting.starts_at at time zone v_zone, 'HH24:MI'),
+      'סכום', app.sms_amount_text(v_deposit_amount),
+      'קישור לתשלום', v_deposit_url);
   elsif v_type = 'requested_document' and v_job.payload ? 'document_id' then
     -- DOC-15 part 3: the accounting document, re-read in the job's business; the one rule decides (app.document_message_refusal)
     select * into v_ldoc from public.accounting_documents d
@@ -1641,6 +1693,14 @@ begin
       return jsonb_build_object('refused', 'link_invalid');
     end if;
     v_values := v_values || jsonb_build_object('קישור לביקורת', v_rsettings.review_url);
+  elsif v_type = 'nps_survey' then
+    -- RET-03 follow-up (owner (977) א): the NPS survey (marketing: the envelope and the unsubscribe link come below); the one
+    -- rule decides (app.nps_survey_refusal), the answer page's link is minted last
+    v_problem := app.nps_survey_refusal(v_org.id, v_job, v_lead, v_contact, v_template);
+    if v_problem is not null then
+      return jsonb_build_object('refused', v_problem);
+    end if;
+    v_links := jsonb_build_object('קישור לסקר', '/f/nps/');
   elsif v_type not in ('marketing', 'requested_document', 'collection') then
     return jsonb_build_object('refused', 'unsupported');
   end if;
@@ -1761,6 +1821,15 @@ begin
     v_values := v_values || jsonb_build_object('קישור לאישור', v_site || (v_links ->> 'קישור לאישור') || v_link_token);
     v_link_urls := v_link_urls || to_jsonb(v_site || (v_links ->> 'קישור לאישור') || v_link_token);
   end if;
+  if v_links ? 'קישור לסקר' then
+    -- RET-03 follow-up: the survey's answer page (a new token for this lease; the request keeps only its SHA-256)
+    v_link_token := app.nps_survey_link_issue(v_org.id, v_job.id);
+    if v_link_token is null or char_length(v_link_token) <> 64 then
+      return jsonb_build_object('refused', 'link');
+    end if;
+    v_values := v_values || jsonb_build_object('קישור לסקר', v_site || (v_links ->> 'קישור לסקר') || v_link_token);
+    v_link_urls := v_link_urls || to_jsonb(v_site || (v_links ->> 'קישור לסקר') || v_link_token);
+  end if;
   if v_links ? 'קישור הסרה' then
     v_answer := public.consent_preference_link_for_job(v_job.id, p_lease);
     if v_answer ? 'refused' then
@@ -1783,6 +1852,10 @@ begin
   -- SUB-08, owner (789) ב: the provider's stored card page, when the text holds it
   if v_card_url is not null and strpos(v_body || v_subject, '{קישור לעדכון כרטיס}') > 0 then
     v_link_urls := v_link_urls || to_jsonb(v_card_url);
+  end if;
+  -- CAL-16 follow-up (owner (960) ב): the provider's stored payment page, when the text holds it
+  if v_deposit_url is not null and strpos(v_body || v_subject, '{קישור לתשלום}') > 0 then
+    v_link_urls := v_link_urls || to_jsonb(v_deposit_url);
   end if;
   v_text := replace(app.sms_fill(v_body, v_values, v_gender), v_sig_mark, coalesce(v_signature, ''));
   v_subject_out := app.sms_fill(v_subject, v_values, v_gender);

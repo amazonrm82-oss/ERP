@@ -63,7 +63,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // CAL-16 owner (960) ב (_booking_deposit_cancel.sql, was 66cfa8bc…): 021697's body plus the optional booking_deposit_id (type
   // booking_deposit only and always with it, email or SMS, no other subject or person); rechecked by a diff of the bodies
   // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 1fbc7eb8…): 021776's body plus the optional nps_request_id (type nps_survey only and always with it, a contact, email or SMS, no other subject or person); rechecked by a diff of the bodies
-  "app.job_payload_ok": "e6e145cec56ea2dcdd2c06c6b386e898",
+  // CMP-04 (_message_sequences.sql, was e6e145ce…): 021781's body plus sequence_id, sequence_enrollment_id and sequence_step (all
+  // or none, marketing only, never with a campaign's ids or another subject, booking_deposit_id and nps_request_id included);
+  // CMP-05 (_email_blocks_ab.sql): that body plus subject_variant (only 'b', on a campaign's email); rechecked by a diff of the
+  // bodies against 021781's
+  "app.job_payload_ok": "42287de8c1c83ccc455aa5c81a19f02b",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

@@ -246,6 +246,22 @@ describe("sequences (CMP-04)", () => {
     expect((await pgError(setStatus(owner, id, "active"))).hint).toBe("sequence:status");
   });
 
+  it("an enrollment is work: import undo and sample removal keep the enrolled record (lead's choice (א))", async () => {
+    const id = await sequence(owner, [{ kind: "wait", days: 2 }, { kind: "email", template_id: tpl }], { name: "עבודה" });
+    await setStatus(owner, id, "active");
+    const kept = await insertLead(owner.id, org, { full_name: "נרשם", email: "w1@example.test", owner_id: owner.id });
+    const other = await insertLead(owner.id, org, { full_name: "לא נרשם", email: "w2@example.test", owner_id: owner.id });
+    await enroll(owner, id, [kept]);
+    const worked = (lead: string) =>
+      asAdmin(async (q) => (await q<{ w: boolean }>("select app.import_record_worked($1, 'lead', $2, now() - interval '1 day', null) as w", [org, lead])).rows[0].w);
+    expect(await worked(kept)).toBe(true);
+    expect(await worked(other)).toBe(false);
+    const untouched = (lead: string) =>
+      asAdmin(async (q) => (await q<{ u: boolean }>("select app.sample_untouched($1, 'lead', $2, app.sample_row($1, 'lead', $2)) as u", [org, lead])).rows[0].u);
+    expect(await untouched(kept)).toBe(false);
+    expect(await untouched(other)).toBe(true);
+  });
+
   it("the queue payload takes the sequence keys all or none, marketing only, never with a campaign's", async () => {
     const ok = (p: Record<string, unknown>) =>
       asAdmin(async (q) => (await q<{ v: boolean }>("select app.job_payload_ok('message.send', $1::jsonb) as v", [JSON.stringify(p)])).rows[0].v);

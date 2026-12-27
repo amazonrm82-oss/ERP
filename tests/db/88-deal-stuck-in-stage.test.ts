@@ -749,7 +749,8 @@ const RERUN = [
   // WA-07 (utility templates): the campaign template rule, estimate, refusal and enqueue last, then the validation
   migrationFile("_campaign_whatsapp_utility.sql"),
   migrationFile("_campaign_whatsapp_utility_validate.sql"),
-  // CMP-04: app.campaign_rate_wait(), app.job_payload_ok() and public.job_message_may_send() last (sequences)
+  // CMP-04: app.campaign_rate_wait(), app.job_payload_ok(), app.job_reference_columns(), app.jobs_unreferenced(),
+  // public.job_message_may_send(), app.sample_untouched() and app.import_record_worked() last (sequences)
   migrationFile("_message_sequences.sql"),
   migrationFile("_message_sequences_validate.sql"),
   // CMP-05: the campaign run, refusal and enqueue, app.job_payload_ok() and app.email_compose_core() last, then the validation
