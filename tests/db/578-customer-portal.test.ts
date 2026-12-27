@@ -15,6 +15,8 @@ type Portal = {
   quotes: Section | null;
   documents: Section | null;
     payment_links: Section | null;
+  accepted_quotes?: Section | null;
+  orders?: Section | null;
   built_with: boolean;
   rate_limited?: boolean;
 };
@@ -33,7 +35,7 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
   let owner: U, admin: U, manager: U, member: U, viewer: U, outsider: U;
   let org: string, otherOrg: string;
   let n = 0;
-  const FEATURES = { customer_portal: true, quotes: true, documents: true, payments: true, payment_links: true, signatures: true };
+  const FEATURES = { customer_portal: true, quotes: true, documents: true, payments: true, payment_links: true, signatures: true, orders: true };
 
   const run = <T,>(u: U, fn: (q: Query) => Promise<T>) => asUser(u.id, fn);
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
@@ -575,5 +577,117 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     expect(await revoke(owner, { contact: c })).toBe(true);
     await notFound("x".repeat(64));
     await notFound("short");
+  });
+
+  it("owner (955) ב: accepted quotes and orders, read-only; an accepted quote opens its accepted view; an order only where the portal may link it", async () => {
+    const c = await contact("מאשרת");
+    const other = await contact("אחר");
+    const accepted = await sentQuote(owner, org, c, "הצעה שאושרה");
+    await sentQuote(owner, org, other, "של אחר");
+    // the customer accepted it (the decide path is tested elsewhere; here only the state matters)
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.quotes set status = 'accepted' where id = $1", [accepted]);
+    });
+    const order = async (contactId: string) =>
+      run(owner, async (q) => {
+        const id = (await one<{ id: string }>(q, "insert into public.orders (organization_id, contact_id) values ($1, $2) returning id", [org, contactId])).id;
+        await q("insert into public.order_lines (organization_id, order_id, name, unit_price_agorot, quantity) values ($1, $2, 'שולחן', 20000, 1)", [org, id]);
+        await q("select public.order_confirm($1, $2)", [org, id]);
+        return id;
+      });
+    const free = await order(c);
+    const staffLinked = await order(c);
+    await order(other);
+    const draft = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.orders (organization_id, contact_id) values ($1, $2) returning id", [org, c])).id);
+    const staffToken = await run(owner, async (q) => (await one<{ t: string }>(q, "select public.order_link_create($1, $2) as t", [org, staffLinked])).t);
+
+    const token = await create(owner, { contact: c });
+    const p = await page(token);
+    expect(p.quotes?.items.map((i) => i.title)).not.toContain("הצעה שאושרה");
+    expect(p.accepted_quotes?.items.map((i) => i.title)).toEqual(["הצעה שאושרה"]);
+    expect(Object.keys(p.accepted_quotes?.items[0] ?? {}).sort()).toEqual(["accepted_on", "number", "ref", "title", "total_agorot"]);
+    expect(p.orders?.items).toHaveLength(2);
+    expect(JSON.stringify(p)).not.toMatch(UUID);
+    expect(JSON.stringify(p)).not.toContain(draft);
+    const numbers = await asAdmin(async (q) => (await q<{ id: string; n: string }>("select id, number_display as n from public.orders where id = any($1)", [[free, staffLinked]])).rows);
+    const numberOf = (id: string) => numbers.find((r) => r.id === id)?.n;
+    const freeItem = p.orders?.items.find((i) => i.number === numberOf(free));
+    const staffItem = p.orders?.items.find((i) => i.number === numberOf(staffLinked));
+    expect(Object.keys(freeItem ?? {}).sort()).toEqual(["number", "order_date", "ref", "status", "total_agorot"]);
+    // the order staff linked is listed without a ref: its own link stays the one that opens it
+    expect(staffItem?.ref).toBeUndefined();
+
+    // the accepted quote opens on the quote page, in its accepted view
+    const opened = await open(token, String(p.accepted_quotes?.items[0].ref));
+    expect(opened.path).toMatch(/^\/f\/quote\/[A-Za-z0-9_-]{64}$/);
+    const qp = await asService((q) => one<{ p: Record<string, unknown> }>(q, "select public.quote_public($1) as p", [String(opened.path).split("/").pop()]));
+    // the full page of an accepted quote (021550: accepted_on, no decision), not a status page
+    expect("accepted_on" in qp.p).toBe(true);
+    expect(qp.p.status_page).toBeUndefined();
+
+    // the free order opens on the order page and keeps opening the same link
+    const o1 = await open(token, String(freeItem?.ref));
+    expect(o1.path).toMatch(/^\/f\/order\/[A-Za-z0-9_-]{64}$/);
+    expect((await open(token, String(freeItem?.ref))).path).toBe(o1.path);
+    const op = await asService((q) => one<{ p: Record<string, unknown> }>(q, "select public.order_public($1) as p", [String(o1.path).split("/").pop()]));
+    expect(op.p).toBeTruthy();
+    // read-only (review): a link the portal made offers no decision, and the decide call is refused through it
+    expect(op.p.fingerprint ?? null).toBeNull();
+    const portalMade = await asAdmin((q) => one<{ m: string | null }>(q, "select made_by as m from app.order_links where order_id = $1", [free]));
+    expect(portalMade.m).toBe("portal");
+    const decided = await asService((q) =>
+      one<{ r: Record<string, unknown> }>(q, "select public.order_public_decide($1, 'rejected', $2) as r", [String(o1.path).split("/").pop(), "0".repeat(64)]),
+    );
+    expect(decided.r.status).toBe("closed");
+    expect((await asAdmin((q) => one<{ n: number }>(q, "select count(*)::int as n from public.order_decisions where order_id = $1", [free]))).n).toBe(0);
+    // a staff link still offers the decision
+    const sp = await asService((q) => one<{ p: Record<string, unknown> }>(q, "select public.order_public($1) as p", [staffToken]));
+    expect(String(sp.p.fingerprint)).toMatch(/^[0-9a-f]{64}$/);
+    // the staff link was never touched
+    const staffHash = await asAdmin((q) => one<{ h: string }>(q, "select token_hash as h from app.order_links where order_id = $1", [staffLinked]));
+    expect(staffHash.h).toBe(sha256(staffToken));
+
+    // a new portal link ends the order link the old one made; the new portal makes its own
+    const token2 = await create(owner, { contact: c });
+    expect((await pgError(asService((q) => q("select public.order_public($1)", [String(o1.path).split("/").pop()])))).code).toBe("P0002");
+    const p2 = await page(token2);
+    const free2 = p2.orders?.items.find((i) => i.number === numberOf(free));
+    const o2 = await open(token2, String(free2?.ref));
+    expect(o2.path).toMatch(/^\/f\/order\/[A-Za-z0-9_-]{64}$/);
+    expect(o2.path).not.toBe(o1.path);
+    // staff then make their own link: the portal's ends, and the order is no longer opened by the portal
+    await run(owner, (q) => q("select public.order_link_create($1, $2)", [org, free]));
+    expect((await open(token2, String(free2?.ref))).gone).toBe(true);
+
+    // review: staff turning off a link the portal made sticks: the portal neither brings it back nor makes a new one
+    const third = await order(c);
+    const thirdNumber = (await asAdmin((q) => one<{ n: string }>(q, "select number_display as n from public.orders where id = $1", [third]))).n;
+    const p3 = await page(token2);
+    const thirdItem = p3.orders?.items.find((i) => i.number === thirdNumber);
+    const o3 = await open(token2, String(thirdItem?.ref));
+    expect(o3.path).toMatch(/^\/f\/order\/[A-Za-z0-9_-]{64}$/);
+    expect(await run(owner, async (q) => (await one<{ r: boolean }>(q, "select public.order_link_revoke($1, $2) as r", [org, third])).r)).toBe(true);
+    expect((await pgError(asService((q) => q("select public.order_public($1)", [String(o3.path).split("/").pop()])))).code).toBe("P0002");
+    expect((await open(token2, String(thirdItem?.ref))).gone).toBe(true);
+    const p4 = await page(token2);
+    expect(p4.orders?.items.find((i) => i.number === thirdNumber)?.ref).toBeUndefined();
+    // a new portal link of the customer does not bring it back either
+    const token3 = await create(owner, { contact: c });
+    const p5 = await page(token3);
+    expect(p5.orders?.items.find((i) => i.number === thirdNumber)?.ref).toBeUndefined();
+    // staff making a new link clears the hand revoke, and it is staff's own
+    const staffThird = await run(owner, async (q) => (await one<{ t: string }>(q, "select public.order_link_create($1, $2) as t", [org, third])).t);
+    expect((await asService((q) => one<{ p: Record<string, unknown> }>(q, "select public.order_public($1) as p", [staffThird]))).p).toBeTruthy();
+    const thirdRow = await asAdmin((q) => one<{ r: string | null; m: string | null }>(q, "select revoked_at as r, made_by as m from app.order_links where order_id = $1", [third]));
+    expect(thirdRow).toEqual({ r: null, m: "staff" });
+
+    // without the module's key the section is null
+    await setFeatures(org, { ...FEATURES, orders: false });
+    try {
+      expect((await page(token3)).orders).toBeNull();
+    } finally {
+      await setFeatures(org, FEATURES);
+    }
   });
 });

@@ -18,6 +18,21 @@ function Section({ id, title, more, children }: { id: string; title: string; mor
   );
 }
 
+/** A read-only row: what the customer approved or ordered, with no page of its own to open. */
+function PlainRow({ title, details, status }: { title: string; details: string; status: string }) {
+  return (
+    <li className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
+      <span className="min-w-0">
+        <span className="block font-medium text-ink">
+          <bdi>{title}</bdi>
+        </span>
+        <span className="block text-sm text-ink-soft">{details}</span>
+      </span>
+      <span className="text-sm text-ink-soft">{status}</span>
+    </li>
+  );
+}
+
 function Row({ href, external, title, details, action }: { href: string; external?: boolean; title: string; details: string; action: string }) {
   return (
     <li>
@@ -54,7 +69,7 @@ export function PortalView({ token, portal }: Props) {
       </p>
     );
   }
-  const { quotes, documents, payments } = portal;
+  const { quotes, documents, payments, acceptedQuotes, orders } = portal;
   return (
     <div className="space-y-6">
       {payments && payments.items.length > 0 ? (
@@ -95,6 +110,32 @@ export function PortalView({ token, portal }: Props) {
               action="לצפייה"
             />
           ))}
+        </Section>
+      ) : null}
+      {acceptedQuotes && acceptedQuotes.items.length > 0 ? (
+        <Section id="portal-accepted-quotes" title="הצעות שאישרתם" more={acceptedQuotes.more}>
+          {acceptedQuotes.items.map((q) => (
+            <Row
+              key={q.ref}
+              href={portalOpenPath(token, q.ref)}
+              title={[q.title || "הצעת מחיר", q.number ? `מס' ${q.number}` : ""].filter(Boolean).join(" · ")}
+              details={[formatMoney(q.totalAgorot), q.acceptedOn ? `אושרה ב-${formatDate(q.acceptedOn)}` : "אושרה"].filter(Boolean).join(" · ")}
+              action="לצפייה"
+            />
+          ))}
+        </Section>
+      ) : null}
+      {orders && orders.items.length > 0 ? (
+        <Section id="portal-orders" title="הזמנות" more={orders.more}>
+          {orders.items.map((o, index) => {
+            const title = ["הזמנה", o.number ? `מס' ${o.number}` : ""].filter(Boolean).join(" ");
+            const details = [formatDate(o.orderDate), formatMoney(o.totalAgorot), o.statusLabel].filter(Boolean).join(" · ");
+            return o.ref ? (
+              <Row key={o.ref} href={portalOpenPath(token, o.ref)} title={title} details={details} action="לצפייה" />
+            ) : (
+              <PlainRow key={`${o.number ?? "order"}-${index}`} title={title} details={details} status={o.statusLabel} />
+            );
+          })}
         </Section>
       ) : null}
     </div>
