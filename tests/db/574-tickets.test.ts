@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
@@ -753,6 +756,32 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
     const r = await asAdmin(async (q) => (await q<{ d: string | null; p: number }>("select response_due_at as d, response_paused_minutes as p from public.tickets where id = $1", [id])).rows[0]);
     expect(r.d).not.toBeNull();
     expect(r.p).toBeLessThanOrEqual(500000);
+  });
+
+  it("(983) ב: the old rule's first response is cleared where no reply was logged, kept where one was; twice is the same", async () => {
+    const [bare, answered] = [await open(owner, "חותמת ישנה"), await open(owner, "עם תשובה")];
+    await reply(owner, answered);
+    // the old rule's stamp on both (the server's column, set here by hand)
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set first_response_at = now() - interval '1 hour' where id = any($1)", [[bare, answered]]);
+    });
+    const dir = path.join(process.cwd(), "supabase", "migrations");
+    const file = readdirSync(dir).find((f) => f.endsWith("_tickets_first_response_clear.sql")) as string;
+    for (let i = 0; i < 2; i += 1) await asAdmin((q) => q(readFileSync(path.join(dir, file), "utf8")));
+    const stamp = (id: string) => asAdmin(async (q) => (await q<{ f: string | null }>("select first_response_at as f from public.tickets where id = $1", [id])).rows[0].f);
+    expect(await stamp(bare)).toBeNull();
+    expect(await stamp(answered)).not.toBeNull();
+    // the setting does nothing for a person
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set first_response_at = now() where id = $1", [bare]);
+    });
+    await asUser(owner.id, async (q) => {
+      await q("select set_config('app.ticket_first_response_clear', 'on', true)");
+      await q("update public.tickets set priority = 'low' where id = $1", [bare]);
+    });
+    expect(await stamp(bare)).not.toBeNull();
   });
 
   it("working minutes follow the business's working hours and rest days", async () => {

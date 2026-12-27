@@ -14,7 +14,8 @@
 --   that path
 --   (app.tickets_check: the transaction setting app.ticket_reply names the ticket and the write runs inside a trigger); a
 --   first reply on a 'new' ticket moves it to 'open'. The response target and the escalation follow first_response_at as
---   before. Tickets made before this file keep the first response they got by leaving 'new'.
+--   before. Owner (983) ב: a ticket that has no reply logged loses the first response the old rule gave it by leaving 'new'
+--   (021753, the server's update under the setting app.ticket_first_response_clear, honoured only without a session).
 -- * (940) ב: the escalation notice also goes to the ticket's owner (an active member who is not a viewer), under the same
 --   reading rule as every recipient (app.ticket_recipient_may_read, which always lets the owner through); the managers, or
 --   else the owners and admins, are told as before. app.escalate_tickets: 021695's body plus the owner and the rules below.
@@ -218,6 +219,13 @@ begin
       if old.status = 'new' and new.status = 'new' then
         new.status := 'open';
       end if;
+    elsif auth.uid() is null and coalesce(current_setting('app.ticket_first_response_clear', true), '') = 'on'
+          and new.first_response_at is null
+          and not exists (select 1 from public.ticket_replies r
+                           where r.organization_id = new.organization_id and r.ticket_id = new.id) then
+      -- owner (983) ב: the server's one-off clear (021753, no session) of a stamp the old rule made on a ticket that has no
+      -- reply logged
+      new.first_response_at := null;
     else
       new.first_response_at := old.first_response_at;
     end if;
