@@ -51,7 +51,6 @@ export async function updateCustomerNoteAction(orgId: string, projectId: string,
   if (!context.ok) return context;
   const raw = formData.get("customer_status_note");
   const note = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n").trim() : "";
-  // eslint-disable-next-line no-control-regex
   if (note.length > CUSTOMER_NOTE_MAX || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(note)) {
     return fail(FORM_INVALID, { fieldErrors: { customer_status_note: `העדכון ארוך מדי או מכיל תווים לא תקינים (עד ${CUSTOMER_NOTE_MAX} תווים).` }, values: formValues(formData) });
   }

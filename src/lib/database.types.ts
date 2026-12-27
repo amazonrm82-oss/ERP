@@ -2204,6 +2204,7 @@ export type ProjectRow = {
   budget_hours: number | null;
   budget_agorot: number | null;
   hourly_rate_agorot: number | null;
+  currency: string;
   // PRJ-07: the status update written for the customer (shown on the secret link) and when it was written (server only)
   customer_status_note: string | null;
   customer_status_note_at: string | null;

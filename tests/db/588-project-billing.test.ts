@@ -107,7 +107,6 @@ describe("billing a project's hours into a draft order (PRJ-05)", () => {
     expect((await pgError(asUser(member.id, (q) => q("select public.project_bill_hours($1, $2, $3, -1)", [org, project, [more]])))).hint).toBe("project_bill:price");
     // an order that is not a draft of the project's customer
     const strangerOrder = await asUser(stranger.id, async (q) => {
-      const p = await defaultPipeline(otherOrg);
       const c = await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'זר') returning id", [otherOrg]);
       return (await one<{ id: string }>(q, "insert into public.orders (organization_id, contact_id) values ($1, $2) returning id", [otherOrg, c.id])).id;
     });
