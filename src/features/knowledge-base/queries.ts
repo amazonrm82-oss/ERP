@@ -1,6 +1,7 @@
 import "server-only";
 
 import { must } from "@/lib/db-read";
+import { textSearchFilter } from "@/lib/search";
 import { createClient } from "@/lib/supabase/server";
 
 // TKT-04: read with the user's session; RLS shows members the published articles and writers the drafts too.
@@ -17,12 +18,13 @@ export async function listKbCategories(orgId: string): Promise<KbCategory[]> {
   return rows.map((r) => ({ id: r.id, name: r.name, isActive: r.is_active }));
 }
 
-/** The articles, newest change first; the search looks at the title and the body (an exact substring). */
+/** The articles, newest change first; the search looks at the folded title and body (an exact substring). */
 export async function listKbArticles(orgId: string, query: string, categoryId: string | null): Promise<{ items: KbArticleSummary[]; more: boolean }> {
   const supabase = await createClient();
   let request = supabase.from("kb_articles").select("id, title, category_id, is_published, updated_at").eq("organization_id", orgId);
-  const term = query.replace(/[%_\\,()"]/g, "").trim().slice(0, 100);
-  if (term !== "") request = request.or(`title.ilike."%${term}%",body.ilike."%${term}%"`);
+  // RVW-251: the folded title and body (public.search_text(kb_articles)), as every list searches (FXC-11)
+  const filter = textSearchFilter(query);
+  if (filter) request = request.or(filter);
   if (categoryId) request = request.eq("category_id", categoryId);
   const rows = must(await request.order("updated_at", { ascending: false }).order("id").limit(KB_LIST_LIMIT + 1), "kb_articles");
   return {

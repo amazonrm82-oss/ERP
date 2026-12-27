@@ -5947,6 +5947,24 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `platform_meta_cost_checked`, `platform_meta_cost_review`, `portal_link_create|revoke|status` and the app tables
   `platform_cost_reviews`, `portal_item_links`, `portal_link_view_counts`, `portal_links` are expected.
 
+- Weekly review 2026-12-27 (migrations 021718-021726, applied by the courier and md5 checked (23 functions) 27 December 2026; 021727
+  to be pasted by hand by the owner: the three purges; an independent review): RVW-240 `public.transfer_records` (last redefined in
+  021718) also moves `projects.owner_id` and answers `projects`; `app.projects_guard` (last redefined in 021718) lets through, without
+  the plan key, only the handover's owner move (the `app.owner_transfer_*` settings naming this business and both owners, nothing else
+  changed) and the merge's contact/company move (`app.project_merge_move` inside a trigger); RVW-245 trigger `activities_merge_projects`
+  (`app.merge_projects`) moves a duplicate's projects, and `app.import_record_worked` (last redefined in 021721) counts projects, campaign
+  recipients not skipped, deal stage checks and commission splits as work; RVW-241 `app.audit_erase_core` (last redefined in 021719)
+  reaches `nps_responses` and `referral_links`, and erases only the audit entries of an expense that name the erased supplier (the row
+  keeps `supplier_name` and `description`, owner (968) א); RVW-244 `app.projects_release_tasks` (021720) refuses deleting a project
+  with its own hours (hint `project:has_hours`, owner (970) א); RVW-246 `app.ticket_counters` (no grants; its advisor finding is
+  expected) numbers tickets through `app.tickets_check` (last redefined in 021722); RVW-247 `app.campaign_job_refusal` (021723) accepts a
+  job moved to the lead's converted contact; RVW-248 `public.referral_forms` needs the `referral_links` key and `app.can_write`; RVW-250
+  `app.nps_interval_months` / `app.nps_today` answer only a member or a call without a session, and the touch triggers of projects,
+  commission plans and splits and time entries run on insert too; RVW-251 `public.search_text(tickets|kb_articles)` (invoker, no SET;
+  the advisor's finding is expected); RVW-252 three no-op-until-pasted wrappers in `app.run_old_rows_purge` (last redefined in 021726).
+  Tests 64 and 88 end with `_review_1227_retention.sql` and the later files. `tests/e2e/wave5.mjs` (run from `main-flow.mjs`) opens every
+  wave 5 screen (RVW-242), with 16 more screenshots on a fourth sample business.
+
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index

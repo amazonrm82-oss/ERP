@@ -719,6 +719,17 @@ const RERUN = [
   // PKG-05: app.plan_key_defaults() and app.sample_untouched() last, then the validation
   migrationFile("_group_classes.sql"),
   migrationFile("_group_classes_validate.sql"),
+  // the weekly review of 27 December 2026: transfer_records, app.audit_erase_core, app.projects_release_tasks,
+  // app.import_record_worked, app.tickets_check, app.campaign_job_refusal, referral_forms, the NPS helpers and
+  // app.run_old_rows_purge last
+  migrationFile("_review_1227_projects.sql"),
+  migrationFile("_review_1227_erasure.sql"),
+  migrationFile("_review_1227_project_hours.sql"),
+  migrationFile("_review_1227_import_work.sql"),
+  migrationFile("_review_1227_ticket_numbers.sql"),
+  migrationFile("_review_1227_campaigns.sql"),
+  migrationFile("_review_1227_gates.sql"),
+  migrationFile("_review_1227_retention.sql"),
   // PTL-02 (954) ב: app.portal_link_check last
   migrationFile("_portal_link_recorders.sql"),
   // PTL-02 (955) ב: the portal's item list, item links, page and open last, then the validation

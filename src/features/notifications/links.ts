@@ -7,6 +7,7 @@ import { invoiceInboxPath, invoicingSettingsPath } from "@/features/invoicing/pa
 import { cleanupPath } from "@/features/data-quality/paths";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { retentionListPath } from "@/features/lead-retention/paths";
+import { npsReportPath } from "@/features/nps/paths";
 import { orderPath } from "@/features/orders/paths";
 import { privacyReportPath } from "@/features/privacy-center/paths";
 import { privacyRequestPath, privacyRequestsPath } from "@/features/privacy-requests/paths";
@@ -20,6 +21,11 @@ import { paths } from "@/lib/paths";
 
 /** Where a notification leads: the record it is about, or nowhere. */
 export function notificationHref(orgId: string, entityType: string | null, entityId: string | null): string | null {
+  // RVW-253: the monthly recommendation-score reminder (app.send_nps_reminders) carries no id; it leads to the NPS report,
+  // where the scores are seen and recorded
+  if (entityType === "nps") {
+    return npsReportPath(orgId);
+  }
   if (!entityId) {
     return null;
   }

@@ -1542,6 +1542,17 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PKG-05 redefines app.plan_key_defaults(), app.sample_untouched() and app.audit_erase_core() last, then validates its constraints
       "_group_classes.sql",
       "_group_classes_validate.sql",
+      // the weekly review of 27 December 2026 redefines transfer_records, app.audit_erase_core, app.projects_release_tasks,
+      // app.import_record_worked, app.tickets_check, app.campaign_job_refusal, referral_forms, the NPS helpers and
+      // app.run_old_rows_purge last
+      "_review_1227_projects.sql",
+      "_review_1227_erasure.sql",
+      "_review_1227_project_hours.sql",
+      "_review_1227_import_work.sql",
+      "_review_1227_ticket_numbers.sql",
+      "_review_1227_campaigns.sql",
+      "_review_1227_gates.sql",
+      "_review_1227_retention.sql",
       // PTL-02 (954) ב redefines app.portal_link_check() of _customer_portal.sql last
       "_portal_link_recorders.sql",
       // PTL-02 (955) ב redefines the portal's item list, item links, page and open last, then validates the item kind

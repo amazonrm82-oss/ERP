@@ -292,9 +292,10 @@ export const NOTIFICATION_PATTERNS: readonly Pattern[] = [
     field: "body",
     types: ["assigned"],
     // RVW-204 (_review_1217.sql): " שיחות בתיבה: N." follows when inbox conversations moved too; TKT-01 review
-    // (_tickets_review.sql): then " פניות שירות: N." when tickets moved
-    re: /^(\d+) לידים, (\d+) אנשי קשר, (\d+) חברות, (\d+) עסקאות, (\d+) משימות( ו-\d+ פגישות\.|, \d+ פגישות, \d+ הצעות מחיר ו-\d+ הזמנות\.)( שיחות בתיבה: \d+\.)?( פניות שירות: \d+\.)?$/,
-    render: (m, t) => `${m[1]} ${t.lead.plural}, ${m[2]} ${t.contact.plural}, ${m[3]} חברות, ${m[4]} ${t.deal.plural}, ${m[5]} משימות${m[6]}${m[7] ?? ""}${m[8] ?? ""}`,
+    // (_tickets_review.sql): then " פניות שירות: N." when tickets moved; RVW-240 (_review_1227_projects.sql): then
+    // " פרויקטים: N." when projects moved
+    re: /^(\d+) לידים, (\d+) אנשי קשר, (\d+) חברות, (\d+) עסקאות, (\d+) משימות( ו-\d+ פגישות\.|, \d+ פגישות, \d+ הצעות מחיר ו-\d+ הזמנות\.)( שיחות בתיבה: \d+\.)?( פניות שירות: \d+\.)?( פרויקטים: \d+\.)?$/,
+    render: (m, t) => `${m[1]} ${t.lead.plural}, ${m[2]} ${t.contact.plural}, ${m[3]} חברות, ${m[4]} ${t.deal.plural}, ${m[5]} משימות${m[6]}${m[7] ?? ""}${m[8] ?? ""}${m[9] ?? ""}`,
     literals: ["%s לידים, %s אנשי קשר, %s חברות, %s עסקאות, %s משימות, %s פגישות, %s הצעות מחיר ו-%s הזמנות."],
   },
   ...QUOTE_DEAL_NOTES.map(

@@ -29,6 +29,8 @@ const KINDS = [
   { table: "orders", label: "הזמנות", optional: true },
   // TKT-01 review: and the tickets the person owns
   { table: "tickets", label: "פניות שירות", optional: true },
+  // RVW-240: and the projects the person owns
+  { table: "projects", label: "פרויקטים", optional: true },
 ] as const;
 
 export default async function TransferRecordsPage({ params }: Props) {
@@ -74,7 +76,7 @@ export default async function TransferRecordsPage({ params }: Props) {
     <>
       <PageHeader
         title={`העברת הרשומות של ${person.name}`}
-        description={`כל מה שבבעלות ${person.name} עובר למשתמש אחר: לידים, אנשי קשר, חברות ועסקאות (גם בסל המחזור), משימות, פגישות, הצעות מחיר והזמנות, ושיחות בתיבה שהוקצו ל${person.name}.`}
+        description={`כל מה שבבעלות ${person.name} עובר למשתמש אחר: לידים, אנשי קשר, חברות ועסקאות (גם בסל המחזור), משימות, פגישות, הצעות מחיר והזמנות, פניות שירות ופרויקטים, ושיחות בתיבה שהוקצו ל${person.name}.`}
         back={back}
       />
       <Card className="max-w-xl">
