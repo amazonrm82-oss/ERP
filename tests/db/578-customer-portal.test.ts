@@ -177,7 +177,7 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
 
   it("owners and admins make, see and turn off the link; only the hash is kept; nobody else may", async () => {
     const c = await contact("אורית");
-    for (const u of [manager, member, viewer, outsider]) {
+    for (const u of [member, viewer, outsider]) {
       expect((await pgError(create(u, { contact: c }))).code, u.email).toBe("42501");
       expect((await pgError(status(u, { contact: c }))).code, u.email).toBe("42501");
       expect((await pgError(revoke(u, { contact: c }))).code, u.email).toBe("42501");
@@ -202,6 +202,54 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     for (const fn of ["portal_public($1, null)", "portal_open($1, 'x', null)"]) {
       expect((await pgError(run(owner, (q) => q(`select public.${fn}`, [second])))).code).toBe("42501");
       expect((await pgError(asAnon((q) => q(`select public.${fn}`, [second])))).code).toBe("42501");
+    }
+  });
+
+  it("owner (954) ב: payment and document recorders make and turn off the link too, for a customer they read", async () => {
+    const c = await contact("רושמת");
+    // a manager records payments and documents by role
+    const t = await create(manager, { contact: c });
+    expect(t).toMatch(/^[A-Za-z0-9_-]{64}$/);
+    expect((await status(manager, { contact: c })).active).toBe(true);
+    expect(await revoke(manager, { contact: c })).toBe(true);
+    // a member only with a PRM-01 grant (record_payments, or documents)
+    const grant = (keys: string[]) =>
+      asAdmin((q) =>
+        q(
+          "insert into public.member_permissions (organization_id, user_id, permissions) values ($1, $2, $3) on conflict (organization_id, user_id) do update set permissions = excluded.permissions",
+          [org, member.id, keys],
+        ),
+      );
+    const own = await contact("של החבר", member);
+    expect((await pgError(create(member, { contact: own }))).code).toBe("42501");
+    for (const keys of [["record_payments"], ["documents"]]) {
+      await grant(keys);
+      try {
+        expect(await create(member, { contact: own })).toMatch(/^[A-Za-z0-9_-]{64}$/);
+        expect(await revoke(member, { contact: own })).toBe(true);
+      } finally {
+        await asAdmin((q) => q("delete from public.member_permissions where organization_id = $1 and user_id = $2", [org, member.id]));
+      }
+    }
+    // a viewer never
+    expect((await pgError(create(viewer, { contact: c }))).code).toBe("42501");
+    // review: a PRM-03 custom role whose contact view scope is "own" narrows it, as other definers since 021443
+    const features = { ...FEATURES, custom_roles: true };
+    await setFeatures(org, features);
+    try {
+      const role = await run(owner, async (q) =>
+        (await one<{ id: string }>(q, "insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'אנשי קשר שלו', 'manager', $2) returning id", [org, JSON.stringify({ contact: { view: "own" } })])).id,
+      );
+      await run(owner, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, manager.id, role]));
+      try {
+        expect((await pgError(create(manager, { contact: c }))).code).toBe("42501");
+        const mine = await contact("של המנהלת", manager);
+        expect(await create(manager, { contact: mine })).toMatch(/^[A-Za-z0-9_-]{64}$/);
+      } finally {
+        await run(owner, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, manager.id]));
+      }
+    } finally {
+      await setFeatures(org, FEATURES);
     }
   });
 
