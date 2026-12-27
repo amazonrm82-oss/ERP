@@ -175,7 +175,7 @@ export async function runWave5Flow({ newPage, errors, step }) {
   step("wave 5: the customer opens the portal link signed out (PTL-03)");
   const visitor = await newPage(360);
   await visitor.goto(new URL(new URL(portalUrl).pathname, APP).href);
-  await visitor.getByText(/אין כרגע משהו שמחכה לכם|הצעות מחיר|מסמכים|תשלומים/).first().waitFor({ timeout: 15000 });
+  await visitor.getByText(/אין כרגע משהו שמחכה לכם|הצעות מחיר|מסמכים|תשלומים|הזמנות|הזמנה מס/).first().waitFor({ timeout: 15000 });
   if (await visible(visitor, "הקישור אינו זמין").count()) throw new Error("the portal link answers not found");
   noNewErrors("public portal");
   await visitor.context().close();
