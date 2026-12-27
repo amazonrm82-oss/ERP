@@ -1565,6 +1565,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CMP-04 redefines app.campaign_rate_wait(), app.job_payload_ok() and public.job_message_may_send() last (sequences)
       "_message_sequences.sql",
       "_message_sequences_validate.sql",
+      // CMP-05 redefines app.run_campaigns(), app.campaign_job_refusal(), app.campaign_enqueue_one(), app.job_payload_ok()
+      // and app.email_compose_core() last (email blocks, the subject test), then validates its constraints
+      "_email_blocks_ab.sql",
+      "_email_blocks_ab_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -2,6 +2,8 @@ import "server-only";
 
 import { isMessageChannel, isMessageType, type MessageChannel, type MessageType } from "@/features/messaging/providers/types";
 import { must } from "@/lib/db-read";
+
+import { parseEmailBlocks, type EmailBlock } from "./email-blocks";
 import { createClient } from "@/lib/supabase/server";
 
 export type MessageTemplate = {
@@ -15,6 +17,8 @@ export type MessageTemplate = {
   isActive: boolean;
   // SGN-03 review M1: the system's own mark (server only); such a template is sent by its own job, never from a card
   noticeKind: string | null;
+  // CMP-05: a marketing email template's blocks (null = a plain body)
+  emailBlocks: EmailBlock[] | null;
 };
 
 /** Every message template of the business (MSG-02), by channel then name, with the user's session (members read). */
@@ -24,7 +28,7 @@ export async function listMessageTemplates(orgId: string): Promise<MessageTempla
     must(
       await supabase
         .from("message_templates")
-        .select("id, name, channel, message_type, subject, body, locale, is_active, notice_kind")
+        .select("id, name, channel, message_type, subject, body, locale, is_active, notice_kind, email_blocks")
         .eq("organization_id", orgId)
         .order("channel", { ascending: true })
         .order("name", { ascending: true })
@@ -45,6 +49,7 @@ export async function listMessageTemplates(orgId: string): Promise<MessageTempla
         locale: row.locale,
         isActive: row.is_active,
         noticeKind: row.notice_kind,
+        emailBlocks: row.email_blocks === null ? null : parseEmailBlocks(row.email_blocks),
       },
     ];
   });

@@ -19,6 +19,7 @@ import { createClient } from "@/lib/supabase/server";
 import { pick } from "@/lib/validation";
 
 import { ENGLISH_SYSTEM_TEMPLATES } from "./customer-language";
+import { emailBlocksText, parseEmailBlocks, type EmailBlock } from "./email-blocks";
 import { messageTemplatesPath } from "./paths";
 import { messageTemplateSchema, type MessageTemplateInput } from "./schema";
 import { editedTemplateProblemText } from "./service-rule";
@@ -47,15 +48,37 @@ async function sendProblem(orgId: string, input: MessageTemplateInput, noticeKin
   );
 }
 
+const BLOCKS_INVALID = "הבלוקים לא תקינים. בדקו שלכל כותרת, טקסט וכפתור יש תוכן, ושהקישור של כל כפתור מתחיל ב-https:// ואין בו שדות.";
+
+/**
+ * CMP-05: the template's fields, and its blocks for a marketing email template (the body is then the blocks' text, built
+ * here again so a changed hidden body never wins); any other template saves with no blocks.
+ */
 function parse(formData: FormData) {
-  return messageTemplateSchema.safeParse(pick(formData, [...FIELDS]));
+  const raw = pick(formData, [...FIELDS]);
+  const blocksField = formData.get("email_blocks");
+  let blocks: EmailBlock[] | null = null;
+  if (typeof blocksField === "string" && blocksField !== "" && raw.channel === "email" && raw.message_type === "marketing") {
+    let value: unknown = null;
+    try {
+      value = JSON.parse(blocksField);
+    } catch {
+      value = null;
+    }
+    blocks = parseEmailBlocks(value);
+    if (!blocks) return { success: false as const, blocksInvalid: true as const };
+    raw.body = emailBlocksText(blocks);
+  }
+  const parsed = messageTemplateSchema.safeParse(raw);
+  if (!parsed.success) return parsed;
+  return { success: true as const, data: { ...parsed.data, email_blocks: blocks } };
 }
 
 export async function addMessageTemplateAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const context = await actionContext(orgId);
   if (!context.ok) return context;
   const parsed = parse(formData);
-  if (!parsed.success) return invalid(parsed.error, formData);
+  if (!parsed.success) return "blocksInvalid" in parsed ? fail(BLOCKS_INVALID, { values: formValues(formData) }) : invalid(parsed.error, formData);
   const { error } = await context.supabase.from("message_templates").insert({ organization_id: orgId, ...parsed.data });
   if (error) {
     return fail(error.code === "23505" ? DUPLICATE_NAME : dbErrorMessage(error, "לא הצלחנו להוסיף את התבנית. נסו שוב."), {
@@ -71,7 +94,7 @@ export async function updateMessageTemplateAction(orgId: string, templateId: str
   const context = await actionContext(orgId, templateId);
   if (!context.ok) return context;
   const parsed = parse(formData);
-  if (!parsed.success) return invalid(parsed.error, formData);
+  if (!parsed.success) return "blocksInvalid" in parsed ? fail(BLOCKS_INVALID, { values: formValues(formData) }) : invalid(parsed.error, formData);
   const { data, error } = await context.supabase
     .from("message_templates")
     .update(parsed.data)

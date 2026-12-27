@@ -62,7 +62,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // neither, marketing only, no person, rule, file, deal, event time or other subject); rechecked by a diff of the bodies
   // CMP-04 (_message_sequences.sql, was 66cfa8bc…): 021697's body plus sequence_id, sequence_enrollment_id and sequence_step (all or
   // none, marketing only, never with a campaign's ids or another subject); rechecked by a diff of the bodies
-  "app.job_payload_ok": "9cb3746dcda7f83500e88180a10d25dc",
+  // CMP-05 (_email_blocks_ab.sql, was 9cb3746d…): 021793's body plus subject_variant (only 'b', on a campaign's email);
+  // rechecked by a diff of the bodies
+  "app.job_payload_ok": "54b42af8e760e7d21c91132be3dd3fb0",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

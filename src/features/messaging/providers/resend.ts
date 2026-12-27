@@ -3,7 +3,8 @@ import { logEvent, type LogFields } from "@/lib/log";
 
 import { brandPalette, normalizeHex } from "@/features/branding/color";
 import { isLogoPath } from "@/features/branding/logo";
-import type { EmailTracking, MessagingProvider, ProviderResult } from "./types";
+import { emailBlocksText, parseEmailBlocks, type EmailBlock } from "@/features/message-templates/email-blocks";
+import type { EmailTracking, LoadedEmail, MessagingProvider, ProviderResult } from "./types";
 
 type Env = Record<string, string | undefined>;
 
@@ -156,6 +157,11 @@ function emailHeader(brand: EmailBrand | null): { header: string; accent: string
 
 export function emailHtml(text: string, links: readonly string[] = [], tracking: EmailTracking | null = null, brand: EmailBrand | null = null): string {
   const { header, accent } = emailHeader(brand);
+  return emailDocument(header, linkedText(text, links, tracking, accent), tracking);
+}
+
+/** The text escaped, a line break per line, and only the listed https URLs (standing alone) made clickable. */
+function linkedText(text: string, links: readonly string[], tracking: EmailTracking | null, accent: string | null): string {
   const urls = [...new Set(links.filter((url) => /^https:\/\/[^\s<>"']+$/.test(url)))].sort((a, b) => b.length - a.length);
   const out: string[] = [];
   let last = 0;
@@ -181,10 +187,54 @@ export function emailHtml(text: string, links: readonly string[] = [], tracking:
     at = last;
   }
   out.push(escapeHtml(text.slice(last)));
-  const body = out.join("").replace(/\r?\n/g, "<br>\n");
+  return out.join("").replace(/\r?\n/g, "<br>\n");
+}
+
+function emailDocument(header: string, body: string, tracking: EmailTracking | null): string {
   // EML-06, owner (782) א: the open pixel, only while the business switched counting on (the composer minted it)
   const pixel = tracking ? `<img src="${escapeHtml(tracking.open)}" width="1" height="1" alt="" style="border:0;width:1px;height:1px">` : "";
   return `<!doctype html><html lang="he" dir="rtl"><body><div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;text-align:right">${header}${body}</div>${pixel}</body></html>`;
+}
+
+/**
+ * CMP-05: the HTML part of an email whose template keeps blocks, as the composer answered them filled. The text must start
+ * with the blocks' text (the composer's body is the blocks' text, then the envelope); anything else, or blocks that break
+ * the rule, answers null and the text-only part is used. Every text is escaped; a button is a link only when its URL is one
+ * of the composer's `links` (an https link it listed), else its label and URL stay plain text.
+ */
+export function emailBlocksHtml(
+  blocks: readonly EmailBlock[],
+  text: string,
+  links: readonly string[] = [],
+  tracking: EmailTracking | null = null,
+  brand: EmailBrand | null = null,
+): string | null {
+  const valid = parseEmailBlocks(blocks);
+  if (!valid) return null;
+  const head = emailBlocksText(valid);
+  if (!text.startsWith(head)) return null;
+  const { header, accent } = emailHeader(brand);
+  const color = accent ?? "#1f4fd1";
+  const parts = valid.map((block) => {
+    switch (block.type) {
+      case "heading":
+        return `<h2 dir="rtl" style="font-size:22px;line-height:1.3;margin:0 0 12px 0">${escapeHtml(block.text)}</h2>`;
+      case "text":
+        return `<p dir="rtl" style="margin:0 0 12px 0">${escapeHtml(block.text).replace(/\r?\n/g, "<br>\n")}</p>`;
+      case "button": {
+        if (!links.includes(block.url) || !/^https:\/\/[^\s<>"']+$/.test(block.url)) {
+          return `<p dir="rtl" style="margin:0 0 12px 0">${escapeHtml(block.label)}<br>\n${escapeHtml(block.url)}</p>`;
+        }
+        const href = tracking?.links[block.url] ?? block.url;
+        return `<p dir="rtl" style="margin:16px 0"><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 20px;border-radius:6px;background:${color};color:#ffffff;text-decoration:none;font-weight:bold">${escapeHtml(block.label)}</a></p>`;
+      }
+      case "divider":
+        return `<hr style="border:0;border-top:1px solid #d0d5dd;margin:16px 0">`;
+    }
+  });
+  const rest = text.slice(head.length);
+  const tail = rest.trim() === "" ? "" : `<div dir="rtl" style="margin-top:16px;font-size:13px;color:#555555">${linkedText(rest.replace(/^\s+/, ""), links, tracking, accent)}</div>`;
+  return emailDocument(header, parts.join("") + tail, tracking);
 }
 
 /**
@@ -194,6 +244,13 @@ export function emailHtml(text: string, links: readonly string[] = [], tracking:
 export const RESEND_MAX_TIMEOUT_MS = 40_000;
 export function resendTimeoutMs(bodyBytes: number): number {
   return Math.min(RESEND_TIMEOUT_MS + 2_000 * Math.ceil(Math.max(bodyBytes, 0) / 1_048_576), RESEND_MAX_TIMEOUT_MS);
+}
+
+/** The HTML part: drawn from the blocks when the composer answered them and they match the text, else from the text. */
+function htmlPart(content: LoadedEmail): string {
+  const brand = content.brand ? { name: content.fromName, ...content.brand } : null;
+  const fromBlocks = content.blocks ? emailBlocksHtml(content.blocks, content.text, content.links, content.tracking ?? null, brand) : null;
+  return fromBlocks ?? emailHtml(content.text, content.links, content.tracking ?? null, brand);
 }
 
 const fail = (code: string, final: boolean): ProviderResult => ({ ok: false, error: `resend ${code}`, code, final });
@@ -225,7 +282,7 @@ export function createResendProvider(env: Env = process.env, deps: { fetch?: Fet
         subject: content.subject,
         text: content.text,
         // FLD-04 / DSN-17: the business's logo and colour (an email of the business to its customer: this composer has no other)
-        html: emailHtml(content.text, content.links, content.tracking ?? null, content.brand ? { name: content.fromName, ...content.brand } : null),
+        html: htmlPart(content),
       };
       if (content.replyTo && plainEmailAddress(content.replyTo)) body.reply_to = content.replyTo;
       if (content.listUnsubscribe && /^https:\/\/[^\s<>]+$/.test(content.listUnsubscribe)) {

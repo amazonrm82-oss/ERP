@@ -3,7 +3,7 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { isCampaignChannel, isCampaignStatus, readEstimate, readReport, type CampaignChannel, type CampaignEstimate, type CampaignReport, type CampaignStatus } from "./model";
+import { isCampaignChannel, isCampaignStatus, readAbStatus, readEstimate, readReport, type CampaignAbStatus, type CampaignChannel, type CampaignEstimate, type CampaignReport, type CampaignStatus } from "./model";
 
 export type Campaign = {
   id: string;
@@ -16,6 +16,10 @@ export type Campaign = {
   whatsappFields: string[];
   scheduledAt: string | null;
   attributionDays: number;
+  // CMP-05: the subject test
+  subjectB: string | null;
+  abShare: number;
+  abWaitHours: number;
   recipientsPreparedAt: string | null;
   recipientCount: number;
   estimate: CampaignEstimate | null;
@@ -27,7 +31,7 @@ export type Campaign = {
 };
 
 const COLUMNS =
-  "id, name, channel, status, segment_id, message_template_id, whatsapp_template_id, whatsapp_fields, scheduled_at, attribution_days, recipients_prepared_at, recipient_count, estimate, approved_at, started_at, finished_at, cancelled_at, created_at";
+  "id, name, channel, status, segment_id, message_template_id, whatsapp_template_id, whatsapp_fields, scheduled_at, attribution_days, subject_b, ab_share, ab_wait_hours, recipients_prepared_at, recipient_count, estimate, approved_at, started_at, finished_at, cancelled_at, created_at";
 
 type Row = {
   id: string;
@@ -40,6 +44,9 @@ type Row = {
   whatsapp_fields: string[] | null;
   scheduled_at: string | null;
   attribution_days: number;
+  subject_b: string | null;
+  ab_share: number;
+  ab_wait_hours: number;
   recipients_prepared_at: string | null;
   recipient_count: number;
   estimate: unknown;
@@ -62,6 +69,9 @@ function toCampaign(row: Row): Campaign {
     whatsappFields: row.whatsapp_fields ?? [],
     scheduledAt: row.scheduled_at,
     attributionDays: row.attribution_days,
+    subjectB: row.subject_b,
+    abShare: row.ab_share,
+    abWaitHours: row.ab_wait_hours,
     recipientsPreparedAt: row.recipients_prepared_at,
     recipientCount: row.recipient_count,
     estimate: readEstimate(row.estimate),
@@ -138,4 +148,12 @@ export async function getCampaignReport(orgId: string, campaignId: string): Prom
   const supabase = await createClient();
   const data = must(await supabase.rpc("campaign_report", { p_org: orgId, p_campaign: campaignId }), "campaign report");
   return readReport(data);
+}
+
+/** CMP-05: the subject test's state and counts per variant (readers of the campaign); null when the read fails. */
+export async function getCampaignAbStatus(orgId: string, campaignId: string): Promise<CampaignAbStatus | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("campaign_ab_status", { p_org: orgId, p_campaign: campaignId });
+  if (error) return null;
+  return readAbStatus(data);
 }

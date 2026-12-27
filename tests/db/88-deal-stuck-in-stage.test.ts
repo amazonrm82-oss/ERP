@@ -740,6 +740,9 @@ const RERUN = [
   // CMP-04: app.campaign_rate_wait(), app.job_payload_ok() and public.job_message_may_send() last (sequences)
   migrationFile("_message_sequences.sql"),
   migrationFile("_message_sequences_validate.sql"),
+  // CMP-05: the campaign run, refusal and enqueue, app.job_payload_ok() and app.email_compose_core() last, then the validation
+  migrationFile("_email_blocks_ab.sql"),
+  migrationFile("_email_blocks_ab_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

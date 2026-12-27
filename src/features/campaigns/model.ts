@@ -76,6 +76,17 @@ export const campaignSchema = z
     scheduled_at: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "מועד לא תקין.").nullable()),
     attribution_days: z.coerce.number().int("מספר שלם.").min(1, "בין 1 ל-365.").max(365, "בין 1 ל-365."),
     whatsapp_fields: z.array(z.enum(CAMPAIGN_WHATSAPP_FIELDS)).max(3),
+    // CMP-05: a second subject for an email campaign (the database checks its merge fields again)
+    subject_b: z.preprocess(
+      (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null),
+      z
+        .string()
+        .max(200, "עד 200 תווים.")
+        .refine((v) => !/\p{Cc}/u.test(v), "שורה אחת בלבד.")
+        .nullable(),
+    ),
+    ab_share: z.coerce.number().int("מספר שלם.").min(10, "בין 10 ל-50.").max(50, "בין 10 ל-50."),
+    ab_wait_hours: z.coerce.number().int("מספר שלם.").min(1, "בין 1 ל-72.").max(72, "בין 1 ל-72."),
   })
   .strict();
 export type CampaignInput = z.infer<typeof campaignSchema>;
@@ -231,3 +242,42 @@ export const SKIP_REASON_LABELS: Record<string, string> = {
   error: "שגיאה",
   other: "אחר",
 };
+
+/** CMP-05: the subject test's state as public.campaign_ab_status answers it. */
+export type CampaignAbCounts = { queued: number; sent: number; opened: number };
+export type CampaignAbStatus = {
+  test: boolean;
+  share: number;
+  waitHours: number;
+  startedAt: string | null;
+  decideFrom: string | null;
+  winner: "a" | "b" | null;
+  decidedAt: string | null;
+  how: "opens" | "owner" | null;
+  waiting: boolean;
+  counts: { a: CampaignAbCounts; b: CampaignAbCounts };
+};
+
+export function readAbStatus(raw: unknown): CampaignAbStatus | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const counts = (v: unknown): CampaignAbCounts => {
+    const c = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+    return { queued: num(c.queued), sent: num(c.sent), opened: num(c.opened) };
+  };
+  const all = r.counts && typeof r.counts === "object" ? (r.counts as Record<string, unknown>) : {};
+  return {
+    test: r.test === true,
+    share: num(r.share),
+    waitHours: num(r.wait_hours),
+    startedAt: str(r.started_at),
+    decideFrom: str(r.decide_from),
+    winner: r.winner === "a" || r.winner === "b" ? r.winner : null,
+    decidedAt: str(r.decided_at),
+    how: r.how === "opens" || r.how === "owner" ? r.how : null,
+    waiting: r.waiting === true,
+    counts: { a: counts(all.a), b: counts(all.b) },
+  };
+}

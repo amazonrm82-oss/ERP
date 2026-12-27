@@ -94,7 +94,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // CAP-07 double opt-in (_double_opt_in.sql, was 02508ef4…): 021636's body plus one consent_confirm branch (owner (888) ב; payload
   // consent_confirmation_id: app.consent_confirmation_refusal, the link {קישור לאישור} to /f/prefs/) and one link block that mints
   // it last through app.consent_confirmation_link_issue and lists it in `links`; rechecked by a diff of the bodies; test 547.
-  "app.email_compose_core(uuid,uuid,text)": "be365ffbe9e8744599d6ec7ed8567ef2",
+  // CMP-05 (_email_blocks_ab.sql, was be365ffb…): 021642's body plus three hunks: a campaign's 'b' message takes the campaign's
+  // subject_b (refused campaign_changed when gone), a marketing template's blocks are filled with the body's values and its
+  // button links listed (link_blocked while the outside-link switch holds the business), and the answer carries `blocks`;
+  // rechecked by a diff of the bodies; test 589.
+  "app.email_compose_core(uuid,uuid,text)": "f83bc12b1bc5202044924ff605c21007",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

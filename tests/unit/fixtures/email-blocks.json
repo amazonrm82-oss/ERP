@@ -1,0 +1,19 @@
+[
+  { "blocks": [{ "type": "heading", "text": "שלום {שם פרטי}" }], "text": "שלום {שם פרטי}", "ok": true },
+  {
+    "blocks": [
+      { "type": "heading", "text": "שלום {שם פרטי}" },
+      { "type": "text", "text": "יש לנו חדשות.\nשורה שנייה." },
+      { "type": "button", "label": "לפרטים", "url": "https://example.com/offer" },
+      { "type": "divider" }
+    ],
+    "text": "שלום {שם פרטי}\n\nיש לנו חדשות.\nשורה שנייה.\n\nלפרטים\nhttps://example.com/offer\n\n———",
+    "ok": true
+  },
+  { "blocks": [{ "type": "divider" }, { "type": "text", "text": "סוף" }], "text": "———\n\nסוף", "ok": true },
+  { "blocks": [{ "type": "button", "label": "x", "url": "http://example.com" }], "text": "x\nhttp://example.com", "ok": false },
+  { "blocks": [{ "type": "button", "label": "x", "url": "https://example.com/{שם פרטי}" }], "text": "x\nhttps://example.com/{שם פרטי}", "ok": false },
+  { "blocks": [{ "type": "heading", "text": "שורה\nשנייה" }], "text": "שורה\nשנייה", "ok": false },
+  { "blocks": [{ "type": "heading", "text": "   " }], "text": "   ", "ok": false },
+  { "blocks": [{ "type": "divider", "text": "x" }], "text": "———", "ok": false }
+]

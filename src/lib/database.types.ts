@@ -609,6 +609,15 @@ export type CampaignRow = {
   cancelled_by: string | null;
   cancelled_at: string | null;
   last_batch_at: string | null;
+  // CMP-05: the subject test (the settings are the draft's; the start and the winner are the server's)
+  subject_b: string | null;
+  ab_share: number;
+  ab_wait_hours: number;
+  ab_test_started_at: string | null;
+  ab_winner: string | null;
+  ab_decided_at: string | null;
+  ab_decided_by: string | null;
+  ab_decided_how: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -624,6 +633,9 @@ export type CampaignWrite = {
   whatsapp_fields?: string[] | null;
   scheduled_at?: string | null;
   attribution_days?: number;
+  subject_b?: string | null;
+  ab_share?: number;
+  ab_wait_hours?: number;
 };
 
 export type CampaignInsert = CampaignWrite & { organization_id: string; name: string; channel: string };
@@ -639,6 +651,8 @@ export type CampaignRecipientRow = {
   skip_reason: string | null;
   job_id: string | null;
   queued_at: string | null;
+  // CMP-05: the subject test's variant (a|b), null outside a test
+  variant: string | null;
   created_at: string;
 };
 
@@ -2029,6 +2043,8 @@ export type MessageTemplateRow = {
   notice_kind: string | null;
   // CAL-12 (owner (182)): server only; the default wording version the template was seeded with, null once a person edits it
   wording_version: string | null;
+  // CMP-05: a marketing email template's blocks (the body is their text), null otherwise
+  email_blocks: Json | null;
   created_at: string;
   updated_at: string;
 };
@@ -5326,6 +5342,7 @@ export type Database = {
           body: string;
           locale?: string;
           is_active?: boolean;
+          email_blocks?: Json | null;
         },
         {
           name?: string;
@@ -5335,6 +5352,7 @@ export type Database = {
           body?: string;
           locale?: string;
           is_active?: boolean;
+          email_blocks?: Json | null;
         }
       >;
       // organization and object type are fixed (column-level update grant)
@@ -6781,6 +6799,8 @@ export type Database = {
       };
       campaign_estimate: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       campaign_approve: { Args: { p_org: string; p_campaign: string; p_seen_eligible: number }; Returns: Json };
+      campaign_ab_pick: { Args: { p_org: string; p_campaign: string; p_winner: string }; Returns: Json };
+      campaign_ab_status: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       campaign_cancel: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       // CMP-03: the campaign report (invoker, counts only)
       campaign_report: { Args: { p_org: string; p_campaign: string }; Returns: Json };

@@ -165,7 +165,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // neither, marketing only, no person, rule, file, deal, event time or other subject); rechecked by a diff of the bodies
   // CMP-04 (_message_sequences.sql, was 66cfa8bc…): 021697's body plus sequence_id, sequence_enrollment_id and sequence_step (all or
   // none, marketing only, never with a campaign's ids or another subject); rechecked by a diff of the bodies
-  "app.job_payload_ok": "9cb3746dcda7f83500e88180a10d25dc",
+  // CMP-05 (_email_blocks_ab.sql, was 9cb3746d…): 021793's body plus subject_variant (only 'b', on a campaign's email);
+  // rechecked by a diff of the bodies
+  "app.job_payload_ok": "54b42af8e760e7d21c91132be3dd3fb0",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

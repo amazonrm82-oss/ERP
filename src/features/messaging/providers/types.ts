@@ -1,3 +1,4 @@
+import type { EmailBlock } from "@/features/message-templates/email-blocks";
 // MSG-01: the provider layer, one provider per channel, an adapter per provider. A module never names a provider: it
 // asks for the channel's provider (select.ts), so replacing a provider is a change of configuration and one adapter
 // file. A provider gets ids and codes only; a real adapter (chosen by the owner later) reads what it needs to send
@@ -125,6 +126,8 @@ export type ComposedEmail = {
   // FLD-04 / DSN-17: the business's public logo address and colour as the composer answered them (absent when it has
   // neither); shown in the HTML part only
   brand?: { logoUrl: string | null; color: string | null };
+  // CMP-05: a marketing template's blocks, filled as the composer answered them (absent otherwise); the HTML part only
+  blocks?: EmailBlock[];
 };
 
 export type EmailTracking = { open: string; links: Record<string, string> };
