@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { asAdmin, asMfaUser, asUser, closePool, createUser, pgError } from "./helpers";
 
-// Backlog 24 (021842): a quarterly reminder on the admin panel to re-check Meta's WhatsApp cost, shown to the platform
+// Backlog 24 (021711): a quarterly reminder on the admin panel to re-check Meta's WhatsApp cost, shown to the platform
 // owner and finance (aal2) until one of them marks the current quarter; the mark is logged.
 
 type Review = { quarter: string; checked: boolean; checked_at: string | null };

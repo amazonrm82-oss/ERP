@@ -8,7 +8,7 @@
 -- No public page, no service-key function, no job kind and no customer message (lead's choices, DECISIONS.md): staff enrol
 -- people; customers are not told automatically.
 -- * meetings.capacity (2..500, null = an ordinary meeting; insert and update grants): a class is a planned, non-block meeting
---   with no lead or contact of its own (constraint meetings_class_shape, NOT VALID here, validated in the next file, 021826). A
+--   with no lead or contact of its own (constraint meetings_class_shape, NOT VALID here, validated in the next file, 021717). A
 --   person setting or raising a capacity needs the key (hint feature:group_classes); lowering it below the people enrolled
 --   is refused (hint class:capacity_below); turning a meeting with enrollments back into an ordinary one is refused (hint
 --   class:has_enrollments).
@@ -23,7 +23,7 @@
 -- * An enrolled person who cancels frees the place for the first one waiting (oldest first), who becomes enrolled at once
 --   (server); the class's owner gets one `system` notice per move ("מקום התפנה בשיעור ..."). Nobody else is told.
 -- * Attendance (in a writable business): attended uses one entry of the contact's punch card by PKG-02's choice
---   (app.punch_card_for_meeting, 021823) as a punch_card_uses row with enrollment_id and no meeting_id (class uses never
+--   (app.punch_card_for_meeting, 021714) as a punch_card_uses row with enrollment_id and no meeting_id (class uses never
 --   touch PKG-02's one-use-per-meeting index); unmarking or changing it gives the entry back ('meeting'). absent runs
 --   PKG-04's no-show action for that person (meeting_policy_events.enrollment_id). Only "absent" runs the policy: an
 --   enrollment changes only in a staff session (no customer link cancels a class place), and a staff cancel records nothing
@@ -57,7 +57,7 @@ update public.plans p
    set features = jsonb_build_object('group_classes', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'group_classes');
 
--- app.plan_key_defaults: 021823's body plus "group_classes": false
+-- app.plan_key_defaults: 021714's body plus "group_classes": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb
  LANGUAGE sql
@@ -661,7 +661,7 @@ $$;
 revoke all on function public.class_counts(uuid, uuid[]) from public, anon;
 grant execute on function public.class_counts(uuid, uuid[]) to authenticated;
 
--- app.sample_untouched: 021821's body plus the PKG-05 enrollment lines
+-- app.sample_untouched: 021712's body plus the PKG-05 enrollment lines
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)
  RETURNS boolean
  LANGUAGE plpgsql

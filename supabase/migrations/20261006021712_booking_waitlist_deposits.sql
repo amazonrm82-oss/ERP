@@ -47,7 +47,7 @@
 --   meeting is still booked and its rep is told once ("collect the deposit by hand"). meetings.deposit_link_id (server
 --   only; composite FK set null) names the link; a change through the personal link carries it to the new meeting and
 --   clears it on the old one, and marks the old meeting in the transaction-local `app.booking_move_from` (honoured only
---   without a session), so the move is no cancel: no cancellation policy (021823), no closing of the link, no waitlist
+--   without a session), so the move is no cancel: no cancellation policy (021714), no closing of the link, no waitlist
 --   "time freed" notice (review of 26 December 2026).
 -- * booking_submit answers `deposit {amount_agorot, state}`; booking_manage_public answers `deposit {amount_agorot, state,
 --   pay_url}` (state paid | pending | preparing | closed; pay_url = the provider's page only while the link is pending,

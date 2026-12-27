@@ -26,7 +26,7 @@
 -- * At most 200 companies in a group (else `too_many`, no figures; the number only to a caller who reads them all).
 -- public.company_group_balance is security INVOKER (RLS decides) with jit off and nested loops off, like every large money
 -- report: the documents' balances and the payments' credit come from ONE public.money_allocation_state call (its
--- set-based credit is public.payment_credit's rule, test 260), grouped by company once. Test 574 is its speed bound
+-- set-based credit is public.payment_credit's rule, test 260), grouped by company once. Test 581 is its speed bound
 -- (200 companies, 2,000 contacts, 6,000 invoices, 4,000 payments: about 0.4 s locally).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 

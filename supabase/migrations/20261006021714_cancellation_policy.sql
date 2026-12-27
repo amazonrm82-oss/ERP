@@ -33,7 +33,7 @@
 --     <amount>" (owners/admins refund it through LNK-07).
 --   - a cancelled or no-show meeting whose deposit link is still pending gets the link cancelled (closed_reason
 --     source_closed, the payment links' server path, the person's claims set aside), so it cannot be paid later.
---   - a customer's MOVE through the personal link (booking_manage_change, 021821) is none of these: it marks the old meeting
+--   - a customer's MOVE through the personal link (booking_manage_change, 021712) is none of these: it marks the old meeting
 --     in the transaction-local `app.booking_move_from`, honoured only without a session, and the deposit link moves to the
 --     new meeting.
 --   - a meeting that leaves cancelled or no_show ends its live event: the entry is given back (return_kind 'meeting') and
@@ -42,7 +42,7 @@
 --   who read the meeting waive a live event with a reason (1..500): the entry is given back ('manual', the reason), the
 --   open task is cancelled. Audited through the event's row.
 -- * Conversion and merge move the events' lead or contact (app.leads_policy_events_convert, app.merge_policy_events).
--- * The booking page and the personal page show the policy (app.booking_page_extras / app.booking_manage_extras, 021821's
+-- * The booking page and the personal page show the policy (app.booking_page_extras / app.booking_manage_extras, 021712's
 --   bodies plus `policy`; the personal page also `policy_late_now`).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
@@ -68,7 +68,7 @@ update public.plans p
    set features = jsonb_build_object('cancellation_policy', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'cancellation_policy');
 
--- app.plan_key_defaults: 021821's body plus "cancellation_policy": false
+-- app.plan_key_defaults: 021712's body plus "cancellation_policy": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb
  LANGUAGE sql
@@ -703,7 +703,7 @@ revoke all on function public.meeting_policy_waive(uuid, uuid, text) from public
 grant execute on function public.meeting_policy_waive(uuid, uuid, text) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- The public pages show the policy (021821's bodies plus `policy`)
+-- The public pages show the policy (021712's bodies plus `policy`)
 -- ----------------------------------------------------------------------------
 create or replace function app.booking_policy_public(p_org uuid) returns jsonb
 language plpgsql stable security definer
