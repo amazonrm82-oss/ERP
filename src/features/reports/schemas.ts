@@ -331,7 +331,8 @@ export const REPORT_SCHEMAS = {
     ),
     // the VAT mark of every amount (owner: all with VAT): included (rate > 0), none (no VAT), unknown (status not set)
     vat: z.object({ mode: z.enum(["included", "none", "unknown"]), rate_bp: z.number().int().nonnegative().nullable() }),
-    // quotes sent and not answered (null without the `quotes` flag)
+    // quotes sent and not answered (null without the `quotes` flag); a quote with alternatives not chosen yet counts its
+    // base plus its cheapest alternative (review of (927)): cheapest_alternatives says how many
     quotes: moneyGroup(
       z.object({
         id: uuid,
@@ -348,8 +349,11 @@ export const REPORT_SCHEMAS = {
         contact_id: id,
         owner_id: id,
         customer_name: text,
+        cheapest_alternative: z.boolean(),
       }),
-    ).nullable(),
+    )
+      .extend({ cheapest_alternatives: count })
+      .nullable(),
     // overdue debts (null without the `documents` and `payments` flags or the right to record payments); amount = the balances left
     debts: moneyGroup(
       z.object({
@@ -808,6 +812,8 @@ export const REPORT_SCHEMAS = {
       accepted_measured: count,
       open_count: count,
       open_amount: amount,
+      // review of (927): open quotes with alternatives not chosen yet, counted at their base plus the cheapest alternative
+      open_cheapest_alternatives: count,
     }),
     by_owner: z.array(
       z.object({

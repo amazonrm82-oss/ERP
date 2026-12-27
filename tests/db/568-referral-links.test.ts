@@ -49,9 +49,10 @@ describe("referral links (RET-04)", () => {
     otherForm = (await asUser(stranger.id, (q) => q<{ id: string; token: string }>("insert into public.forms (organization_id, name) values ($1, 'טופס אחר') returning id, token", [otherOrg]))).rows[0];
   });
 
-  it("the key is off in every plan; a link needs it", async () => {
-    const plans = await asAdmin(async (q) => (await q<{ v: unknown }>("select features -> 'referral_links' as v from public.plans")).rows.map((r) => r.v));
-    expect(plans.every((v) => v === false)).toBe(true);
+  it("the key is basic and up (owner (967) ב); a link needs it", async () => {
+    const plans = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'referral_links' as v from public.plans")).rows);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const plan of plans) expect(plan.v, plan.key).toBe(expected[plan.key]);
     await keyOn(org, false);
     const c = await contact("בלי מפתח");
     expect((await pgError(makeLink(owner, c, form.id))).hint).toBe("feature:referral_links");

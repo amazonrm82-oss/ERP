@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { customerSpecialPrices, priceListTiers, readPricedProduct } from "@/features/deal-lines/queries";
-import { lineTotal, priceOnEdit, pulledPrice } from "@/features/deal-lines/pricing";
+import { lineTotal, priceOnEdit, pulledPrice, type DealLineSource } from "@/features/deal-lines/pricing";
 import { totalsErrorMessage } from "@/features/tax/calc";
 import { actionContext } from "@/lib/action-context";
 import { booleanArg, INVALID_ARGS, validArg } from "@/lib/action-args";
@@ -261,7 +261,7 @@ async function addLine(orgId: string, quoteId: string, formData: FormData): Prom
   if (lines.length >= QUOTE_LINES_MAX) return fail(TOO_MANY, { values });
   const pricing = await readQuotePricing(context.supabase, orgId, quote);
 
-  let price: { agorot: number; source: "product" | "price_list" | "manual"; listId: string | null };
+  let price: { agorot: number; source: DealLineSource; listId: string | null; customerPriceId: string | null };
   // PRD-03: a product line left without a description takes the product's (the form fills it in too)
   let description = input.description;
   if (input.productId) {
@@ -271,13 +271,13 @@ async function addLine(orgId: string, quoteId: string, formData: FormData): Prom
     if (input.unitPriceAgorot === null) {
       const pulled = await automaticPrice(context, orgId, pricing, quote, product.id, input.quantity);
       if (!pulled) return fail(PRODUCT_GONE, { values });
-      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId };
+      price = { agorot: pulled.priceAgorot, source: pulled.source, listId: pulled.priceListId, customerPriceId: pulled.customerPriceId };
     } else {
-      price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
+      price = { agorot: input.unitPriceAgorot, source: "manual", listId: null, customerPriceId: null };
     }
   } else {
     if (input.unitPriceAgorot === null) return fail(PRICE_MISSING, { fieldErrors: { unit_price: PRICE_MISSING }, values });
-    price = { agorot: input.unitPriceAgorot, source: "manual", listId: null };
+    price = { agorot: input.unitPriceAgorot, source: "manual", listId: null, customerPriceId: null };
   }
   const amounts = { quantity: input.quantity, unitPriceAgorot: price.agorot, discountBp: input.discountBp, discountAgorot: input.discountAgorot };
   const fieldErrors = checkAmounts(amounts, quote.pricesIncludeVat);
@@ -303,6 +303,7 @@ async function addLine(orgId: string, quoteId: string, formData: FormData): Prom
     ...(input.alternative !== undefined && input.alternative !== null ? { alternative: input.alternative } : {}),
     price_source: price.source,
     price_list_id: price.listId,
+    customer_price_id: price.customerPriceId,
   });
   if (error) return fail(writeError(error), { values });
   revalidateQuote(orgId, quote);
@@ -328,21 +329,26 @@ async function updateLine(orgId: string, quoteId: string, lineId: string, formDa
     input.unitPriceAgorot,
     input.quantity,
   );
-  let patch = { unit_price_agorot: stored.unitPriceAgorot, price_source: stored.source, price_list_id: stored.priceListId };
+  let patch: { unit_price_agorot: number; price_source: DealLineSource; price_list_id: string | null; customer_price_id: string | null } = {
+    unit_price_agorot: stored.unitPriceAgorot,
+    price_source: stored.source,
+    price_list_id: stored.priceListId,
+    customer_price_id: stored.customerPriceId ?? null,
+  };
   if (decision === "missing") return fail(PRICE_MISSING, { fieldErrors: { unit_price: PRICE_MISSING }, values });
   if (decision === "manual" && input.unitPriceAgorot !== null) {
-    patch = { unit_price_agorot: input.unitPriceAgorot, price_source: "manual", price_list_id: null };
+    patch = { unit_price_agorot: input.unitPriceAgorot, price_source: "manual", price_list_id: null, customer_price_id: null };
   } else if (decision === "pull" && stored.productId) {
     const pricing = await readQuotePricing(context.supabase, orgId, quote);
     const pulled = await automaticPrice(context, orgId, pricing, quote, stored.productId, input.quantity);
     if (!pulled) return fail(PRODUCT_GONE, { values });
-    patch = { unit_price_agorot: pulled.priceAgorot, price_source: pulled.source, price_list_id: pulled.priceListId };
+    patch = { unit_price_agorot: pulled.priceAgorot, price_source: pulled.source, price_list_id: pulled.priceListId, customer_price_id: pulled.customerPriceId };
   }
   const amounts = { quantity: input.quantity, unitPriceAgorot: patch.unit_price_agorot, discountBp: input.discountBp, discountAgorot: input.discountAgorot };
   const fieldErrors = checkAmounts(amounts, quote.pricesIncludeVat);
   if (fieldErrors) return fail(Object.values(fieldErrors)[0], { fieldErrors, values });
 
-  const sameList = patch.price_source === stored.source && patch.price_list_id === stored.priceListId;
+  const sameList = patch.price_source === stored.source && patch.price_list_id === stored.priceListId && patch.customer_price_id === (stored.customerPriceId ?? null);
   const { data, error } = await context.supabase
     .from("quote_lines")
     .update({
@@ -358,7 +364,7 @@ async function updateLine(orgId: string, quoteId: string, lineId: string, formDa
       optional_selected: input.optionalSelected,
       // QUO-21: written only when the form showed the choice
       ...(input.alternative !== undefined ? { alternative: input.alternative } : {}),
-      ...(sameList ? {} : { price_source: patch.price_source, price_list_id: patch.price_list_id }),
+      ...(sameList ? {} : { price_source: patch.price_source, price_list_id: patch.price_list_id, customer_price_id: patch.customer_price_id }),
     })
     .eq("organization_id", orgId)
     .eq("quote_id", quoteId)

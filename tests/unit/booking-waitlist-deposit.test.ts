@@ -68,8 +68,9 @@ describe("CAL-16: the booking page's waitlist and deposit", () => {
     }
   });
 
-  it("the two keys: off in the defaults, listed as not built (not on the landing page)", () => {
+  it("the two keys: off in the defaults; the waitlist on the landing page (owner (967) ב), the deposit not while payment links wait", () => {
     expect(PLAN_KEY_FALLBACK.features).toMatchObject({ booking_waitlist: false, booking_deposits: false });
-    for (const key of ["booking_waitlist", "booking_deposits"]) expect(PLAN_CAPABILITIES.find((c) => c.feature === key)).toMatchObject({ built: false });
+    expect(PLAN_CAPABILITIES.find((c) => c.feature === "booking_waitlist")).toMatchObject({ built: true });
+    expect(PLAN_CAPABILITIES.find((c) => c.feature === "booking_deposits")).toMatchObject({ built: false });
   });
 });

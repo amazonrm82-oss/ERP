@@ -754,6 +754,23 @@ const RERUN = [
   // RET-03 follow-up (977) א: the message types, payload, composers, English texts and the NPS card last
   migrationFile("_nps_survey_page.sql"),
   migrationFile("_nps_survey_page_validate.sql"),
+  // owner's answers of 27 December 2026: (967) public.plans_public, (917) the coupon's uses, (931) the split writers,
+  // (927) the alternatives' trigger, each last
+  migrationFile("_wave5_plan_keys.sql"),
+  migrationFile("_coupon_uses_sent.sql"),
+  migrationFile("_commission_splits_admins.sql"),
+  migrationFile("_quote_alternatives_no_preselect.sql"),
+  // (915) app.coupon_use_take last
+  migrationFile("_coupon_judged_at_send.sql"),
+  // (914) the approval reference functions and app.deal_lines_json last, then the validation
+  migrationFile("_customer_price_source.sql"),
+  migrationFile("_customer_price_source_validate.sql"),
+  // review of (914)/(927): app.order_lines_check, app.recurring_billing_lines_check, the line copies, the approval reference
+  // and the two reports last, then the validation
+  migrationFile("_customer_price_review.sql"),
+  migrationFile("_customer_price_review_validate.sql"),
+  // (987) ב / (988) ב: the stamp trigger, app.customer_prices_check and app.run_automation_actions last
+  migrationFile("_customer_price_stamp_backfill.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

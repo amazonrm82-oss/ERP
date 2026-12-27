@@ -91,6 +91,8 @@ export type QuoteLine = {
   source: DealLineSource;
   priceListId: string | null;
   priceListName: string | null;
+  // PL-04 (owner (914) א): the special price a "customer_price" line names (absent where not read)
+  customerPriceId?: string | null;
   totalAgorot: number;
   // PRD-09: a bundle line's display (null on any other line) and its parts as kept when the line was added
   bundleDisplay: BundleDisplay | null;
@@ -150,7 +152,7 @@ function toQuote(row: Pick<QuoteDbRow, keyof QuoteDbRow>): Quote {
 }
 
 const LINE_COLUMNS =
-  "id, position, kind, product_id, name, description, unit_name, quantity, unit_price_agorot, discount_bp, discount_agorot, vat_exempt, billing, is_optional, optional_selected, price_source, price_list_id, price_list_name, total_agorot, bundle_display, bundle_items, recipient_contact_id, recipient_name, alternative";
+  "id, position, kind, product_id, name, description, unit_name, quantity, unit_price_agorot, discount_bp, discount_agorot, vat_exempt, billing, is_optional, optional_selected, price_source, price_list_id, price_list_name, customer_price_id, total_agorot, bundle_display, bundle_items, recipient_contact_id, recipient_name, alternative";
 
 function toLine(row: Pick<LineDbRow, keyof LineDbRow>): QuoteLine {
   return {
@@ -172,6 +174,7 @@ function toLine(row: Pick<LineDbRow, keyof LineDbRow>): QuoteLine {
     source: isDealLineSource(row.price_source) ? row.price_source : "manual",
     priceListId: row.price_list_id,
     priceListName: row.price_list_name,
+    customerPriceId: row.customer_price_id ?? null,
     totalAgorot: Number(row.total_agorot),
     bundleDisplay: isBundleDisplay(row.bundle_display) ? row.bundle_display : null,
     bundleParts: parseBundleItems(row.bundle_items),

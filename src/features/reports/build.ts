@@ -1500,7 +1500,15 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
             value: formatCell("minutes", minutes(t.avg_hours_to_accept)),
             hint: t.accepted_measured > 0 ? `לפי ${formatNumber(t.accepted_measured)} הצעות שאושרו` : undefined,
           },
-          { label: "שווי הצעות פתוחות", value: formatMoney(t.open_amount), hint: `${formatNumber(t.open_count)} הצעות פתוחות היום` },
+          {
+            label: "שווי הצעות פתוחות",
+            value: formatMoney(t.open_amount),
+            // review of (927): a quote with alternatives not chosen yet counts its base plus its cheapest alternative
+            hint:
+              t.open_cheapest_alternatives > 0
+                ? `${formatNumber(t.open_count)} הצעות פתוחות היום. ${formatNumber(t.open_cheapest_alternatives)} עם חלופות נספרות לפי החלופה הזולה`
+                : `${formatNumber(t.open_count)} הצעות פתוחות היום`,
+          },
         ],
         sections: [
           {

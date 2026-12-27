@@ -356,6 +356,7 @@ function QuotesCard({
                   <span className="tabular-nums">{formatMoney(quote.netAmount)}</span> לפני מע&quot;מ
                 </>
               ) : null}
+              {quote.cheapestAlternative ? " · הסכום לפי החלופה הזולה, הלקוח עוד לא בחר" : null}
             </p>
             {action && quote.dealId
               ? action({

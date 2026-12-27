@@ -38,6 +38,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "quotes", label: "הצעות מחיר וחתימה", built: true },
   // QUO-18 (owner, 16 November 2026, answer (384) ב): basic and up
   { feature: "quote_reminders", label: "תזכורות אוטומטיות ללקוח על הצעת מחיר", built: true },
+  // QUO-21 (owner (967) ב: basic and up)
+  { feature: "quote_alternatives", label: "הצעת מחיר בכמה חלופות שהלקוח בוחר מהן", built: true },
   // DOC-01: invoices and receipts issued outside the system
   { feature: "documents", label: "רישום חשבוניות וקבלות", built: true },
   // PAY-01/05/06
@@ -47,6 +49,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "payment_links", label: "קישורי תשלום", built: false },
   // BAL-01: the customer's ledger on the contact and company pages
   { feature: "balances", label: "כרטסת לקוח", built: true },
+  // BAL-05 (owner (967) ג: pro and up)
+  { feature: "group_balance", label: "יתרה מאוחדת לקבוצת חברות", built: true },
   { feature: "booking_page", label: "דפי קביעת תור", built: true },
   // CAL-15 (pricing of 13 October 2026: pro and business, its own quota)
   { feature: "booking_team_pages", label: "דף קביעת תור לצוות, עם סבב בין הנציגים הפנויים", built: true },
@@ -78,7 +82,7 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "recurring_auto_charge", label: "חיוב אוטומטי בכרטיס אשראי לחיובים חוזרים, עם ניסיונות חוזרים", built: true },
   // SEG-01
   { feature: "segments", label: "סגמנטים של לידים ואנשי קשר", built: true },
-  // CMP-01..03, MSG-08, WA-07 bulk (owner (902) ב, (905) א): off in every plan until the owner assigns it
+  // CMP-01..03, MSG-08, WA-07 bulk (owner (905) א; (967) ב: basic and up)
   { feature: "campaigns", label: "קמפיינים: שליחה המונית לסגמנט באימייל, SMS ו-WhatsApp, עם הערכת עלות ואישור", built: true },
   { feature: "auto_reassign", label: "העברה אוטומטית של ליד לנציג הבא", built: true },
   // CAP-08
@@ -97,16 +101,18 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "sms", label: "הודעות SMS ללקוחות, בחבילות מראש", built: true },
   // RET-02 (owner, 11 November 2026, answer (273)): basic and up
   { feature: "review_requests", label: "בקשת ביקורת ב-Google אחרי עסקה או פגישה", built: true },
-  // HEB-04 (owner (902) ב): off in every plan until the owner assigns it
+  // HEB-04 (owner (967) א: every plan)
   { feature: "hebrew_dates", label: "תאריך עברי ליד התאריך הלועזי, ואוטומציה לפי תאריך עברי (יום הולדת, יום זיכרון)", built: true },
-  // RET-03 (owner (902) ב): off in every plan until the owner assigns it
+  // RET-03 (owner (967) ב: basic and up)
   { feature: "nps_surveys", label: "סקר המלצה (NPS) תקופתי: ציון בכרטיס הלקוח ודוח", built: true },
-  // RET-04 (owner (902) ב): off in every plan until the owner assigns it
+  // RET-04 (owner (967) ב: basic and up)
   { feature: "referral_links", label: "חבר מביא חבר: קישור הפניה אישי ללקוח, ומעקב אחרי הלידים שהגיעו ממנו", built: true },
   { feature: "orders", label: "מודול הזמנות", built: true },
-  // PRJ-01..PRJ-03 (owner (906) ב; (902) ב: off in every plan until the owner assigns it)
+  // ORD-07 (owner (967) ג: pro and up)
+  { feature: "order_delivery", label: "תעודות משלוח ומעקב אספקה להזמנות", built: true },
+  // PRJ-01..PRJ-03 (owner (906) ב; (967) ג: pro and up)
   { feature: "projects", label: "פרויקטים: לוח, משימות לפי תבנית ומעקב התקדמות", built: true },
-  // PRJ-04 (owner (906) ב; (902) ב: off in every plan until the owner assigns it)
+  // PRJ-04 (owner (906) ב; (967) ג: pro and up)
   { feature: "time_tracking", label: "רישום שעות ושעון עצר", built: true },
   // owner (641) ב, 7 December 2026: the incoming lead webhook (forms.kind 'webhook'), built; the old `api` key is gone
   { feature: "webhook_intake", label: "קליטת לידים ב-webhook", built: true },
@@ -125,27 +131,26 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "accountant_access", label: "חשבון רואה חשבון: צפייה במסמכים, בתשלומים ובכרטסת, בלי לידים ועסקאות", built: true },
   // EXP-01..03 (owner (903) ג): expenses with receipts, deal profitability and the accountant's monthly file
   { feature: "expenses", label: "הוצאות עם קבלות, רווחיות עסקה וקובץ חודשי לרואה החשבון", built: true },
-  // PLB-01 (wave 5): built, but off in every plan until the owner assigns it (question 902). `built` flips together with a
-  // migration that redefines public.plans_public (test 344's pin), when the key is opened in a plan.
-  { feature: "stage_checklists", label: "רשימת תיוג לכל שלב: מה צריך לקרות לפני שעוברים שלב", built: false },
-  // PLB-02 (wave 5): built, off in every plan until the owner assigns it (as stage_checklists above)
-  { feature: "call_scripts", label: "תסריטי שיחה ותשובות להתנגדויות בכרטיס העסקה, לפי השלב", built: false },
-  // GOL-05 (wave 5): built, off in every plan until the owner assigns it (as stage_checklists above)
-  { feature: "forecast_categories", label: "קטגוריות תחזית לעסקה (בטוח, סביר, אפשרי) ולוח תוצאות למסך במשרד", built: false },
-  // CMS-01 .. CMS-05 (owner (902) ב: off in every plan until the owner assigns it)
+  // PLB-01 (owner (967) ב: basic and up)
+  { feature: "stage_checklists", label: "רשימת תיוג לכל שלב: מה צריך לקרות לפני שעוברים שלב", built: true },
+  // PLB-02 (owner (967) ב: basic and up)
+  { feature: "call_scripts", label: "תסריטי שיחה ותשובות להתנגדויות בכרטיס העסקה, לפי השלב", built: true },
+  // GOL-05 (owner (967) ג: pro and up)
+  { feature: "forecast_categories", label: "קטגוריות תחזית לעסקה (בטוח, סביר, אפשרי) ולוח תוצאות למסך במשרד", built: true },
+  // CMS-01 .. CMS-05 (owner (967) ג: pro and up)
   { feature: "commissions", label: "עמלות: תוכניות, חלוקה בעסקה ודף חודשי לאישור", built: true },
-  // TKT-01..TKT-03, TKT-06 (owner (902) ב: off in every plan until assigned)
+  // TKT-01..TKT-03, TKT-06 (owner (967) ג: pro and up)
   { feature: "tickets", label: "פניות שירות: קטגוריות, עדיפות, יעדי זמן לפי שעות עבודה והסלמה", built: true },
-  // TKT-04 (owner (907) ב: internal only)
+  // TKT-04 (owner (907) ב: internal only; (967) ב: basic and up)
   { feature: "knowledge_base", label: "מאגר ידע פנימי לצוות", built: true },
-  // PTL-02 .. PTL-04 (owner (904) ב): built, off in every plan until the owner assigns it, and not on the landing page's list
-  // (public.plans_public is unchanged), so marked unbuilt here like ad_platforms
-  { feature: "customer_portal", label: "אזור אישי ללקוח: הצעות, מסמכים ותשלומים בקישור אחד", built: false },
-  // CAL-16 (wave 5): built, off in every plan until the owner assigns them; not on the landing page's list yet
-  { feature: "booking_waitlist", label: "רשימת המתנה בדף קביעת התור", built: false },
+  // PTL-02 .. PTL-04 (owner (904) ב; (967) ג: pro and up): on the landing page's list since the plans hold it
+  { feature: "customer_portal", label: "אזור אישי ללקוח: הצעות, מסמכים ותשלומים בקישור אחד", built: true },
+  // CAL-16 (owner (967) ב: basic and up). The deposit is taken through a payment link, which waits for a real provider
+  // (payment_links above is unbuilt), so the deposit stays off the landing page's list until then (lead's choice)
+  { feature: "booking_waitlist", label: "רשימת המתנה בדף קביעת התור", built: true },
   { feature: "booking_deposits", label: "מקדמה בקביעת תור, בקישור תשלום", built: false },
-  { feature: "cancellation_policy", label: "מדיניות ביטול: ירידת כניסה או דמי ביטול", built: false },
-  { feature: "group_classes", label: "שיעורים קבוצתיים: קיבולת, רשימת המתנה ונוכחות", built: false },
+  { feature: "cancellation_policy", label: "מדיניות ביטול: ירידת כניסה או דמי ביטול", built: true },
+  { feature: "group_classes", label: "שיעורים קבוצתיים: קיבולת, רשימת המתנה ונוכחות", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

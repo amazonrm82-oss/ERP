@@ -35,6 +35,8 @@ export type DealLine = {
   source: DealLineSource;
   priceListId: string | null;
   priceListName: string | null;
+  // PL-04 (owner (914) א): the special price a "customer_price" line names
+  customerPriceId: string | null;
   // DLI-04: how the line bills; null = saved before DLI-04 (counts in the deal's own period)
   billing: Billing | null;
   // PRD-09: a bundle line's display (null on any other line) and the bundle's parts as they are now
@@ -43,7 +45,7 @@ export type DealLine = {
 };
 
 const LINE_COLUMNS =
-  "id, position, product_id, description, quantity, unit_price_agorot, discount_bp, discount_agorot, total_agorot, price_includes_vat, vat_exempt, price_source, price_list_id, price_list_name, billing, bundle_display";
+  "id, position, product_id, description, quantity, unit_price_agorot, discount_bp, discount_agorot, total_agorot, price_includes_vat, vat_exempt, price_source, price_list_id, price_list_name, customer_price_id, billing, bundle_display";
 
 type LineRow = {
   id: string;
@@ -60,6 +62,7 @@ type LineRow = {
   price_source: string;
   price_list_id: string | null;
   price_list_name: string | null;
+  customer_price_id: string | null;
   billing: string | null;
   bundle_display: string | null;
 };
@@ -77,10 +80,11 @@ function toLine(row: LineRow): DealLine {
     totalAgorot: Number(row.total_agorot),
     priceIncludesVat: row.price_includes_vat,
     vatExempt: row.vat_exempt,
-    // the check constraint holds price_source to the three values
+    // the check constraint holds price_source to the four values
     source: isDealLineSource(row.price_source) ? row.price_source : "manual",
     priceListId: row.price_list_id,
     priceListName: row.price_list_name,
+    customerPriceId: row.customer_price_id,
     // the check constraint holds billing to the four modes
     billing: isBilling(row.billing) ? row.billing : null,
     bundleDisplay: isBundleDisplay(row.bundle_display) ? row.bundle_display : null,

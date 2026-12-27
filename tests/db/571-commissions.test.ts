@@ -125,10 +125,12 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
     await asAdmin((q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]));
   });
 
-  it("the key is off in every plan and in the fallback; nothing is written without it", async () => {
+  it("the key is pro and up (owner (967) ג), off in the fallback; nothing is written without it", async () => {
     const rows = await asAdmin(async (q) => (await q<{ key: string; on: boolean | null }>("select key, (features ->> 'commissions')::boolean as on from public.plans")).rows);
-    for (const row of rows) expect(row.on, row.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: false, pro: true, business: true };
+    for (const row of rows) expect(row.on, row.key).toBe(expected[row.key]);
     expect(await asAdmin(async (q) => (await q<{ f: boolean }>("select (app.plan_key_defaults() -> 'features' ->> 'commissions')::boolean as f")).rows[0].f)).toBe(false);
+    await setFeatures({ commissions: false });
     expect((await pgError(plan(owner.id, { name: "בסיס", basis: "won_deal", kind: "percent_revenue", rate_bp: 1000 }))).hint).toBe("feature:commissions");
     await setFeatures({ commissions: true, products: true, documents: true, payments: true });
   });
@@ -156,9 +158,13 @@ describe("commissions (CMS-01 .. CMS-05)", () => {
     await assign(rep.id, tenPercent);
     await assign(rep2.id, tenPercent);
     const d = await deal(rep.id, 100000, m1, { team });
-    // a member does not split; the team's manager does; the shares never pass 100%
+    // a member does not split, nor (owner (931) ב) the team's manager; owners and admins do; the shares never pass 100%
     expect((await pgError(asUser(rep2.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]))))).toMatchObject({ code: "42501" });
-    await asUser(manager.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]));
+    expect((await pgError(asUser(manager.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]))))).toMatchObject({ code: "42501" });
+    await asUser(admin.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 3000)", [org, d, rep2.id]));
+    // the manager reads the split but neither changes nor removes it
+    expect(await asUser(manager.id, async (q) => (await q("update public.commission_splits set share_bp = 2000 where deal_id = $1", [d])).rowCount)).toBe(0);
+    expect(await asUser(manager.id, async (q) => (await q("delete from public.commission_splits where deal_id = $1", [d])).rowCount)).toBe(0);
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 8000)", [org, d, admin.id])))).hint).toBe("commission_split:over");
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.commission_splits (organization_id, deal_id, user_id, share_bp) values ($1, $2, $3, 100)", [org, d, viewer.id])))).hint).toBe("commission_split:member");
     // the split's person and the team's manager read it; the deal's owner (a member) does not see a colleague's share

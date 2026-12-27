@@ -171,3 +171,70 @@ describe("stage checklists (PLB-01)", () => {
     void outsiderOrg;
   });
 });
+
+/**
+ * Owner (919) ב (migration stage_checklist_required): a person's move that takes a deal forward out of a stage with an
+ * unticked required item is refused by the database too; a move back, to a lost stage, without the key, or by the server
+ * is not.
+ */
+describe("a required checklist item blocks the move forward in the database (PLB-01, (919) ב)", () => {
+  it("refuses a person's forward move until the item is ticked; the server, a move back and a lost stage pass", async () => {
+    const owner = await createUser("plb919-owner");
+    const org = await createOrg(owner.id, "עסק חובה");
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"stage_checklists\": true}' where organization_id = $1", [org]),
+    );
+    const pipeline = await defaultPipeline(org);
+    const open = pipeline.stages.filter((s) => s.kind === "open");
+    const won = pipeline.stages.find((s) => s.kind === "won")!.id;
+    const lost = pipeline.stages.find((s) => s.kind === "lost")!.id;
+    const newDeal = (stage: string) =>
+      asUser(owner.id, async (q) =>
+        (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה', $2, $3) returning id", [org, pipeline.pipelineId, stage])).rows[0].id,
+      );
+    const move = (deal: string, stage: string) => asUser(owner.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, stage]));
+    const stageOf = (deal: string) => asAdmin(async (q) => (await q<{ s: string }>("select stage_id as s from public.deals where id = $1", [deal])).rows[0].s);
+    const required = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.stage_checklist_items (organization_id, stage_id, label) values ($1, $2, 'חובה') returning id", [org, open[0].id])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("insert into public.stage_checklist_items (organization_id, stage_id, label, is_required) values ($1, $2, 'רשות', false)", [org, open[0].id]));
+    const deal = await newDeal(open[0].id);
+
+    // forward to the next open stage and to won: refused, with the count
+    const refused = (await move(deal, open[1].id).then(
+      () => null,
+      (error: unknown) => error,
+    )) as { code?: string; hint?: string; detail?: string } | null;
+    expect([refused?.code, refused?.hint, refused?.detail]).toEqual(["P0001", "stage_checklist:required", "1"]);
+    expect((await pgError(move(deal, won))).hint).toBe("stage_checklist:required");
+    expect(await stageOf(deal)).toBe(open[0].id);
+    // to a lost stage: no question
+    await move(deal, lost);
+    await move(deal, open[0].id);
+    // the server (an automation, a definer path) is never refused
+    await asAdmin((q) => q("update public.deals set stage_id = $2 where id = $1", [deal, open[1].id]));
+    // a move back asks nothing
+    await move(deal, open[0].id);
+    // without the key the move asks nothing
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"stage_checklists\": false}' where organization_id = $1", [org]));
+    await move(deal, open[1].id);
+    await move(deal, open[0].id);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"stage_checklists\": true}' where organization_id = $1", [org]));
+    // ticked (the optional item never counts): the move goes
+    await asUser(owner.id, (q) => q("insert into public.deal_stage_checks (organization_id, deal_id, item_id) values ($1, $2, $3)", [org, deal, required]));
+    await move(deal, open[1].id);
+    expect(await stageOf(deal)).toBe(open[1].id);
+    // a stage with no required item asks nothing
+    const plain = await newDeal(open[1].id);
+    await move(plain, won);
+
+    // review: the count answers only for a deal the caller reads; another member (visibility 'own') learns nothing
+    const other = await newDeal(open[0].id);
+    const member = await addMember(org, owner.id, "member", "plb919-member");
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const missing = (u: { id: string }) =>
+      asUser(u.id, async (q) => (await q<{ n: number }>("select app.deal_checklist_missing($1, $2, $3, $4) as n", [org, other, open[0].id, open[1].id])).rows[0].n);
+    expect(await missing(owner)).toBe(1);
+    expect(await missing(member)).toBe(0);
+  });
+});

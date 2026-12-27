@@ -35,8 +35,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.customer_open_documents": "288c0310b831a47a2d6a544e35c53a8d",
   // owner (472) ג: 021096's body; balance 0 while `imported_at` is set
   "app.debt_document_sync": "c02492d4cdad53d017132f317929f630",
-  // owner (472) ג: 021281's body plus `d.imported_at is null` only
-  "app.digest_counts": "b64d52d13a0bfecbd904cdf9a4b087a5",
+  // owner (472) ג: 021281's body plus `d.imported_at is null` only; review of (927) (_customer_price_stamp_backfill.sql): the quotes part
+  // counts an unanswered quote with alternatives at its base plus its cheapest alternative, rechecked: nothing else changed
+  "app.digest_counts": "4c50c742c6bb267da3b1b721a6588c6d",
   "app.invoice_document_inbox_remind": "54a3e8ddefb2055479bdecb5dbdeebd0",
   "app.invoice_document_insert": "879471dff0f5d372896176b4050ced84",
   "app.invoice_document_lock": "4c8e1672baf4a86c63f6af2c5833dc2f",
@@ -127,8 +128,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.invoice_documents_sync_status": "4c929e3c6d492acc728e4b50b21abf01",
   // owner (472) ג: 021097's body plus `d.imported_at is null` only
   "public.report_debt_aging": "59de07c845905e7a99b323109867857f",
-  // owner (472) ג: 021144's body plus `d.imported_at is null` only
-  "public.report_money_waiting": "e497e602146f8c48f248b0958b9272c0",
+  // owner (472) ג: 021144's body plus `d.imported_at is null` only; review of (927) (_customer_price_review.sql): the quotes part
+  // counts an unanswered quote with alternatives at its base plus its cheapest alternative (app.quote_alternatives_floor),
+  // rechecked: nothing else changed
+  "public.report_money_waiting": "3a9661c4b1715ce3cf5ecd91eb450c5a",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];

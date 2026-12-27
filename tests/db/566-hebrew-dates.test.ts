@@ -87,10 +87,11 @@ describe("Hebrew dates (HEB-04)", () => {
     expect(got).toEqual(FIXTURE.map((row) => row.expect));
   });
 
-  it("the key is off in every plan and in the fallback", async () => {
-    const plans = await asAdmin(async (q) => (await q<{ v: unknown }>("select features -> 'hebrew_dates' as v from public.plans")).rows.map((r) => r.v));
+  it("the key is in every plan (owner (967) א), off in the fallback", async () => {
+    const plans = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'hebrew_dates' as v from public.plans")).rows);
     expect(plans.length).toBeGreaterThan(0);
-    expect(plans.every((v) => v === false)).toBe(true);
+    const expected: Record<string, boolean> = { free: true, personal: true, basic: true, pro: true, business: true };
+    for (const plan of plans) expect(plan.v, plan.key).toBe(expected[plan.key]);
     expect(await asAdmin(async (q) => (await q<{ v: unknown }>("select app.plan_key_defaults() -> 'features' -> 'hebrew_dates' as v")).rows[0].v)).toBe(false);
   });
 

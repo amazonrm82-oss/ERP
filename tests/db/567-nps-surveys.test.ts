@@ -49,9 +49,10 @@ describe("NPS surveys (RET-03)", () => {
     wonStage = main.stages.find((s) => s.kind === "won")!.id;
   });
 
-  it("the key is off in every plan; settings and scores need it", async () => {
-    const plans = await asAdmin(async (q) => (await q<{ v: unknown }>("select features -> 'nps_surveys' as v from public.plans")).rows.map((r) => r.v));
-    expect(plans.every((v) => v === false)).toBe(true);
+  it("the key is basic and up (owner (967) ב); settings and scores need it", async () => {
+    const plans = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'nps_surveys' as v from public.plans")).rows);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const plan of plans) expect(plan.v, plan.key).toBe(expected[plan.key]);
     await keyOn(org, false);
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.nps_settings (organization_id, enabled) values ($1, true)", [org])))).hint).toBe(
       "feature:nps_surveys",

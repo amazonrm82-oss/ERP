@@ -33,11 +33,11 @@ export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson, lo
   const w = customerTexts(locale).decision;
   const f = customerFormat(locale);
   const ids = useId();
-  // QUO-21: the quote's alternatives (the customer picks exactly one; the first is picked at the start, as sent) and the
+  // QUO-21: the quote's alternatives (the customer picks exactly one; none is picked at the start, owner (927) ב) and the
   // optional lines outside them, ticked one by one
   const alternatives = useMemo(() => quoteAlternatives(quote.alternativeNames, lines), [quote.alternativeNames, lines]);
   const optional = useMemo(() => lines.filter(isExtraOptional), [lines]);
-  const [picked, setPicked] = useState<number | null>(() => alternatives[0]?.key ?? null);
+  const [picked, setPicked] = useState<number | null>(null);
   const [ticked, setTicked] = useState<string[]>(() => initialChoice(lines));
   const choice_ = useMemo(() => alternativeChoice(alternatives, picked, ticked), [alternatives, picked, ticked]);
   const totals = useMemo(() => choiceTotals(quote, lines, choice_), [quote, lines, choice_]);
@@ -127,7 +127,7 @@ export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson, lo
         </ul>
       </fieldset>
       {optional.length === 0 ? null : optionalSection(false)}
-      {total(false)}
+      {picked === null ? <p className="text-sm text-ink-soft">{w.alternativesPick}</p> : total(false)}
       {panel(choice)}
     </div>
   );

@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects, time_entries, tickets, ticket_replies_knowledge_base, campaigns, customer_portal, group_balance, booking_waitlist_deposits, cancellation_policy and group_classes (the latest app.plan_key_defaults(): group_classes): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects, time_entries, tickets, ticket_replies_knowledge_base, campaigns, customer_portal, group_balance, booking_waitlist_deposits, cancellation_policy, group_classes and wave5_plan_keys (the owner's answer (967); the latest app.plan_key_defaults(): group_classes): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -88,8 +88,6 @@ const LIMITS: Record<string, Record<SoldPlan, number | null>> = {
 const ALL = byPlan(true, true, true, true);
 const BASIC_UP = byPlan(false, true, true, true);
 const PRO_UP = byPlan(false, false, true, true);
-// wave 5: a new capability is off in every plan until the owner assigns it (question 902)
-const NONE = byPlan(false, false, false, false);
 const BUSINESS = byPlan(false, false, false, true);
 
 const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
@@ -111,42 +109,42 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   email_tracking: BASIC_UP,
   // CHN-03 (owner (529) ב; 18.12: basic and up, migration accountant_access): one free accountant's account
   accountant_access: BASIC_UP,
-  // EXP-01 (owner (903) ג, (902) ב; migration expenses): off in every plan until the owner assigns it
-  expenses: byPlan(false, false, false, false),
-  // PLB-01 (wave 5, migration stage_checklists): off in every plan until the owner assigns it (question 902)
-  stage_checklists: NONE,
-  // PLB-02 (wave 5, migration call_scripts): off in every plan until the owner assigns it (question 902)
-  call_scripts: NONE,
-  // GOL-05 (wave 5, migration forecast_categories): off in every plan until the owner assigns it (question 902)
-  forecast_categories: NONE,
-  // HEB-04 (owner (902) ב, migration hebrew_dates): off in every plan
-  hebrew_dates: NONE,
-  // RET-03 (owner (902) ב, migration nps_surveys): off in every plan
-  nps_surveys: NONE,
-  // RET-04 (owner (902) ב, migration referral_links): off in every plan
-  referral_links: NONE,
-  // QUO-21 (migration quote_alternatives; owner question 902): a quote with alternatives, off until assigned
-  quote_alternatives: NONE,
-  // ORD-07 (migration order_deliveries; owner question 902): delivery notes and tracking, off until assigned
-  order_delivery: NONE,
-  // CMS-01 .. CMS-05 (owner (902) ב, migration commissions): off in every plan until the owner assigns it
-  commissions: byPlan(false, false, false, false),
-  // TKT-01 .. TKT-06 (owner (902) ב, migrations tickets and ticket_replies_knowledge_base): off everywhere until assigned
-  tickets: NONE,
-  knowledge_base: NONE,
-  // CMP-01 / MSG-08 (owner (902) ב, (905) א; migration campaigns): off in every plan until the owner assigns it
-  campaigns: NONE,
-  // PTL-02 .. PTL-04 (owner (904) ב, migration customer_portal): off in every plan until the owner assigns it; not on the landing page
-  customer_portal: NONE,
-  // BAL-05 (wave 5, migration group_balance): a company group's combined balance, off in every plan until assigned
-  group_balance: NONE,
-  // CAL-16 (migration booking_waitlist_deposits): the booking page's waitlist and deposit, off until the owner assigns them
-  booking_waitlist: NONE,
-  booking_deposits: NONE,
-  // PKG-04 (migration cancellation_policy): a late cancel or a no-show uses an entry or takes a fee, off until the owner assigns it
-  cancellation_policy: NONE,
-  // PKG-05 (migration group_classes): classes with a capacity, a roster, a waitlist and attendance, off until the owner assigns it
-  group_classes: NONE,
+  // EXP-01 (owner (903) ג, (902) ב; migration expenses); assigned by the owner's answer (967)
+  expenses: BASIC_UP,
+  // PLB-01 (wave 5, migration stage_checklists); assigned by the owner's answer (967)
+  stage_checklists: BASIC_UP,
+  // PLB-02 (wave 5, migration call_scripts); assigned by the owner's answer (967)
+  call_scripts: BASIC_UP,
+  // GOL-05 (wave 5, migration forecast_categories); assigned by the owner's answer (967)
+  forecast_categories: PRO_UP,
+  // HEB-04 (owner (902) ב, migration hebrew_dates); assigned by the owner's answer (967)
+  hebrew_dates: ALL,
+  // RET-03 (owner (902) ב, migration nps_surveys); assigned by the owner's answer (967)
+  nps_surveys: BASIC_UP,
+  // RET-04 (owner (902) ב, migration referral_links); assigned by the owner's answer (967)
+  referral_links: BASIC_UP,
+  // QUO-21 (migration quote_alternatives; owner question 902): a quote with alternatives; assigned by the owner's answer (967)
+  quote_alternatives: BASIC_UP,
+  // ORD-07 (migration order_deliveries; owner question 902): delivery notes and tracking; assigned by the owner's answer (967)
+  order_delivery: PRO_UP,
+  // CMS-01 .. CMS-05 (owner (902) ב, migration commissions); assigned by the owner's answer (967)
+  commissions: PRO_UP,
+  // TKT-01 .. TKT-06 (owner (902) ב, migrations tickets and ticket_replies_knowledge_base); assigned by the owner's answer (967)
+  tickets: PRO_UP,
+  knowledge_base: BASIC_UP,
+  // CMP-01 / MSG-08 (owner (902) ב, (905) א; migration campaigns); assigned by the owner's answer (967)
+  campaigns: BASIC_UP,
+  // PTL-02 .. PTL-04 (owner (904) ב, migration customer_portal); assigned by the owner's answer (967)
+  customer_portal: PRO_UP,
+  // BAL-05 (wave 5, migration group_balance): a company group's combined balance; assigned by the owner's answer (967)
+  group_balance: PRO_UP,
+  // CAL-16 (migration booking_waitlist_deposits): the booking page's waitlist and deposit; assigned by the owner's answer (967)
+  booking_waitlist: BASIC_UP,
+  booking_deposits: BASIC_UP,
+  // PKG-04 (migration cancellation_policy): a late cancel or a no-show uses an entry or takes a fee; assigned by the owner's answer (967)
+  cancellation_policy: BASIC_UP,
+  // PKG-05 (migration group_classes): classes with a capacity, a roster, a waitlist and attendance; assigned by the owner's answer (967)
+  group_classes: BASIC_UP,
   // ADS-02 .. ADS-06 (owner (527) ב, migration ad_platforms): pro and up
   ad_platforms: PRO_UP,
   goals: ALL, // one goal for the business
@@ -200,12 +198,12 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   recurring_auto_charge: PRO_UP,
   // USR-11 / WAB-03 (owner, 15 November 2026, answer (376) ב): the daily summary email, every plan but the free plan
   daily_digest: ALL,
-  // PL-04 (migration customer_prices): off in every plan until the owner assigns it (owner question 902)
-  customer_prices: NONE,
-  // PL-05 (migration bulk_price_update): off in every plan until the owner assigns it (owner question 902)
-  bulk_price_update: NONE,
-  // DSC-03 (migration coupons): off in every plan until the owner assigns it (owner question 902)
-  coupons: NONE,
+  // PL-04 (migration customer_prices); assigned by the owner's answer (967)
+  customer_prices: PRO_UP,
+  // PL-05 (migration bulk_price_update); assigned by the owner's answer (967)
+  bulk_price_update: BASIC_UP,
+  // DSC-03 (migration coupons); assigned by the owner's answer (967)
+  coupons: BASIC_UP,
   // business only
   field_permissions: BUSINESS,
   sso: BUSINESS,
@@ -227,10 +225,10 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   site_widget: ALL,
   retention: ALL,
   granular_permissions: PRO_UP,
-  // PRJ-01..PRJ-03 (owner (906) ב, (902) ב; migration projects): off everywhere until assigned
-  projects: NONE,
-  // PRJ-04 (owner (906) ב, (902) ב; migration time_entries): its own key, off everywhere until assigned
-  time_tracking: NONE,
+  // PRJ-01..PRJ-03 (owner (906) ב, (902) ב; migration projects); assigned by the owner's answer (967)
+  projects: PRO_UP,
+  // PRJ-04 (owner (906) ב, (902) ב; migration time_entries): its own key; assigned by the owner's answer (967)
+  time_tracking: PRO_UP,
 };
 
 const PRICES: Record<SoldPlan, Omit<PlanValues, "limits" | "features">> = {

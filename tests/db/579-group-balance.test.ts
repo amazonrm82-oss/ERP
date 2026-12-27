@@ -211,11 +211,11 @@ describe("combined balance of a company group (BAL-05)", () => {
     } finally {
       await visibility("org");
     }
-    // the plan key is off in every plan and in the fallback
-    const off = await asAdmin((q) => one<{ d: boolean; n: string }>(q,
-      "select (app.plan_key_defaults() -> 'features' ->> 'group_balance')::boolean as d, (select count(*) from public.plans p where coalesce((p.features ->> 'group_balance')::boolean, true)) as n"));
+    // the plan key is pro and up (owner (967) ג) and off in the fallback
+    const off = await asAdmin((q) => one<{ d: boolean; n: string[] }>(q,
+      "select (app.plan_key_defaults() -> 'features' ->> 'group_balance')::boolean as d, (select array_agg(p.key order by p.key) from public.plans p where coalesce((p.features ->> 'group_balance')::boolean, true)) as n"));
     expect(off.d).toBe(false);
-    expect(Number(off.n)).toBe(0);
+    expect(off.n).toEqual(["business", "pro"]);
   });
 
   it("the counter is internal: no client runs it directly outside the invoker report's path, and outsiders get nothing", async () => {

@@ -85,7 +85,9 @@ const texts = {
     // QUO-21: a line of one of the quote's alternatives, and the list of the alternatives' totals
     alternative: (name: string) => `חלופה: ${name}`,
     alternativesTitle: "החלופות בהצעה",
-    alternativesNote: "הסיכום מחושב לפי החלופה הראשונה.",
+    alternativesNote: "הסיכום למטה בלי החלופות. הסכום של כל חלופה מופיע כאן, והלקוח בוחר אחת מהן באישור ההצעה.",
+    // review of (927): before the choice the schedule shows shares only
+    scheduleAlternativesNote: "הסכומים של לוח התשלומים נקבעים לפי החלופה שתיבחר באישור ההצעה.",
     noVat: (reason: NoVatReason, note: string | null) => `הצעה בלי מע"מ: ${reason === "other" && note ? note : NO_VAT_REASON_LABELS[reason]}`,
   },
   orderDoc: {
@@ -163,6 +165,7 @@ const texts = {
     // QUO-21: the customer picks one of the quote's alternatives
     alternativesTitle: "בחרו חלופה",
     alternativesHelp: "ההצעה כוללת כמה חלופות. בחרו אחת מהן, והסכום יתעדכן לפי הבחירה.",
+    alternativesPick: "בחרו חלופה כדי לאשר את ההצעה.",
     optionalTitle: "שורות רשות",
     optionalHelp: "סמנו את מה שתרצו להוסיף להצעה. הסכום מתעדכן לפי הבחירה.",
     optionalOnly: "הסכום כולל רק את מה שסימנתם.",

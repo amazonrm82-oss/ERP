@@ -8,8 +8,9 @@ import { priceListApplies } from "./status";
  * mode (like a product's price, TAX-04) and optional dates (inclusive, the business's days). It is used
  * only within its dates. A document line whose price box is left empty takes, BEFORE any price list, the
  * first special price that applies of: the document's contact, that contact's company, the document's own
- * company (PL-03's order, pickSpecialPrice()). The line stores it as the person's own price (price_source
- * 'manual', no list), so the approval rules judge it against the catalog price, like a typed discount.
+ * company (PL-03's order, pickSpecialPrice()). Since owner (914) א the line stores it as its own source
+ * (price_source 'customer_price', customer_price_id naming it), judged by the database like a price list's
+ * claim; the approval rules take it as the reference price while it applies (else the catalog price).
  */
 
 export type SpecialPrice = {

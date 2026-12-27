@@ -168,13 +168,14 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     }
   });
 
-  it("is off in every plan and in the defaults, and is not on the landing page's list", async () => {
+  it("is pro and up (owner (967) ג), off in the defaults, and on the landing page's list since the plans hold it", async () => {
     const rows = await asAdmin(async (q) => (await q<{ key: string; on: boolean | null }>("select key, (features ->> 'customer_portal')::boolean as on from public.plans")).rows);
     expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(r.on, r.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: false, pro: true, business: true };
+    for (const r of rows) expect(r.on, r.key).toBe(expected[r.key]);
     expect((await asAdmin((q) => one<{ v: string }>(q, "select app.plan_key_defaults() -> 'features' ->> 'customer_portal' as v"))).v).toBe("false");
     const src = (await asAdmin((q) => one<{ src: string }>(q, "select prosrc as src from pg_proc where oid = 'public.plans_public'::regproc"))).src;
-    expect(src).not.toContain("customer_portal");
+    expect(src).toContain("'customer_portal'");
   });
 
   it("owners and admins make, see and turn off the link; only the hash is kept; nobody else may", async () => {

@@ -68,15 +68,18 @@ describe("booking waitlist and deposit (CAL-16)", () => {
     token = page.token;
   });
 
-  it("the two keys are off in every plan and in the defaults", async () => {
-    const rows = await asAdmin(async (q) => (await q<{ w: boolean | null; d: boolean | null }>("select (features ->> 'booking_waitlist')::boolean w, (features ->> 'booking_deposits')::boolean d from public.plans")).rows);
+  it("the two keys are basic and up (owner (967) ב) and off in the defaults", async () => {
+    const rows = await asAdmin(async (q) => (await q<{ key: string; w: boolean | null; d: boolean | null }>("select key, (features ->> 'booking_waitlist')::boolean w, (features ->> 'booking_deposits')::boolean d from public.plans")).rows);
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((r) => r.w === false && r.d === false)).toBe(true);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const r of rows) expect([r.key, r.w, r.d]).toEqual([r.key, expected[r.key], expected[r.key]]);
     const defaults = await asAdmin(async (q) => (await q<{ f: R }>("select app.plan_key_defaults() -> 'features' f")).rows[0].f);
     expect(defaults).toMatchObject({ booking_waitlist: false, booking_deposits: false });
   });
 
   it("switching on needs the keys; switching off never does", async () => {
+    // the trial's plan holds both keys since (967) ב: the overrides take them away
+    await setFeatures(org, { booking_waitlist: false, booking_deposits: false });
     expect((await pgError(asUser(rep.id, (q) => q("update public.booking_pages set waitlist_enabled = true where id = $1", [pageId])))).hint).toBe("feature:booking_waitlist");
     expect((await pgError(asUser(rep.id, (q) => q("update public.booking_pages set deposit_agorot = 5000 where id = $1", [pageId])))).hint).toBe("feature:booking_deposits");
     await setFeatures(org, { booking_deposits: true, payments: false });

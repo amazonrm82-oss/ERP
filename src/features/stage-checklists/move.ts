@@ -1,6 +1,7 @@
-// PLB-01: a checklist per pipeline stage. App-only, like DEAL-05 and FLD-09: a move by hand that takes a deal forward out
-// of its stage asks for the stage's required items that are not ticked, as checkboxes in the window that asks for required
-// fields; the ticks are saved with the move. Pure: shared by the server check and the unit tests.
+// PLB-01: a checklist per pipeline stage. A move by hand that takes a deal forward out of its stage asks for the stage's
+// required items that are not ticked, as checkboxes in the window that asks for required fields; the ticks are saved before
+// the move. Since owner (919) ב the database refuses such a person's move too (trigger deals_zzzz_stage_checklist, migration
+// stage_checklist_required, the same forward rule as movesForward below). Pure: shared by the server check and the unit tests.
 
 import type { Json } from "@/lib/database.types";
 

@@ -49,9 +49,10 @@ describe("coupons (DSC-03)", () => {
     contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח') returning id", [org])).rows[0].id);
   });
 
-  it("the plan key is off in every plan; codes are upper case and unique per business; one kind of discount", async () => {
+  it("the plan key is basic and up (owner (967) ב); codes are upper case and unique per business; one kind of discount", async () => {
     const plans = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'coupons' as v from public.plans")).rows);
-    for (const plan of plans) expect(plan.v, plan.key).toBe(false);
+    const expected: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
+    for (const plan of plans) expect(plan.v, plan.key).toBe(expected[plan.key]);
     const id = await coupon(owner, org, "code, name, discount_bp", "' sale10 ', 'מבצע', 1000");
     expect(await asAdmin(async (q) => (await q<{ code: string }>("select code from public.coupons where id = $1", [id])).rows[0].code)).toBe("SALE10");
     expect((await pgError(coupon(owner, org, "code, name, discount_bp", "'SALE10', 'שוב', 500"))).code).toBe("23505");
@@ -100,14 +101,55 @@ describe("coupons (DSC-03)", () => {
     await coupon(owner, org, "code, name, discount_bp, valid_to", "'OLD', 'x', 100, '2020-01-01'");
     await coupon(owner, org, "code, name, discount_bp, valid_from", "'LATER', 'x', 100, '2999-01-01'");
     for (const code of ["SLEEP", "OLD", "LATER"]) expect((await pgError(apply(owner, "quote", q1, code))).hint, code).toBe("coupon:invalid");
-    await coupon(owner, org, "code, name, discount_bp, max_uses", "'ONCE', 'x', 100, 1");
+    const once = await coupon(owner, org, "code, name, discount_bp, max_uses", "'ONCE', 'x', 100, 1");
+    const counts = async () => (await asUser(owner.id, async (q) => (await q<{ v: Record<string, number> }>("select public.coupon_use_counts($1) as v", [org])).rows[0].v))[once];
     await apply(owner, "quote", q1, "ONCE");
     // applying the same coupon again to the same document is not a second use
     await apply(owner, "quote", q1, "ONCE");
+    // owner (917) ב: a draft does not use the coupon, so a second draft may carry it too
     const q2 = await quote();
-    expect((await pgError(apply(owner, "quote", q2, "ONCE"))).hint).toBe("coupon:invalid");
-    const counts = await asUser(owner.id, async (q) => (await q<{ v: Record<string, number> }>("select public.coupon_use_counts($1) as v", [org])).rows[0].v);
-    expect(Object.values(counts)).toContain(1);
+    await apply(owner, "quote", q2, "ONCE");
+    expect(await counts()).toBe(0);
+    // sending the first takes the use; the second cannot be sent with the code, and no new draft takes it
+    await asUser(owner.id, (q) => q("select public.quote_send($1, $2)", [org, q1]));
+    expect(await counts()).toBe(1);
+    expect((await pgError(asUser(owner.id, (q) => q("select public.quote_send($1, $2)", [org, q2])))).hint).toBe("coupon:used_up");
+    expect(await asAdmin(async (q) => (await q<{ status: string }>("select status from public.quotes where id = $1", [q2])).rows[0].status)).toBe("draft");
+    const q3 = await quote();
+    expect((await pgError(apply(owner, "quote", q3, "ONCE"))).hint).toBe("coupon:invalid");
+    // removed from the draft, it is sent without the code
+    await asUser(owner.id, (q) => q("select public.coupon_remove($1, 'quote', $2)", [org, q2]));
+    await asUser(owner.id, (q) => q("select public.quote_send($1, $2)", [org, q2]));
+    // a cancelled sent document gives its use back
+    await asUser(owner.id, (q) => q("select public.quote_cancel($1, $2)", [org, q1]));
+    expect(await counts()).toBe(0);
+    await apply(owner, "quote", q3, "ONCE");
+  });
+
+  it("owner (915) א: the coupon is judged again at send: switched off, out of its dates or without the key refuses; removed, it sends", async () => {
+    const cid = await coupon(owner, org, "code, name, discount_bp", "'LATECHECK', 'x', 300");
+    const send = (id: string) => asUser(owner.id, (q) => q("select public.quote_send($1, $2)", [org, id]));
+    const q1 = await quote();
+    await apply(owner, "quote", q1, "LATECHECK");
+    // switched off after it was applied
+    await asUser(owner.id, (q) => q("update public.coupons set is_active = false where id = $1", [cid]));
+    expect((await pgError(send(q1))).hint).toBe("coupon:invalid_at_send");
+    // on again, but its last day passed
+    await asUser(owner.id, (q) => q("update public.coupons set is_active = true, valid_to = '2020-01-01' where id = $1", [cid]));
+    expect((await pgError(send(q1))).hint).toBe("coupon:invalid_at_send");
+    await asUser(owner.id, (q) => q("update public.coupons set valid_to = null where id = $1", [cid]));
+    // without the plan key
+    await features(org, { coupons: false });
+    expect((await pgError(send(q1))).hint).toBe("feature:coupons");
+    await features(org, { coupons: true });
+    expect(await asAdmin(async (q) => (await q<{ status: string }>("select status from public.quotes where id = $1", [q1])).rows[0].status)).toBe("draft");
+    // valid again: it sends with the code; another draft with the code removed sends without it
+    await send(q1);
+    const q2 = await quote();
+    await apply(owner, "quote", q2, "LATECHECK");
+    await asUser(owner.id, (q) => q("update public.coupons set is_active = false where id = $1", [cid]));
+    await asUser(owner.id, (q) => q("select public.coupon_remove($1, 'quote', $2)", [org, q2]));
+    await send(q2);
   });
 
   it("only a draft the caller may edit; another business learns nothing", async () => {

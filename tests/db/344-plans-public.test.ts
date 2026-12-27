@@ -124,7 +124,12 @@ afterAll(closePool);
 // later body on the one before it (021683, 021688, 021691, 021696), so every earlier word is kept; 'tickets' and
 // 'knowledge_base' now follow 'commissions'. Rechecked by a diff of each pair of bodies: only the lane's words added (no new
 // field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "0e792dfdbef4547c8317d36d3ae62d04";
+// Owner (967) (migration 20261006021851_wave5_plan_keys.sql; 0e792dfdbef4547c8317d36d3ae62d04 before, 021696's body): the
+// closed landing list re-ordered to PLAN_CAPABILITIES with 'quote_alternatives', 'group_balance', 'order_delivery',
+// 'stage_checklists', 'call_scripts', 'forecast_categories', 'customer_portal', 'booking_waitlist', 'cancellation_policy' and
+// 'group_classes' added (the keys are now held by plans); rechecked by diff: only the list changed (no new field, table,
+// argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "84c2370c990b06964639eec1dcbac382";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

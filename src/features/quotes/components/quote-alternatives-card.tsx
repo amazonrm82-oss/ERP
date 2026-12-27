@@ -26,7 +26,7 @@ const STARTER = ["חבילה א", "חבילה ב"];
 
 /**
  * QUO-21: a quote with 2..3 alternatives (package A, B, C). The rep names them here and picks each line's alternative in
- * the line form; the customer accepts exactly one. The first alternative is the one counted in the summary until then.
+ * the line form; the customer accepts exactly one. None is preselected (owner (927) ב): until then the summary leaves them out.
  */
 export function QuoteAlternativesCard({ orgId, quoteId, names, lines, canAdd, readOnly = false }: Props) {
   const [editing, setEditing] = useState(false);
@@ -58,7 +58,7 @@ export function QuoteAlternativesCard({ orgId, quoteId, names, lines, canAdd, re
                 </li>
               ))}
             </ol>
-            <p className="text-sm text-ink-soft">הלקוח יבחר חלופה אחת. בסיכום נספרת החלופה הראשונה עד שהלקוח יבחר. כל חלופה צריכה שורה אחת לפחות לפני השליחה.</p>
+            <p className="text-sm text-ink-soft">הלקוח יבחר חלופה אחת, ואף חלופה לא מסומנת מראש. עד שיבחר, הסיכום בלי החלופות והסכום של כל חלופה מוצג לחוד. כל חלופה צריכה שורה אחת לפחות לפני השליחה.</p>
             {readOnly ? null : (
               <div className="flex flex-wrap gap-2">
                 {canAdd ? (

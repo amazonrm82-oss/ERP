@@ -19,7 +19,7 @@ const SUBMISSION_COLUMNS = "id, form_id, form_name, status, lead_id, payload, cr
 // RVW-214: the saved card of an automatic charge (SUB-07): whether it is on and the card for display only, never staff fields
 const RECURRING_CHARGE_METHOD_COLUMNS = "id, billing_id, enabled, card_last4, card_exp_month, card_exp_year, card_saved_at, created_at";
 const FILE_COLUMNS =
-  "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, project_id, uploaded_by, created_at, storage_path";
+  "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, project_id, expense_id, uploaded_by, created_at, storage_path";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -235,6 +235,10 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const tickets = await readByIds(supabase, orgId, "tickets", "*", "contact_id", contactIds);
   // owner (938) ב: the replies logged on those tickets
   const ticketReplies = await readByIds(supabase, orgId, "ticket_replies", "*", "ticket_id", uniqueIds(tickets.map((t) => t.id)));
+  // EXP-01, owner (911) ב: the expenses paid to the person's contacts as a supplier (read under RLS: whoever sees costs),
+  // and their receipts, stored like the records' files
+  const expenses = await readByIds(supabase, orgId, "expenses", "*", "supplier_contact_id", contactIds);
+  files.push(...(await readByIds(supabase, orgId, "files", FILE_COLUMNS, "expense_id", uniqueIds(expenses.map((e) => e.id)))));
   // SUB-01..05: the person's recurring billings (on one of their contacts), with their lines, cycles and history
   const recurringBillings = await readByIds(supabase, orgId, "recurring_billings", "*", "contact_id", contactIds);
   const billingIds = uniqueIds(recurringBillings.map((b) => b.id));
@@ -371,6 +375,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     customer_prices: customerPrices,
     tickets,
     ticket_replies: ticketReplies,
+    expenses,
     order_decisions: orderDecisions,
     accounting_documents: accountingDocuments,
     accounting_document_lines: accountingDocumentLines,

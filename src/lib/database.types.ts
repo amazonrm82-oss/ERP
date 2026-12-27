@@ -3432,6 +3432,8 @@ export type OrderLineRow = {
   // the customer's price list that set the price (PL-03); its name stays when the list is deleted
   price_list_id: string | null;
   price_list_name: string | null;
+  // PL-04 (owner (914) א): the special price a 'customer_price' line was priced by (null after a copy or its removal)
+  customer_price_id: string | null;
   total_agorot: number;
   currency: string;
   // PRD-09: single | itemised on a bundle line (null on any other line); the bundle's parts when the line was added
@@ -3457,6 +3459,7 @@ type OrderLineWrite = {
   billing?: string;
   price_source?: string;
   price_list_id?: string | null;
+  customer_price_id?: string | null;
   bundle_display?: string | null;
   recipient_contact_id?: string | null;
 };
@@ -3507,6 +3510,9 @@ export type CustomerPriceRow = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // server-only: the role and time of the person who last set the price, its VAT mode or its dates (review of (914))
+  written_by_role: string | null;
+  written_at: string | null;
 };
 type CustomerPriceWrite = {
   price_agorot?: number;
@@ -3593,6 +3599,8 @@ export type RecurringBillingLineRow = {
   price_source: string;
   price_list_id: string | null;
   price_list_name: string | null;
+  // server-only: the special price a copied deal line named (review of (914))
+  customer_price_id: string | null;
   currency: string;
   created_at: string;
   updated_at: string;
@@ -4544,6 +4552,8 @@ export type QuoteLineRow = {
   price_source: string;
   price_list_id: string | null;
   price_list_name: string | null;
+  // PL-04 (owner (914) א): the special price a 'customer_price' line was priced by (null after a copy or its removal)
+  customer_price_id: string | null;
   total_agorot: number;
   currency: string;
   // PRD-09: single | itemised on a bundle line (null on any other line); the bundle's parts when the line was added
@@ -4590,6 +4600,7 @@ type QuoteLineWrite = {
   optional_selected?: boolean;
   price_source?: string;
   price_list_id?: string | null;
+  customer_price_id?: string | null;
   currency?: string;
   bundle_display?: string | null;
   recipient_contact_id?: string | null;
@@ -4615,6 +4626,8 @@ export type DealLineRow = {
   price_source: string;
   price_list_id: string | null;
   price_list_name: string | null;
+  // PL-04 (owner (914) א): the special price a 'customer_price' line was priced by (null after a copy or its removal)
+  customer_price_id: string | null;
   currency: string;
   // DLI-04: one_time | monthly | quarterly | yearly (trigger deal_lines_billing: a product line's is its
   // product's; a free line's the person's); null = saved before DLI-04, counts in the deal's own period
@@ -6164,6 +6177,7 @@ export type Database = {
           vat_exempt?: boolean;
           price_source?: string;
           price_list_id?: string | null;
+          customer_price_id?: string | null;
           currency?: string;
           // a free line only; a product line's comes from the product (trigger deal_lines_billing)
           billing?: string | null;
@@ -6179,6 +6193,7 @@ export type Database = {
           vat_exempt?: boolean;
           price_source?: string;
           price_list_id?: string | null;
+          customer_price_id?: string | null;
           currency?: string;
           billing?: string | null;
           bundle_display?: string | null;

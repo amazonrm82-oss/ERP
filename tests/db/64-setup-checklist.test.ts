@@ -1579,6 +1579,23 @@ describe("setup checklist and sample data (USR-04)", () => {
       // the English texts, app.message_notice_template_problem() and the NPS card and merge last, then validates its constraints
       "_nps_survey_page.sql",
       "_nps_survey_page_validate.sql",
+      // owner's answers of 27 December 2026: (967) public.plans_public, (917) the coupon's uses, (931) the split writers,
+      // (927) the alternatives' trigger, each last
+      "_wave5_plan_keys.sql",
+      "_coupon_uses_sent.sql",
+      "_commission_splits_admins.sql",
+      "_quote_alternatives_no_preselect.sql",
+      // (915) app.coupon_use_take last
+      "_coupon_judged_at_send.sql",
+      // (914) the approval reference functions and app.deal_lines_json last, then the validation
+      "_customer_price_source.sql",
+      "_customer_price_source_validate.sql",
+      // review of (914)/(927): app.order_lines_check, app.recurring_billing_lines_check, the line copies, the approval
+      // reference and the two reports last, then the validation
+      "_customer_price_review.sql",
+      "_customer_price_review_validate.sql",
+      // (987) ב / (988) ב: the stamp trigger, app.customer_prices_check and app.run_automation_actions last
+      "_customer_price_stamp_backfill.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

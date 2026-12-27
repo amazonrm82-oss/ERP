@@ -40,15 +40,18 @@ describe("support tickets (TKT-01 .. TKT-06)", () => {
     });
   });
 
-  it("the keys are off in every plan and in the fallback; a ticket, the module switch and an article need them", async () => {
+  it("tickets pro and up, the knowledge base basic and up (owner (967)), off in the fallback; a ticket, the module switch and an article need them", async () => {
     const plans = await asAdmin((q) => q<{ key: string; t: unknown; k: unknown }>("select key, features -> 'tickets' as t, features -> 'knowledge_base' as k from public.plans"));
+    const pro: Record<string, boolean> = { free: false, personal: false, basic: false, pro: true, business: true };
+    const basic: Record<string, boolean> = { free: false, personal: false, basic: true, pro: true, business: true };
     for (const p of plans.rows) {
-      expect(p.t, p.key).toBe(false);
-      expect(p.k, p.key).toBe(false);
+      expect(p.t, p.key).toBe(pro[p.key]);
+      expect(p.k, p.key).toBe(basic[p.key]);
     }
     const fallback = await asAdmin((q) => q<{ d: { features: Record<string, boolean> } }>("select app.plan_key_defaults() as d"));
     expect(fallback.rows[0].d.features.tickets).toBe(false);
     expect(fallback.rows[0].d.features.knowledge_base).toBe(false);
+    await grantKeys(org, { tickets: false, knowledge_base: false });
     expect(await pgError(asUser(owner.id, (q) => q("insert into public.tickets (organization_id, subject) values ($1, 'x')", [org])))).toMatchObject({ hint: "feature:tickets" });
     expect(await pgError(asUser(owner.id, (q) => q("insert into public.org_modules (organization_id, tickets_enabled) values ($1, true)", [org])))).toMatchObject({ hint: "feature:tickets" });
     expect(await pgError(asUser(owner.id, (q) => q("insert into public.kb_articles (organization_id, title, body) values ($1, 'x', 'y')", [org])))).toMatchObject({ hint: "feature:knowledge_base" });

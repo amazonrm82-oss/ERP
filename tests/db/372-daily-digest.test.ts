@@ -324,7 +324,7 @@ describe("the summary's numbers follow each recipient's own rights", () => {
     await asAdmin((q) =>
       q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [
         org,
-        JSON.stringify({ quotes: true, documents: true, payments: true, money_waiting: true, daily_digest: true }),
+        JSON.stringify({ quotes: true, quote_alternatives: true, documents: true, payments: true, money_waiting: true, daily_digest: true }),
       ]),
     );
     await asUser(owner.id, (q) =>
@@ -419,6 +419,15 @@ describe("the summary's numbers follow each recipient's own rights", () => {
     await asUser(owner.id, async (q) => {
       const id = (await one<{ id: string }>(q, "insert into public.quotes (organization_id, title, contact_id) values ($1, 'הצעה לאיש קשר', $2) returning id", [org, contact])).id;
       await q("insert into public.quote_lines (organization_id, quote_id, name, unit_price_agorot) values ($1, $2, 'שירות', 7000)", [org, id]);
+      await q("select public.quote_send($1, $2)", [org, id]);
+    });
+    // review of (927): a quote with alternatives not chosen yet counts its base plus the cheapest alternative, in the summary
+    // as on the money screen (compareAll holds them equal)
+    await asUser(owner.id, async (q) => {
+      const id = (await one<{ id: string }>(q, "insert into public.quotes (organization_id, title, contact_id, alternative_names) values ($1, 'הצעה עם חלופות', $2, array['יקרה','זולה']) returning id", [org, contact])).id;
+      await q("insert into public.quote_lines (organization_id, quote_id, position, name, unit_price_agorot) values ($1, $2, 1, 'בסיס', 1000)", [org, id]);
+      await q("insert into public.quote_lines (organization_id, quote_id, position, name, unit_price_agorot, is_optional, alternative) values ($1, $2, 2, 'יקרה', 5000, true, 1)", [org, id]);
+      await q("insert into public.quote_lines (organization_id, quote_id, position, name, unit_price_agorot, is_optional, alternative) values ($1, $2, 3, 'זולה', 3000, true, 2)", [org, id]);
       await q("select public.quote_send($1, $2)", [org, id]);
     });
     // review: HEB-08, m2 is away today and m1 is the deputy; m2's open task links m2's lead and overdue deal

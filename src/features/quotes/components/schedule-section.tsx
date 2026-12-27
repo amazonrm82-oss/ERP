@@ -6,9 +6,20 @@ import { percentText, type ScheduleRow } from "../schedule";
 
 /**
  * GAP-09 / ORD-04: the payment schedule on a customer document (a quote, an order confirmation), each step with its share
- * of the total. Nothing when there is no schedule.
+ * of the total. Nothing when there is no schedule. With `amountsNote` (a quote with alternatives before the customer chose
+ * one, review of (927)) the steps show their shares only, and the note says the amounts follow the chosen alternative.
  */
-export function ScheduleSection({ rows, id, locale = "he" }: { rows: readonly ScheduleRow[]; id: string; locale?: CustomerLocale }) {
+export function ScheduleSection({
+  rows,
+  id,
+  locale = "he",
+  amountsNote = null,
+}: {
+  rows: readonly ScheduleRow[];
+  id: string;
+  locale?: CustomerLocale;
+  amountsNote?: string | null;
+}) {
   if (rows.length === 0) return null;
   const f = customerFormat(locale);
   return (
@@ -28,12 +39,19 @@ export function ScheduleSection({ rows, id, locale = "he" }: { rows: readonly Sc
               ) : null}
             </div>
             <p className="shrink-0 text-end">
-              <span className="block font-medium tabular-nums">{f.money(step.amountAgorot)}</span>
-              <span className="block text-ink-soft tabular-nums">{percentText(step.percentBp)}</span>
+              {amountsNote ? (
+                <span className="block font-medium tabular-nums">{percentText(step.percentBp)}</span>
+              ) : (
+                <>
+                  <span className="block font-medium tabular-nums">{f.money(step.amountAgorot)}</span>
+                  <span className="block text-ink-soft tabular-nums">{percentText(step.percentBp)}</span>
+                </>
+              )}
             </p>
           </li>
         ))}
       </ol>
+      {amountsNote ? <p className="text-sm text-ink-soft">{amountsNote}</p> : null}
     </section>
   );
 }
