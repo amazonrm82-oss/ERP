@@ -6801,6 +6801,13 @@ export type Database = {
       email_intake_address: { Args: { p_org: string }; Returns: Json };
       email_intake_address_set: { Args: { p_org: string; p_action: "on" | "off" | "renew" }; Returns: Json };
       email_bcc_address: { Args: { p_org: string; p_renew?: boolean }; Returns: Json };
+      // EML-07: the shared inboxes (owners/admins)
+      shared_inboxes_list: { Args: { p_org: string }; Returns: Json };
+      shared_inbox_save: {
+        Args: { p_org: string; p_id: string | null; p_label: string; p_assign_mode: "none" | "round_robin"; p_team: string | null };
+        Returns: Json;
+      };
+      shared_inbox_set: { Args: { p_org: string; p_id: string; p_action: "on" | "off" | "renew" }; Returns: Json };
       // WA-04 / WA-03 outbound: a template's submission (owners/admins), a person's send, and the worker's composer (service_role)
       whatsapp_template_submit: { Args: { p_org: string; p_template: string }; Returns: Json };
       whatsapp_send: {

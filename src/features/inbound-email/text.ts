@@ -94,8 +94,8 @@ export function plainBody(email: { text: string | null; html: string | null }): 
   return cut === "" ? null : cut;
 }
 
-/** Our inbound local parts: leads-<32 hex>, bcc-<32 hex>, reply+<32 hex>. */
-export const LOCAL_PART = /^(?:leads-|bcc-|reply\+)[0-9a-f]{32}$/;
+/** Our inbound local parts: leads-<32 hex>, bcc-<32 hex>, inbox-<32 hex> (EML-07), reply+<32 hex>. */
+export const LOCAL_PART = /^(?:leads-|bcc-|inbox-|reply\+)[0-9a-f]{32}$/;
 
 /**
  * The local parts on our inbound domain among the ENVELOPE recipients, lower case, each once, at most `max`. An address on

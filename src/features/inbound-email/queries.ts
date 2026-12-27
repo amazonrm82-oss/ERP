@@ -37,3 +37,41 @@ export async function getMyBccAddress(orgId: string): Promise<BccAddress> {
   if (typeof row.local_part === "string") return { localPart: row.local_part };
   return { refused: row.refused === "feature" ? "feature" : "member" };
 }
+
+export type SharedInbox = {
+  id: string;
+  label: string;
+  active: boolean;
+  localPart: string | null;
+  assignMode: "none" | "round_robin";
+  teamId: string | null;
+  /** the inbox's team was deleted, so its round robin was switched off (021882) */
+  teamRemoved: boolean;
+};
+export type SharedInboxes = { inPlan: boolean; max: number; activeCount: number; items: SharedInbox[] };
+
+/** EML-07: the business's shared inboxes, for owners and admins (public.shared_inboxes_list); anyone else gets null. */
+export async function getSharedInboxes(orgId: string): Promise<SharedInboxes | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("shared_inboxes_list", { p_org: orgId });
+  if (error || !data || typeof data !== "object") return null;
+  const row = data as { in_plan?: boolean; max?: number; active_count?: number; items?: unknown };
+  const items: SharedInbox[] = [];
+  for (const raw of Array.isArray(row.items) ? row.items : []) {
+    const item = raw as Record<string, unknown>;
+    if (typeof item.id !== "string" || typeof item.label !== "string") continue;
+    const active = item.active === true;
+    items.push({
+      id: item.id,
+      label: item.label,
+      active,
+      localPart: active && typeof item.local_part === "string" ? item.local_part : null,
+      assignMode: item.assign_mode === "round_robin" ? "round_robin" : "none",
+      teamId: typeof item.team_id === "string" ? item.team_id : null,
+      teamRemoved: item.team_removed === true,
+    });
+  }
+  const max = typeof row.max === "number" ? row.max : 3;
+  const activeCount = typeof row.active_count === "number" ? row.active_count : items.filter((item) => item.active).length;
+  return { inPlan: row.in_plan === true, max, activeCount, items };
+}

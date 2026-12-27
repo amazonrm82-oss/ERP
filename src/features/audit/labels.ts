@@ -321,6 +321,7 @@ export const ACTION_LABELS: Record<string, string> = {
   business_page_link: "קישור לדף העסק",
   // CAP-14: the intake address switched on, off or replaced (never the address itself)
   email_intake_address: "כתובת אימייל לקליטת לידים",
+  shared_inbox: "תיבה משותפת",
   // PRV-01: turning the retention policy on, off or changing its months; "keep" on one lead; the count the policy erased
   retention_policy: "מדיניות שמירה",
   retention_keep: "השארה ברשימת מדיניות השמירה",

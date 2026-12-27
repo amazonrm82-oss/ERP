@@ -748,6 +748,10 @@ const RERUN = [
   // last, then the validation of the template mark and the page's hours
   migrationFile("_booking_deposit_cancel.sql"),
   migrationFile("_booking_deposit_cancel_validate.sql"),
+  // EML-07: app.plan_key_defaults (shared_inbox), app.email_inbound_route, email_inbound_rate_take and email_inbound last
+  migrationFile("_shared_inbox.sql"),
+  // EML-07 review: the shared inbox definers, email_attachment_record and email_inbound last
+  migrationFile("_shared_inbox_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
