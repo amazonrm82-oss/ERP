@@ -167,7 +167,7 @@ describe("project boards per template and project files (933 ב, 936 ב)", () =>
     );
     await asAdmin((q) => q("delete from public.projects where id = $1", [id]));
     expect(await asAdmin((q) => count(q, "select 1 from public.files where id = $1", [kept]))).toBe(0);
-    expect(await asAdmin((q) => count(q, "select 1 from app.orphan_files where path = $1", [`${org}/${kept}`]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.orphan_files where storage_path = $1", [`${org}/${kept}`]))).toBe(1);
   });
 
   it("a person's erasure also erases the audit entries of the files of a gone project that named the erased contact", async () => {
