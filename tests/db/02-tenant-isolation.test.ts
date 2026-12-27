@@ -340,6 +340,8 @@ describe("tenant isolation", () => {
       // RET-03: A's NPS settings and one score (the superuser writes, no plan key asked)
       await q("insert into public.nps_settings (organization_id, interval_months) values ($1, 3)", [orgA]);
       await q("insert into public.nps_responses (organization_id, contact_id, score) values ($1, $2, 9)", [orgA, ids.contactA]);
+      // RET-03 follow-up (owner (976) ב): the customer's comment on that score (only the answer page writes it)
+      await q("insert into public.nps_response_comments (organization_id, response_id, comment) select $1, r.id, 'הערה' from public.nps_responses r where r.organization_id = $1 limit 1", [orgA]);
       // RET-04: a referral link of A's contact on A's web form (the superuser writes, no plan key asked)
       await q("insert into public.referral_links (organization_id, contact_id, form_id) select $1, $2, f.id from public.forms f where f.organization_id = $1 limit 1", [orgA, ids.contactA]);
       // CMS-01 .. CMS-04: A's commission plan with a product rule, its member, a split of A's deal and an approved statement
@@ -782,6 +784,7 @@ describe("tenant isolation", () => {
     // RET-03
     "nps_settings",
     "nps_responses",
+    "nps_response_comments",
     // RET-04
     "referral_links",
     // CMS-01 .. CMS-04
@@ -1139,6 +1142,8 @@ describe("tenant isolation", () => {
       ai_settings: "enabled = enabled",
       // no client write grant at all (the ai_* functions write): a permission error is the expected outcome
       ai_usage_log: "credits = credits",
+      // no client write grant at all (public.nps_public_submit writes): a permission error is the expected outcome
+      nps_response_comments: "comment = comment",
       lead_response_settings: "target_minutes = target_minutes",
       // no delete grant at all: a permission error is the expected outcome for the delete
       number_sequences: "prefix = prefix",
@@ -1434,6 +1439,7 @@ describe("tenant isolation", () => {
       ["insert into public.org_privacy_settings (organization_id) values ($1)", [orgA]],
       ["insert into public.ai_settings (organization_id) values ($1)", [orgA]],
       ["insert into public.ai_usage_log (organization_id, action, credits, month) values ($1, 'record_summary', 1, current_date)", [orgA]],
+      ["insert into public.nps_response_comments (organization_id, response_id, comment) select $1, r.id, 'x' from public.nps_responses r where r.organization_id = $1 limit 1", [orgA]],
       ["insert into public.lead_response_settings (organization_id, target_minutes) values ($1, 90)", [orgA]],
       ["insert into public.number_sequences (organization_id, kind) values ($1, 'order')", [orgA]],
       ["insert into public.org_bank_details (organization_id, bank_name) values ($1, 'x')", [orgA]],

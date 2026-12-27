@@ -28,6 +28,7 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   consent_confirm: "אישור הרשמה לדיוור",
   booking_deposit: "תזכורת על מקדמה לתור",
   review_request: "בקשת ביקורת",
+  nps_survey: "סקר המלצה",
   marketing: "שיווק",
 };
 
@@ -436,10 +437,41 @@ export const DEFAULT_REVIEW_REQUEST_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// RET-03 follow-up (owner's answers (923) א, (977) א, migration _nps_survey_page.sql): the recommendation survey a person sends
+// from the contact card, a MARKETING message (its own type nps_survey, server-only mark notice_kind 'nps_survey'; constraint
+// message_templates_nps_survey_mark ties the two) carrying the link to the customer's answer page. Seeded by
+// app.seed_nps_survey_templates with the wording version below the first time a survey is sent (unit test nps-survey and db
+// test 591 keep them equal). DRAFT wording until the lawyer edits it.
+export const NPS_SURVEY_WORDING_VERSION = "nps-draft-1";
+
+const NPS_SURVEY_SMS_BODY = "שלום {שם פרטי}, כמה סביר שתמליצו על {שם העסק} לחבר? נשמח לדירוג קצר מ-0 עד 10: {קישור לסקר}";
+const NPS_SURVEY_EMAIL_BODY =
+  "שלום {שם פרטי}, כמה סביר שתמליצו על {שם העסק} לחבר או לקולגה? נשמח אם תקדישו חצי דקה לדירוג מ-0 עד 10, ואם תרצו, תוסיפו כמה מילים: {קישור לסקר}. לשאלות: {טלפון העסק}";
+
+export const DEFAULT_NPS_SURVEY_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: "nps_survey";
+  subject: string | null;
+  body: string;
+  noticeKind: "nps_survey";
+}> = [
+  { name: "סקר המלצה (SMS)", channel: "sms", messageType: "nps_survey", subject: null, body: NPS_SURVEY_SMS_BODY, noticeKind: "nps_survey" },
+  {
+    name: "סקר המלצה (אימייל)",
+    channel: "email",
+    messageType: "nps_survey",
+    subject: "שאלה אחת קצרה מ-{שם העסק}",
+    body: NPS_SURVEY_EMAIL_BODY,
+    noticeKind: "nps_survey",
+  },
+];
+
 /**
- * RET-02 / CAP-07 / CAL-16: a type only the system's own templates carry (constraints message_templates_review_request_mark,
- * message_templates_consent_confirm_mark and message_templates_booking_deposit_mark); never offered to pick.
+ * RET-02 / CAP-07 / CAL-16 / RET-03: a type only the system's own templates carry (constraints
+ * message_templates_review_request_mark, message_templates_consent_confirm_mark, message_templates_booking_deposit_mark and
+ * message_templates_nps_survey_mark); never offered to pick.
  */
 export function isSystemOnlyType(type: MessageType): boolean {
-  return type === "review_request" || type === "consent_confirm" || type === "booking_deposit";
+  return type === "review_request" || type === "consent_confirm" || type === "booking_deposit" || type === "nps_survey";
 }

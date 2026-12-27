@@ -751,6 +751,9 @@ const RERUN = [
   // last, then the validation of the template mark and the page's hours
   migrationFile("_booking_deposit_cancel.sql"),
   migrationFile("_booking_deposit_cancel_validate.sql"),
+  // RET-03 follow-up (977) א: the message types, payload, composers, English texts and the NPS card last
+  migrationFile("_nps_survey_page.sql"),
+  migrationFile("_nps_survey_page_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

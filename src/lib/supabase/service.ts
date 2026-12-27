@@ -145,6 +145,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *     (src/features/email-tracking/public-server.ts): public.email_track() only;
  *   - the form that fills an existing record by a personal link (BIZ-05, owner 11 November 2026, answer (271) ב)
  *     (src/features/prefill-links/public-server.ts): public.prefill_public() and prefill_public_submit() only;
+ *   - the customer's answer page of the NPS survey (RET-03 follow-up, owner 27 December 2026, answer (923) א)
+ *     (src/features/nps-survey/public-server.ts): public.nps_public() and nps_public_submit() only;
  *   - the daily summary email's one-click stop link (USR-11 / WAB-03, owner 15 November 2026, answer (377) ב)
  *     (src/features/digest/stop-server.ts): public.digest_stop() only;
  *   - the public privacy-request page (PRK-02, owner 26 October 2026, wave 3 use (3))

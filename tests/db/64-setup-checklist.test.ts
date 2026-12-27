@@ -1575,6 +1575,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // English texts and app.meetings_cancellation_policy() last, then validates its constraints
       "_booking_deposit_cancel.sql",
       "_booking_deposit_cancel_validate.sql",
+      // RET-03 follow-up (977) א redefines the message types, app.job_payload_ok(), app.job_reference_columns(), both composers,
+      // the English texts, app.message_notice_template_problem() and the NPS card and merge last, then validates its constraints
+      "_nps_survey_page.sql",
+      "_nps_survey_page_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

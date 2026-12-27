@@ -97,7 +97,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // CAL-16 owner (960) ב (_booking_deposit_cancel.sql, was be365ffb…): 021642's body plus two declarations, one booking_deposit
   // branch (as the SMS composer's) and the provider's stored page in `links` when the text holds {קישור לתשלום}; rechecked by a
   // diff of the bodies; test 586.
-  "app.email_compose_core(uuid,uuid,text)": "26503a9274767c0a053320b9e8822aa1",
+  // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 26503a92…): 021776's body plus one nps_survey branch (app.nps_survey_refusal) and the {קישור לסקר} link minted last (and listed in `links`); rechecked by a diff of the bodies; test 591.
+  "app.email_compose_core(uuid,uuid,text)": "3293fd090d8a55401176bb38e2433eda",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

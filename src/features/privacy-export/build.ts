@@ -108,7 +108,8 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - signature_signatures: החתימות על המסמכים האלה: שם החותם, מספר זהות, החתימה, כתובת IP והדפדפן
 - segment_members: הסגמנטים (רשימות ידניות) שהאדם הוכנס אליהם
 - consents: הסכמות לדיוור והסרות
-- nps_responses: ציוני סקר ההמלצה שנרשמו לו (ציון ויום בלבד)
+- nps_responses: ציוני סקר ההמלצה שנרשמו לו או שנתן בדף הסקר (ציון ויום)
+- nps_response_comments: ההערות שכתב בדף הסקר לצד הציון
 - referral_links: קישורי ההפניה האישיים שלו (חבר מביא חבר)
 - booking_waitlist_entries: הימים שביקש לחכות להם ברשימת ההמתנה של דף קביעת תור
 - class_enrollments: השיעורים הקבוצתיים שנרשם אליהם, ההמתנה והנוכחות
@@ -179,6 +180,7 @@ export const PERSON_EXPORT_TABLES = [
   "segment_members",
   "consents",
   "nps_responses",
+  "nps_response_comments",
   "referral_links",
   "booking_waitlist_entries",
   "class_enrollments",

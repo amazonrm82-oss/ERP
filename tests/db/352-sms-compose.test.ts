@@ -76,7 +76,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // CAL-16 owner (960) ב (_booking_deposit_cancel.sql, was 7cc8daa8…): 021642's body plus two declarations and one
   // booking_deposit branch (payload booking_deposit_id: app.booking_deposit_refusal, the meeting's day and time, the amount and
   // {קישור לתשלום} only from the deposit link's stored page); rechecked by a diff of the bodies; test 586.
-  "app.sms_compose_core(uuid,uuid,text)": "52c91c7e33ddbdfdbcd92fa11f4d5db6",
+  // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 52c91c7e…): 021776's body plus one nps_survey branch (app.nps_survey_refusal) and the {קישור לסקר} link minted last by app.nps_survey_link_issue; rechecked by a diff of the bodies; test 591.
+  "app.sms_compose_core(uuid,uuid,text)": "93c2ae172b9a61a53f5463dcf61e0979",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",
