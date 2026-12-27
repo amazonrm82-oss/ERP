@@ -721,6 +721,40 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
     expect(r).toEqual({ met: true, status: "waiting" });
   });
 
+  it("numbers come from the business's counter (RVW-246), so a removed ticket's number is not given again", async () => {
+    const id = await open(owner, "מספר אחרון");
+    const n = await asAdmin(async (q) => Number((await q<{ n: string }>("select number as n from public.tickets where id = $1", [id])).rows[0].n));
+    await asUser(owner.id, async (q) => {
+      await q("update public.tickets set deleted_at = now() where id = $1", [id]);
+      await q("delete from public.tickets where id = $1", [id]);
+    });
+    const next = await open(owner, "אחריה");
+    expect(await asAdmin(async (q) => Number((await q<{ n: string }>("select number as n from public.tickets where id = $1", [next])).rows[0].n))).toBe(n + 1);
+  });
+
+  it("a ticket resolved with no reply logged is not measured as a missed response", async () => {
+    const report = async () =>
+      (await asUser(owner.id, async (q) =>
+        (await q<{ r: { totals: { response_measured: number } } }>("select public.report_tickets($1, now() - interval '1 day', now() + interval '1 day', $2) as r", [org, admin.id])).rows[0].r)).totals.response_measured;
+    const before = await report();
+    const id = await open(owner, "נפתרה בלי תשובה", { owner_id: admin.id, status: "resolved" });
+    await asAdmin((q) => q("update public.tickets set response_due_at = now() - interval '1 minute' where id = $1", [id]));
+    expect(await report()).toBe(before);
+  });
+
+  it("a very long wait never leaves a ticket with a target without a due time", async () => {
+    const id = await open(owner, "המתנה ארוכה", { priority: "urgent" });
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'waiting' where id = $1", [id]));
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set waiting_since = now() - interval '700 days', created_at = now() - interval '700 days', response_due_at = now() - interval '699 days' where id = $1", [id]);
+    });
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [id]));
+    const r = await asAdmin(async (q) => (await q<{ d: string | null; p: number }>("select response_due_at as d, response_paused_minutes as p from public.tickets where id = $1", [id])).rows[0]);
+    expect(r.d).not.toBeNull();
+    expect(r.p).toBeLessThanOrEqual(500000);
+  });
+
   it("working minutes follow the business's working hours and rest days", async () => {
     const m = await asAdmin(async (q) => (await q<{ a: string; b: string }>(
       "select app.ticket_working_minutes($1, now() - interval '90 minutes', now()) as a, app.ticket_working_minutes($1, now(), now() - interval '1 hour') as b", [org])).rows[0]);

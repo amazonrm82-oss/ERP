@@ -2,6 +2,9 @@
 -- Support tickets: the owner's answers of 27 December 2026 (938 ב, 940 ב, 942 ב, 944 ב)
 -- =============================================================================
 -- * (938) ב: "first response" is recorded only when a reply is logged, never when the ticket leaves 'new'.
+--   public.ticket_replies is deliberately not audited: it is an append-only log that keeps who and when itself, and the
+--   ticket's own audit entry records the last_reply_at / first_response_at it stamps; its note is emptied by
+--   app.tickets_erase (privacy erasure) and the rows go with the ticket.
 --   public.ticket_replies: a log of the answers a person gave the customer (ticket, channel, an optional note of up to 5,000
 --   characters; who and when are the server's). Read by whoever reads the ticket; logged by whoever may change it (the
 --   insert policy asks app.ticket_reply_allowed, a row lock taken under the person's own rights, so tickets_update's USING
@@ -29,9 +32,12 @@
 --   worked out again as the target plus the paused minutes from its start, so the due time moves by the time waited. A
 --   clock that was already late when the wait began keeps its due time; a reply logged during a wait counts the wait so far;
 --   a reopening starts the resolution clock again with nothing paused. While a ticket waits the escalation and the report's
---   "late now" judge it at the moment the wait began.
--- * app.tickets_check: 021693's body plus the rules above. app.tickets_due: 021694's body plus the pause.
---   public.report_tickets: 021692's body plus the bin and the pause. app.tickets_erase: 021694's body plus the reply notes.
+--   "late now" judge it at the moment the wait began. The paused minutes are capped at 500,000 working minutes, and a due
+--   time app.response_deadline cannot reach within its 400-day walk falls back to the full target counted from now, so a
+--   ticket with a target never loses its due time.
+-- * app.tickets_check: 021722's body (RVW-246's ticket counter) plus the rules above. app.tickets_due: 021694's body plus the pause.
+--   public.report_tickets: 021692's body plus the bin and the pause; a ticket resolved or closed with no reply logged is not
+--   measured for the response. app.tickets_erase: 021694's body plus the reply notes.
 -- No statement starts with drop; nothing is deleted; no escaped code point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -117,7 +123,7 @@ $$;
 revoke all on function app.ticket_working_minutes(uuid, timestamptz, timestamptz) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- app.tickets_check: 021693's body plus the reply, the bin and the wait (938 ב, 942 ב, 944 ב)
+-- app.tickets_check: 021722's body (the counter) plus the reply, the bin and the wait (938 ב, 942 ב, 944 ב)
 -- ----------------------------------------------------------------------------
 create or replace function app.tickets_check() returns trigger
 language plpgsql security definer
@@ -141,7 +147,13 @@ begin
       raise exception 'support tickets are not in this plan' using errcode = 'P0001', hint = 'feature:tickets';
     end if;
     perform pg_advisory_xact_lock(hashtextextended('tickets:' || new.organization_id::text, 0));
-    select coalesce(max(t.number), 0) + 1 into new.number from public.tickets t where t.organization_id = new.organization_id;
+    -- RVW-246 (021722): a per-business counter, so a deleted ticket's number is never given again. A business that had
+    -- tickets before starts from its highest number on its next ticket.
+    insert into app.ticket_counters as c (organization_id, last_number)
+    values (new.organization_id,
+            coalesce((select max(t.number) from public.tickets t where t.organization_id = new.organization_id), 0) + 1)
+    on conflict (organization_id) do update set last_number = greatest(c.last_number, excluded.last_number - 1) + 1
+    returning c.last_number into new.number;
     new.opened_via := 'manual';
     new.first_response_at := null;
     new.resolved_at := null;
@@ -285,13 +297,13 @@ begin
     -- (944) ב: the working minutes waited are added to a clock that was still in time when the wait began; a clock already
     -- late then keeps its due time
     if v_wait_end or v_wait_reply then
-      v_waited := least(ceil(app.ticket_working_minutes(new.organization_id, old.waiting_since, now())), 1000000)::integer;
+      v_waited := least(ceil(app.ticket_working_minutes(new.organization_id, old.waiting_since, now())), 500000)::integer;
       if old.first_response_at is null and old.response_due_at is not null and old.response_due_at > old.waiting_since then
-        new.response_paused_minutes := least(old.response_paused_minutes + v_waited, 1000000);
+        new.response_paused_minutes := least(old.response_paused_minutes + v_waited, 500000);
         v_recalc_response := true;
       end if;
       if v_wait_end and old.resolve_due_at is not null and old.resolve_due_at > old.waiting_since then
-        new.resolve_paused_minutes := least(old.resolve_paused_minutes + v_waited, 1000000);
+        new.resolve_paused_minutes := least(old.resolve_paused_minutes + v_waited, 500000);
         v_recalc_resolve := true;
       end if;
     end if;
@@ -319,6 +331,11 @@ begin
   if v_recalc_response then
     new.response_due_at := case when v_response is null then null
                                 else app.response_deadline(new.organization_id, new.created_at, v_response + new.response_paused_minutes) end;
+    -- a target is never lost: when app.response_deadline's 400-day walk cannot reach the start plus the target and the
+    -- paused minutes (capped at 500,000 working minutes), the clock counts the full target again from now
+    if v_response is not null and new.response_due_at is null then
+      new.response_due_at := coalesce(app.response_deadline(new.organization_id, now(), v_response), old.response_due_at);
+    end if;
     new.response_escalated_at := case when tg_op = 'INSERT' or new.response_due_at is null or new.response_due_at > now() then null
                                       else old.response_escalated_at end;
   elsif auth.uid() is not null then
@@ -330,6 +347,9 @@ begin
     new.resolve_due_at := case when v_resolve is null then null
                                else app.response_deadline(new.organization_id, coalesce(new.reopened_at, new.created_at),
                                                           v_resolve + new.resolve_paused_minutes) end;
+    if v_resolve is not null and new.resolve_due_at is null then
+      new.resolve_due_at := coalesce(app.response_deadline(new.organization_id, now(), v_resolve), old.resolve_due_at);
+    end if;
     new.resolve_escalated_at := case when tg_op = 'INSERT' or new.resolve_due_at is null or new.resolve_due_at > now() then null
                                      else old.resolve_escalated_at end;
   elsif auth.uid() is not null then
@@ -705,7 +725,10 @@ as $$
     select b.*,
            extract(epoch from (b.first_response_at - b.created_at)) / 60 as response_minutes,
            extract(epoch from (b.resolved_at - b.created_at)) / 60 as resolve_minutes,
-           (b.response_due_at is not null and (b.first_response_at is not null or b.response_due_at <= b.clock_at)) as response_measured,
+           -- review: a ticket resolved or closed with no reply logged (or made that way) is not a missed response
+           (b.response_due_at is not null
+            and (b.first_response_at is not null
+                 or (b.response_due_at <= b.clock_at and b.status in ('new', 'open', 'waiting')))) as response_measured,
            (b.response_due_at is not null and b.first_response_at is not null and b.first_response_at <= b.response_due_at) as response_met,
            (b.resolve_due_at is not null and (b.resolved_at is not null or b.resolve_due_at <= b.clock_at)) as resolve_measured,
            (b.resolve_due_at is not null and b.resolved_at is not null and b.resolved_at <= b.resolve_due_at) as resolve_met
