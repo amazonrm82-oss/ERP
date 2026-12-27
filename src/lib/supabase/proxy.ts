@@ -37,6 +37,8 @@ const PUBLIC_EXACT = [
   "/industries/studio",
   "/developers",
   "/developers/openapi.json",
+  // WEB-07: the blog's index (its posts are one exact shape, PUBLIC_PATTERNS)
+  "/blog",
   // WA-03: the WhatsApp Cloud webhook (its own signature check, before the database)
   "/api/whatsapp/webhook",
   // CAP-13: the TikTok Lead Generation webhook (its own signature check, before the database) and its sweep (the shared secret)
@@ -72,6 +74,8 @@ export const PUBLIC_PREFIXES = [
 // session check).
 // LNK-04: the payment provider's webhook (its own signature check, before the database), /api/payments/<provider>/webhook only.
 export const PUBLIC_PATTERNS: readonly RegExp[] = [
+  // WEB-07: one blog post or guide, /blog/<slug> (lower-case words joined by "-"), static from docs/blog/
+  /^\/blog\/[a-z0-9]+(?:-[a-z0-9]+)*$/,
   /^\/api\/payments\/[a-z0-9_-]+\/webhook$/,
   // SUB-06/07: the clearing provider's recurring-charge webhook (signature checked before the database)
   /^\/api\/payments\/[a-z0-9_-]+\/recurring-webhook$/,

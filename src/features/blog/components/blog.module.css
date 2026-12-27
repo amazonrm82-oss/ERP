@@ -1,0 +1,81 @@
+/* WEB-07: the blog's own blocks on the landing page's dark look (tokens --color-ln-* only) */
+.list {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+@media (min-width: 768px) {
+  .list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.card {
+  display: block;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--color-ln-card);
+  border: 1px solid var(--color-ln-line);
+  color: var(--color-ln-fg);
+  text-decoration: none;
+}
+.card:hover {
+  border-color: var(--color-ln-accent);
+}
+.card p {
+  margin-top: 8px;
+  color: var(--color-ln-muted);
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 0.875rem;
+  color: var(--color-ln-muted);
+}
+.draft {
+  display: inline-flex;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--color-ln-fg);
+  border: 1px solid var(--color-ln-warn);
+}
+.article {
+  max-width: 70ch;
+}
+.body {
+  margin-top: 28px;
+  display: grid;
+  gap: 16px;
+  line-height: 1.75;
+}
+.body h2 {
+  margin-top: 16px;
+  font-size: 1.375rem;
+}
+.body ol {
+  list-style: decimal;
+  padding-inline-start: 24px;
+  display: grid;
+  gap: 8px;
+}
+.body ul {
+  list-style: disc;
+  padding-inline-start: 24px;
+  display: grid;
+  gap: 6px;
+}
+.note {
+  padding: 12px 16px;
+  border-inline-start: 4px solid var(--color-ln-accent);
+  background: var(--color-ln-card);
+  border-radius: 8px;
+}
+.back {
+  color: var(--color-ln-link);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

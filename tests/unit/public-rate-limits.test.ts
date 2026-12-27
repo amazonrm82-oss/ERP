@@ -117,6 +117,9 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: "the code's kit (src/features/landing/industries.ts)",
     sender: { leftOut: "no token and no visitor input: one cached read for everyone, with its own total limit" },
   },
+  // WEB-07: the blog and guides, from the Markdown of docs/blog/ compiled into the code
+  "/blog": { guard: "static", limit: "blog index from code (src/features/blog/content.generated.ts)", refusal: "none" },
+  "/blog/[slug]": { guard: "static", limit: "blog post from code (src/features/blog/content.generated.ts)", refusal: "none" },
   "/help/roadmap": { guard: "static", limit: "roadmap from code (src/features/roadmap/public-items.ts)", refusal: "none" },
   "/legal/[doc]": { guard: "static", limit: "legal texts from code", refusal: "none" },
   "/legal/subprocessors": {

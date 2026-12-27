@@ -423,6 +423,9 @@ export function LandingFooter() {
               <Link href={paths.help}>מרכז עזרה</Link>
             </li>
             <li>
+              <Link href={paths.blog}>בלוג ומדריכים</Link>
+            </li>
+            <li>
               <Link href={paths.roadmap}>מפת דרכים</Link>
             </li>
             <li>

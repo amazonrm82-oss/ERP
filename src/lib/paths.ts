@@ -24,6 +24,9 @@ export const paths = {
   signup: "/signup",
   onboarding: "/onboarding",
   help: "/help",
+  // WEB-07: the public blog and guides (static, from docs/blog/)
+  blog: "/blog",
+  blogPost: (slug: string) => `/blog/${slug}`,
   helpArticle: (slug: string) => `/help/${slug}`,
   legal: (doc: string) => `/legal/${doc}`,
   agreement: "/agreement",
