@@ -13,6 +13,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import pg from "pg";
 import { chromium } from "playwright";
 
+import { runWave5Flow } from "./wave5.mjs";
+
 const APP = process.env.E2E_APP_URL ?? "http://localhost:3000";
 const MAIL = process.env.E2E_MAIL_URL ?? "http://127.0.0.1:54324";
 // the local Supabase database: used only to make a test user platform staff
@@ -2981,6 +2983,9 @@ try {
   );
   console.log("Dana's leads after the handover:", danaOwns);
   if (danaOwns !== 0) throw new Error("records were left with the member");
+
+  // RVW-242: wave 5's new screens, on a business of their own with the wave 5 plan keys on (tests/e2e/wave5.mjs)
+  await runWave5Flow({ newPage, errors, step });
 
   // a blocked resource is a broken screen (FXS-05: file thumbnails were blocked once)
   const blocked = errors.filter((e) => e.includes("Content Security Policy"));

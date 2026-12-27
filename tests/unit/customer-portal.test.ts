@@ -22,8 +22,9 @@ describe("PTL-02..PTL-04: the customer portal's answer", () => {
     expect(p && Object.keys(p)).not.toContain("signatures");
   });
 
-  it("opens only a quote or a document page, never a signing page or anything else", () => {
+  it("opens only a quote, a document or an order page, never a signing page or anything else", () => {
     expect(PORTAL_ITEM_PATH.test(`/f/quote/${"a".repeat(64)}`)).toBe(true);
+    expect(PORTAL_ITEM_PATH.test(`/f/order/${"a".repeat(64)}`)).toBe(true);
     expect(PORTAL_ITEM_PATH.test(`/f/doc/${"a".repeat(64)}`)).toBe(true);
     expect(PORTAL_ITEM_PATH.test(`/f/sign/${"a".repeat(64)}`)).toBe(false);
     expect(PORTAL_ITEM_PATH.test("https://evil.example/f/quote/x")).toBe(false);
@@ -39,5 +40,32 @@ describe("PTL-02..PTL-04: the customer portal's answer", () => {
   it("is empty when no section has an item", () => {
     const p = publicPortalFrom(answer({ quotes: null, payment_links: { items: [], more: 0 } }));
     expect(p && portalEmpty(p)).toBe(true);
+  });
+
+  it("owner (955) ב: reads accepted quotes and orders read-only; an order without a ref is not opened; absent keys are null", () => {
+    const p = publicPortalFrom(
+      answer({
+        quotes: null,
+        payment_links: { items: [], more: 0 },
+        accepted_quotes: { items: [{ number: "Q-2", title: "אושרה", total_agorot: 500, accepted_on: "2026-12-20", ref: "b".repeat(32) }], more: 0 },
+        orders: {
+          items: [
+            { number: "O-1", status: "delivered", total_agorot: 900, order_date: "2026-12-21", ref: "c".repeat(32) },
+            { number: "O-2", status: "new", total_agorot: 100, order_date: "2026-12-22" },
+          ],
+          more: 0,
+        },
+      }),
+    );
+    expect(p?.acceptedQuotes?.items[0].acceptedOn).toBe("2026-12-20");
+    expect(p?.orders?.items.map((o) => [o.statusLabel, o.ref])).toEqual([
+      ["סופקה", "c".repeat(32)],
+      ["חדשה", null],
+    ]);
+    expect(p && portalEmpty(p)).toBe(false);
+    // an older database answers neither key
+    const old = publicPortalFrom(answer());
+    expect(old?.acceptedQuotes).toBeNull();
+    expect(old?.orders).toBeNull();
   });
 });

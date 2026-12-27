@@ -33,6 +33,8 @@ export const SERVICE_TYPE_FIELDS: Record<ServiceMessageType, readonly MergeField
   instant_reply: ["firstName", "businessName", "businessPhone", "time"],
   // CAP-07 double opt-in (owner (888) ב): the business signs it; the confirmation link comes only through its field
   consent_confirm: ["firstName", "businessName", "businessPhone", "confirmLink"],
+  // CAL-16 (owner (960) ב): the business signs it; the meeting's day and time, the amount, the provider's page only through its field
+  booking_deposit: ["firstName", "businessName", "businessPhone", "date", "time", "amount", "depositPayLink"],
 };
 
 /**
@@ -40,13 +42,15 @@ export const SERVICE_TYPE_FIELDS: Record<ServiceMessageType, readonly MergeField
  * the caps, the envelope) whose templates are still held to a closed list of fields, no link of their own and the service
  * length cap (= app.message_notice_template_problem, migration review_requests).
  */
-export type JudgedMessageType = ServiceMessageType | "review_request";
+export type JudgedMessageType = ServiceMessageType | "review_request" | "nps_survey";
 
 /** The merge fields each judged type may hold (= app.message_type_fields). */
 export const JUDGED_TYPE_FIELDS: Record<JudgedMessageType, readonly MergeFieldKey[]> = {
   ...SERVICE_TYPE_FIELDS,
   // the business signs it; the review link comes only through its field
   review_request: ["firstName", "businessName", "businessPhone", "reviewLink"],
+  // RET-03 follow-up (owner (977) א): the same for the NPS survey; the answer page comes only through its field
+  nps_survey: ["firstName", "businessName", "businessPhone", "surveyLink"],
 };
 
 /**
@@ -497,7 +501,7 @@ function isService(type: MessageType): type is ServiceMessageType {
 
 /** A type this rule judges: a service type, or the review request (RET-02). */
 export function isJudgedType(type: MessageType): type is JudgedMessageType {
-  return isService(type) || type === "review_request";
+  return isService(type) || type === "review_request" || type === "nps_survey";
 }
 
 function fieldName(key: MergeFieldKey): string {

@@ -9,7 +9,7 @@ import { dbErrorMessage } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 import { pick } from "@/lib/validation";
 
-import { npsScoreSchema, npsSettingsSchema } from "./nps";
+import { npsScoreSchema, npsSettingsSchema, npsSurveyChannelSchema, npsSurveySendResult } from "./nps";
 import { npsSettingsPath } from "./paths";
 
 type SettingsValues = { enabled: boolean; interval_months: number };
@@ -54,4 +54,22 @@ export async function recordNpsScoreAction(orgId: string, contactId: string, _pr
   if (error) return fail(error.code === "42501" ? "אין הרשאה לרשום ציון ללקוח הזה." : dbErrorMessage(error));
   revalidatePath(paths.contact(orgId, contactId));
   return { ok: true, message: "הציון נשמר." };
+}
+
+/**
+ * RET-03 follow-up (owner (923) א, (977) א): a person sends the survey to the contact, with the user's session. The database
+ * judges everything (the contact as the person reads it, the plan key, the consent of the address, the template, one open
+ * survey per contact, 30 a person an hour) and queues one marketing message whose link opens the customer's answer page.
+ */
+export async function sendNpsSurveyAction(orgId: string, contactId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = npsSurveyChannelSchema.safeParse(pick(formData, ["channel"]));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const context = await actionContext(orgId, contactId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("nps_survey_send", { p_org: orgId, p_contact: contactId, p_channel: parsed.data.channel });
+  if (error) return fail(error.code === "42501" ? "אין הרשאה לשלוח סקר ללקוח הזה." : dbErrorMessage(error));
+  const result = npsSurveySendResult(data);
+  if (!result.ok) return fail(result.message);
+  revalidatePath(paths.contact(orgId, contactId));
+  return { ok: true, message: result.channel === "sms" ? "הסקר יישלח ב-SMS." : "הסקר יישלח באימייל." };
 }

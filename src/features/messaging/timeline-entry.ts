@@ -147,6 +147,14 @@ export const REFUSED: Record<string, string> = {
   confirmation_changed: "לא נשלחה: בקשת האישור השתנתה.",
   confirmation_closed: "לא נשלחה: כבר אי אפשר לאשר את ההרשמה (פג תוקף, אושרה, הכתובת השתנתה או נחסמה).",
   confirmation_pages_closed: "לא נשלחה: הדפים ללקוחות של העסק סגורים, ולכן קישור האישור לא נפתח.",
+  // CAL-16 (owner (960) ב): the unpaid deposit's reminder (app.booking_deposit_refusal)
+  deposit_changed: "לא נשלחה: התזכורת על המקדמה השתנתה.",
+  deposit_paid: "לא נשלחה: המקדמה כבר שולמה.",
+  deposit_closed: "לא נשלחה: קישור התשלום של המקדמה כבר לא פתוח.",
+  // RET-03 follow-up (owner (977) א): the NPS survey (app.nps_survey_refusal)
+  survey_answered: "לא נשלחה: הלקוח כבר ענה על הסקר.",
+  survey_expired: "לא נשלחה: עבר המועד של הסקר.",
+  survey_pages_closed: "לא נשלחה: הדפים ללקוחות של העסק סגורים, ולכן קישור הסקר לא נפתח.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */

@@ -42,7 +42,16 @@ export const npsScoreSchema = z.object({
   score: z.coerce.number({ error: "יש לבחור ציון." }).int({ error: "יש לבחור ציון." }).min(0, { error: "ציון בין 0 ל-10." }).max(10, { error: "ציון בין 0 ל-10." }),
 });
 
-export type NpsSummary = { allowed: boolean; score: number | null; respondedOn: string | null; count: number; due: boolean };
+export type NpsSummary = {
+  allowed: boolean;
+  score: number | null;
+  respondedOn: string | null;
+  count: number;
+  due: boolean;
+  /** RET-03 follow-up (owner (976) ב): the latest answer's comment (kept apart from the score), and whether the customer answered on the survey page */
+  comment: string | null;
+  fromSurvey: boolean;
+};
 
 /** public.nps_contact_summary's answer, read defensively. */
 export function parseNpsSummary(value: unknown): NpsSummary {
@@ -53,7 +62,40 @@ export function parseNpsSummary(value: unknown): NpsSummary {
     respondedOn: typeof v.responded_on === "string" ? v.responded_on : null,
     count: typeof v.count === "number" ? v.count : 0,
     due: v.due === true,
+    comment: typeof v.comment === "string" && v.comment.trim() !== "" ? v.comment : null,
+    fromSurvey: v.source === "survey",
   };
+}
+
+/** RET-03 follow-up (owner (923) א, (977) א): the channel a person may choose for the survey; empty = the system picks. */
+export const NPS_SURVEY_CHANNELS = ["email", "sms"] as const;
+export type NpsSurveyChannel = (typeof NPS_SURVEY_CHANNELS)[number];
+
+export const npsSurveyChannelSchema = z.object({
+  channel: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(NPS_SURVEY_CHANNELS).nullable()),
+});
+
+/** public.nps_survey_send's refusals, in the person's words. */
+export const NPS_SURVEY_REFUSALS: Record<string, string> = {
+  not_found: "הלקוח לא נמצא, או שאין לך גישה אליו.",
+  not_permitted: "אין לך הרשאה לשלוח סקר, או שהעסק לא פעיל.",
+  feature_off: "סקר ההמלצה לא כלול בחבילה של העסק.",
+  rate: "שלחת הרבה סקרים בשעה האחרונה. נסו שוב מאוחר יותר.",
+  open: "כבר נשלח ללקוח סקר שעוד מחכה לתשובה.",
+  no_address: "אין ללקוח כתובת אימייל או טלפון שאפשר לשלוח אליהם (SMS דורש יתרת הודעות).",
+  no_consent: "הלקוח לא נתן הסכמה לקבל דיוור בערוץ הזה, ולכן אי אפשר לשלוח לו סקר.",
+  no_template: "אין תבנית פעילה של סקר המלצה לערוץ הזה. אפשר להפעיל אותה בתבניות ההודעה.",
+  no_english_template: "הלקוח מעדיף אנגלית ואין תבנית פעילה של הסקר באנגלית. אפשר להוסיף אותה בתבניות ההודעה.",
+  business_details: "חסרים כתובת או טלפון של העסק, שחייבים להופיע בהודעה שיווקית. אפשר להוסיף אותם בהגדרות המסמכים.",
+  unavailable: "שליחת הודעות בערוץ הזה לא פעילה כרגע. נסו שוב מאוחר יותר.",
+};
+
+/** The answer of public.nps_survey_send, read defensively. */
+export function npsSurveySendResult(value: unknown): { ok: true; channel: NpsSurveyChannel } | { ok: false; message: string } {
+  const v = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  if (v.ok === true) return { ok: true, channel: v.channel === "sms" ? "sms" : "email" };
+  const reason = typeof v.reason === "string" ? v.reason : "";
+  return { ok: false, message: NPS_SURVEY_REFUSALS[reason] ?? "לא הצלחנו לשלוח את הסקר. נסו שוב." };
 }
 
 export type NpsReport = {

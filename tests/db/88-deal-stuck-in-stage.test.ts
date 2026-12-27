@@ -734,6 +734,18 @@ const RERUN = [
   migrationFile("_campaign_rate.sql"),
   migrationFile("_campaign_segment_judge.sql"),
   migrationFile("_sending_hold_support.sql"),
+  // PTL-02 (954) ב: app.portal_link_check last
+  migrationFile("_portal_link_recorders.sql"),
+  // PTL-02 (955) ב: the portal's item list, item links, page and open last, then the validation
+  migrationFile("_portal_accepted_orders.sql"),
+  migrationFile("_portal_accepted_orders_validate.sql"),
+  // CAL-16 (960) ב: the message types, app.job_payload_ok, both composers, the English texts and the cancellation policy
+  // last, then the validation of the template mark and the page's hours
+  migrationFile("_booking_deposit_cancel.sql"),
+  migrationFile("_booking_deposit_cancel_validate.sql"),
+  // RET-03 follow-up (977) א: the message types, payload, composers, English texts and the NPS card last
+  migrationFile("_nps_survey_page.sql"),
+  migrationFile("_nps_survey_page_validate.sql"),
   // WA-07 (utility templates): the campaign template rule, estimate, refusal and enqueue last, then the validation
   migrationFile("_campaign_whatsapp_utility.sql"),
   migrationFile("_campaign_whatsapp_utility_validate.sql"),

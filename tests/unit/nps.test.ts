@@ -37,6 +37,13 @@ describe("NPS (RET-03)", () => {
       respondedOn: "2026-12-01",
       count: 2,
       due: false,
+      comment: null,
+      fromSurvey: false,
+    });
+    // RET-03 follow-up (owner (976) ב): the latest answer's comment and whether it came from the survey page
+    expect(parseNpsSummary({ allowed: true, score: 3, responded_on: "2026-12-27", count: 1, due: false, source: "survey", comment: "שירות איטי" })).toMatchObject({
+      comment: "שירות איטי",
+      fromSurvey: true,
     });
     expect(parseNpsSummary(null).allowed).toBe(false);
     const report = parseNpsReport({ allowed: true, total: 5, promoters: 2, passives: 1, detractors: 2, average: "6.8", nps: 0, by_month: [{ month: "2026-12", total: 5, nps: 0 }, null] });

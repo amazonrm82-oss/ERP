@@ -24,15 +24,19 @@ export function isMessageChannel(value: unknown): value is MessageChannel {
  * blocklist or blocked by a privacy erasure. The database's send check judges; an adapter adds what the law asks of an
  * advertisement ("פרסומת", sender, opt-out) to a marketing message only.
  */
-export const MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "review_request", "marketing"] as const;
+export const MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "booking_deposit", "review_request", "nps_survey", "marketing"] as const;
 // RET-02: review_request, a request for a Google review after a won deal or a held meeting: MARKETING (a grant of the
 // channel, the caps); its templates are judged by a closed field list like a service type (service-rule.ts)
+// RET-03 follow-up (owner (977) א): nps_survey, the recommendation survey a person sends from the contact card: MARKETING
+// like review_request, from its own marked templates (constraint message_templates_nps_survey_mark)
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 // PKG-03 (owner (127) ב): punch_card_notice, a punch card's few entries left or last day near (no price, link or offer)
 // SPD-04 (owner (80) א): instant_reply, the automatic reply to a web form inquiry (to the typed address only; no link or offer)
 // CAP-07 double opt-in (owner (888) ב): consent_confirm, the confirmation an awaiting public-form consent sends; only the
 // mechanism sends it, from its own marked templates (constraint message_templates_consent_confirm_mark)
-export const SERVICE_MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm"] as const;
+// CAL-16 (owner (960) ב): booking_deposit, the reminder of a booking's unpaid deposit an hour before it is cancelled; only the
+// sweep sends it, from its own marked templates (constraint message_templates_booking_deposit_mark)
+export const SERVICE_MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "booking_deposit"] as const;
 export type MessagePurpose = "marketing" | "service";
 
 export function isMessageType(value: unknown): value is MessageType {

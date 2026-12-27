@@ -47,6 +47,12 @@ export const MESSAGE_MERGE_FIELDS = {
   // CAP-07 double opt-in (migration double_opt_in): the link on which a person confirms a consent they ticked on a public
   // form for an address that had opted out, in the system's own confirmation message only
   confirmLink: { token: "{קישור לאישור}", label: "הקישור שבו הלקוח מאשר הרשמה לדיוור שסימן בטופס, בהודעת האישור של המערכת" },
+  // CAL-16 (owner (960) ב, migration booking_deposit_cancel): the clearing provider's page to pay a booking's deposit, in the
+  // system's own reminder before an unpaid booking is cancelled only
+  depositPayLink: { token: "{קישור לתשלום}", label: "הדף המאובטח של ספק הסליקה לתשלום מקדמה לתור, בתזכורת של המערכת לפני ביטול התור" },
+  // RET-03 follow-up (owner (977) א, migration nps_survey_page): the customer's answer page of the recommendation survey, in
+  // the system's own survey message only
+  surveyLink: { token: "{קישור לסקר}", label: "הקישור שבו הלקוח עונה על סקר ההמלצה, בהודעת הסקר של המערכת" },
 } as const;
 
 export type MergeFieldKey = keyof typeof MESSAGE_MERGE_FIELDS;

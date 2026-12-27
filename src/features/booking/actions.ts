@@ -12,7 +12,15 @@ import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { pick } from "@/lib/validation";
 
 import { bookingPagesPath } from "./paths";
-import { BOOKING_FIELD_NAMES, bookingPageSchema, depositAgorotFrom, questionsFromForm } from "./schema";
+import {
+  BOOKING_FIELD_NAMES,
+  bookingPageSchema,
+  DEPOSIT_CANCEL_HOURS_MAX,
+  DEPOSIT_CANCEL_HOURS_MIN,
+  depositAgorotFrom,
+  depositCancelHoursFrom,
+  questionsFromForm,
+} from "./schema";
 
 // CAL-10: each person manages their own booking pages, owners and admins all of them (RLS decides; 0 rows / 42501).
 // CAL-15: a team page is managed by owners, admins and the team's manager.
@@ -41,7 +49,7 @@ function parsePage(formData: FormData, userId: string) {
   // CAL-15: a team page has no rep of its own
   const owner = team_id ? { user_id: null, team_id } : { user_id: user_id ?? userId, team_id: null };
   // CAL-16: the waitlist and the deposit, only when the form showed them (the database judges the plan keys)
-  const extras: Partial<Pick<BookingPageInsert, "waitlist_enabled" | "deposit_agorot">> = {};
+  const extras: Partial<Pick<BookingPageInsert, "waitlist_enabled" | "deposit_agorot" | "deposit_cancel_hours">> = {};
   if (formData.has("waitlist_shown")) extras.waitlist_enabled = formData.get("waitlist_enabled") === "on";
   if (formData.has("deposit_shown")) {
     const deposit = depositAgorotFrom(formData.get("deposit"));
@@ -50,6 +58,13 @@ function parsePage(formData: FormData, userId: string) {
       return { ok: false as const, state: fail(message, { fieldErrors: { deposit: message }, values: formValues(formData) }) };
     }
     extras.deposit_agorot = deposit;
+    // owner (960) ב: hours until an unpaid deposit cancels the booking (1..168; the database checks too)
+    const hours = depositCancelHoursFrom(formData.get("deposit_cancel_hours"));
+    if (hours === undefined) {
+      const message = `יש לכתוב מספר שעות בין ${DEPOSIT_CANCEL_HOURS_MIN} ל-${DEPOSIT_CANCEL_HOURS_MAX}.`;
+      return { ok: false as const, state: fail(message, { fieldErrors: { deposit_cancel_hours: message }, values: formValues(formData) }) };
+    }
+    extras.deposit_cancel_hours = hours;
   }
   const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, ...branch.patch, ...owner, ...extras, questions: questions.questions as unknown as Json };
   return { ok: true as const, row };

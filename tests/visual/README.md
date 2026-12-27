@@ -11,6 +11,9 @@ business (`seedNewScreens` in `../e2e/sample.mjs`), so they never change the mai
 Since E2E-06 (2 December 2026) also the access screens: custom roles, the list and one role's matrix (PRM-03), who sees each
 sales process (PRM-04) and a lead's share window (REC-12). They are on a third sample business (`seedAccessScreens`), because
 their two extra members would change the second business's health card.
+Since RVW-242 (weekly review 2026-12-27) also wave 5's main screens: expenses, the projects board and one project, the tickets
+list and one ticket, the knowledge base, a campaign draft and the consents report. They are on a fourth sample business
+(`seedWave5Screens`), the only one with the wave 5 plan keys on (they are off in every plan), so no older shot changes.
 
 בכל דחיפה מצולמים המסכים הראשיים וגלריית העיצוב ברוחב 360 ו-1280, ומושווים לתמונות הבסיס
 שב-`tests/visual/baseline/`. שינוי לא צפוי במראה מכשיל את `e2e`, ולכן `production` לא מתקדם.

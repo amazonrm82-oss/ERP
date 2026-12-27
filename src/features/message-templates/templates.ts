@@ -26,7 +26,9 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   punch_card_notice: "כרטיסייה",
   instant_reply: "מענה מיידי לפנייה",
   consent_confirm: "אישור הרשמה לדיוור",
+  booking_deposit: "תזכורת על מקדמה לתור",
   review_request: "בקשת ביקורת",
+  nps_survey: "סקר המלצה",
   marketing: "שיווק",
 };
 
@@ -374,6 +376,36 @@ export const DEFAULT_CONSENT_CONFIRMATION_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// CAL-16 (owner's answer (960) ב, migration _booking_deposit_cancel.sql): a booking whose deposit is not paid is cancelled after
+// the booking page's hours; an hour before, one SERVICE message (its own type booking_deposit, server-only mark notice_kind
+// 'deposit_reminder'; constraint message_templates_booking_deposit_mark ties the two) carries the provider's payment page.
+// Seeded by app.seed_booking_deposit_templates with the wording version below the first time one is needed (unit test
+// booking-deposit-cancel and db test 586 keep them equal). DRAFT wording until the lawyer edits it.
+export const BOOKING_DEPOSIT_WORDING_VERSION = "deposit-draft-1";
+
+const BOOKING_DEPOSIT_SMS_BODY = "{שם העסק}: התור ב-{תאריך} בשעה {שעה} מחכה למקדמה של {סכום}. בלי תשלום בשעה הקרובה התור יבוטל. לתשלום: {קישור לתשלום}";
+const BOOKING_DEPOSIT_EMAIL_BODY =
+  "שלום {שם פרטי},\n\nהתור שלכם אצל {שם העסק} ב-{תאריך} בשעה {שעה} מחכה לתשלום המקדמה, {סכום}. אם המקדמה לא תשולם בשעה הקרובה, התור יבוטל והזמן יתפנה.\n\nלתשלום בדף המאובטח של ספק הסליקה: {קישור לתשלום}\n\n{לשאלות - {טלפון העסק}}\n\n{שם העסק}";
+
+export const DEFAULT_BOOKING_DEPOSIT_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: "booking_deposit";
+  subject: string | null;
+  body: string;
+  noticeKind: "deposit_reminder";
+}> = [
+  { name: "מקדמה שלא שולמה: תזכורת (SMS)", channel: "sms", messageType: "booking_deposit", subject: null, body: BOOKING_DEPOSIT_SMS_BODY, noticeKind: "deposit_reminder" },
+  {
+    name: "מקדמה שלא שולמה: תזכורת (אימייל)",
+    channel: "email",
+    messageType: "booking_deposit",
+    subject: "התור שלכם אצל {שם העסק} מחכה למקדמה",
+    body: BOOKING_DEPOSIT_EMAIL_BODY,
+    noticeKind: "deposit_reminder",
+  },
+];
+
 // RET-02 (owner (273); the spec's note on Google's review policy): the request for a Google review after a won deal or a
 // held meeting, SMS and email (server-only mark notice_kind 'review_request'; a template of the type is always the system's),
 // seeded by app.seed_review_request_templates with the wording version below when requests are first switched on;
@@ -405,10 +437,41 @@ export const DEFAULT_REVIEW_REQUEST_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// RET-03 follow-up (owner's answers (923) א, (977) א, migration _nps_survey_page.sql): the recommendation survey a person sends
+// from the contact card, a MARKETING message (its own type nps_survey, server-only mark notice_kind 'nps_survey'; constraint
+// message_templates_nps_survey_mark ties the two) carrying the link to the customer's answer page. Seeded by
+// app.seed_nps_survey_templates with the wording version below the first time a survey is sent (unit test nps-survey and db
+// test 591 keep them equal). DRAFT wording until the lawyer edits it.
+export const NPS_SURVEY_WORDING_VERSION = "nps-draft-1";
+
+const NPS_SURVEY_SMS_BODY = "שלום {שם פרטי}, כמה סביר שתמליצו על {שם העסק} לחבר? נשמח לדירוג קצר מ-0 עד 10: {קישור לסקר}";
+const NPS_SURVEY_EMAIL_BODY =
+  "שלום {שם פרטי}, כמה סביר שתמליצו על {שם העסק} לחבר או לקולגה? נשמח אם תקדישו חצי דקה לדירוג מ-0 עד 10, ואם תרצו, תוסיפו כמה מילים: {קישור לסקר}. לשאלות: {טלפון העסק}";
+
+export const DEFAULT_NPS_SURVEY_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: "nps_survey";
+  subject: string | null;
+  body: string;
+  noticeKind: "nps_survey";
+}> = [
+  { name: "סקר המלצה (SMS)", channel: "sms", messageType: "nps_survey", subject: null, body: NPS_SURVEY_SMS_BODY, noticeKind: "nps_survey" },
+  {
+    name: "סקר המלצה (אימייל)",
+    channel: "email",
+    messageType: "nps_survey",
+    subject: "שאלה אחת קצרה מ-{שם העסק}",
+    body: NPS_SURVEY_EMAIL_BODY,
+    noticeKind: "nps_survey",
+  },
+];
+
 /**
- * RET-02 / CAP-07: a type only the system's own templates carry (constraints message_templates_review_request_mark and
- * message_templates_consent_confirm_mark); never offered to pick.
+ * RET-02 / CAP-07 / CAL-16 / RET-03: a type only the system's own templates carry (constraints
+ * message_templates_review_request_mark, message_templates_consent_confirm_mark, message_templates_booking_deposit_mark and
+ * message_templates_nps_survey_mark); never offered to pick.
  */
 export function isSystemOnlyType(type: MessageType): boolean {
-  return type === "review_request" || type === "consent_confirm";
+  return type === "review_request" || type === "consent_confirm" || type === "booking_deposit" || type === "nps_survey";
 }

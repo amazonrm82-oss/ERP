@@ -1558,6 +1558,19 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_rate.sql",
       "_campaign_segment_judge.sql",
       "_sending_hold_support.sql",
+      // PTL-02 (954) ב redefines app.portal_link_check() of _customer_portal.sql last
+      "_portal_link_recorders.sql",
+      // PTL-02 (955) ב redefines the portal's item list, item links, page and open last, then validates the item kind
+      "_portal_accepted_orders.sql",
+      "_portal_accepted_orders_validate.sql",
+      // CAL-16 (960) ב redefines the message types, app.job_payload_ok(), app.job_reference_columns(), both composers, the
+      // English texts and app.meetings_cancellation_policy() last, then validates its constraints
+      "_booking_deposit_cancel.sql",
+      "_booking_deposit_cancel_validate.sql",
+      // RET-03 follow-up (977) א redefines the message types, app.job_payload_ok(), app.job_reference_columns(), both composers,
+      // the English texts, app.message_notice_template_problem() and the NPS card and merge last, then validates its constraints
+      "_nps_survey_page.sql",
+      "_nps_survey_page_validate.sql",
       // WA-07 (utility templates) redefines app.campaign_template_problem(), app.campaign_estimate_of(),
       // app.campaign_job_refusal() and app.campaign_enqueue_one() last, then validates its constraint
       "_campaign_whatsapp_utility.sql",

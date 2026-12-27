@@ -434,6 +434,21 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: JSON_429,
     sender: "first",
   },
+  // RET-03 follow-up (owner's answer (923) א): the customer's answer to the NPS survey, by a personal link
+  "/f/nps/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "nps_public"],
+    limit: SENDER + "120 calls per link and 60 per sender (keyed IP hash, scope nps, re-scoped per link, 1,024 buckets) in 10 min, after the lookup, shared with the submit route; a preview bot gets a generic page and no read",
+    refusal: PAGE_TEXT,
+    sender: "first",
+  },
+  "/api/forms/nps/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "nps_public_submit"],
+    limit: SENDER + "the page's call counters (120 per link, 60 per sender in 10 min, after the lookup); one answer per link",
+    refusal: JSON_429,
+    sender: "first",
+  },
   // USR-11 / WAB-03 (owner (377) ב, 15 November 2026): the daily summary's one-click stop link
   "/f/digest-stop/[token]": {
     guard: "database",

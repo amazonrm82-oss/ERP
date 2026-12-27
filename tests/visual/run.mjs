@@ -55,6 +55,16 @@ export const NEW_SCREENS = [
   { name: "pipeline-access", as: "access" }, // PRM-04: a sales process given to one member
   { name: "record-share", as: "access", click: /^שיתוף( \(\d+\))?$/, element: "dialog[open]" }, // REC-12: a lead's share window
   { name: "developers", as: "anon", path: "/developers", element: "#developers-top" }, // API-06: the public developer docs (top part)
+  // RVW-242 (weekly review 2026-12-27): wave 5's main screens, on a FOURTH sample business (seedWave5Screens) with the wave 5
+  // plan keys on, so no older shot changes.
+  { name: "expenses", as: "wave5" }, // EXP-01: the month's expenses
+  { name: "projects-board", as: "wave5" }, // PRJ-01: the projects board
+  { name: "project", as: "wave5" }, // PRJ-02 / PRJ-04: a project's card with its hours
+  { name: "tickets", as: "wave5" }, // TKT-01: the tickets list
+  { name: "ticket", as: "wave5" }, // TKT-02: one ticket
+  { name: "knowledge", as: "wave5" }, // TKT-05: the knowledge base
+  { name: "campaign", as: "wave5" }, // CMP-01: a campaign draft before its recipients are prepared
+  { name: "consent-report", as: "wave5" }, // CNS-11: the consents and unsubscribes report
 ];
 
 // Extra things hidden on one screen when masking text is not enough (CSS selectors; the place is kept).
@@ -105,7 +115,7 @@ if (dry) {
 }
 
 const { chromium } = await import("playwright");
-const { APP, createSample, createStaff, refuseRemote, sampleScreens, seedAccessScreens, seedNewScreens, signIn } = await import("../e2e/sample.mjs");
+const { APP, createSample, createStaff, refuseRemote, sampleScreens, seedAccessScreens, seedNewScreens, seedWave5Screens, signIn } = await import("../e2e/sample.mjs");
 refuseRemote("the screenshot comparison");
 
 await rm(OUT, { recursive: true, force: true });
@@ -222,11 +232,21 @@ const thirdSetup = await newPage(1280);
 await signIn(thirdSetup, thirdSample.email);
 const thirdCookies = await thirdSetup.context().cookies();
 await thirdSetup.context().close();
+// RVW-242: the fourth business, for wave 5's screens
+const fourth = await newPage(1280);
+const fourthSample = await createSample(fourth);
+await fourth.context().close();
+Object.assign(newPaths, await seedWave5Screens(fourthSample.orgId, fourthSample.email));
+const fourthSetup = await newPage(1280);
+await signIn(fourthSetup, fourthSample.email);
+const fourthCookies = await fourthSetup.context().cookies();
+await fourthSetup.context().close();
 for (const width of WIDTHS) {
-  const pages = { owner: await newPage(width), staff: await newPage(width), anon: await newPage(width), access: await newPage(width) };
+  const pages = { owner: await newPage(width), staff: await newPage(width), anon: await newPage(width), access: await newPage(width), wave5: await newPage(width) };
   await pages.owner.context().addCookies(secondCookies);
   await pages.staff.context().addCookies(staffCookies);
   await pages.access.context().addCookies(thirdCookies);
+  await pages.wave5.context().addCookies(fourthCookies);
   for (const screen of NEW_SCREENS) {
     const page = pages[screen.as];
     const path = screen.path ?? newPaths[screen.name];

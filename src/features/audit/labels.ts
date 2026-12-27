@@ -579,6 +579,7 @@ export const FIELD_LABELS: Record<string, string> = {
   deposit_link_id: "קישור לתשלום המקדמה",
   waitlist_enabled: "רשימת המתנה",
   deposit_agorot: "מקדמה",
+  deposit_cancel_hours: "ביטול תור כשהמקדמה לא שולמה (שעות)",
   wanted_on: "היום המבוקש",
   closed_by: "נסגר על ידי",
   page_id: "דף קביעת תור",

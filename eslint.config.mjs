@@ -275,6 +275,9 @@ const serviceKeyAllowList = {
     // BIZ-05: the prefill form that fills an existing record, approved public secret-link pattern (owner, 11 November 2026,
     // answer (271) ב): public.prefill_public, public.prefill_public_submit
     "src/features/prefill-links/public-server.ts",
+    // RET-03 follow-up: the customer's NPS answer page, approved public secret-link pattern (owner's answer (923) א, 27 December
+    // 2026): public.nps_public, public.nps_public_submit
+    "src/features/nps-survey/public-server.ts",
     // USR-11 / WAB-03 (owner (377) ב, 15 November 2026): the daily summary's one-click stop link, approved public secret-link
     // pattern: public.digest_stop
     "src/features/digest/stop-server.ts",

@@ -1136,6 +1136,8 @@ export type BookingPageRow = {
   waitlist_enabled: boolean;
   // CAL-16: a deposit with VAT in agorot (100..10,000,000), paid through a payment link; null = none
   deposit_agorot: number | null;
+  // CAL-16 (owner (960) ב): hours after the booking before an unpaid deposit cancels it (1..168, default 24)
+  deposit_cancel_hours: number;
   // TAX-06: ILS only, beside the deposit
   currency: string;
   created_by: string | null;
@@ -1163,6 +1165,7 @@ export type BookingPageInsert = {
   cancel_notice_hours?: number;
   waitlist_enabled?: boolean;
   deposit_agorot?: number | null;
+  deposit_cancel_hours?: number;
 };
 
 // CAL-16: a lead or contact waiting for a day of a booking page (made by booking_submit; the page's managers close it)
@@ -1649,6 +1652,15 @@ export type NpsResponseRow = {
   recorded_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+// RET-03 follow-up (owner (976) ב): the customer's optional comment on an answer, apart from the score (never audited)
+export type NpsResponseCommentRow = {
+  id: string;
+  organization_id: string;
+  response_id: string;
+  comment: string;
+  created_at: string;
 };
 
 export type OrgPrivacySettingsRow = {
@@ -5826,6 +5838,8 @@ export type Database = {
       >;
       // RET-03: insert and delete only (never updated)
       nps_responses: Table<NpsResponseRow, { organization_id: string; contact_id: string; score: number; responded_on?: string }, Record<string, never>>;
+      // RET-03 follow-up (owner (976) ב): written only by public.nps_public_submit (the customer's answer page)
+      nps_response_comments: ReadOnlyTable<NpsResponseCommentRow>;
       // PRK-06: column grants (the officer); no delete
       org_privacy_settings: Table<
         OrgPrivacySettingsRow,
@@ -6721,6 +6735,8 @@ export type Database = {
       // RET-03 (invoker): the card's latest score, the report, and the customers due for a survey
       nps_contact_summary: { Args: { p_org: string; p_contact: string }; Returns: Json };
       nps_report: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
+      // RET-03 follow-up (owner (923) א, (977) א): a person sends the survey to the contact (marketing, a secret-link page)
+      nps_survey_send: { Args: { p_org: string; p_contact: string; p_channel?: string | null }; Returns: Json };
       nps_due_contacts: {
         Args: { p_org: string; p_limit?: number };
         Returns: Array<{ contact_id: string; full_name: string | null; last_score: number | null; last_responded_on: string | null }>;
@@ -6935,6 +6951,9 @@ export type Database = {
       prefill_links_for_record: { Args: { p_org: string; p_record_type: string; p_record_id: string }; Returns: Json };
       prefill_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       prefill_public_submit: { Args: { p_token: string; p_ip_hash?: string | null; p_values?: Json | null }; Returns: Json };
+      // RET-03 follow-up (owner (923) א): the customer's NPS answer page (service_role only)
+      nps_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      nps_public_submit: { Args: { p_token: string; p_ip_hash?: string | null; p_score?: number | null; p_comment?: string | null }; Returns: Json };
       // USR-11 / WAB-03 (service_role only): the daily summary's composer (the worker) and its one-click stop link
       digest_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       scheduled_report_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };

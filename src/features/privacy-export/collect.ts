@@ -126,6 +126,15 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const relations = await readLinked(supabase, orgId, "contact_relations", "*", relationFilter || null);
   // RET-03: the person's recommendation scores (score and day only)
   const npsResponses = await readByIds(supabase, orgId, "nps_responses", "*", "contact_id", contactIds);
+  // RET-03 follow-up (owner (976) ב): the comments the person wrote on the survey page, kept apart from the scores
+  const npsComments = await readByIds(
+    supabase,
+    orgId,
+    "nps_response_comments",
+    "*",
+    "response_id",
+    npsResponses.map((r) => String(r.id)),
+  );
   // RET-04: the person's referral codes
   const referralLinks = await readByIds(supabase, orgId, "referral_links", "*", "contact_id", contactIds);
   // CAL-16: the days the person asked to wait for on a booking page
@@ -381,6 +390,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     segment_members: segmentMembers,
     consents,
     nps_responses: npsResponses,
+    nps_response_comments: npsComments,
     referral_links: referralLinks,
     booking_waitlist_entries: bookingWaitlist,
     class_enrollments: classEnrollments,
