@@ -6,7 +6,16 @@ import { BackIcon } from "@/components/ui/icons";
 import { Wordmark } from "@/components/wordmark";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { requireAgreement } from "@/features/legal/queries";
-import { mapLimited, MONEY_PART_TEXT, OVERVIEW_CONCURRENCY, overviewBusinesses, overviewOffered, type OrgSummary } from "@/features/multi-business/model";
+import {
+  mapLimited,
+  MONEY_PART_TEXT,
+  OVERVIEW_CONCURRENCY,
+  OVERVIEW_ROLE_LABELS,
+  overviewBusinesses,
+  overviewOffered,
+  overviewParts,
+  type OrgSummary,
+} from "@/features/multi-business/model";
 import { businessesOverviewPath } from "@/features/multi-business/paths";
 import { getOrgSummary } from "@/features/multi-business/queries";
 import { listMyOrganizations } from "@/features/onboarding/queries";
@@ -21,7 +30,8 @@ export const metadata: Metadata = { title: `כל העסקים שלי | ${APP_NAM
 const NOT_READ = "לא נטען";
 
 function SummaryCard({ summary }: { summary: OrgSummary }) {
-  const { orgId, name, unread, tasks, money } = summary;
+  const { orgId, name, role, unread, tasks, money } = summary;
+  const parts = overviewParts(role);
   return (
     <li className="rounded-lg border border-line bg-surface p-4">
       <h2 className="truncate text-lg font-semibold">
@@ -29,6 +39,7 @@ function SummaryCard({ summary }: { summary: OrgSummary }) {
           {name}
         </Link>
       </h2>
+      <p className="text-sm text-ink-soft">{OVERVIEW_ROLE_LABELS[role] ?? role}</p>
       <dl className="mt-3 grid gap-3 text-md sm:grid-cols-3">
         <div>
           <dt className="text-sm text-ink-soft">התראות שלא נקראו</dt>
@@ -42,26 +53,28 @@ function SummaryCard({ summary }: { summary: OrgSummary }) {
             )}
           </dd>
         </div>
+        {parts.tasks ? (
+          <div>
+            <dt className="text-sm text-ink-soft">המשימות שלי להיום</dt>
+            <dd className="tabular-nums">
+              {tasks === null ? (
+                NOT_READ
+              ) : (
+                <Link href={paths.tasks(orgId)} className="text-accent underline underline-offset-4 hover:text-accent-strong">
+                  {formatNumber(tasks.due)}
+                  {tasks.overdue > 0 ? ` (${formatNumber(tasks.overdue)} באיחור)` : ""}
+                </Link>
+              )}
+            </dd>
+          </div>
+        ) : null}
         <div>
-          <dt className="text-sm text-ink-soft">המשימות שלי להיום</dt>
-          <dd className="tabular-nums">
-            {tasks === null ? (
-              NOT_READ
-            ) : (
-              <Link href={paths.tasks(orgId)} className="text-accent underline underline-offset-4 hover:text-accent-strong">
-                {formatNumber(tasks.due)}
-                {tasks.overdue > 0 ? ` (${formatNumber(tasks.overdue)} באיחור)` : ""}
-              </Link>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-sm text-ink-soft">כסף שמחכה</dt>
+          <dt className="text-sm text-ink-soft">{parts.moneyOwner === "me" ? "כסף שמחכה אצלי" : "כסף שמחכה"}</dt>
           <dd className="tabular-nums">
             {money === null ? (
               NOT_READ
             ) : (
-              <Link href={paths.moneyWaiting(orgId, "all")} className="text-accent underline underline-offset-4 hover:text-accent-strong">
+              <Link href={paths.moneyWaiting(orgId, parts.moneyOwner)} className="text-accent underline underline-offset-4 hover:text-accent-strong">
                 {money.total !== null
                   ? formatMoney(money.total)
                   : money.parts.map((p) => `${MONEY_PART_TEXT[p.part]}: ${formatMoney(p.amount)}`).join(" · ")}
@@ -79,9 +92,9 @@ function SummaryCard({ summary }: { summary: OrgSummary }) {
   );
 }
 
-// CHN-06: an owner of several businesses sees the notices, tasks and money waiting of each one on its own card. Every
-// card is read with the person's own session in that business (its own RLS and rights), one business at a time; nothing
-// is added up across businesses.
+// CHN-06: a person in several businesses (owner (951) ב: every business they are a member of) sees the notices, tasks and
+// money waiting of each one on its own card. Every card is read with the person's own session in that business (its own
+// RLS, rights and role), one business at a time; nothing is added up across businesses.
 export default async function BusinessesOverviewPage() {
   const user = await requireUser();
   await requireAgreement(businessesOverviewPath);
@@ -90,7 +103,7 @@ export default async function BusinessesOverviewPage() {
   if (!overviewOffered(organizations, closedIds)) redirect(paths.home);
   const businesses = overviewBusinesses(organizations, closedIds);
   // at most 4 businesses at a time: each card runs the money waiting report
-  const summaries = await mapLimited(businesses, OVERVIEW_CONCURRENCY, (org) => getOrgSummary(org.id, org.name, user.id));
+  const summaries = await mapLimited(businesses, OVERVIEW_CONCURRENCY, (org) => getOrgSummary(org.id, org.name, org.role, user.id));
 
   return (
     <div className="min-h-dvh bg-surface">
@@ -107,7 +120,7 @@ export default async function BusinessesOverviewPage() {
         </p>
         <h1 className="text-2xl font-semibold">כל העסקים שלי</h1>
         <p className="mt-1 mb-6 text-ink-soft">
-          כל עסק מוצג בנפרד, לפי מה שאתם רואים בו. הסכומים לא מחוברים בין העסקים.
+          כל עסק מוצג בנפרד, רק לפי מה שהתפקיד שלכם בו מאפשר לראות. הסכומים לא מחוברים בין העסקים.
         </p>
         <ul className="space-y-4">
           {summaries.map((summary) => (

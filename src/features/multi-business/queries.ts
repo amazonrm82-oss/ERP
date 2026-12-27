@@ -8,15 +8,18 @@ import { endOfToday, zoneDate, zonedIso } from "@/lib/format";
 import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 
-import type { OrgSummary } from "./model";
+import { overviewParts, type OrgSummary } from "./model";
 
 /**
  * CHN-06: one business's part of the overview, read with the person's own session exactly as the business's own screens
  * read it (RLS decides): unread notices (the bell's count), the person's own open tasks due today or overdue (My day's
- * rule) and money waiting (public.report_money_waiting, the person's whole view, as the money screen). Each part is read
+ * rule; not for a viewer) and money waiting (public.report_money_waiting as the money screen opens for that role: a
+ * member's own records, anyone else's whole view). Each part is read
  * on its own; a part that fails is null and the others still show. Nothing here reads more than one business.
  */
-export async function getOrgSummary(orgId: string, name: string, userId: string): Promise<OrgSummary> {
+export async function getOrgSummary(orgId: string, name: string, role: string, userId: string): Promise<OrgSummary> {
+  // owner (951) ב: only what the person's role there reads (overviewParts); the RLS of the business decides every count
+  const parts = overviewParts(role);
   const supabase = await createClient();
   const org = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
   const zone = !org.error && typeof org.data?.timezone === "string" ? org.data.timezone : undefined;
@@ -28,6 +31,7 @@ export async function getOrgSummary(orgId: string, name: string, userId: string)
   });
 
   const tasks = (async () => {
+    if (!parts.tasks) return null;
     const base = () =>
       supabase
         .from("tasks")
@@ -48,7 +52,7 @@ export async function getOrgSummary(orgId: string, name: string, userId: string)
   })();
 
   const money = (async () => {
-    const result = await supabase.rpc("report_money_waiting", { p_org: orgId, p_owner: null });
+    const result = await supabase.rpc("report_money_waiting", { p_org: orgId, p_owner: parts.moneyOwner === "me" ? userId : null });
     if (result.error || result.data === null) {
       if (result.error) await serverLog("warn", "overview.part_failed", { org_id: orgId, code: errorCode(result.error) });
       return null;
@@ -62,5 +66,5 @@ export async function getOrgSummary(orgId: string, name: string, userId: string)
   })();
 
   const [u, t, m] = await Promise.all([unread, tasks, money]);
-  return { orgId, name, unread: u, tasks: t, money: m };
+  return { orgId, name, role, unread: u, tasks: t, money: m };
 }

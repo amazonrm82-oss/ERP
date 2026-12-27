@@ -97,7 +97,7 @@ export default async function RootPage() {
             </li>
           ))}
         </ul>
-        {/* CHN-06: an owner of several businesses sees all of them on one screen */}
+        {/* CHN-06, owner (951) ב: a person in several businesses sees all of them on one screen */}
         {overviewOffered(organizations, closed.map((c) => c.id)) ? (
           <p className="mt-6 text-md">
             <Link href={businessesOverviewPath} className="text-accent underline underline-offset-4 hover:text-accent-strong">

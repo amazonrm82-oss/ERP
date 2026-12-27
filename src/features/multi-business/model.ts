@@ -1,6 +1,7 @@
-// CHN-06: one screen for an owner of several businesses: the notices, tasks and money waiting of each of their businesses,
-// each computed separately with their own rights there (their own session; no function reads across businesses) and
-// shown on its own card, never added up across businesses. Pure parts, so the unit test uses them.
+// CHN-06: one screen for a person in several businesses (owner (951) ב: every business they are an active member of, an
+// accountant or an advisor too): the notices, tasks and money waiting of each business, each computed separately with
+// their own rights there (their own session and role; no function reads across businesses) and shown on its own card,
+// never added up across businesses. Pure parts, so the unit test uses them.
 
 /** At most this many businesses are read on one screen (the oldest memberships first). */
 export const OVERVIEW_MAX_BUSINESSES = 20;
@@ -8,6 +9,7 @@ export const OVERVIEW_MAX_BUSINESSES = 20;
 export type OrgSummary = {
   orgId: string;
   name: string;
+  role: string;
   // null = that part could not be read (the card says so; the others still show)
   unread: number | null;
   tasks: { due: number; overdue: number } | null;
@@ -16,16 +18,34 @@ export type OrgSummary = {
 
 type Membership = { id: string; name: string; role: string };
 
-/** The businesses the screen covers: those the person owns and may open now (closed ones left out), at most 20. */
+/** The businesses the screen covers: every business the person is an active member of and may open now (closed ones left
+ * out; owner (951) ב), at most 20. */
 export function overviewBusinesses(memberships: readonly Membership[], closedIds: readonly string[]): Membership[] {
   const closed = new Set(closedIds);
-  return memberships.filter((m) => m.role === "owner" && !closed.has(m.id)).slice(0, OVERVIEW_MAX_BUSINESSES);
+  return memberships.filter((m) => !closed.has(m.id)).slice(0, OVERVIEW_MAX_BUSINESSES);
 }
 
-/** The screen is offered to someone who owns at least two businesses they may open. */
+/** The screen is offered to someone who may open at least two businesses (any role). */
 export function overviewOffered(memberships: readonly Membership[], closedIds: readonly string[]): boolean {
   const closed = new Set(closedIds);
-  return memberships.filter((m) => m.role === "owner" && !closed.has(m.id)).length >= 2;
+  return memberships.filter((m) => !closed.has(m.id)).length >= 2;
+}
+
+export const OVERVIEW_ROLE_LABELS: Record<string, string> = {
+  owner: "בעלים",
+  admin: "מנהל/ת מערכת",
+  manager: "מנהל/ת צוות",
+  member: "חבר/ת צוות",
+  viewer: "צפייה בלבד",
+};
+
+/**
+ * What a card reads in a business, by the person's role there, as the business's own screens read it: a viewer holds no
+ * tasks of their own, so the card has no task part; money waiting is the person's own records for a member (the money
+ * screen's default for a member) and their whole view for anyone else. Every part is read under the business's RLS.
+ */
+export function overviewParts(role: string): { tasks: boolean; moneyOwner: "me" | "all" } {
+  return { tasks: role !== "viewer", moneyOwner: role === "member" ? "me" : "all" };
 }
 
 export const MONEY_PART_TEXT = { owed: "חייבים לעסק", to_close: "עוד לסגור" } as const;
