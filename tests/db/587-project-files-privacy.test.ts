@@ -102,6 +102,41 @@ describe("project files and privacy (owner 975 ב, 978 ב)", () => {
     });
   });
 
+  it("978 ב: until the delete helper is pasted, ticked files are refused and nothing changes; without them the removal runs", async () => {
+    const contact = await newContact("אדם בלי עוזר");
+    const project = await newProject("פרויקט בלי עוזר", { contact });
+    const file = await newFile(project, "מסמך.pdf");
+    const sql = "select public.privacy_erase_person($1, 'contacts', $2, '[]'::jsonb, 'בקשה', '{}'::jsonb, true, $3) as r";
+    const outcome = await asAdmin(async (q) => {
+      await q("alter function app.person_erase_project_files_drop(uuid, uuid[]) rename to person_erase_project_files_drop_away");
+      try {
+        // the erasure runs as the admin in a second-step session, inside this transaction (claims set by hand)
+        await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: admin.id, role: "authenticated", aal: "aal2" })]);
+        await q("set local role authenticated");
+        await q("savepoint try_files");
+        let hint: string | undefined;
+        try {
+          await q(sql, [org, contact, JSON.stringify([file])]);
+        } catch (e) {
+          hint = (e as { hint?: string }).hint;
+        }
+        await q("rollback to savepoint try_files");
+        const kept = (await one<{ c: number }>(q, "select (select count(*) from public.contacts where id = $1)::int + (select count(*) from public.files where id = $2)::int as c", [contact, file])).c;
+        const without = (await one<{ r: { contacts: number; project_files: number } }>(q, sql, [org, contact, "[]"])).r;
+        await q("reset role");
+        const fileLeft = await count(q, "select 1 from public.files where id = $1", [file]);
+        return { hint, kept, without, fileLeft };
+      } finally {
+        await q("reset role");
+        await q("alter function app.person_erase_project_files_drop_away(uuid, uuid[]) rename to person_erase_project_files_drop");
+      }
+    });
+    expect(outcome.hint).toBe("person_erase:files_unavailable");
+    expect(outcome.kept).toBe(2);
+    expect(outcome.without).toMatchObject({ contacts: 1, project_files: 0 });
+    expect(outcome.fileLeft).toBe(1);
+  });
+
   it("978 ב: only owners and admins in a second-step session reach the list, and no role runs the delete helper", async () => {
     const contact = await newContact("עוד אדם");
     await newFile(await newProject("פרויקט", { contact }), "x.pdf");

@@ -38,6 +38,7 @@ export const previewSchema = z.object({
   counts,
   deals: z.array(deal),
   project_files: z.array(projectFile).default([]),
+  project_files_truncated: z.boolean().default(false),
 });
 
 /** Owner (978) ב: a file of a project of the person; the window lets the caller tick it to be removed with the person. */
@@ -68,6 +69,8 @@ export type ErasePreview = {
   counts: EraseCounts;
   deals: EraseDeal[];
   projectFiles: EraseProjectFile[];
+  /** more than 500 files; only the first 500 are listed */
+  projectFilesTruncated: boolean;
 };
 
 const NO_NAME = "ללא שם";
@@ -93,10 +96,12 @@ export function previewFrom(raw: unknown): ErasePreview | null {
     matchesTruncated: p.matches_truncated,
     counts: p.counts,
     deals: p.deals.map((d) => ({ id: d.id, name: d.name, mustRename: d.must_rename, suggested: d.suggested })),
+    projectFilesTruncated: p.project_files_truncated,
     projectFiles: p.project_files.map((f) => ({ id: f.id, name: f.name, projectId: f.project_id, projectName: f.project_name, createdAt: f.created_at })),
   };
 }
 
+export const PROJECT_FILES_TRUNCATED = "יש יותר מ-500 קבצים בפרויקטים של האדם. מוצגים 500 הראשונים; את השאר אפשר למחוק מכרטיס הפרויקט.";
 export const MATCHES_TRUNCATED = "יש עוד רשומות עם אותו פרט; אפשר למחוק אותן בנפרד.";
 
 /** The line under an offered record: how it was found, why it is not ticked from the start, and what goes with it. */

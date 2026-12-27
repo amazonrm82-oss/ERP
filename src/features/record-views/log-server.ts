@@ -29,7 +29,18 @@ export async function logRecordView(orgId: string, type: ViewedRecordType, id: s
  * reads), so the candidates are asked in order and the first write ends it; outside the mode nothing is written.
  */
 export async function logProjectFileView(orgId: string, project: { contactId: string | null; companyId: string | null; dealId: string | null }): Promise<void> {
-  for (const [type, id] of projectFileViewOrder(project)) {
+  const candidates = projectFileViewOrder(project);
+  if (candidates.length === 0) return;
+  // the mode is read once (members read the business's privacy settings); outside it no candidate is asked. A failed
+  // read falls through to the per-record calls, which judge the mode themselves.
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("org_privacy_settings").select("sensitive_mode").eq("organization_id", orgId).maybeSingle();
+    if (!error && !data?.sensitive_mode) return;
+  } catch {
+    // ask the records below
+  }
+  for (const [type, id] of candidates) {
     if (await logRecordView(orgId, type, id, "file")) return;
   }
 }

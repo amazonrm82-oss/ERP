@@ -8,7 +8,7 @@
 --   app.project_deal_scope_ok 'view', as projects_select and projects_deal_scope_select). The caller is an owner or admin
 --   (app.person_erase_allowed), so in practice every such file.
 -- * public.privacy_erase_preview (020530's body) answers `project_files` [{id, name, project_id, project_name, created_at}]
---   and counts.project_files.
+--   and counts.project_files (at most 500 listed; project_files_truncated says there are more).
 -- * public.privacy_erase_person (020725's body) takes p_project_files (a list of file ids, default empty, at most 500): each
 --   must be in that list (else 22023, hint person_erase:project_file); the ticked ones are removed in the same erasure,
 --   before the contacts, through app.person_erase_project_files_drop (20261006021746_person_erase_project_files_drop.sql,
@@ -138,13 +138,18 @@ begin
       'project_files', (select count(*) from app.person_erase_project_files(p_org, v_contacts))),
     -- owner (978) ב: the files of the projects of the person's contacts (a project names a contact, never a lead), those the
     -- caller reads (the project's read rule and its deal's narrowing); the window lets the caller tick which to remove
+    -- at most 500 (project_files_truncated says there are more), as many as one erasure may tick
     'project_files', coalesce((select jsonb_agg(jsonb_build_object(
-                                     'id', fi.id, 'name', fi.name, 'project_id', pj.id, 'project_name', pj.name,
-                                     'created_at', fi.created_at)
-                                   order by pj.name, fi.created_at, fi.id)
-                              from app.person_erase_project_files(p_org, v_contacts) x
-                              join public.files fi on fi.organization_id = p_org and fi.id = x.file_id
-                              join public.projects pj on pj.organization_id = p_org and pj.id = fi.project_id), '[]'::jsonb),
+                                     'id', y.id, 'name', y.name, 'project_id', y.project_id, 'project_name', y.project_name,
+                                     'created_at', y.created_at)
+                                   order by y.project_name, y.created_at, y.id)
+                              from (select fi.id, fi.name, pj.id as project_id, pj.name as project_name, fi.created_at
+                                      from app.person_erase_project_files(p_org, v_contacts) x
+                                      join public.files fi on fi.organization_id = p_org and fi.id = x.file_id
+                                      join public.projects pj on pj.organization_id = p_org and pj.id = fi.project_id
+                                     order by pj.name, fi.created_at, fi.id
+                                     limit 500) y), '[]'::jsonb),
+    'project_files_truncated', (select count(*) > 500 from app.person_erase_project_files(p_org, v_contacts)),
     'deals', coalesce((select jsonb_agg(jsonb_build_object(
                                 'id', d.id, 'name', d.name,
                                 'must_rename', app.person_erase_name_hit(d.name, v_tokens),
@@ -193,6 +198,7 @@ declare
   v_files uuid[] := '{}';
   v_files_n integer := 0;
   v_item jsonb;
+  v_allowed uuid[];
 begin
   perform app.person_erase_allowed(p_org);
   if p_type not in ('leads', 'contacts') then
@@ -227,10 +233,11 @@ begin
 
   -- owner (978) ב: each ticked file must be a file of a project of the person's contacts that the caller reads (the preview's
   -- list); the rest stay. Locked before they are removed.
+  select coalesce(array_agg(x.file_id), '{}') into v_allowed from app.person_erase_project_files(p_org, v_contacts) x;
   for v_item in select value from jsonb_array_elements(p_project_files) loop
     if jsonb_typeof(v_item) <> 'string'
        or (v_item #>> '{}') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       or not exists (select 1 from app.person_erase_project_files(p_org, v_contacts) x where x.file_id = (v_item #>> '{}')::uuid) then
+       or not ((v_item #>> '{}')::uuid = any (v_allowed)) then
       raise exception 'not a project file of the person' using errcode = '22023', hint = 'person_erase:project_file';
     end if;
     if not ((v_item #>> '{}')::uuid = any (v_files)) then

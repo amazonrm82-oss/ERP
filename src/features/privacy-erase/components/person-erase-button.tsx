@@ -17,6 +17,7 @@ import {
   DEAL_NAME_MAX,
   familyOf,
   MATCHES_TRUNCATED,
+  PROJECT_FILES_TRUNCATED,
   matchHint,
   notPreselected,
   REASON_MAX,
@@ -244,6 +245,7 @@ export function PersonEraseButton({ orgId, kind, id, listHref }: Props) {
                     }}
                   />
                 ))}
+                {preview.projectFilesTruncated ? <p className="text-ink-soft">{PROJECT_FILES_TRUNCATED}</p> : null}
               </fieldset>
             ) : null}
 

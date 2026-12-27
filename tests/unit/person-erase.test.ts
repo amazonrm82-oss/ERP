@@ -33,6 +33,7 @@ describe("removing a person: the confirmation", () => {
       counts: { ...raw.counts, project_files: 0 },
       deals: [{ id: "d1", name: "שיפוץ אצל נועה", mustRename: true, suggested: "עסקה (לקוח נמחק)" }],
       projectFiles: [],
+      projectFilesTruncated: false,
     });
     expect(previewFrom({ people: { leads: [] } })).toBeNull();
     expect(previewFrom(null)).toBeNull();
@@ -59,6 +60,8 @@ describe("removing a person: the confirmation", () => {
     })!;
     expect(files.projectFiles).toEqual([{ id: "f1", name: "חוזה.pdf", projectId: "p1", projectName: "שיפוץ", createdAt: "2026-12-01T10:00:00Z" }]);
     expect(files.counts.project_files).toBe(0);
+    expect(files.projectFilesTruncated).toBe(false);
+    expect(previewFrom({ ...raw, project_files_truncated: true })!.projectFilesTruncated).toBe(true);
   });
 
   it("ticks only the preselected matches, and says why one is not", () => {
