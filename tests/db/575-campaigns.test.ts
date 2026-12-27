@@ -352,6 +352,33 @@ describe("campaign sending (CMP-02)", () => {
       expect((await pgError(asAdmin((q) => q("select app.enqueue_job($1, 'message.send', $2::jsonb, null)", [org, JSON.stringify(payload)]))))).toMatchObject({ hint: "job:payload" });
     }
   });
+
+  it("RVW-247 (ב): a message to a lead converted before it was sent goes to its contact, not refused", async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')"));
+    const lead = await insertLead(owner.id, org, { full_name: "יומר", email: "conv@example.test", owner_id: owner.id });
+    await consent(org, lead, "email", "granted");
+    const seg = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.segments (organization_id, object_type, kind, name) values ($1, 'lead', 'static', 'להמרה') returning id", [org])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("insert into public.segment_members (organization_id, segment_id, lead_id) values ($1, $2, $3)", [org, seg, lead]));
+    const id = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.campaigns (organization_id, name, channel, segment_id, message_template_id) values ($1, 'המרה', 'email', $2, $3) returning id", [org, seg, tpl])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, id, [lead]]));
+    await asUser(owner.id, (q) => q("select public.campaign_approve($1, $2, 1)", [org, id]));
+    await sweep();
+    const job = (await recipients(id)).find((r) => r.status === "queued")!.job_id!;
+    const converted = await asUser(owner.id, async (q) => (await q<{ r: { contact_id: string } }>("select public.convert_lead($1) as r", [lead])).rows[0].r);
+    const payload = await asAdmin(async (q) => (await q<{ p: Record<string, unknown> }>("select payload as p from app.jobs where id = $1", [job])).rows[0].p);
+    expect(payload.contact_id).toBe(converted.contact_id);
+    expect(payload.lead_id).toBeUndefined();
+    const refusal = await asAdmin(async (q) => (await q<{ r: string | null }>("select app.campaign_job_refusal(j) as r from app.jobs j where j.id = $1", [job])).rows[0].r);
+    expect(refusal).toBeNull();
+    // another contact named by the job is still refused
+    const other = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'אחר') returning id", [org])).rows[0].id);
+    await asAdmin((q) => q("update app.jobs set payload = jsonb_set(payload, '{contact_id}', to_jsonb($2::text)) where id = $1", [job, other]));
+    expect(await asAdmin(async (q) => (await q<{ r: string | null }>("select app.campaign_job_refusal(j) as r from app.jobs j where j.id = $1", [job])).rows[0].r)).toBe("campaign_recipient_gone");
+  });
 });
 
 /**
