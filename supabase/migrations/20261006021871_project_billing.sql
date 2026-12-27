@@ -5,8 +5,8 @@
 -- Lead's choices (recorded in DECISIONS.md by the lead): the document is a draft ORDER (ORD-01's manual draft) on the
 -- project's deal, else its contact, else its company, made or reused with the person's own session, so every order rule
 -- holds (RLS orders_insert / order_lines_insert: the `orders` key and app.order_editable; app.orders_check and
--- app.order_lines_check). One billing makes ONE line: "שעות עבודה: <project>", quantity = the hours (minutes / 60, two
--- decimals), the hourly price the person gives (a typed price, price_source 'manual', in the order's own VAT mode). No new
+-- app.order_lines_check). One billing makes ONE line: "שעות עבודה: <project>", quantity = the hours (minutes / 60, three
+-- decimals, the line's own limit), the hourly price the person gives (a typed price, price_source 'manual', in the order's own VAT mode). No new
 -- plan key: the existing `projects` key, and the hours' own `time_tracking` (lead's choice).
 --
 -- * time_entries.billed_order_line_id (server only: no client grant): the order line that billed the entry. Composite FK
@@ -31,6 +31,11 @@
 --   (app.can_read_record and app.project_deal_scope_ok 'view'), finished, billable, not billed and within the caller's
 --   reach (app.time_entry_access); the line's quantity equals their hours. Anything else raises and the whole billing rolls
 --   back. A direct call can only mark hours the caller reads onto a line they just made with exactly those hours.
+-- * BEFORE UPDATE OF quantity trigger order_lines_billed_hours (definer: it reads hours the caller may not read; an
+--   outsider gets RLS's plain answer first): a person never changes the quantity of a line that billed hours (hint
+--   order_line:billed_hours); to change it, delete the line and bill again.
+-- Accepted (review): deleting a task deletes its billed entries by cascade, so a draft line may stand with fewer (or no)
+-- hours behind it; the line keeps what it billed.
 -- No statement starts with drop; nothing is deleted; every statement is safe to run twice.
 
 alter table public.time_entries add column if not exists billed_order_line_id uuid;
@@ -131,6 +136,26 @@ revoke all on function app.time_entries_billed_delete() from public, anon, authe
 create or replace trigger time_entries_billed_delete before delete on public.time_entries
   for each row execute function app.time_entries_billed_delete();
 
+-- A line that billed hours keeps its quantity (delete it and bill again)
+create or replace function app.order_lines_billed_hours() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not app.is_member(new.organization_id) then
+    return new;
+  end if;
+  if new.quantity is distinct from old.quantity
+     and exists (select 1 from public.time_entries e where e.organization_id = old.organization_id and e.billed_order_line_id = old.id) then
+    raise exception 'the line billed hours' using errcode = 'P0001', hint = 'order_line:billed_hours';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.order_lines_billed_hours() from public, anon, authenticated, service_role;
+create or replace trigger order_lines_billed_hours before update of quantity on public.order_lines
+  for each row execute function app.order_lines_billed_hours();
+
 -- ----------------------------------------------------------------------------
 -- Marking the billed hours (definer, judged again by itself)
 -- ----------------------------------------------------------------------------
@@ -185,7 +210,7 @@ begin
      or not coalesce(app.project_deal_scope_ok(p_org, v_project.deal_id, 'view'), false) then
     raise exception 'not permitted' using errcode = '42501';
   end if;
-  if v_line.quantity <> round(v_minutes::numeric / 60, 2) then
+  if v_line.quantity <> round(v_minutes::numeric / 60, 3) then
     raise exception 'the line does not match the hours' using errcode = 'P0001', hint = 'project_bill:entries';
   end if;
   update public.time_entries e
@@ -251,7 +276,7 @@ begin
   if v_count <> v_wanted or v_minutes <= 0 then
     raise exception 'some hours cannot be billed' using errcode = 'P0001', hint = 'project_bill:entries';
   end if;
-  v_hours := round(v_minutes::numeric / 60, 2);
+  v_hours := round(v_minutes::numeric / 60, 3);
   if v_hours <= 0 then
     raise exception 'too few minutes to bill' using errcode = 'P0001', hint = 'project_bill:entries';
   end if;

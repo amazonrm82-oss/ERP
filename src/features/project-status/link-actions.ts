@@ -51,7 +51,7 @@ export async function updateCustomerNoteAction(orgId: string, projectId: string,
   if (!context.ok) return context;
   const raw = formData.get("customer_status_note");
   const note = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n").trim() : "";
-  if (note.length > CUSTOMER_NOTE_MAX || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(note)) {
+  if (note.length > CUSTOMER_NOTE_MAX || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029\ufeff]/.test(note)) {
     return fail(FORM_INVALID, { fieldErrors: { customer_status_note: `העדכון ארוך מדי או מכיל תווים לא תקינים (עד ${CUSTOMER_NOTE_MAX} תווים).` }, values: formValues(formData) });
   }
   const { data, error } = await context.supabase

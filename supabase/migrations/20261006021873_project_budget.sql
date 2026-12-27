@@ -10,7 +10,8 @@
 --   (ILS only, server default, TAX-06) stands next to the amounts.
 -- * expenses.project_id: composite FK to projects, ON DELETE SET NULL of the column (not valid here, validated in 021874);
 --   insert and update column grants; invoker trigger expenses_project_check: a person links only a project they read
---   (hint expense:project). The expenses' own read and write rules (app.can_view_costs) are unchanged.
+--   (hint expense:project); a new or changed project link needs the
+--   `projects` key (hint feature:projects). The expenses' own read and write rules (app.can_view_costs) are unchanged.
 -- * public.project_budget(org, project) (INVOKER: what it counts is what the caller reads under RLS): {allowed:false}
 --   unless the caller reads the project and the business holds `projects`. It answers the budget; the hours (finished
 --   entries the caller reads: total, billable, billed) and `hours_partial` when the project holds hours the caller does
@@ -76,6 +77,10 @@ as $$
 begin
   if current_user <> 'authenticated' or not app.is_member(new.organization_id) then
     return new;
+  end if;
+  if new.project_id is not null and (tg_op = 'INSERT' or new.project_id is distinct from old.project_id)
+     and not coalesce(app.org_has_feature(new.organization_id, 'projects'), false) then
+    raise exception 'projects are not in the plan' using errcode = 'P0001', hint = 'feature:projects';
   end if;
   if new.project_id is not null and (tg_op = 'INSERT' or new.project_id is distinct from old.project_id)
      and not exists (select 1 from public.projects p where p.organization_id = new.organization_id and p.id = new.project_id) then

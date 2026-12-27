@@ -66,9 +66,12 @@ describe("billing a project's hours into a draft order (PRJ-05)", () => {
       expect(order).toEqual({ status: "draft", deal_id: deal, created_by: member.id });
       const line = await one<{ quantity: string; unit_price_agorot: string; name: string; price_source: string }>(q,
         "select quantity::text, unit_price_agorot::text, name, price_source from public.order_lines where id = $1", [result.line_id]);
-      expect(line).toEqual({ quantity: "2.17", unit_price_agorot: "20000", name: "שעות עבודה: אתר חדש", price_source: "manual" });
+      expect(line).toEqual({ quantity: "2.167", unit_price_agorot: "20000", name: "שעות עבודה: אתר חדש", price_source: "manual" });
       expect(await count(q, "select 1 from public.time_entries where billed_order_line_id = $1", [result.line_id])).toBe(2);
     });
+    // the line keeps the quantity it billed (its price may still change)
+    expect((await pgError(asUser(member.id, (q) => q("update public.order_lines set quantity = 5 where id = $1", [result.line_id])))).hint).toBe("order_line:billed_hours");
+    expect(await asUser(member.id, async (q) => (await q("update public.order_lines set unit_price_agorot = 21000 where id = $1", [result.line_id])).rowCount)).toBe(1);
     // never billed twice
     expect((await pgError(asUser(member.id, (q) => q("select public.project_bill_hours($1, $2, $3, 20000)", [org, project, [a]])))).hint).toBe("project_bill:entries");
     // a billed entry is frozen: no change of minutes, no delete
@@ -113,6 +116,12 @@ describe("billing a project's hours into a draft order (PRJ-05)", () => {
     expect((await pgError(asUser(member.id, (q) => q("select public.project_bill_hours($1, $2, $3, 100, $4)", [org, project, [more], strangerOrder])))).hint).toBe("project_bill:order");
     // an outsider learns nothing
     expect((await pgError(asUser(stranger.id, (q) => q("select public.project_bill_hours($1, $2, $3, 100)", [org, project, [more]])))).code).toBe("42501");
+  });
+
+  it("ten minutes bill as 0.167 hours (the line's three decimals)", async () => {
+    const e = await entry(member.id, 10);
+    const r = await asUser(member.id, async (q) => (await one<{ r: { line_id: string } }>(q, "select public.project_bill_hours($1, $2, $3, 6000) as r", [org, project, [e]])).r);
+    expect(await asAdmin(async (q) => (await one<{ q: string }>(q, "select quantity::text as q from public.order_lines where id = $1", [r.line_id])).q)).toBe("0.167");
   });
 
   it("the marking helper refuses a line not made in this transaction", async () => {

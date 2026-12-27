@@ -704,6 +704,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "project_bill:price": "המחיר לשעה לא תקין. כתבו מחיר בשקלים, למשל 250.",
   "project_bill:order": "בחרו טיוטת הזמנה של הלקוח של הפרויקט, או טיוטה חדשה.",
   "project_bill:no_customer": "לפרויקט אין עסקה, איש קשר או חברה, ולכן אין למי להוציא הזמנה. קשרו אותו ללקוח בעריכת הפרויקט.",
+  "order_line:billed_hours": "השורה נוצרה משעות לחיוב. כדי לשנות, מחקו אותה וחייבו שוב.",
   // PRJ-06: an expense on a project
   "expense:project": "אי אפשר לקשר את ההוצאה לפרויקט הזה: הוא נמחק, או שאין לכם גישה אליו.",
   // BRN-02 (owner (545) ב): the delete action names the rule; this is the message without it

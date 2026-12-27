@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -57,6 +57,12 @@ describe("a project's status link for the customer (PRJ-07)", () => {
     expect(row.at).not.toBeNull();
     expect((await pgError(asUser(member.id, (q) => q("update public.projects set customer_status_note_at = now() where id = $1", [project])))).code).toBe("42501");
     expect((await pgError(asUser(member.id, (q) => q("update public.projects set customer_status_note = 'שורה' || chr(7) where id = $1", [project])))).code).toBe("23514");
+    // bidi, zero-width, BOM and C1 controls are refused too; a line break is fine
+    for (const code of [8207, 8203, 8238, 8297, 65279, 133, 155]) {
+      expect((await pgError(asUser(member.id, (q) => q("update public.projects set customer_status_note = 'עדכון' || chr($2::int) where id = $1", [project, code])))).code).toBe("23514");
+    }
+    expect(await asUser(member.id, async (q) => (await q("update public.projects set customer_status_note = 'שורה' || chr(10) || 'שנייה' where id = $1", [project])).rowCount)).toBe(1);
+    await asUser(member.id, (q) => q("update public.projects set customer_status_note = 'סיימנו את החשמל, מתחילים ריצוף' where id = $1", [project]));
   });
 
   it("a link answers only the project's public fields", async () => {
@@ -132,5 +138,24 @@ describe("a project's status link for the customer (PRJ-07)", () => {
     // another sender still passes, until the link's own 120
     for (let i = 0; i < 59; i++) expect(await page(token, `${i}`.padStart(64, "b"))).toHaveProperty("project");
     expect(await page(token, "c".repeat(64))).toEqual({ rate_limited: true });
+  });
+
+  it("a contact's privacy erasure turns off the links of the projects that named it", async () => {
+    const contact = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'לקוחה למחיקה') returning id", [org])).id);
+    const withContact = await asUser(member.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.projects (organization_id, name, contact_id) values ($1, 'פרויקט של הלקוחה', $2) returning id", [org, contact])).id,
+    );
+    const token = await create(member.id, withContact);
+    const untouched = await create(member.id);
+    expect(await page(token)).toHaveProperty("project");
+    await asMfaUser(owner.id, (q) =>
+      q("select public.privacy_erase_person($1, 'contacts', $2, '[]'::jsonb, 'בקשת הלקוחה', '{}'::jsonb, true, '[]'::jsonb)", [org, contact]),
+    );
+    expect((await pgError(page(token))).code).toBe("P0002");
+    expect(await page(untouched)).toHaveProperty("project");
+    const audit = await asAdmin((q) =>
+      q<{ changes: unknown }>("select changes from public.audit_log where organization_id = $1 and action = 'project_status_link' and entity_id = $2 order by created_at desc limit 1", [org, withContact]),
+    );
+    expect(audit.rows[0].changes).toEqual({ link: "revoked", erase: true });
   });
 });

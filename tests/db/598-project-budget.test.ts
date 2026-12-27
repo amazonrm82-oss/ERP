@@ -88,4 +88,15 @@ describe("project budget vs actual (PRJ-06)", () => {
     expect(await asUser(stranger.id, async (q) => (await one<{ b: Budget }>(q, "select public.project_budget($1, $2) as b", [org, project])).b)).toEqual({ allowed: false });
     await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
   });
+
+  it("a new project link on an expense needs the projects key", async () => {
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ projects: false, expenses: true })]));
+    expect(
+      (await pgError(asUser(owner.id, (q) =>
+        q("insert into public.expenses (organization_id, spent_on, amount_agorot, supplier_name, project_id) values ($1, current_date, 100, 'ספק', $2)", [org, project])))).hint,
+    ).toBe("feature:projects");
+    // an expense without a project is unaffected
+    expect(await asUser(owner.id, async (q) => (await q("insert into public.expenses (organization_id, spent_on, amount_agorot, supplier_name) values ($1, current_date, 100, 'ספק')", [org])).rowCount)).toBe(1);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, FEATURES]));
+  });
 });

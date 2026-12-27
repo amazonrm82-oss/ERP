@@ -5,7 +5,7 @@
 -- No new plan key: the existing `projects` key (lead's choice). No sign-in, no cookies, no visitor id.
 --
 -- * projects.customer_status_note (1..1000 characters, line breaks allowed, no other control character): a short update
---   staff write FOR THE CUSTOMER; update column grant, so it is written under the projects rules (app.can_edit_record and
+--   staff write FOR THE CUSTOMER (no C1 control, bidi, zero-width or BOM character either); update column grant, so it is written under the projects rules (app.can_edit_record and
 --   the key). projects.customer_status_note_at (server only) is stamped by BEFORE trigger projects_status_note_stamp when
 --   the note changes (cleared with it). Audited with the row. The project's own description stays internal and is never
 --   shown on the page.
@@ -27,6 +27,9 @@
 --   project's name; the current stage's name and whether it is a done stage; the progress (done and counted tasks, the
 --   app.project_progress_counts rule); the staff note and the day it was written; the start day, the due day and the day it
 --   was completed, in the business's zone. Never an id, a person, a cost, a price, a task's title or the description.
+-- * A contact's privacy erasure (its `erase` audit entry, trigger audit_log_project_status_links_erase, as the payment
+--   links' and privacy requests' hooks) turns off the status links of every project that named the contact: now, or in its
+--   history (the projects' audit entries, read before the erasure reaches them; the purge's set-null left one). Lead's choice.
 -- The note's check is added not valid here and validated in 021876.
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
@@ -43,7 +46,10 @@ begin
       customer_status_note is null
       or (char_length(customer_status_note) between 1 and 1000
           and btrim(customer_status_note) <> ''
-          and translate(customer_status_note, E'\n\r', '') !~ '[[:cntrl:]]')) not valid;
+          and translate(customer_status_note, E'\n\r', '') !~ '[[:cntrl:]]'
+          -- C1 controls, bidi and invisible characters (app.document_invisible_class's list) and the BOM, by chr()
+          and customer_status_note !~ ('[' || chr(128) || '-' || chr(159) || chr(8203) || '-' || chr(8207) || chr(8234) || '-' || chr(8238)
+                                       || chr(8294) || '-' || chr(8297) || chr(8232) || chr(8233) || chr(65279) || ']'))) not valid;
   end if;
 end;
 $$;
@@ -332,5 +338,42 @@ end;
 $$;
 revoke all on function public.project_status_public(text, text) from public, anon, authenticated;
 grant execute on function public.project_status_public(text, text) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- A contact's privacy erasure turns off the links of its projects
+-- ----------------------------------------------------------------------------
+create or replace function app.project_status_links_erase() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_id text := new.entity_id::text;
+  v_project uuid;
+begin
+  for v_project in
+    update app.project_status_links l
+       set token_hash = null, created_at = null, window_started_at = null, window_count = 0
+     where l.organization_id = new.organization_id and l.token_hash is not null
+       and l.project_id in (
+         select p.id from public.projects p
+          where p.organization_id = new.organization_id
+            and (p.contact_id = new.entity_id
+                 or p.id in (select a.entity_id from public.audit_log a
+                              where a.organization_id = new.organization_id and a.entity_type = 'projects'
+                                and (a.changes ->> 'contact_id' = v_id
+                                     or a.changes -> 'contact_id' ->> 'old' = v_id
+                                     or a.changes -> 'contact_id' ->> 'new' = v_id))))
+    returning l.project_id
+  loop
+    insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+    values (new.organization_id, null, 'project_status_link', 'projects', v_project, jsonb_build_object('link', 'revoked', 'erase', true));
+  end loop;
+  return null;
+end;
+$$;
+revoke all on function app.project_status_links_erase() from public, anon, authenticated, service_role;
+create or replace trigger audit_log_project_status_links_erase after insert on public.audit_log
+  for each row when (new.action = 'erase' and new.entity_type = 'contacts' and new.entity_id is not null)
+  execute function app.project_status_links_erase();
 
 notify pgrst, 'reload schema';
