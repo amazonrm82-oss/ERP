@@ -215,3 +215,20 @@ export function boardsOf<T extends { id: string; name: string }>(stages: Pick<Pr
 export function projectsOnBoard<P extends { templateId: string | null }>(stages: Pick<ProjectStage, "templateId">[], projects: P[], board: string | null): P[] {
   return projects.filter((project) => boardOf(stages, project.templateId) === board);
 }
+
+/**
+ * Owner (975) ב: the records a project file's view is noted on (sensitive mode), in order: its contact, its company, its
+ * deal (the ones the project names); the first the person reads takes it.
+ */
+export function projectFileViewOrder(project: {
+  contactId: string | null;
+  companyId: string | null;
+  dealId: string | null;
+}): Array<["contact" | "company" | "deal", string]> {
+  const order: Array<["contact" | "company" | "deal", string | null]> = [
+    ["contact", project.contactId],
+    ["company", project.companyId],
+    ["deal", project.dealId],
+  ];
+  return order.filter((entry): entry is ["contact" | "company" | "deal", string] => entry[1] !== null);
+}

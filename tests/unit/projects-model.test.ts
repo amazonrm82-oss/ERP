@@ -8,6 +8,7 @@ import {
   boardOf,
   boardStages,
   boardsOf,
+  projectFileViewOrder,
   projectsOnBoard,
   elapsedClock,
   elapsedMinutes,
@@ -131,6 +132,12 @@ describe("projects (PRJ-01..PRJ-04): the pure rules", () => {
     ];
     expect(projectsOnBoard(stages, projects, null).map((p) => p.id)).toEqual(["1", "2"]);
     expect(projectsOnBoard(stages, projects, "renovation").map((p) => p.id)).toEqual(["3"]);
+  });
+
+  it("owner (975) ב: a project file's view is noted on its contact, else company, else deal", () => {
+    expect(projectFileViewOrder({ contactId: "c", companyId: "co", dealId: "d" })).toEqual([["contact", "c"], ["company", "co"], ["deal", "d"]]);
+    expect(projectFileViewOrder({ contactId: null, companyId: null, dealId: "d" })).toEqual([["deal", "d"]]);
+    expect(projectFileViewOrder({ contactId: null, companyId: null, dealId: null })).toEqual([]);
   });
 
   it("the timeline lines name what happened", () => {
