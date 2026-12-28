@@ -824,6 +824,7 @@ const RERUN = [
   // PRJ-05 (1019) ב / (1020) ב: public.project_bill_hours() last (employee rates)
   migrationFile("_member_hourly_rates.sql"),
   migrationFile("_follower_role_scope.sql"),
+  migrationFile("_booking_branch_one_write.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
