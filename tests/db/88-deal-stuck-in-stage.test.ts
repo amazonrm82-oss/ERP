@@ -817,6 +817,12 @@ const RERUN = [
   // ECM-03: public.site_widget_public, public.site_widget_submit and site_widgets' grants last, then the validation
   migrationFile("_site_chat.sql"),
   migrationFile("_site_chat_validate.sql"),
+  // PRJ-05 (1009) ב: the cancelled order's release
+  migrationFile("_project_billing_answers.sql"),
+  // PRJ-07 (1012) ב: app.portal_items() and public.portal_public() last
+  migrationFile("_portal_project_status.sql"),
+  // PRJ-05 (1019) ב / (1020) ב: public.project_bill_hours() last (employee rates)
+  migrationFile("_member_hourly_rates.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

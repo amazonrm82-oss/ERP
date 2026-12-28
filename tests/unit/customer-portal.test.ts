@@ -68,4 +68,35 @@ describe("PTL-02..PTL-04: the customer portal's answer", () => {
     expect(old?.acceptedQuotes).toBeNull();
     expect(old?.orders).toBeNull();
   });
+
+  it("owner (1012) ב: reads the customer's projects read-only, with the status page's fields only; an older database answers null", () => {
+    const project = {
+      name: "שיפוץ",
+      stage: "בעבודה",
+      stage_done: false,
+      tasks_total: 4,
+      tasks_done: 1,
+      start_date: "2026-12-01",
+      due_date: null,
+      completed_on: null,
+      note: "מתחילים ריצוף",
+      note_on: "2026-12-27",
+    };
+    const p = publicPortalFrom(answer({ quotes: null, payment_links: { items: [], more: 0 }, projects: { items: [project], more: 0 } }));
+    expect(p?.projects?.items[0]).toEqual({
+      name: "שיפוץ",
+      stage: "בעבודה",
+      stageDone: false,
+      tasksTotal: 4,
+      tasksDone: 1,
+      startDate: "2026-12-01",
+      dueDate: null,
+      completedOn: null,
+      note: "מתחילים ריצוף",
+      noteOn: "2026-12-27",
+    });
+    expect(p && portalEmpty(p)).toBe(false);
+    expect(publicPortalFrom(answer())?.projects).toBeNull();
+    expect(publicPortalFrom(answer({ projects: { items: [{ ...project, tasks_total: -1 }], more: 0 } }))).toBeNull();
+  });
 });

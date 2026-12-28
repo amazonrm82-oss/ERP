@@ -327,6 +327,8 @@ describe("tenant isolation", () => {
       // hour entry on it (the superuser writes, no plan key asked)
       ids.projectA = (await q<{ id: string }>("insert into public.projects (organization_id, name, deal_id, owner_id) values ($1, 'פרויקט של א', $2, $3) returning id", [orgA, ids.dealA, a.id])).rows[0].id;
       await q("insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 30)", [orgA, a.id, ids.projectA]);
+      // PRJ-05 (1019) ב: an hourly rate of A's owner (the superuser writes)
+      await q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 20000, '2026-01-01')", [orgA, a.id]);
       // PRM-04: a rule of A's pipeline
       await q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'viewer', 'edit')", [orgA, ids.pipelineA]);
       // REC-12: A's lead shared with A's helper member (the superuser writes, no plan key asked)
@@ -784,6 +786,8 @@ describe("tenant isolation", () => {
     "projects",
     "project_events",
     "time_entries",
+    // PRJ-05 (1019) ב
+    "member_hourly_rates",
     // CAL-15
     "booking_team_optouts",
     // PRM-03
@@ -1204,6 +1208,7 @@ describe("tenant isolation", () => {
       // no update or delete grant at all (the server writes): a permission error is the expected outcome
       project_events: "kind = kind",
       time_entries: "minutes = minutes",
+      member_hourly_rates: "rate_agorot = rate_agorot",
       member_default_branches: "branch_id = branch_id",
       custom_roles: "name = name",
       pipeline_access: "level = level",
@@ -1498,6 +1503,7 @@ describe("tenant isolation", () => {
       ["insert into public.projects (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.project_events (organization_id, project_id, kind) values ($1, $2, 'stage')", [orgA, ids.projectA]],
       ["insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 5)", [orgA, b.id, ids.projectA]],
+      ["insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 100, '2026-02-01')", [orgA, b.id]],
       ["insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, b.id, ids.branchA]],
       ["insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, b.id]],
       ["insert into public.custom_roles (organization_id, name, base_role) values ($1, 'x', 'member')", [orgA]],
@@ -1730,6 +1736,7 @@ describe("tenant isolation", () => {
       ["projects", "name = 'HACKED'", "name = 'HACKED'"],
       ["project_events", "kind = 'stage'", "kind = 'stage'"],
       ["time_entries", "description = 'HACKED'", "description = 'HACKED'"],
+      ["member_hourly_rates", "rate_agorot = 1", "rate_agorot = 1"],
       ["ticket_categories", "name = 'HACKED'", "name = 'HACKED'"],
       ["tickets", "subject = 'HACKED'", "subject = 'HACKED'"],
       ["ticket_targets", "response_minutes = 999", "response_minutes = 999"],

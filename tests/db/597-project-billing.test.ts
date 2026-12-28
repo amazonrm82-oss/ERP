@@ -66,7 +66,8 @@ describe("billing a project's hours into a draft order (PRJ-05)", () => {
       expect(order).toEqual({ status: "draft", deal_id: deal, created_by: member.id });
       const line = await one<{ quantity: string; unit_price_agorot: string; name: string; price_source: string }>(q,
         "select quantity::text, unit_price_agorot::text, name, price_source from public.order_lines where id = $1", [result.line_id]);
-      expect(line).toEqual({ quantity: "2.167", unit_price_agorot: "20000", name: "שעות עבודה: אתר חדש", price_source: "manual" });
+      // owner (1010) ב: one line per employee, named after the person (the member has no profile name in this test)
+      expect(line).toEqual({ quantity: "2.167", unit_price_agorot: "20000", name: expect.stringMatching(/^שעות עבודה: אתר חדש · /), price_source: "manual" });
       expect(await count(q, "select 1 from public.time_entries where billed_order_line_id = $1", [result.line_id])).toBe(2);
     });
     // the line keeps the quantity it billed (its price may still change)

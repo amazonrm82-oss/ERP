@@ -1649,6 +1649,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // timeouts), and site_widgets' column grants (chat_mode), then the validation of the channel checks
       "_site_chat.sql",
       "_site_chat_validate.sql",
+      // PRJ-05 (1009) ב: the cancelled order's release
+      "_project_billing_answers.sql",
+      // PRJ-07 (1012) ב redefines app.portal_items() and public.portal_public() of _portal_accepted_orders.sql last
+      "_portal_project_status.sql",
+      // PRJ-05 (1019) ב / (1020) ב redefines public.project_bill_hours() of _project_billing.sql last (employee rates)
+      "_member_hourly_rates.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

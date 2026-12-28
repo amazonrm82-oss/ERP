@@ -371,3 +371,22 @@ export async function getProjectBudget(orgId: string, projectId: string): Promis
   if (error) return null;
   return projectBudgetFrom(data);
 }
+
+/** PRJ-05 (owner (1019) ב): one employee's hourly price from a day on. Read only by owners and admins (RLS). */
+export type MemberHourlyRate = { id: string; userId: string; rateAgorot: number; effectiveFrom: string };
+
+/** The business's employee rates, newest day first per person; empty for anyone but owners and admins (RLS). */
+export async function listMemberHourlyRates(orgId: string): Promise<MemberHourlyRate[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("member_hourly_rates")
+      .select("id, user_id, rate_agorot, effective_from")
+      .eq("organization_id", orgId)
+      .order("user_id")
+      .order("effective_from", { ascending: false })
+      .limit(1000),
+    "member_hourly_rates",
+  );
+  return (rows ?? []).map((row) => ({ id: row.id, userId: row.user_id, rateAgorot: row.rate_agorot, effectiveFrom: row.effective_from }));
+}

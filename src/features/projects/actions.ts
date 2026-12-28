@@ -418,3 +418,47 @@ export async function updateProjectBudgetAction(orgId: string, projectId: string
   revalidateProjects(orgId, projectId);
   return { ok: true, message: "התקציב נשמר." };
 }
+
+// ----------------------------------------------------------------------------
+// PRJ-05 (owner (1019) ב): an employee's hourly rate from a day on (owners and admins; RLS and the database decide)
+// ----------------------------------------------------------------------------
+
+/** Saves an employee's rate from a day on; the same day again replaces that day's rate. */
+export async function saveMemberHourlyRateAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const values = formValues(formData);
+  const userId = String(formData.get("user_id") ?? "");
+  if (!isUuid(userId)) return fail(FORM_INVALID, { fieldErrors: { user_id: "בחרו עובד מהרשימה." }, values });
+  const rate = parseMoneyToAgorot(String(formData.get("rate") ?? "").trim());
+  if (rate === null || rate <= 0 || rate > 100000000) return fail(FORM_INVALID, { fieldErrors: { rate: "כתבו תעריף לשעה בשקלים, למשל 250." }, values });
+  const day = String(formData.get("effective_from") ?? "").trim();
+  if (!isCalendarDate(day)) return fail(FORM_INVALID, { fieldErrors: { effective_from: "בחרו תאריך." }, values });
+  const changed = await context.supabase
+    .from("member_hourly_rates")
+    .update({ rate_agorot: rate })
+    .eq("organization_id", orgId)
+    .eq("user_id", userId)
+    .eq("effective_from", day)
+    .select("id");
+  if (changed.error) return fail(dbErrorMessage(changed.error, "לא הצלחנו לשמור את התעריף."), { values });
+  if (!changed.data || changed.data.length === 0) {
+    const { error } = await context.supabase
+      .from("member_hourly_rates")
+      .insert({ organization_id: orgId, user_id: userId, rate_agorot: rate, effective_from: day });
+    if (error) return fail(error.code === "42501" ? NOT_FOUND_OR_FORBIDDEN : dbErrorMessage(error, "לא הצלחנו לשמור את התעריף."), { values });
+  }
+  revalidatePath(projectSettingsPath(orgId));
+  return { ok: true, message: "התעריף נשמר." };
+}
+
+/** Removes one dated rate of an employee (hours of those days then take the earlier rate, else the project's). */
+export async function deleteMemberHourlyRateAction(orgId: string, rateId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, rateId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("member_hourly_rates").delete().eq("organization_id", orgId).eq("id", rateId).select("id");
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו להסיר את התעריף."));
+  if (!data || data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidatePath(projectSettingsPath(orgId));
+  return ok();
+}

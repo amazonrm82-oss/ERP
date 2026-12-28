@@ -128,6 +128,10 @@ describe("currency next to every amount", () => {
           [org],
         );
       },
+      // PRJ-05 (1019) ב: an employee's hourly rate
+      member_hourly_rates: async (q) => {
+        await q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 1000, '2026-01-01')", [org, owner.id]);
+      },
       // EXP-01
       expenses: async (q) => {
         await q("insert into public.expenses (organization_id, spent_on, amount_agorot) values ($1, '2026-12-01', 1000)", [org]);

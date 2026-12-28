@@ -126,8 +126,9 @@ export async function deleteTimeEntryAction(orgId: string, entryId: string): Pro
 const BILL_ENTRIES_MAX = 500;
 
 /**
- * PRJ-05 (owner (906) ב): every billable, finished, not yet billed entry of the project the person reads becomes ONE line of
- * a draft order of the project's customer (a new draft, or one picked), at the hourly price typed. The database
+ * PRJ-05 (owner (906) ב): every billable, finished, not yet billed entry of the project the person reads becomes a line per
+ * employee and rate (owner (1010) ב, (1019) ב) of a draft order of the project's customer (a new draft, or one picked), priced by the
+ * employee's rate of the day, else the hourly price typed, else the project's rate. The database
  * (public.project_bill_hours, invoker) judges the rights, the order rules and the hours again, and marks them billed.
  */
 export async function billProjectHoursAction(orgId: string, projectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -135,8 +136,11 @@ export async function billProjectHoursAction(orgId: string, projectId: string, _
   const context = await actionContext(orgId, projectId);
   if (!context.ok) return context;
   const values = formValues(formData);
-  const price = parseMoneyToAgorot(text(formData, "hourly_price"));
-  if (price === null || price <= 0 || price > 100000000) {
+  // owner (1019) ב: the employee's own rate of the day prices their hours; the typed price fills only hours with no rate, so
+  // it may be left empty (then the project's hourly rate, else the database refuses with project_bill:no_rate)
+  const priceText = text(formData, "hourly_price");
+  const price = priceText === "" ? null : parseMoneyToAgorot(priceText);
+  if (priceText !== "" && (price === null || price <= 0 || price > 100000000)) {
     return fail(FORM_INVALID, { fieldErrors: { hourly_price: "כתבו מחיר לשעה בשקלים, למשל 250." }, values });
   }
   const orderRaw = text(formData, "order_id");

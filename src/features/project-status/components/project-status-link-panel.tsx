@@ -71,7 +71,7 @@ export function ProjectStatusLinkPanel({ orgId, projectId, projectName, business
     <ConfirmButton
       size="sm"
       title="לבטל את הקישור?"
-      description="הלקוח לא יוכל לפתוח את עדכון הפרויקט מהקישור הזה."
+      description="הלקוח לא יוכל לפתוח את עדכון הפרויקט מהקישור הזה, והפרויקט לא יופיע בפורטל הלקוח."
       confirmLabel="ביטול הקישור"
       action={revokeProjectStatusLinkAction.bind(null, orgId, projectId)}
       onDone={() => router.refresh()}

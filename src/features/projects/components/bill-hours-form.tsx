@@ -21,8 +21,9 @@ type Props = {
 };
 
 /**
- * PRJ-05: billable hours of the project become one line of a draft order of its customer, at the hourly price typed. The
- * order then opens; deleting the line or the draft releases the hours.
+ * PRJ-05: billable hours of the project become lines of a draft order of its customer, one line per employee (owner (1010)
+ * ב), priced by the employee's own rate of the day (owner (1019) ב), else the price typed, else the project's rate. The order then opens; deleting the line or the draft, or cancelling the order (owner (1009)
+ * ב), releases the hours.
  */
 export function BillHoursForm({ orgId, projectId, minutesLabel, defaultPrice, drafts }: Props) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(billProjectHoursAction.bind(null, orgId, projectId), null);
@@ -35,14 +36,13 @@ export function BillHoursForm({ orgId, projectId, minutesLabel, defaultPrice, dr
       {failure && Object.keys(errors).length === 0 ? <FormError message={failure.message} /> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField
-          label="מחיר לשעה (₪)"
+          label="מחיר לשעה לשעות בלי תעריף עובד (₪)"
           name="hourly_price"
           inputMode="decimal"
           dir="ltr"
-          required
           defaultValue={values?.hourly_price ?? defaultPrice}
           error={errors.hourly_price}
-          hint="כפי שיופיע בהזמנה, באותו מצב מע״מ של ההזמנה."
+          hint="נוצרת שורה לכל עובד. שעות של עובד שיש לו תעריף מחויבות לפי התעריף שלו ביום הרישום; המחיר כאן רק לשעות שאין להן תעריף, באותו מצב מע״מ של ההזמנה."
         />
         <SelectField label="להזמנה" name="order_id" defaultValue={values?.order_id ?? "new"} error={errors.order_id}>
           <option value="new">טיוטת הזמנה חדשה</option>
