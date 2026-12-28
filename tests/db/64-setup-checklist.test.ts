@@ -1655,6 +1655,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_portal_project_status.sql",
       // PRJ-05 (1019) ב / (1020) ב redefines public.project_bill_hours() of _project_billing.sql last (employee rates)
       "_member_hourly_rates.sql",
+      // MSG-07 follow-ups: app.conversation_fold_quietly of _conversation_inbox.sql last
+      "_merge_followups.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
