@@ -132,13 +132,12 @@ afterAll(closePool);
 // Owner (999) א (migration 20261006021925_shared_inbox_source_plans.sql; 84c2370c990b06964639eec1dcbac382 before, 021851's
 // body): 'shared_inbox' added after 'email_inbound' (now a built capability held by basic and up); rechecked by diff: only the
 // list changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-// MERGE_PIN
-const REVIEWED_BODY_MD5 = "6584bfe87684df624c3d519410cc34ad";
-// Owner (1014) ב (migration 20261006021929_agency_reports_plan.sql; 84c2370c990b06964639eec1dcbac382 before, 021851's body):
-// 'agency_reports' added to the closed landing list after 'group_classes' (the key is now held by pro and business);
+// Owner (1014) ב (migration 20261006021929_agency_reports_plan.sql; 6584bfe87684df624c3d519410cc34ad before, 021925's body;
+// the lane pinned de07f358… on 021851's body, re-pinned at the merge because 021925 now runs first): 'agency_reports' added to
+// the closed landing list after 'group_classes' (the key is now held by pro and business), 021925's 'shared_inbox' kept;
 // rechecked by diff: only the list changed (no new field, table, argument or grant; the grants re-asserted: anon and
 // authenticated only).
-//const OLD_Q3 = "de07f3585a46564100536eaa9ddaaad2";
+const REVIEWED_BODY_MD5 = "ff983549e9fa821ddc6cf789a10fa235";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 
