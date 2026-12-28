@@ -409,5 +409,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_attachments_note": "34435dae2c537ceb86b7ca606ae1eb89",
   "app.email_attachments_per_email": "b6e2da9337cb1b2d6186589467a44403",
   "app.sweep_email_attachments": "ffd250c0d010164523430f8fd16a4f7f",
-  "public.email_attachment_record": "c7586b17779bcd3f8f612a666a74c890",
+  // EML-07 review (_shared_inbox_review.sql, 021882; was c7586b17…): 021557's body; an attachment is kept under either inbound
+  // key (email_inbound or shared_inbox); nothing else
+  "public.email_attachment_record": "1477374841f14bd2c8dfbab64be424ef",
 };

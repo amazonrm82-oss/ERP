@@ -78,6 +78,11 @@ const TS_FILE_ALLOWED: Record<string, { expressions: string[]; why: string }> = 
     expressions: ["file", "file.path", "where", "i + 1", "match[0]", "meta.topic", "meta.screen", "help.article", "tour.length"],
     why: "the help files in docs/help/, checked when the content is generated and by a unit test, never user data",
   },
+  // WEB-07: the blog's files, judged the same way
+  "src/features/blog/content.ts": {
+    expressions: ["file.path", "meta.kind", "meta.audience"],
+    why: "the blog files in docs/blog/, checked when the content is generated and by a unit test, never user data",
+  },
   "src/features/reports/build.ts": { expressions: ["name"], why: "the report function's name (a closed union)" },
   "src/features/reports/schemas.ts": { expressions: ["name"], why: "the report function's name (a closed union)" },
   "src/features/platform/queries.ts": { expressions: ["name"], why: "the platform function's name (a closed union)" },

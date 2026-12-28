@@ -779,6 +779,10 @@ const RERUN = [
   migrationFile("_project_budget_validate.sql"),
   // CHN-02: app.plan_key_defaults() last (the agency_reports key)
   migrationFile("_agency_reports.sql"),
+  // EML-07: app.plan_key_defaults (shared_inbox), app.email_inbound_route, email_inbound_rate_take and email_inbound last
+  migrationFile("_shared_inbox.sql"),
+  // EML-07 review: the shared inbox definers, email_attachment_record and email_inbound last
+  migrationFile("_shared_inbox_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

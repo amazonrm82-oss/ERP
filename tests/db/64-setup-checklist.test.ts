@@ -1604,6 +1604,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_project_budget_validate.sql",
       // CHN-02 redefines app.plan_key_defaults() last (the agency_reports key)
       "_agency_reports.sql",
+      // EML-07 redefines app.plan_key_defaults() of _group_classes.sql, app.email_inbound_route(), public.email_inbound_rate_take()
+      // of _inbound_email.sql and public.email_inbound() of _email_bcc_attachment_lines.sql last
+      "_shared_inbox.sql",
+      // the EML-07 review redefines the shared inbox definers, public.email_attachment_record() of
+      // _inbound_email_attachments.sql and public.email_inbound() of _shared_inbox.sql last
+      "_shared_inbox_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

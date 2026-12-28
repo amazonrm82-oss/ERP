@@ -126,6 +126,11 @@ describe("plain text only", () => {
     expect(ourLocalParts(many, DOMAIN)).toHaveLength(5);
   });
 
+  it("EML-07: a shared inbox address (inbox-<32 hex>) is one of ours; a short or other prefix is not", () => {
+    const inbox = `inbox-${"d".repeat(32)}`;
+    expect(ourLocalParts([`${inbox}@${DOMAIN}`, `inbox-${"d".repeat(31)}@${DOMAIN}`, `info-${"d".repeat(32)}@${DOMAIN}`], DOMAIN)).toEqual([inbox]);
+  });
+
   it("the database is given the plain text, never the HTML", () => {
     const parsed = provider.parse(email({ text: null, html: "<p>שלום <b>לך</b></p>" }));
     expect(parsed).not.toBeNull();
