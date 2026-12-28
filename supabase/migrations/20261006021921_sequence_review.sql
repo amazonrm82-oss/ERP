@@ -1,21 +1,21 @@
 -- =============================================================================
 -- Independent review of CMP-04 (and CMP-02's cancel): turns, the back-dated close, pausing, give-backs, a cap
 -- =============================================================================
--- 1. app.run_sequences (021803's body) serves businesses in turns: the one served longest ago first
+-- 1. app.run_sequences (021914's body) serves businesses in turns: the one served longest ago first
 --    (app.sequence_business_turns: one row per business, RLS on, no grants, cascades with the business).
--- 2. app.sequence_stop_reason (021809's body): a contact's deal closed won or lost counts when
+-- 2. app.sequence_stop_reason (021920's body): a contact's deal closed won or lost counts when
 --    greatest(closed_at, stage_entered_at) is after the enrollment (a person may pick a past close day).
--- 4. Pausing a sequence (public.sequence_set_status, 021803's body) refuses the waiting messages of its active enrollments
+-- 4. Pausing a sequence (public.sequence_set_status, 021914's body) refuses the waiting messages of its active enrollments
 --    ('refused:sequence_paused', app.sequence_pause_jobs) and keeps their steps in server-only
---    sequence_enrollments.resend_steps; app.sequence_job_refusal (021803's body) refuses a paused sequence's message at the
+--    sequence_enrollments.resend_steps; app.sequence_job_refusal (021914's body) refuses a paused sequence's message at the
 --    send check ('sequence_paused', a job a worker held at the pause). A resume adds the steps of messages so refused to
 --    resend_steps; the runner takes an enrollment holding resend_steps at once (a running wait keeps its time), and
---    app.sequence_step_one (021803's body, its message branch moved unchanged into app.sequence_queue_message) first
+--    app.sequence_step_one (021914's body, its message branch moved unchanged into app.sequence_queue_message) first
 --    queues each of those steps once, then goes on from the step pointer when the enrollment is due.
 --    The rule: the step pointer moves past a message step only once its job is queued, and never moves back, so on resume
---    no message is lost and no step (message, task or wait) runs twice. app.sequence_stop (021803's body) cancels the job
+--    no message is lost and no step (message, task or wait) runs twice. app.sequence_stop (021914's body) cancels the job
 --    ids as stored now.
--- 5. app.sequence_cancel_jobs (021803's body) and app.campaign_cancel_jobs (021696's body) give back what each refused job
+-- 5. app.sequence_cancel_jobs (021914's body) and app.campaign_cancel_jobs (021696's body) give back what each refused job
 --    counted (app.merge_message_give_back: SMS balance and day, WhatsApp wallet and usage, email day).
 -- 9. At most 50 sequences a business (trigger sequences_quota, definer: the outsider guard first, then a lock per
 --    business; hint sequences:max).

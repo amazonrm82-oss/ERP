@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Owner (991) ב: managers enroll records in a sequence, only records they read
 -- =============================================================================
--- public.sequence_enroll and public.sequence_unenroll (021803's bodies): owners, admins and managers of a writable business
+-- public.sequence_enroll and public.sequence_unenroll (021914's bodies): owners, admins and managers of a writable business
 -- (app.campaigns_writable). Every id is judged as before (a live record of the sequence's type the caller reads by
 -- app.can_read_record and the PRM-03 view scope, the segment's rule), so a manager enrolls only records the manager reads;
 -- a manager stops only an enrollment of such a record (anything else answers not found). Starting, pausing and archiving a

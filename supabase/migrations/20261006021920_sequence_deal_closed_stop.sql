@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Owner (992) ב: a contact's enrollment stops on a deal closed won or lost, not on any stage move
 -- =============================================================================
--- app.sequence_stop_reason (021803's body): for a contact, the status stop holds only when one of the contact's live deals is
+-- app.sequence_stop_reason (021914's body): for a contact, the status stop holds only when one of the contact's live deals is
 -- in a won or lost stage and was closed (deals.closed_at) after the enrollment; the stop reason is 'deal_closed'. A lead's
 -- status stop is unchanged. The stop_reason column takes any short code (its check is a pattern). Safe to run twice; no statement starts
 -- with drop, no row is deleted.

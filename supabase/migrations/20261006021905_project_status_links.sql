@@ -30,7 +30,7 @@
 -- * A contact's privacy erasure (its `erase` audit entry, trigger audit_log_project_status_links_erase, as the payment
 --   links' and privacy requests' hooks) turns off the status links of every project that named the contact: now, or in its
 --   history (the projects' audit entries, read before the erasure reaches them; the purge's set-null left one). Lead's choice.
--- The note's check is added not valid here and validated in 021876.
+-- The note's check is added not valid here and validated in 021906.
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------

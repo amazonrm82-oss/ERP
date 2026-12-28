@@ -45,7 +45,7 @@ export type SharedInbox = {
   localPart: string | null;
   assignMode: "none" | "round_robin";
   teamId: string | null;
-  /** the inbox's team was deleted, so its round robin was switched off (021882) */
+  /** the inbox's team was deleted, so its round robin was switched off (021911) */
   teamRemoved: boolean;
 };
 export type SharedInboxes = { inPlan: boolean; max: number; activeCount: number; items: SharedInbox[] };

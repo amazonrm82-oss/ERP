@@ -24,8 +24,8 @@
 --     winner is set: after the wait, by OPENS when the campaign's messages were counted (EML-06; the two variants' opens
 --     differ and at least one was opened), else an owner or admin picks it (public.campaign_ab_pick, any time after the test
 --     started). Then the rest go with the winner. A 'b' message carries subject_variant 'b' in its payload (app.job_payload_ok,
---     021803's body: only 'b', email and a campaign only); the composer takes the campaign's subject_b for it, refused
---     'campaign_changed' when it is gone; app.campaign_job_refusal (021801's body) refuses a 'b' job of a campaign without
+--     021914's body: only 'b', email and a campaign only); the composer takes the campaign's subject_b for it, refused
+--     'campaign_changed' when it is gone; app.campaign_job_refusal (021912's body) refuses a 'b' job of a campaign without
 --     one. public.campaign_ab_status answers the test's state and counts per variant (queued, sent, opened) to its readers.
 --     A campaign is done only once nothing is pending, so it never ends while a winner is awaited.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
@@ -409,7 +409,7 @@ $$;
 revoke all on function app.run_campaigns(integer) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The campaign's refusal at send time: 021801's body plus the second subject
+-- The campaign's refusal at send time: 021912's body plus the second subject
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_job_refusal(p_job app.jobs) returns text
 language plpgsql stable security definer
@@ -491,7 +491,7 @@ $$;
 revoke all on function app.campaign_job_refusal(app.jobs) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- One recipient into the queue: 021801's body plus the 'b' variant's mark
+-- One recipient into the queue: 021912's body plus the 'b' variant's mark
 -- ----------------------------------------------------------------------------
 create or replace function app.campaign_enqueue_one(p_campaign public.campaigns, p_recipient public.campaign_recipients)
 returns text
@@ -591,7 +591,7 @@ $$;
 revoke all on function app.campaign_enqueue_one(public.campaigns, public.campaign_recipients) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The queue payload: 021803's body plus subject_variant
+-- The queue payload: 021914's body plus subject_variant
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.job_payload_ok(p_kind text, p_payload jsonb)
  RETURNS boolean

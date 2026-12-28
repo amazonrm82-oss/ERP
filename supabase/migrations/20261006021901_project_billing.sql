@@ -11,7 +11,7 @@
 --
 -- * time_entries.billed_order_line_id (server only: no client grant): the order line that billed the entry. Composite FK
 --   to order_lines (organization_id, id), ON DELETE SET NULL of the column, added not valid here and validated in
---   021872. Deleting the line, or the draft order (its lines cascade), releases the hours at once; a numbered order's
+--   021902. Deleting the line, or the draft order (its lines cascade), releases the hours at once; a numbered order's
 --   lines cannot be deleted, so its hours stay billed (a cancelled order keeps them billed too; owner question).
 -- * app.time_entries_guard (021687's body plus two parts): the FK's own release (only the mark cleared, at trigger depth
 --   > 1) passes before any person rule, so deleting a draft order never fails on the hours' plan key; and a person never

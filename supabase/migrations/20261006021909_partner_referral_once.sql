@@ -12,7 +12,7 @@
 -- * The partner on a business (app.org_signup_origins.partner_id) is the visitor's OWN claim: self-reported sign-up metadata
 --   like WEB-02's source (anyone may type ?ref=<code>). It is never proof for paying a commission: BIL-15 must add its own
 --   checks (a paid subscription, a waiting period, the partner's own account kept apart, and the like).
--- public.create_organization is redefined from 021892 with every line kept but the marker read and write. Same signature
+-- public.create_organization is redefined from 021908 with every line kept but the marker read and write. Same signature
 -- and grants. No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 create table if not exists app.partner_referral_users (
@@ -28,7 +28,7 @@ create index if not exists partner_referral_users_partner_idx on app.partner_ref
 create index if not exists partner_referral_users_org_idx on app.partner_referral_users (organization_id);
 
 -- ----------------------------------------------------------------------------
--- The business is made: 021892's body plus the once-per-person marker
+-- The business is made: 021908's body plus the once-per-person marker
 -- ----------------------------------------------------------------------------
 create or replace function public.create_organization(
   p_name      text,

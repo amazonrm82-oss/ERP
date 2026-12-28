@@ -8,7 +8,7 @@
 --   the project's price for an hour, used for the hours' worth and as PRJ-05's starting price): insert and update column
 --   grants; written under the projects rules (app.can_edit_record, the key). Audited with the row. projects.currency
 --   (ILS only, server default, TAX-06) stands next to the amounts.
--- * expenses.project_id: composite FK to projects, ON DELETE SET NULL of the column (not valid here, validated in 021874);
+-- * expenses.project_id: composite FK to projects, ON DELETE SET NULL of the column (not valid here, validated in 021904);
 --   insert and update column grants; invoker trigger expenses_project_check: a person links only a project they read
 --   (hint expense:project); a new or changed project link needs the
 --   `projects` key (hint feature:projects). The expenses' own read and write rules (app.can_view_costs) are unchanged.
@@ -25,7 +25,7 @@
 alter table public.projects add column if not exists budget_hours numeric(8, 2);
 alter table public.projects add column if not exists budget_agorot bigint;
 alter table public.projects add column if not exists hourly_rate_agorot bigint;
--- every amount has its currency next to it (TAX-06; ILS only until DEAL-12); its check is validated in 021874
+-- every amount has its currency next to it (TAX-06; ILS only until DEAL-12); its check is validated in 021904
 alter table public.projects add column if not exists currency text not null default 'ILS';
 do $$
 begin

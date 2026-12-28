@@ -47,7 +47,7 @@
 --   with @> under a GIN index): the nightly jobs purge never removes a job an enrollment still names.
 -- * app.sample_untouched and app.import_record_worked (021781's bodies plus one line per record type): an enrollment is work,
 --   so a sample or imported lead or contact a person enrolled is kept by sample removal and import undo.
--- * whatsapp_sends_automatic_shape (021801's): a 'sequence' row is a template of category marketing or utility, no notice
+-- * whatsapp_sends_automatic_shape (021912's): a 'sequence' row is a template of category marketing or utility, no notice
 --   kind, no sender; added not valid here and validated in the next file.
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
 

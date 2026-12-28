@@ -1,10 +1,10 @@
 -- =============================================================================
--- EML-07 review fixes (independent review of lane/w5-s2): 021881's shared inbox
+-- EML-07 review fixes (independent review of lane/w5-s2): 021910's shared inbox
 -- =============================================================================
 -- 1. A business with `shared_inbox` but not `email_inbound`: public.email_attachment_record (021557's body, one condition)
---    keeps an attachment under either key, and public.email_inbound (021881's body, two conditions) takes a reply (reply+)
+--    keeps an attachment under either key, and public.email_inbound (021910's body, two conditions) takes a reply (reply+)
 --    under either key, so the answers to an email sent from a shared inbox's conversation come back to it.
--- 2. The round robin (app.shared_inbox_assign, 021881's body) never picks someone on leave now (app.member_on_leave; lead's
+-- 2. The round robin (app.shared_inbox_assign, 021910's body) never picks someone on leave now (app.member_on_leave; lead's
 --    choice: working hours are not judged), and (6) reads the inbox's assignment without a lock first, locking the row only
 --    for a round robin.
 -- 4. When an inbox's team is deleted (the FK's own set-null, pg_trigger_depth() > 1) its round robin is switched off
@@ -303,7 +303,7 @@ begin
   elsif v_row.declared_size is null or v_row.declared_size < 1 or v_row.declared_size > app.email_attachment_max_bytes()
         or v_obj.size is distinct from v_row.declared_size then
     v_code := 'size';
-  -- review 1 (021882): either inbound key (a shared inbox's email holds only shared_inbox)
+  -- review 1 (021911): either inbound key (a shared inbox's email holds only shared_inbox)
   elsif not (coalesce(app.org_has_feature(v_row.organization_id, 'email_inbound'), false)
              or coalesce(app.org_has_feature(v_row.organization_id, 'shared_inbox'), false))
         or not coalesce(app.org_takes_leads(v_row.organization_id), false) then
@@ -361,7 +361,7 @@ revoke all on function public.email_attachment_record(uuid, text, text) from pub
 grant execute on function public.email_attachment_record(uuid, text, text) to service_role;
 
 
--- review 1: 021881's body, a reply under either inbound key
+-- review 1: 021910's body, a reply under either inbound key
 create or replace function public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)
 returns jsonb
 language plpgsql volatile security definer
@@ -435,7 +435,7 @@ begin
 
   -- owner (807) ב: a reply (reply+) to a business that still exists, is not cancelled and cannot write is NOT stored on the
   -- record (no messages row) but IS forwarded to the person; BCC and leads- mail there stay refused (not stored)
-  -- review 1 (021882): a reply (reply+) is taken under either inbound key, so a shared inbox's answers come back
+  -- review 1 (021911): a reply (reply+) is taken under either inbound key, so a shared inbox's answers come back
   v_unstored := v_route.kind = 'reply'
                 and (app.org_has_feature(v_route.organization_id, 'email_inbound')
                      or app.org_has_feature(v_route.organization_id, 'shared_inbox'))

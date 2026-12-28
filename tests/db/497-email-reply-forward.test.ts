@@ -62,9 +62,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // delta review (was 455be4fd…): a leads- email is never proven for the byte caps; a reply keeps the raw DMARC verdict
   // owner (811) א (_email_bcc_attachment_lines.sql, 021562; was 96bc29ac…): 021559's body; the first BCC entry's record is
   // remembered and every other entry of an email with attachments names it in `attachments_on`; nothing else changed
-  // EML-07 (_shared_inbox.sql, 021881; was bc02a0d9…): 021562's body; an inbox- address takes the intake branch under its own
+  // EML-07 (_shared_inbox.sql, 021910; was bc02a0d9…): 021562's body; an inbox- address takes the intake branch under its own
   // plan key `shared_inbox` and, after the message is kept, hands the conversation to app.shared_inbox_assign; nothing else
-  // EML-07 review (_shared_inbox_review.sql, 021882; was a8e26520…): 021881's body; a reply (reply+) is taken under either
+  // EML-07 review (_shared_inbox_review.sql, 021911; was a8e26520…): 021910's body; a reply (reply+) is taken under either
   // inbound key (email_inbound or shared_inbox); nothing else
   "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "f3317aaae1706e98a230a4fb75c7bfbc",
 };

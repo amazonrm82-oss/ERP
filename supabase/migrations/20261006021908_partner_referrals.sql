@@ -22,7 +22,7 @@
 --   and public.platform_partner_update(partner, label, days, active) (the platform owner only; logged `partner.add` /
 --   `partner.update` with ids and values, never an email). A partner's own view is not built (owner question).
 -- * The partner on a business is the visitor's OWN claim (self-reported sign-up metadata, like WEB-02's source): never
---   proof for paying a commission; BIL-15 must add its own checks. A person is referred at most once (021893).
+--   proof for paying a commission; BIL-15 must add its own checks. A person is referred at most once (021909).
 -- * Only ids, codes and counts are stored about a referral; no new public page, no new service-key use.
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 

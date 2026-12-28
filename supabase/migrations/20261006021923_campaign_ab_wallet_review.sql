@@ -1,348 +1,630 @@
 -- =============================================================================
--- Delta review of the CMP-04 / CMP-05 review (021810, 021812)
+-- Independent review of WA-07 / CMP-05: the wallet floor of campaign and sequence messages, the A/B wait, the button check
 -- =============================================================================
--- 1. A sequence ending with a message step marks the enrollment completed while that job may still wait (sending hours, a
---    cap). Pausing now refuses the waiting jobs of active AND completed enrollments, resuming collects them for both, and
---    the runner takes a completed enrollment holding resend_steps only to send those messages again (it stays completed;
---    app.sequence_step_one). A resend that fails, or a stop reason, empties resend_steps so it is never taken again.
--- 2. A resume can race a worker's send check that still saw 'paused' (the job ends refused after the resume collected).
---    app.run_sequences first sweeps refused:sequence_paused jobs of the last 2 days (partial index jobs_sequence_paused_idx)
---    held by an active or completed enrollment of an active sequence, and gives their steps back once.
--- 3. One rule for collecting, app.sequence_collect_paused: every refused:sequence_paused job in job_ids leaves job_ids and
---    its step joins resend_steps (distinct), used by pause, resume and the sweep, so no refused job is dropped without its
---    step.
--- 4. The subject test: when no test message was sent within the wait from the test's start, nothing is decided
---    automatically; public.campaign_ab_status answers nothing_sent and the card says the owner picks the winner.
--- 5. app.email_compose_core: the button links' outside-link check holds only while the blocks are used (well formed and in
---    step with the body), as the blocks themselves.
--- 6. The runner's due query is two index-driven parts (sequence_enrollments_due_idx and the new partial
---    sequence_enrollments_resend_idx), never an OR that defeats the index.
--- Second delta review: a failing resend of a completed enrollment empties its resend_steps (else taken on every run); a
--- pause and a resume judge only enrollments their sequence's open or pause-refused jobs name (jobs_sequence_open_idx), in
--- id order; the race sweep locks in id order with skip locked.
+-- 6. public.whatsapp_job_compose (021644's body, test 479's pin): a send row marked automatic 'campaign' or 'sequence' is
+--    charged only while the wallet stays at 0 or above, whatever the template's category (no utility service overdraft;
+--    app.whatsapp_marketing_floor_room, the wallet row locked; a job already charged passes); else it waits for the balance
+--    like any other ('waiting:whatsapp_balance').
+-- 7. The subject test's wait counts from the first test message actually sent (app.campaign_ab_first_sent: the earliest
+--    public.messages row of the test group's jobs in sent, delivered or read), not from the marking: app.run_campaigns and
+--    public.campaign_ab_status (021916's bodies; the status answers first_sent_at).
+-- 8. app.email_compose_core (021916's body, test 367's pin): the button links' check against the platform's outside-link
+--    switch moves above every link minting.
 -- Safe to run twice; no statement starts with drop, no row is deleted.
 
-create index if not exists sequence_enrollments_resend_idx on public.sequence_enrollments (organization_id)
-  where status in ('active', 'completed') and cardinality(resend_steps) > 0;
-create index if not exists jobs_sequence_paused_idx on app.jobs (finished_at)
-  where status = 'refused' and last_error = 'refused:sequence_paused';
--- second delta review 2: a pause and a resume find the enrollments to judge from their sequence's jobs that still wait or
--- were refused by a pause, never by walking every completed enrollment
-create index if not exists jobs_sequence_open_idx on app.jobs (organization_id, (payload ->> 'sequence_id'))
-  where kind = 'message.send' and payload ? 'sequence_id'
-    and (status in ('queued', 'failed', 'running') or (status = 'refused' and last_error = 'refused:sequence_paused'));
-
-create or replace function app.sequence_collect_paused(p_enrollment uuid) returns integer
+create or replace function app.whatsapp_marketing_floor_room(p_org uuid, p_category text, p_ref uuid) returns boolean
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_enr public.sequence_enrollments;
-  v_steps smallint[];
-  v_jobs uuid[];
+  v_price numeric;
+  v_row app.whatsapp_balances;
 begin
-  select * into v_enr from public.sequence_enrollments e where e.id = p_enrollment for update;
-  if v_enr.id is null or cardinality(v_enr.job_ids) = 0 then
-    return 0;
+  select p.price_agorot into v_price from app.whatsapp_prices p where p.category = p_category;
+  if v_price is null then
+    return true;  -- app.whatsapp_balance_charge answers 'no_price'
   end if;
-  select coalesce(array_agg(j.id), '{}'),
-         coalesce(array_agg((j.payload ->> 'sequence_step')::smallint)
-                    filter (where coalesce(j.payload ->> 'sequence_step', '') ~ '^[0-9]{1,2}$'), '{}')
-    into v_jobs, v_steps
-    from app.jobs j
-   where j.id = any (v_enr.job_ids) and j.organization_id = v_enr.organization_id
-     and j.status = 'refused' and j.last_error = 'refused:sequence_paused';
-  if cardinality(v_jobs) = 0 then
-    return 0;
+  select * into v_row from app.whatsapp_balances b where b.organization_id = p_org for update;
+  if v_row.organization_id is null or v_row.loaded_at is null then
+    return true;  -- app.whatsapp_balance_charge answers 'no_balance'
   end if;
-  update public.sequence_enrollments e
-     set resend_steps = (select coalesce(array_agg(distinct x order by x), '{}') from unnest(e.resend_steps || v_steps) x),
-         job_ids = (select coalesce(array_agg(x), '{}') from unnest(e.job_ids) x where not (x = any (v_jobs)))
-   where e.id = v_enr.id;
-  return cardinality(v_jobs);
+  -- a job already charged (and not refunded) since the wallet's last clear is never charged again
+  if (select count(*) filter (where m.kind = 'charge') - count(*) filter (where m.kind = 'refund')
+        from app.whatsapp_balance_movements m
+       where m.organization_id = p_org and m.ref_id = p_ref and m.kind in ('charge', 'refund')
+         and m.seq > coalesce((select max(c.seq) from app.whatsapp_balance_movements c
+                                where c.organization_id = p_org and c.kind = 'clear'), 0)) > 0 then
+    return true;
+  end if;
+  return v_row.balance_agorot - v_price >= 0;
 end;
 $$;
-revoke all on function app.sequence_collect_paused(uuid) from public, anon, authenticated, service_role;
+revoke all on function app.whatsapp_marketing_floor_room(uuid, text, uuid) from public, anon, authenticated, service_role;
 
-create or replace function app.sequence_step_one(p_seq public.sequences, p_enr public.sequence_enrollments) returns text
+create or replace function app.campaign_ab_first_sent(p_org uuid, p_campaign uuid) returns timestamptz
+language sql stable security definer
+set search_path = ''
+as $$
+  select min(m.created_at)
+    from public.campaign_recipients r
+    join public.messages m on m.organization_id = r.organization_id and m.job_id = r.job_id
+   where r.organization_id = p_org and r.campaign_id = p_campaign and r.variant is not null
+     and m.status in ('sent', 'delivered', 'read')
+$$;
+revoke all on function app.campaign_ab_first_sent(uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function public.whatsapp_job_compose(p_job uuid, p_lease uuid) returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_org uuid := p_enr.organization_id;
-  v_index integer := p_enr.step_index;
-  v_count integer := jsonb_array_length(p_seq.steps);
-  v_step jsonb;
-  v_kind text;
-  v_reason text;
-  v_owner uuid;
-  v_guard integer := 0;
-  v_resend smallint;
+  v_job app.jobs;
+  v_send app.whatsapp_sends;
+  v_org public.organizations;
+  v_lead uuid;
+  v_contact uuid;
+  v_phone text;
+  v_raw_phone text;
+  v_on boolean;
+  v_deal_contact uuid;
+  v_conn public.integrations;
+  v_secret text;
+  v_tpl public.whatsapp_cloud_templates;
+  v_charge text;
+  v_refusal text;
+  v_answer jsonb;
+  v_last_conn uuid;
+  v_from text;
+  v_card public.punch_cards;
+  v_mrow app.meeting_customer_messages;
+  v_meeting public.meetings;
+  v_m_contact uuid;
+  v_m_lead uuid;
+  v_switch boolean;
+  v_offset integer;
+  v_auto public.automations;
+  v_deal uuid;
+  v_link jsonb;
 begin
-  v_reason := app.sequence_stop_reason(p_seq, p_enr);
-  if v_reason is not null then
-    perform app.sequence_stop(p_enr, v_reason);
-    -- a completed enrollment keeps its status; nothing is left to send again
-    update public.sequence_enrollments e set resend_steps = '{}' where e.id = p_enr.id and cardinality(e.resend_steps) > 0;
-    return v_reason;
+  select * into v_job from app.jobs j where j.id = p_job for update;
+  if v_job.id is null or v_job.kind <> 'message.send' or v_job.status <> 'running' or p_lease is null
+     or v_job.lease_id is distinct from p_lease or v_job.locked_until <= now()
+     or v_job.send_checked_lease is distinct from p_lease
+     or not v_job.usage_counted or v_job.composed_lease is not distinct from p_lease then
+    return jsonb_build_object('refused', 'stale');
   end if;
-  -- review 4: the messages a pause refused go again first, each once, from their own step (the pointer never moves back,
-  -- so no other step runs twice)
-  if cardinality(p_enr.resend_steps) > 0 then
-    foreach v_resend in array p_enr.resend_steps loop
-      v_reason := app.sequence_queue_message(p_seq, p_enr, v_resend);
-      if v_reason not in ('queued', 'not_message') then
-        -- delta review 1: never left to be taken again (a stopped enrollment is not run; a completed one would be)
-        update public.sequence_enrollments e set resend_steps = '{}' where e.id = p_enr.id;
-        return v_reason;
-      end if;
-    end loop;
-    update public.sequence_enrollments e set resend_steps = '{}' where e.id = p_enr.id;
-    -- delta review 1: a completed enrollment only sends its refused messages again; it stays completed
-    if p_enr.status = 'completed' then
-      return 'resent';
-    end if;
-    -- a wait still running keeps its time: the resent messages went, the next step comes when it is due
-    if p_enr.next_run_at > now() then
-      return 'resent';
-    end if;
+  update app.jobs j set composed_lease = p_lease where j.id = p_job;
+  if (v_job.payload ->> 'channel') is distinct from 'whatsapp' then
+    -- review (2): every refusal gives the count back
+    perform app.whatsapp_usage_give_back(p_job);
+    return jsonb_build_object('refused', 'not_whatsapp');
   end if;
-  while v_index < v_count loop
-    v_guard := v_guard + 1;
-    exit when v_guard > 20;
-    v_step := p_seq.steps -> v_index;
-    v_kind := v_step ->> 'kind';
-    if v_kind = 'wait' then
-      update public.sequence_enrollments e
-         set step_index = v_index + 1, next_run_at = now() + make_interval(days => (v_step ->> 'days')::integer)
-       where e.id = p_enr.id;
-      return 'waiting';
-    elsif v_kind = 'task' then
-      if p_enr.lead_id is not null then
-        select l.owner_id into v_owner from public.leads l where l.organization_id = v_org and l.id = p_enr.lead_id;
-      else
-        select c.owner_id into v_owner from public.contacts c where c.organization_id = v_org and c.id = p_enr.contact_id;
-      end if;
-      select m.user_id into v_owner from public.memberships m
-       where m.organization_id = v_org and m.user_id = v_owner and m.status = 'active' and m.role <> 'viewer';
-      insert into public.tasks (organization_id, title, task_type, due_at, owner_id, contact_id, lead_id)
-      values (v_org, left(btrim(v_step ->> 'title'), 200), 'todo',
-              now() + make_interval(days => (v_step ->> 'due_days')::integer), v_owner, p_enr.contact_id, p_enr.lead_id);
+  select * into v_send from app.whatsapp_sends s
+   where s.job_id = p_job and s.organization_id = v_job.organization_id for update;
+  if v_send.job_id is null then
+    -- review (2): a message an automatic chooser queued on WhatsApp (PKG-03's punch card notice, from a message template):
+    -- a Cloud message outside the window needs an approved Meta template, which such a template is not, so nothing is
+    -- sent; the count back, and the owners told once a day per template (never silent)
+    perform app.whatsapp_usage_give_back(p_job);
+    perform app.message_send_refused(v_job.organization_id,
+                                     case when (v_job.payload ->> 'template_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                          then (v_job.payload ->> 'template_id')::uuid end,
+                                     'whatsapp_unsupported');
+    return jsonb_build_object('refused', 'whatsapp_unsupported');
+  end if;
+  update app.whatsapp_sends s
+     set counted_on = coalesce(s.counted_on, (select (now() at time zone app.intake_zone(o.timezone))::date
+                                                from public.organizations o where o.id = s.organization_id))
+   where s.job_id = p_job;
+  select s.counted_on into v_send.counted_on from app.whatsapp_sends s where s.job_id = p_job;
+
+  -- every refusal below (not the waits) gives the count and the job's charge back
+  <<judge>>
+  begin
+    select * into v_org from public.organizations o where o.id = v_job.organization_id and o.deleted_at is null;
+    if v_org.id is not null and coalesce(app.org_deletion_waiting(v_org.id), false) then
+      v_refusal := 'paused';
+      exit judge;
+    end if;
+    if v_org.id is null or not coalesce(app.org_writable(v_org.id), false) then
+      v_refusal := 'not_writable';
+      exit judge;
+    end if;
+    if coalesce(app.customer_sending_paused(v_org.id), true) then
+      v_refusal := 'paused';
+      exit judge;
+    end if;
+    if not coalesce(app.org_has_feature(v_org.id, 'whatsapp_inbox'), false) then
+      v_refusal := 'feature_off';
+      exit judge;
+    end if;
+    -- review (8): the person who sent it is still an active member who writes (never a viewer); (773) ג an automatic punch
+    -- card send has no sender and is judged below as PKG-03's sender; (821) א so are the meeting, collection and automation
+    -- sends, each judged below as its own sender
+    if v_send.automatic is null and v_send.sent_by is null then
+      v_refusal := 'whatsapp_sender_gone';
+      exit judge;
+    end if;
+    if v_send.automatic is null and not exists (
+         select 1 from public.memberships m
+          where m.organization_id = v_org.id and m.user_id = v_send.sent_by and m.status = 'active' and m.role <> 'viewer') then
+      v_refusal := 'whatsapp_sender_gone';
+      exit judge;
+    end if;
+    -- the record, live, with its CURRENT phone; the send row and the payload name the same record
+    v_lead := case when (v_job.payload ->> 'lead_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                   then (v_job.payload ->> 'lead_id')::uuid end;
+    v_contact := case when (v_job.payload ->> 'contact_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                      then (v_job.payload ->> 'contact_id')::uuid end;
+    if num_nonnulls(v_lead, v_contact) <> 1 or v_lead is distinct from v_send.lead_id or v_contact is distinct from v_send.contact_id then
+      v_refusal := 'no_customer';
+      exit judge;
+    end if;
+    if v_lead is not null then
+      select l.phone_e164, l.phone into v_phone, v_raw_phone
+        from public.leads l where l.organization_id = v_org.id and l.id = v_lead and l.deleted_at is null for key share;
     else
-      -- a message step (app.sequence_queue_message: the address, a marketing consent of it now, the template sendable
-      -- now; anything else stops the enrollment). The step pointer moves past it only once its job is queued.
-      v_reason := app.sequence_queue_message(p_seq, p_enr, v_index);
-      if v_reason <> 'queued' then
-        return v_reason;
+      select c.phone_e164, c.phone into v_phone, v_raw_phone
+        from public.contacts c where c.organization_id = v_org.id and c.id = v_contact and c.deleted_at is null for key share;
+    end if;
+    if not found then
+      v_refusal := 'record_gone';
+      exit judge;
+    end if;
+    if nullif(btrim(coalesce(v_phone, '')), '') is null then
+      v_refusal := 'no_phone';
+      exit judge;
+    end if;
+    -- the number the send check judged (the record's typed phone, normalized)
+    if app.normalize_phone(v_raw_phone) is distinct from v_phone then
+      v_refusal := 'address_changed';
+      exit judge;
+    end if;
+    -- a message sent from a deal goes to the deal's contact: still the deal's contact, the deal still live
+    if v_job.payload ? 'deal_id' then
+      select dl.contact_id into v_deal_contact from public.deals dl
+       where dl.organization_id = v_org.id and dl.id::text = (v_job.payload ->> 'deal_id') and dl.deleted_at is null;
+      if v_deal_contact is null or v_deal_contact is distinct from v_contact then
+        v_refusal := 'customer_changed';
+        exit judge;
       end if;
     end if;
-    v_index := v_index + 1;
-  end loop;
-  update public.sequence_enrollments e
-     set step_index = least(v_index, 20),
-         status = case when v_index >= v_count then 'completed' else e.status end,
-         ended_at = case when v_index >= v_count then now() else e.ended_at end,
-         next_run_at = now()
-   where e.id = p_enr.id;
-  return case when v_index >= v_count then 'completed' else 'more' end;
+    -- owner (770) ב: the live verified connection the customer last wrote to, else the business's first; its token's ciphertext
+    select * into v_conn from public.integrations i
+     where i.organization_id = v_org.id and i.id = app.whatsapp_record_connection(v_org.id, v_lead, v_contact);
+    select s.ciphertext into v_secret from app.integration_secrets s
+     where s.organization_id = v_org.id and s.integration_id = v_conn.id;
+    if v_conn.id is null or v_secret is null then
+      v_refusal := 'no_number';
+      exit judge;
+    end if;
+    if v_send.kind = 'text' then
+      if v_send.body is null then
+        v_refusal := 'unsupported';
+        exit judge;
+      end if;
+      if coalesce(app.whatsapp_window_until(v_org.id, v_lead, v_contact) > now(), false) is not true then
+        v_refusal := 'window_closed';
+        exit judge;
+      end if;
+      -- (770) ב and the delta review: the customer's newest inbound message names the connection it came in on and the number
+      -- it came from. Free text goes only from that connection (none recorded = refused, fail closed) and only to that
+      -- number, while it is still one of the record's own numbers (its phone, or a contact's further phone); else refused
+      select w.integration_id, w.from_e164 into v_last_conn, v_from
+        from public.whatsapp_messages w
+       where w.organization_id = v_org.id and w.direction = 'inbound'
+         and ((v_lead is not null and w.lead_id = v_lead) or (v_contact is not null and w.contact_id = v_contact))
+       order by w.occurred_at desc, w.id desc
+       limit 1;
+      if v_last_conn is null or v_last_conn is distinct from v_conn.id then
+        v_refusal := 'window_other_connection';
+        exit judge;
+      end if;
+      if v_from is null then
+        v_refusal := 'window_other_number';
+        exit judge;
+      end if;
+      if v_from is distinct from v_phone then
+        if v_contact is not null and exists (
+             select 1 from public.contact_channels ch
+              where ch.organization_id = v_org.id and ch.contact_id = v_contact and ch.kind = 'phone' and ch.value_e164 = v_from) then
+          v_phone := v_from;
+        else
+          v_refusal := 'window_other_number';
+          exit judge;
+        end if;
+      end if;
+    else
+      select * into v_tpl from public.whatsapp_cloud_templates t
+       where t.organization_id = v_org.id and t.id = v_send.template_id for share;
+      if v_tpl.id is null or v_tpl.status <> 'approved' or v_tpl.category <> v_send.category then
+        v_refusal := 'template_not_approved';
+        exit judge;
+      end if;
+      if v_tpl.category = 'marketing' and app.whatsapp_marketing_envelope_problem(v_tpl.body) is not null then
+        v_refusal := 'marketing_envelope';
+        exit judge;
+      end if;
+      -- (773) ג: PKG-03's FUTURE SENDER: the card re-read by punch_card_id, scoped to the job's business and contact, active,
+      -- held or paid for by that contact, not past its last day; the key and the business's switch; the template still
+      -- marked; the values filled again from the card now
+      if v_send.automatic = 'punch_card' then
+        -- review 4: the template still carries the notice's own kind
+        if (v_job.payload ->> 'message_type') is distinct from 'punch_card_notice'
+           or v_contact is null or v_tpl.punch_card_kind is null
+           or v_tpl.punch_card_kind is distinct from v_send.notice_kind then
+          v_refusal := 'template_changed';
+          exit judge;
+        end if;
+        -- review 6: by the primary key (the payload's id checked first)
+        if (v_job.payload ->> 'punch_card_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+          select * into v_card from public.punch_cards c
+           where c.organization_id = v_org.id and c.id = (v_job.payload ->> 'punch_card_id')::uuid;
+        end if;
+        if v_card.id is null or v_card.status <> 'active'
+           or (v_card.contact_id is distinct from v_contact and v_card.payer_contact_id is distinct from v_contact)
+           or (v_card.expires_on is not null
+               and v_card.expires_on < (now() at time zone app.intake_zone(v_org.timezone))::date) then
+          v_refusal := 'card_changed';
+          exit judge;
+        end if;
+        if not coalesce(app.org_has_feature(v_org.id, 'punch_cards'), false) then
+          v_refusal := 'feature_off';
+          exit judge;
+        end if;
+        if not coalesce((select s.customer_messages from public.punch_card_alert_settings s where s.organization_id = v_org.id), false) then
+          v_refusal := 'messages_off';
+          exit judge;
+        end if;
+        v_send.variables := app.punch_card_whatsapp_values(v_org.id, v_card.id, v_contact, v_send.notice_kind, v_tpl.language);
+        if v_send.variables is null then
+          v_refusal := 'card_changed';
+          exit judge;
+        end if;
+        update app.whatsapp_sends s set variables = v_send.variables where s.job_id = p_job;
+      end if;
+      -- (821) א: CAL-12's FUTURE SENDER (the SMS composer's rule): the queued row by job_id, the meeting re-read FOR KEY SHARE,
+      -- still planned, not a block, at the queued start, in the future, with the same customer; the key and the business's
+      -- switch of that kind; the template still marked with the send's kind; the values filled again now
+      if v_send.automatic = 'meeting' then
+        select * into v_mrow from app.meeting_customer_messages r where r.job_id = p_job and r.organization_id = v_org.id;
+        if v_mrow.meeting_id is null or (v_job.payload ->> 'message_type') is distinct from 'meeting_reminder'
+           or (v_job.payload ->> 'meeting_id') is distinct from v_mrow.meeting_id::text then
+          v_refusal := 'meeting_changed';
+          exit judge;
+        end if;
+        select * into v_meeting from public.meetings m
+         where m.organization_id = v_org.id and m.id = v_mrow.meeting_id for key share;
+        -- the meeting's customer as CAL-12 picks it: its live contact, else its live lead
+        select mt.contact_id, mt.lead_id into v_m_contact, v_m_lead
+          from (select c.id as contact_id, null::uuid as lead_id from public.contacts c
+                 where c.organization_id = v_org.id and c.id = v_meeting.contact_id and c.deleted_at is null
+                union all
+                select null, l.id from public.leads l
+                 where l.organization_id = v_org.id and l.id = v_meeting.lead_id and l.deleted_at is null
+                   and not exists (select 1 from public.contacts c where c.organization_id = v_org.id
+                                      and c.id = v_meeting.contact_id and c.deleted_at is null)) mt;
+        if v_mrow.outcome <> 'queued' or v_meeting.id is null or v_meeting.status <> 'planned' or v_meeting.is_block
+           or v_meeting.starts_at <> v_mrow.starts_at or v_meeting.starts_at <= now()
+           or v_m_contact is distinct from v_contact or v_m_lead is distinct from v_lead then
+          v_refusal := 'meeting_changed';
+          exit judge;
+        end if;
+        select case v_mrow.kind when 'day' then s.meeting_remind_day when 'hour' then s.meeting_remind_hour else s.meeting_confirm end
+          into v_switch from public.org_message_settings s where s.organization_id = v_org.id;
+        if not coalesce(app.org_has_feature(v_org.id, 'meeting_reminders'), false) or not coalesce(v_switch, false) then
+          v_refusal := 'feature_off';
+          exit judge;
+        end if;
+        if v_tpl.automatic_kind is null or v_tpl.automatic_kind is distinct from v_send.notice_kind
+           or v_send.notice_kind is distinct from 'meeting_' || v_mrow.kind then
+          v_refusal := 'template_changed';
+          exit judge;
+        end if;
+        v_send.variables := app.whatsapp_meeting_values(v_org.id, v_meeting.id, v_contact, v_lead, v_tpl.language);
+        if v_send.variables is null then
+          v_refusal := 'unfilled_field';
+          exit judge;
+        end if;
+        update app.whatsapp_sends s set variables = v_send.variables where s.job_id = p_job;
+      elsif v_send.automatic = 'collection' then
+        -- COL-07's FUTURE SENDER: the stage row this job is, app.collection_customer_refusal with the stage's offset
+        if (v_job.payload ->> 'message_type') is distinct from 'collection'
+           or coalesce(v_job.payload ->> 'collection_document_id', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+          v_refusal := 'document_changed';
+          exit judge;
+        end if;
+        select r.offset_days into v_offset from app.collection_reminders_sent r
+         where r.organization_id = v_org.id and r.customer_job_id = p_job
+           and r.document_id = (v_job.payload ->> 'collection_document_id')::uuid;
+        if not found then
+          v_refusal := 'document_changed';
+          exit judge;
+        end if;
+        v_refusal := app.collection_customer_refusal(v_org.id, (v_job.payload ->> 'collection_document_id')::uuid, v_contact, v_offset);
+        if v_refusal is not null then
+          exit judge;
+        end if;
+        if v_tpl.automatic_kind is distinct from 'collection_reminder' or v_send.notice_kind is distinct from 'collection_reminder' then
+          v_refusal := 'template_changed';
+          exit judge;
+        end if;
+        v_send.variables := app.whatsapp_collection_values(v_org.id, (v_job.payload ->> 'collection_document_id')::uuid, v_contact,
+                                                           v_tpl.language);
+        if v_send.variables is null then
+          v_refusal := 'unfilled_field';
+          exit judge;
+        end if;
+        update app.whatsapp_sends s set variables = v_send.variables where s.job_id = p_job;
+      elsif v_send.automatic = 'automation' then
+        -- the automation step's sender: the rule still in the business, the service-only rule of its own trigger judged
+        -- again (the run's chain was judged when the step queued it), the payload's type matching the category, a template
+        -- the system does not send itself; the values filled again now
+        if (v_job.payload ->> 'automation_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+          select * into v_auto from public.automations a
+           where a.organization_id = v_org.id and a.id = (v_job.payload ->> 'automation_id')::uuid;
+        end if;
+        if v_auto.id is null then
+          v_refusal := 'automation_gone';
+          exit judge;
+        end if;
+        if v_auto.trigger_type in ('payment_link_failed', 'payment_link_abandoned', 'recurring_charge_failed', 'recurring_charge_failed_final')
+           and v_tpl.category <> 'utility' then
+          v_refusal := 'service_only';
+          exit judge;
+        end if;
+        -- owner (881) ב: a utility template goes as 'requested_document' or 'collection' (the builder's choice), a marketing
+        -- one as 'marketing'
+        if not coalesce((v_job.payload ->> 'message_type') = any
+                          (case when v_tpl.category = 'utility' then array['requested_document', 'collection']
+                                when v_tpl.category = 'marketing' then array['marketing'] end), false)
+           or v_tpl.punch_card_kind is not null or v_tpl.automatic_kind is not null or v_tpl.variables > 3 then
+          v_refusal := 'template_changed';
+          exit judge;
+        end if;
+        -- (881) ב: a collection message needs the plan keys collection needs, judged again now
+        if (v_job.payload ->> 'message_type') = 'collection'
+           and not (coalesce(app.org_has_feature(v_org.id, 'collection'), false)
+                    and coalesce(app.org_has_feature(v_org.id, 'documents'), false)
+                    and coalesce(app.org_has_feature(v_org.id, 'payments'), false)) then
+          v_refusal := 'feature_off';
+          exit judge;
+        end if;
+        -- owner (896) ב: a collection message goes only while the customer has an active debt document with a balance NOW
+        -- (BAL-02's customer, app.customer_open_documents, read as the server); else refused, the usage and charge given back
+        if (v_job.payload ->> 'message_type') = 'collection' then
+          if (v_job.payload ->> 'deal_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+            v_deal := (v_job.payload ->> 'deal_id')::uuid;
+          end if;
+          if not app.whatsapp_collection_has_debt(v_org.id, v_contact, v_lead, v_deal) then
+            -- the failed message row on the timeline says "לא נשלחה: אין ללקוח חוב פתוח." (one entry, no system line here)
+            v_refusal := 'no_open_debt';
+            exit judge;
+          end if;
+        end if;
+        if (v_job.payload ->> 'deal_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+          v_deal := (v_job.payload ->> 'deal_id')::uuid;
+        end if;
+        -- owner (882) ב: the step's own field for each variable (none = the fixed order)
+        v_send.variables := app.whatsapp_automation_field_values(v_org.id, v_contact, v_lead, v_deal, v_tpl.variables,
+                                                                 v_send.variable_fields, v_tpl.language);
+        if v_send.variables is null then
+          v_refusal := 'unfilled_field';
+          exit judge;
+        end if;
+        update app.whatsapp_sends s set variables = v_send.variables where s.job_id = p_job;
+      end if;
+      -- owner (884) ב: a template with the meeting link button goes only as the automatic meeting message (nothing else
+      -- fills the link)
+      if v_send.variables is null or cardinality(v_send.variables) <> v_tpl.variables
+         or (v_tpl.meeting_link_button and v_send.automatic is distinct from 'meeting') then
+        v_refusal := 'template_changed';
+        exit judge;
+      end if;
+    end if;
+    -- consent again on the number the message goes to (review of 15 December 2026: judged after the free text's number): a service category (free text the customer opened, utility, authentication) is refused
+    -- only on the blocklist or an erasure block; marketing needs no opt-out and a recorded grant (cannot check = refused)
+    if v_send.category <> 'marketing' then
+      v_on := app.consent_service_blocked(v_org.id, 'whatsapp', v_phone);
+      if v_on is null then
+        v_refusal := 'consent_unknown';
+        exit judge;
+      elsif v_on then
+        v_refusal := 'consent_blocked';
+        exit judge;
+      end if;
+    else
+      v_on := app.consent_suppressed(v_org.id, 'whatsapp', v_phone);
+      if v_on is null then
+        v_refusal := 'consent_unknown';
+        exit judge;
+      elsif v_on then
+        v_refusal := 'consent_suppressed';
+        exit judge;
+      elsif app.consent_granted(v_org.id, 'whatsapp', v_phone) is not true then
+        v_refusal := 'consent_missing';
+        exit judge;
+      end if;
+    end if;
+    -- 24 hours of waiting for the wallet: refused
+    if v_send.balance_wait_since is not null and v_send.balance_wait_since < now() - interval '24 hours' then
+      v_refusal := 'whatsapp_balance_expired';
+      exit judge;
+    end if;
+  end judge;
+
+  if v_refusal is not null then
+    -- as SMS: every refusal but 'stale' gives the count back ('paused' too: the next try is counted again)
+    perform app.whatsapp_usage_give_back(p_job);
+    return jsonb_build_object('refused', v_refusal);
+  end if;
+
+  -- WA-06: the charge, idempotent per job (a later try of a charged job charges nothing again)
+  -- review 6: a campaign's or a sequence's message never goes below 0, whatever its category (a utility template's service
+  -- overdraft is for messages a customer is owed, not for marketing sends)
+  if v_send.automatic in ('campaign', 'sequence') and not app.whatsapp_marketing_floor_room(v_org.id, v_send.category, p_job) then
+    v_charge := 'no_room';
+  else
+    v_charge := app.whatsapp_balance_charge(v_org.id, v_send.category, p_job);
+  end if;
+  if v_charge in ('no_balance', 'no_room') then
+    -- as SMS-06's balance wait: the count and the rate slot back, the attempt not counted, tried again in 15 minutes
+    perform app.whatsapp_usage_give_back(p_job);
+    perform app.message_rate_give_back(v_org.id, 'whatsapp', date_trunc('minute', now()));
+    -- review (8): a cap waiter, so the owners' "cancel the waiting" (public.message_cancel_waiting) takes it
+    update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                          next_run_at = now() + interval '15 minutes', last_error = 'waiting:whatsapp_balance',
+                          cap_wait = 'whatsapp_balance'
+     where j.id = p_job;
+    update app.whatsapp_sends s set balance_wait_since = coalesce(s.balance_wait_since, now()) where s.job_id = p_job;
+    return jsonb_build_object('refused', 'whatsapp_balance');
+  elsif v_charge is not null then
+    -- no customer price (or an unknown category): never sent (fail closed)
+    perform app.whatsapp_usage_give_back(p_job);
+    return jsonb_build_object('refused', 'no_price');
+  end if;
+  -- RVW-212 (c): a charge taken again after a give-back (refunded_at set) is stamped now; a later try of a job still
+  -- charged (app.whatsapp_balance_charge charged nothing again) keeps the time of its charge
+  update app.whatsapp_sends s
+     set balance_wait_since = null,
+         charged_at = case when s.charged_at is null or s.refunded_at is not null then now() else s.charged_at end,
+         refunded_at = null
+   where s.job_id = p_job;
+
+  -- owner (884) ב: a meeting message whose template carries the link button gets the customer's CAL-10b change or cancel
+  -- link, minted last (after every refusal and the charge) through the SMS composer's path, public.meeting_reminder_link
+  -- (the meeting judged again, the business's public pages open; a new token replaces the customer's earlier link); its
+  -- token is the button's dynamic suffix. A refusal there sends nothing and gives the count and the charge back
+  if v_send.kind = 'template' and v_send.automatic = 'meeting' and v_tpl.meeting_link_button then
+    v_link := public.meeting_reminder_link(p_job, p_lease);
+    if v_link ? 'refused' or coalesce(v_link ->> 'token', '') !~ '^[0-9a-f]{64}$' then
+      perform app.whatsapp_usage_give_back(p_job);
+      return jsonb_build_object('refused', 'link_refused');
+    end if;
+  end if;
+  v_answer := jsonb_build_object('to', v_phone, 'phone_number_id', v_conn.external_id, 'integration_id', v_conn.id,
+                                 'secret', v_secret, 'kind', v_send.kind);
+  if v_send.kind = 'text' then
+    return v_answer || jsonb_build_object('text', v_send.body);
+  end if;
+  return v_answer || jsonb_build_object('template_name', v_tpl.name, 'language', v_tpl.language,
+                                        'variables', to_jsonb(v_send.variables))
+         || case when v_link is not null then jsonb_build_object('button_url_suffix', v_link ->> 'token') else '{}'::jsonb end;
 end;
 $$;
-revoke all on function app.sequence_step_one(public.sequences, public.sequence_enrollments) from public, anon, authenticated, service_role;
+revoke all on function public.whatsapp_job_compose(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.whatsapp_job_compose(uuid, uuid) to service_role;
 
-create or replace function app.run_sequences(p_budget_ms integer default 20000) returns integer
+create or replace function app.run_campaigns(p_budget_ms integer default 20000) returns integer
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
   v_deadline timestamptz := clock_timestamp() + make_interval(secs => greatest(coalesce(p_budget_ms, 20000), 0) / 1000.0);
-  v_max integer := app.sequence_run_max();
-  v_per integer := app.sequence_business_max();
+  v_batch integer := app.campaign_batch_size();
+  v_max integer := app.campaign_run_max();
   v_total integer := 0;
-  v_org uuid;
+  v_in_flight integer;
+  v_c public.campaigns;
+  v_r public.campaign_recipients;
   v_taken integer;
-  v_enr public.sequence_enrollments;
-  v_seq public.sequences;
+  v_state text;
 begin
-  if not pg_try_advisory_xact_lock(hashtextextended('sequences:sweep', 0)) then
+  if not pg_try_advisory_xact_lock(hashtextextended('campaigns:sweep', 0)) then
     return 0;
   end if;
-  -- delta review 2: a resume can race a worker's send check that still saw 'paused'; such a job ends refused after the
-  -- resume collected. An enrollment of an active sequence holding one gets its step back once (app.sequence_collect_paused
-  -- takes the job out of job_ids, so it is never found again).
-  -- second delta review 3: in id order and skip locked, so it never waits on (or deadlocks with) a person's pause or resume
-  for v_enr in
-    select e.* from public.sequence_enrollments e
-      join public.sequences s on s.organization_id = e.organization_id and s.id = e.sequence_id and s.status = 'active'
-     where e.status in ('active', 'completed')
-       and e.id in (select (j.payload ->> 'sequence_enrollment_id')::uuid from app.jobs j
-                     where j.status = 'refused' and j.last_error = 'refused:sequence_paused'
-                       and j.finished_at > now() - interval '2 days'
-                       and coalesce(j.payload ->> 'sequence_enrollment_id', '')
-                           ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-       and exists (select 1 from app.jobs j
-                    where j.id = any (e.job_ids) and j.status = 'refused' and j.last_error = 'refused:sequence_paused')
-     order by e.id
-     limit 500
-       for update of e skip locked
-  loop
-    perform app.sequence_collect_paused(v_enr.id);
-  end loop;
-  -- review 1: businesses take turns, the one served longest ago first (app.sequence_business_turns), so one business with
-  -- many due enrollments never holds the others back
-  for v_org in
-    select o.organization_id
-      -- delta review 6: two index-driven parts (sequence_enrollments_due_idx, sequence_enrollments_resend_idx)
-      from (select e.organization_id from public.sequence_enrollments e
-             where e.status = 'active' and e.next_run_at <= now()
-            union
-            select e.organization_id from public.sequence_enrollments e
-             where e.status in ('active', 'completed') and cardinality(e.resend_steps) > 0) o
-      left join app.sequence_business_turns tn on tn.organization_id = o.organization_id
-     order by tn.served_at nulls first, o.organization_id
+  -- an approved campaign whose time came starts, while its business can write and holds the key
+  update public.campaigns c
+     set status = 'sending', started_at = now(), last_batch_at = null
+   where c.status = 'approved' and coalesce(c.scheduled_at, c.approved_at) <= now()
+     and coalesce(app.org_writable(c.organization_id), false)
+     and coalesce(app.org_has_feature(c.organization_id, 'campaigns'), false);
+
+  for v_c in
+    select c.* from public.campaigns c
+     where c.status = 'sending'
+     order by c.last_batch_at nulls first, c.id
+     limit 100
   loop
     exit when v_total >= v_max or clock_timestamp() > v_deadline;
-    -- the business waits (nothing is skipped) while it cannot write, lost the key or its sending is paused
-    continue when not coalesce(app.org_writable(v_org), false)
-              or not coalesce(app.org_has_feature(v_org, 'campaigns'), false)
-              or coalesce(app.customer_sending_paused(v_org), true);
+    -- the campaign's turn is taken whatever happens below
+    update public.campaigns c set last_batch_at = now() where c.id = v_c.id;
+    continue when not coalesce(app.org_writable(v_c.organization_id), false)
+              or not coalesce(app.org_has_feature(v_c.organization_id, 'campaigns'), false)
+              or coalesce(app.customer_sending_paused(v_c.organization_id), true);
+    select count(*)::integer into v_in_flight
+      from public.campaign_recipients r
+      join app.jobs j on j.id = r.job_id
+     where r.organization_id = v_c.organization_id and r.campaign_id = v_c.id and r.status = 'queued'
+       and j.status in ('queued', 'failed', 'running');
+    continue when v_in_flight >= app.campaign_in_flight_max();
+    -- CMP-05: a subject test. At its start a test group (ab_share percent of the pending recipients, at least one per
+    -- variant when there are two) is marked a/b alternating in a fixed order; the rest wait, unmarked, for a winner: after
+    -- the wait by opens (app.campaign_ab_by_opens), else the owner's pick (public.campaign_ab_pick); then they take it
+    if v_c.subject_b is not null then
+      if v_c.ab_test_started_at is null then
+        with pending as (
+          select r.id, row_number() over (order by md5(r.id::text), r.id) as n, count(*) over () as total
+            from public.campaign_recipients r
+           where r.campaign_id = v_c.id and r.status = 'pending' and r.variant is null
+        )
+        update public.campaign_recipients r
+           set variant = case when p.n % 2 = 1 then 'a' else 'b' end
+          from pending p
+         where r.id = p.id and p.n <= greatest(ceil(p.total * v_c.ab_share / 100.0), least(p.total, 2));
+        update public.campaigns c set ab_test_started_at = now() where c.id = v_c.id;
+        v_c.ab_test_started_at := now();
+      end if;
+      -- review 7: the wait counts from the first test message actually sent (app.campaign_ab_first_sent), never from the marking
+      if v_c.ab_winner is null
+         and now() >= app.campaign_ab_first_sent(v_c.organization_id, v_c.id) + make_interval(hours => v_c.ab_wait_hours) then
+        v_c.ab_winner := app.campaign_ab_by_opens(v_c.organization_id, v_c.id);
+        if v_c.ab_winner is not null then
+          update public.campaigns c set ab_winner = v_c.ab_winner, ab_decided_at = now(), ab_decided_how = 'opens'
+           where c.id = v_c.id and c.ab_winner is null;
+        end if;
+      end if;
+      if v_c.ab_winner is not null then
+        update public.campaign_recipients r set variant = v_c.ab_winner
+         where r.campaign_id = v_c.id and r.status = 'pending' and r.variant is null;
+      end if;
+    end if;
     v_taken := 0;
-    for v_enr in
-      select e.* from public.sequence_enrollments e
-        join public.sequences s on s.organization_id = e.organization_id and s.id = e.sequence_id and s.status = 'active'
-       where e.organization_id = v_org
-         -- review 4: due, or holding messages a pause refused (sent again at once, a running wait kept); delta review 1: a
-         -- completed enrollment whose last message a pause refused is taken too, only to send that message again
-         and e.id in (select d.id from public.sequence_enrollments d
-                       where d.organization_id = v_org and d.status = 'active' and d.next_run_at <= now()
-                      union
-                      select r.id from public.sequence_enrollments r
-                       where r.organization_id = v_org and r.status in ('active', 'completed')
-                         and cardinality(r.resend_steps) > 0)
-       order by e.next_run_at, e.id
-       limit least(v_per, v_max - v_total)
-         for update of e skip locked
+    for v_r in
+      select r.* from public.campaign_recipients r
+       where r.campaign_id = v_c.id and r.status = 'pending'
+         -- CMP-05: while a subject test waits for its winner, only the test group goes
+         and (v_c.subject_b is null or r.variant is not null)
+       order by r.id
+       limit least(v_batch, v_max - v_total, app.campaign_in_flight_max() - v_in_flight)
+         for update skip locked
     loop
       exit when clock_timestamp() > v_deadline;
-      select * into v_seq from public.sequences s where s.organization_id = v_org and s.id = v_enr.sequence_id;
       begin
-        perform app.sequence_step_one(v_seq, v_enr);
+        v_state := app.campaign_enqueue_one(v_c, v_r);
       exception
         when sqlstate '40P01' or sqlstate '40001' or sqlstate '55P03' then
           raise;
         when others then
-          raise warning 'sequence enrollment % not run: %', v_enr.id, sqlstate;
-          perform app.sequence_stop(v_enr, 'error');
-          -- second delta review 1: a completed enrollment keeps its status (sequence_stop ends active ones only), so its
-          -- messages to send again are dropped here, else it would be taken (and fail) on every run
-          update public.sequence_enrollments e set resend_steps = '{}'
-           where e.id = v_enr.id and cardinality(e.resend_steps) > 0;
+          raise warning 'campaign recipient % not queued: %', v_r.id, sqlstate;
+          update public.campaign_recipients r set status = 'skipped', skip_reason = 'error' where r.id = v_r.id;
       end;
       v_taken := v_taken + 1;
     end loop;
     v_total := v_total + v_taken;
-    insert into app.sequence_business_turns (organization_id, served_at) values (v_org, clock_timestamp())
-    on conflict (organization_id) do update set served_at = excluded.served_at;
+    -- done once nothing is pending and none of its messages still waits in the queue (until then it can be cancelled)
+    if not exists (select 1 from public.campaign_recipients r where r.campaign_id = v_c.id and r.status = 'pending')
+       and not exists (select 1 from public.campaign_recipients r
+                         join app.jobs j on j.id = r.job_id
+                        where r.organization_id = v_c.organization_id and r.campaign_id = v_c.id and r.status = 'queued'
+                          and j.status in ('queued', 'failed', 'running')) then
+      update public.campaigns c set status = 'done', finished_at = now() where c.id = v_c.id and c.status = 'sending';
+    end if;
   end loop;
   return v_total;
 end;
 $$;
-revoke all on function app.run_sequences(integer) from public, anon, authenticated, service_role;
-
-create or replace function public.sequence_set_status(p_org uuid, p_sequence uuid, p_status text) returns jsonb
-language plpgsql volatile security definer
-set search_path = ''
-as $$
-declare
-  v_s public.sequences;
-  v_problem text;
-  v_enr public.sequence_enrollments;
-  v_stopped integer := 0;
-begin
-  if p_org is null or p_sequence is null or not app.is_admin(p_org) then
-    raise exception 'not permitted' using errcode = '42501';
-  end if;
-  if p_status is null or p_status not in ('active', 'paused', 'archived') then
-    raise exception 'unknown status' using errcode = '22023', hint = 'sequence:status';
-  end if;
-  select * into v_s from public.sequences s where s.organization_id = p_org and s.id = p_sequence for update;
-  if v_s.id is null then
-    raise exception 'sequence not found' using errcode = 'P0001', hint = 'sequence:not_found';
-  end if;
-  if v_s.status = 'archived' or v_s.status = p_status then
-    raise exception 'the sequence cannot move so' using errcode = 'P0001', hint = 'sequence:status';
-  end if;
-  if p_status = 'active' then
-    -- starting or resuming sends: a writable business with the key, every step sendable now
-    if not app.can_write(p_org) then
-      raise exception 'not permitted' using errcode = '42501';
-    end if;
-    if not coalesce(app.org_has_feature(p_org, 'campaigns'), false) then
-      raise exception 'campaigns are not in the plan' using errcode = 'P0001', hint = 'feature:campaigns';
-    end if;
-    v_problem := app.sequence_steps_problem(p_org, v_s.steps, true);
-    if v_problem is not null then
-      raise exception 'the steps cannot be sent' using errcode = 'P0001', hint = 'sequence:steps', detail = v_problem;
-    end if;
-    update public.sequences s
-       set status = 'active', activated_at = coalesce(s.activated_at, now()), activated_by = coalesce(s.activated_by, auth.uid()),
-           updated_by = auth.uid()
-     where s.id = p_sequence;
-    -- review 4: a resume also takes the messages the pause's send check refused (a job a worker held at the pause): their
-    -- steps join resend_steps; the runner sends them at once and keeps a running wait
-    -- delta review 1: completed enrollments too (a sequence that ends with a message step)
-    -- second delta review 2: only enrollments holding a job a pause refused (jobs_sequence_open_idx), in id order
-    for v_enr in select * from public.sequence_enrollments e
-                  where e.organization_id = p_org and e.sequence_id = p_sequence and e.status in ('active', 'completed')
-                    and e.id in (select (j.payload ->> 'sequence_enrollment_id')::uuid from app.jobs j
-                                  where j.organization_id = p_org and j.kind = 'message.send' and j.payload ? 'sequence_id'
-                                    and (j.payload ->> 'sequence_id') = p_sequence::text
-                                    and j.status = 'refused' and j.last_error = 'refused:sequence_paused'
-                                    and coalesce(j.payload ->> 'sequence_enrollment_id', '')
-                                        ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-                  order by e.id
-                  for update loop
-      perform app.sequence_collect_paused(v_enr.id);
-    end loop;
-  elsif p_status = 'paused' then
-    if v_s.status <> 'active' then
-      raise exception 'only an active sequence is paused' using errcode = 'P0001', hint = 'sequence:status';
-    end if;
-    update public.sequences s set status = 'paused', updated_by = auth.uid() where s.id = p_sequence;
-    -- review 4: the waiting messages are refused now and kept as steps to send again on resume (never lost, never twice)
-    -- delta review 1: completed enrollments too (their last message may still wait, e.g. for sending hours); delta review
-    -- 3: every refused:sequence_paused job of the enrollment, also one left by an earlier race, keeps its step
-    -- second delta review 2: only enrollments holding a waiting job or one a pause refused (jobs_sequence_open_idx), in id
-    -- order
-    for v_enr in select * from public.sequence_enrollments e
-                  where e.organization_id = p_org and e.sequence_id = p_sequence and e.status in ('active', 'completed')
-                    and e.id in (select (j.payload ->> 'sequence_enrollment_id')::uuid from app.jobs j
-                                  where j.organization_id = p_org and j.kind = 'message.send' and j.payload ? 'sequence_id'
-                                    and (j.payload ->> 'sequence_id') = p_sequence::text
-                                    and (j.status in ('queued', 'failed', 'running')
-                                         or (j.status = 'refused' and j.last_error = 'refused:sequence_paused'))
-                                    and coalesce(j.payload ->> 'sequence_enrollment_id', '')
-                                        ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-                  order by e.id
-                  for update loop
-      perform app.sequence_pause_jobs(p_org, v_enr.job_ids);
-      perform app.sequence_collect_paused(v_enr.id);
-    end loop;
-  else
-    -- archiving ends every active enrollment and refuses its waiting message (also in a business that cannot write)
-    update public.sequences s set status = 'archived', archived_at = now(), updated_by = auth.uid(),
-                                  activated_at = coalesce(s.activated_at, now())
-     where s.id = p_sequence;
-    for v_enr in select * from public.sequence_enrollments e
-                  where e.organization_id = p_org and e.sequence_id = p_sequence and e.status = 'active' for update loop
-      perform app.sequence_stop(v_enr, 'archived');
-      v_stopped := v_stopped + 1;
-    end loop;
-  end if;
-  return jsonb_build_object('status', p_status, 'stopped', v_stopped);
-end;
-$$;
-revoke all on function public.sequence_set_status(uuid, uuid, text) from public, anon;
-grant execute on function public.sequence_set_status(uuid, uuid, text) to authenticated;
+revoke all on function app.run_campaigns(integer) from public, anon, authenticated, service_role;
 
 create or replace function public.campaign_ab_status(p_org uuid, p_campaign uuid) returns jsonb
 language plpgsql stable security definer
@@ -364,11 +646,6 @@ begin
   return jsonb_build_object('test', true, 'share', v_c.ab_share, 'wait_hours', v_c.ab_wait_hours,
                             'started_at', v_c.ab_test_started_at,
                             'first_sent_at', app.campaign_ab_first_sent(p_org, p_campaign),
-                            -- delta review 4: no test message sent after the wait from the test's start: never decided
-                            -- automatically, left to an owner or admin
-                            'nothing_sent', v_c.ab_test_started_at is not null and v_c.ab_winner is null
-                                            and app.campaign_ab_first_sent(p_org, p_campaign) is null
-                                            and now() >= v_c.ab_test_started_at + make_interval(hours => v_c.ab_wait_hours),
                             'decide_from', app.campaign_ab_first_sent(p_org, p_campaign) + make_interval(hours => v_c.ab_wait_hours),
                             'winner', v_c.ab_winner, 'decided_at', v_c.ab_decided_at, 'how', v_c.ab_decided_how,
                             'waiting', v_c.status = 'sending' and v_c.ab_test_started_at is not null and v_c.ab_winner is null,
@@ -1037,10 +1314,7 @@ begin
 
   -- CMP-05 review 8: a marketing template's button links are refused while the platform's outside-link switch holds the
   -- business, before any link is minted (the blocks themselves are filled below)
-  -- delta review 5: only while the blocks are used (well formed and in step with the body), as below
   if v_type = 'marketing' and v_template.email_blocks is not null
-     and app.email_blocks_problem(v_template.email_blocks) is null
-     and v_template.body = app.email_blocks_text(v_template.email_blocks)
      and exists (select 1 from jsonb_array_elements(v_template.email_blocks) b where b ->> 'type' = 'button')
      and coalesce(app.qr_external_off(v_org.id), true) then
     return jsonb_build_object('refused', 'link_blocked');
