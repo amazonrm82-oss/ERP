@@ -436,6 +436,7 @@ export default async function HomePage({ params, searchParams }: Props) {
                               name: leadDisplayName(lead),
                               phoneE164: lead.phoneE164,
                               fullName: lead.fullName,
+                              gender: lead.gender,
                             })}
                           />
                         </span>

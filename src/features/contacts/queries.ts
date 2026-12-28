@@ -19,6 +19,8 @@ import type { StoredChannel } from "./channels";
 export type ContactListItem = {
   id: string;
   fullName: string | null;
+  // HEB-01: picks the WhatsApp template's wording
+  gender: string | null;
   firstName: string | null;
   lastName: string | null;
   phone: string | null;
@@ -124,7 +126,7 @@ export async function listContacts(
   const filtered = () => {
     let query = supabase
       .from("contacts")
-      .select("id, full_name, first_name, last_name, phone, phone_e164, email, job_title, company_id, type_id, contact_type, preferred_locale, preferred_channel, owner_id, created_at, original_created_on, custom_fields, source_id, campaign, last_source_id, last_campaign, last_source_at")
+      .select("id, full_name, first_name, last_name, phone, phone_e164, gender, email, job_title, company_id, type_id, contact_type, preferred_locale, preferred_channel, owner_id, created_at, original_created_on, custom_fields, source_id, campaign, last_source_id, last_campaign, last_source_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null);
 
@@ -179,6 +181,7 @@ export async function listContacts(
     contacts: await withComputedValues(orgId, "contact", rows.map((row) => ({
       id: row.id,
       fullName: row.full_name,
+      gender: row.gender,
       firstName: row.first_name,
       lastName: row.last_name,
       phone: row.phone,

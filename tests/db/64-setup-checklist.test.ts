@@ -1657,6 +1657,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_member_hourly_rates.sql",
       // PRM-01 redefines app.member_permission_built_keys() of _invoice_credit.sql and app.campaigns_readable|_writable() of _campaigns.sql last (mass_send)
       "_mass_send_permission.sql",
+      // HEB-01 redefines app.merge_columns() of _merge_branch_pick.sql last (gender is a pick)
+      "_merge_gender_pick.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

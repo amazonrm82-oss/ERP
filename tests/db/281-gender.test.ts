@@ -39,6 +39,16 @@ describe("gender (HEB-01)", () => {
     expect(await asAdmin(async (q) => (await q("select gender from public.contacts where id = $1", [contact])).rows[0].gender)).toBeNull();
   });
 
+  it("a merge may take the duplicate's gender (a merge pick)", async () => {
+    const keep = await insertLead(owner.id, org, { full_name: "שומר", gender: null });
+    const dup = await insertLead(owner.id, org, { full_name: "כפול", gender: "female" });
+    await asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, $4::jsonb)", [org, keep, dup, JSON.stringify({ gender: "merge" })]));
+    expect(await asAdmin(async (q) => (await q("select gender from public.leads where id = $1", [keep])).rows[0].gender)).toBe("female");
+    const cols = await asAdmin(async (q) => (await q<{ l: string[]; c: string[] }>("select app.merge_columns('lead') as l, app.merge_columns('contact') as c")).rows[0]);
+    expect(cols.l).toContain("gender");
+    expect(cols.c).toContain("gender");
+  });
+
   it("conversion carries the gender to a new contact", async () => {
     const lead = await insertLead(owner.id, org, { full_name: "רות לוי", gender: "female" });
     const result = await asUser(owner.id, async (q) => (await q<{ r: { contact_id: string } }>("select public.convert_lead($1) as r", [lead])).rows[0].r);

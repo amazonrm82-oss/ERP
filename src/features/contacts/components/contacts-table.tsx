@@ -120,6 +120,7 @@ export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort,
                     phoneE164: contact.phoneE164,
                     firstName: contact.firstName,
                     fullName: contact.fullName,
+                    gender: contact.gender,
                   })}
                 />
               );

@@ -226,6 +226,7 @@ export default async function ContactsPage({ params, searchParams }: Props) {
                 phoneE164: contact.phoneE164,
                 firstName: contact.firstName,
                 fullName: contact.fullName,
+                gender: contact.gender,
               }),
             }))}
           />

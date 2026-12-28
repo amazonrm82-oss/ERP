@@ -1,7 +1,7 @@
 import { RECORD_TYPES } from "@/lib/record-types";
 
 // What can be merged, and how each field is named on the merge screen.
-// MERGE_FIELDS plus MERGE_COMPANIONS must match app.merge_columns() (latest in migration 021587, RVW-154: a lead's branch);
+// MERGE_FIELDS plus MERGE_COMPANIONS must match app.merge_columns() (latest in migration 021942, HEB-01: gender);
 // tests/db/61-disqualify-reason-everywhere.test.ts compares them.
 
 export const MERGE_TYPES = ["lead", "contact", "company"] as const;
@@ -26,6 +26,7 @@ export const MERGE_FIELDS: Record<MergeType, Array<{ key: string; label: string 
     { key: "preferred_channel", label: "ערוץ מועדף" },
     { key: "requested_product_id", label: "מוצר מבוקש" },
     { key: "branch_id", label: "סניף" },
+    { key: "gender", label: "מגדר" },
   ],
   contact: [
     { key: "first_name", label: "שם פרטי" },
@@ -49,6 +50,7 @@ export const MERGE_FIELDS: Record<MergeType, Array<{ key: string; label: string 
     { key: "billing_email", label: "אימייל לחשבוניות" },
     { key: "payment_terms", label: "תנאי תשלום" },
     { key: "price_list_id", label: "מחירון" },
+    { key: "gender", label: "מגדר" },
   ],
   company: [
     { key: "name", label: "שם החברה" },

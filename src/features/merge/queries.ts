@@ -4,6 +4,7 @@ import { paymentTermsOf, paymentTermsText } from "@/features/billing/terms";
 import { countryName, ISRAEL } from "@/features/companies/countries";
 import { channelTypeLabel } from "@/features/contacts/channels";
 import { channelDetail, localeLabel } from "@/features/contacts/preferences";
+import { genderLabel } from "@/features/gender/gender";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getUserNames } from "@/features/shell/queries";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -79,6 +80,7 @@ function companionText(type: MergeType, key: string, value: string, r: Row): str
   if (type === "contact" && key === "phone") return withNote(value, channelTypeLabel("phone", str(r.phone_type)));
   if (type === "contact" && key === "email") return withNote(value, channelTypeLabel("email", str(r.email_type)));
   if (key === "preferred_locale") return localeLabel(value) ?? value;
+  if (key === "gender") return genderLabel(value) ?? value;
   if (key === "preferred_channel") return channelDetail(value, str(r.preferred_channel_source)) ?? value;
   if (key === "payment_terms") return paymentTermsText(paymentTermsOf(value, typeof r.payment_days === "number" ? r.payment_days : null)) ?? value;
   if (type === "company" && key === "tax_id") {

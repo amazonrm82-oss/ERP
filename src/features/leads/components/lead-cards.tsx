@@ -57,6 +57,7 @@ export function LeadCards({ orgId, leads, statuses, showScore, className, whatsa
             name: leadDisplayName(lead),
             phoneE164: lead.phoneE164,
             fullName: lead.fullName,
+            gender: lead.gender,
           }),
           action: takeOffered({ ownerId: lead.ownerId, statusKind: status?.kind }, canWrite) ? (
             <TakeLeadButton orgId={orgId} leadId={lead.id} leadName={leadDisplayName(lead)} size="sm" />

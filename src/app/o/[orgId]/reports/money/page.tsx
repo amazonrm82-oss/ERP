@@ -49,7 +49,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
     ...(value.debts ?? []).slice(0, ROWS_SHOWN).map(debtContact),
     ...value.renewals.slice(0, ROWS_SHOWN).map((renewal) => renewal.contactId),
   ];
-  const setup = money.ok && money.value ? await getRowActionSetup(orgId, canAct, shownContacts(money.value)) : null;
+  const setup = money.ok && money.value ? await getRowActionSetup(orgId, canAct, shownContacts(money.value), money.value.leads.map((lead) => lead.id)) : null;
   // MNY-02 (wave 3): a debt row's reminder (COL-04's WhatsApp, the collection keys) and payment link (LNK-02); hints only
   const [collection, links] = canAct && (money.ok ? (money.value?.debts ?? []).length > 0 : false)
     ? await Promise.all([getCollectionAccess(orgId), getPaymentLinksAccess(orgId)])
@@ -105,7 +105,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
               name: deal.name,
               ownerId: deal.ownerId,
               phoneE164: person?.phoneE164 ?? null,
-              values: recordTemplateValues({ firstName: person?.firstName, fullName: person?.fullName ?? null }, context),
+              values: recordTemplateValues({ firstName: person?.firstName, fullName: person?.fullName ?? null, gender: person?.gender }, context),
               personName: person?.fullName || deal.name,
             };
             const actions = rowActions({ kind: "deal", ownerId: deal.ownerId, phoneE164: target.phoneE164, canWrite: canAct, canReassign: canReassign(deal.ownerId) });
@@ -119,7 +119,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
               name: row.name,
               ownerId: row.ownerId,
               phoneE164: row.kind === "company" ? null : (person?.phoneE164 ?? null),
-              values: recordTemplateValues({ firstName: person?.firstName, fullName: person?.fullName ?? null }, context),
+              values: recordTemplateValues({ firstName: person?.firstName, fullName: person?.fullName ?? null, gender: person?.gender }, context),
               personName: person?.fullName || row.name,
               debt: row.group === "debts" && row.document && (collect.reminder || collect.link) ? debtTarget(row.document) : undefined,
             };
@@ -142,7 +142,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
               name: lead.name,
               ownerId: lead.ownerId,
               phoneE164: lead.phoneE164,
-              values: recordTemplateValues({ fullName: lead.fullName }, context),
+              values: recordTemplateValues({ fullName: lead.fullName, gender: setup?.leadGenders.get(lead.id) }, context),
               personName: lead.name,
             };
             const actions = rowActions({ kind: "lead", ownerId: lead.ownerId, phoneE164: lead.phoneE164, canWrite: canAct, canReassign: canReassign(lead.ownerId) });

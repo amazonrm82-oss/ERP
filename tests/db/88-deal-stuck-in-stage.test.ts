@@ -825,6 +825,8 @@ const RERUN = [
   migrationFile("_member_hourly_rates.sql"),
   // PRM-01 redefines app.member_permission_built_keys() of _invoice_credit.sql and app.campaigns_readable|_writable() of _campaigns.sql last (mass_send)
   migrationFile("_mass_send_permission.sql"),
+  // HEB-01 redefines app.merge_columns() of _merge_branch_pick.sql last (gender is a pick)
+  migrationFile("_merge_gender_pick.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -38,6 +38,7 @@ export type MyTask = {
 export type MyNewLead = {
   id: string;
   fullName: string | null;
+  gender: string | null;
   email: string | null;
   phone: string | null;
   phoneE164: string | null;
@@ -105,7 +106,7 @@ export async function getMyDay(orgId: string, userId: string, timeZone?: string)
     defaultStatus
       ? supabase
           .from("leads")
-          .select("id, full_name, email, phone, phone_e164, company_name, created_at", { count: "exact" })
+          .select("id, full_name, gender, email, phone, phone_e164, company_name, created_at", { count: "exact" })
           .eq("organization_id", orgId)
           .eq("owner_id", userId)
           .eq("status_id", defaultStatus.id)
@@ -206,6 +207,7 @@ export async function getMyDay(orgId: string, userId: string, timeZone?: string)
     newLeads: (leads.data ?? []).map((lead) => ({
       id: lead.id,
       fullName: lead.full_name,
+      gender: lead.gender,
       email: lead.email,
       phone: lead.phone,
       phoneE164: lead.phone_e164,

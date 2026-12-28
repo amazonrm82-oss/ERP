@@ -131,6 +131,7 @@ export function LeadsTable({ orgId, leads, statuses, sources, columns, catalog, 
                     name: leadDisplayName(lead),
                     phoneE164: lead.phoneE164,
                     fullName: lead.fullName,
+                    gender: lead.gender,
                   })}
                 />
               );

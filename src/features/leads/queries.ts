@@ -52,6 +52,8 @@ export const getLeadLookups = cache(async (orgId: string): Promise<{ statuses: L
 export type LeadListItem = {
   id: string;
   fullName: string | null;
+  // HEB-01: picks the WhatsApp template's wording
+  gender: string | null;
   phone: string | null;
   phoneE164: string | null;
   email: string | null;
@@ -131,7 +133,7 @@ export async function listLeads(
   const filtered = () => {
     let query = supabase
       .from("leads")
-      .select("id, full_name, phone, phone_e164, email, company_name, status_id, source_id, requested_product_id, branch_id, owner_id, last_contacted_at, score, created_at, original_created_on, custom_fields, last_source_id, last_campaign, last_source_at")
+      .select("id, full_name, phone, phone_e164, gender, email, company_name, status_id, source_id, requested_product_id, branch_id, owner_id, last_contacted_at, score, created_at, original_created_on, custom_fields, last_source_id, last_campaign, last_source_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null);
 
@@ -188,6 +190,7 @@ export async function listLeads(
     leads: await withComputedValues(orgId, "lead", rows.map((row) => ({
       id: row.id,
       fullName: row.full_name,
+      gender: row.gender,
       phone: row.phone,
       phoneE164: row.phone_e164,
       email: row.email,

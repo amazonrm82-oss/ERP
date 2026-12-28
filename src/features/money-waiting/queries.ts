@@ -170,29 +170,44 @@ export type RowActionSetup = {
   // who a record can be handed to: active members who write
   owners: { value: string; label: string }[];
   // per deal contact: the name and WhatsApp number (only contacts the user may read)
-  contacts: Map<string, { firstName: string | null; fullName: string | null; phoneE164: string | null }>;
+  contacts: Map<string, { firstName: string | null; fullName: string | null; phoneE164: string | null; gender: string | null }>;
+  // HEB-01: the gender of each listed lead (only leads the user may read), for the WhatsApp template's wording
+  leadGenders: Map<string, string | null>;
 };
 
 /**
  * MNY-02: what the rows' actions need; read with the user's session. contactIds: the contacts the rows reach
  * (deals' contacts, debts' contacts), so WhatsApp can go to them.
  */
-export async function getRowActionSetup(orgId: string, canWrite: boolean, contactIdsOfRows: Array<string | null>): Promise<RowActionSetup> {
+export async function getRowActionSetup(
+  orgId: string,
+  canWrite: boolean,
+  contactIdsOfRows: Array<string | null>,
+  leadIdsOfRows: string[] = [],
+): Promise<RowActionSetup> {
   if (!canWrite) {
-    return { owners: [], contacts: new Map() };
+    return { owners: [], contacts: new Map(), leadGenders: new Map() };
   }
   const supabase = await createClient();
   const contactIds = [...new Set(contactIdsOfRows.filter((id): id is string => Boolean(id)))];
-  const [members, contacts] = await Promise.all([
+  const leadIds = [...new Set(leadIdsOfRows)];
+  const [members, contacts, leads] = await Promise.all([
     listMembers(orgId),
     contactIds.length > 0
-      ? supabase.from("contacts").select("id, first_name, full_name, phone_e164").eq("organization_id", orgId).in("id", contactIds).is("deleted_at", null)
+      ? supabase.from("contacts").select("id, first_name, full_name, phone_e164, gender").eq("organization_id", orgId).in("id", contactIds).is("deleted_at", null)
+      : Promise.resolve({ data: [], error: null }),
+    leadIds.length > 0
+      ? supabase.from("leads").select("id, gender").eq("organization_id", orgId).in("id", leadIds)
       : Promise.resolve({ data: [], error: null }),
   ]);
   return {
     owners: members.filter((m) => m.status === "active" && m.role !== "viewer").map((m) => ({ value: m.userId, label: m.name })),
     contacts: new Map(
-      (must(contacts, "deal contacts") ?? []).map((row) => [row.id, { firstName: row.first_name, fullName: row.full_name, phoneE164: row.phone_e164 }]),
+      (must(contacts, "deal contacts") ?? []).map((row) => [
+        row.id,
+        { firstName: row.first_name, fullName: row.full_name, phoneE164: row.phone_e164, gender: row.gender },
+      ]),
     ),
+    leadGenders: new Map((must(leads, "lead genders") ?? []).map((row) => [row.id, row.gender])),
   };
 }
