@@ -1602,6 +1602,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PRJ-06 grants the expense's project column (expenses' grants are reset by _expenses.sql), then validates its key
       "_project_budget.sql",
       "_project_budget_validate.sql",
+      // CHN-02 redefines app.plan_key_defaults() last (the agency_reports key)
+      "_agency_reports.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

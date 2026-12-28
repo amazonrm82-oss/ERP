@@ -1,4 +1,4 @@
-import { carriedSource, isNewSignupAccount, LANDING_SOURCE_PARAM, SIGNUP_PLAN_PARAM, signupPlanKey } from "@/features/landing/measure";
+import { carriedSource, isNewSignupAccount, LANDING_SOURCE_PARAM, SIGNUP_PARTNER_PARAM, SIGNUP_PLAN_PARAM, signupPartnerCode, signupPlanKey } from "@/features/landing/measure";
 
 // WEB-02 answer (403) ב: the price card's plan and the folded landing source also travel through sign-up with Google. They ride
 // in the OAuth callback's own query (never a cookie, never a visitor id), and the callback writes them into the person's OWN Auth
@@ -8,6 +8,8 @@ import { carriedSource, isNewSignupAccount, LANDING_SOURCE_PARAM, SIGNUP_PLAN_PA
 /** The keys the sign-up metadata uses (the email sign-up writes the same two, src/features/auth/actions.ts). */
 export const SIGNUP_META_PLAN = "signup_plan";
 export const SIGNUP_META_SOURCE = "signup_source";
+/** CHN-04: a partner's code (the email sign-up writes the same key) */
+export const SIGNUP_META_PARTNER = "signup_partner";
 
 const isInvitation = (next: string) => next.startsWith("/invite/");
 
@@ -15,7 +17,7 @@ const isInvitation = (next: string) => next.startsWith("/invite/");
  * The OAuth callback's path and query: `next` as before (left out when it is "/"), and, never for an invitation, a well-formed
  * folded source and plan key. Anything malformed is dropped.
  */
-export function oauthCallbackPath(next: string, source: string | null = null, plan: string | null = null): string {
+export function oauthCallbackPath(next: string, source: string | null = null, plan: string | null = null, partner: string | null = null): string {
   const params = new URLSearchParams();
   if (next !== "/") params.set("next", next);
   if (!isInvitation(next)) {
@@ -23,6 +25,8 @@ export function oauthCallbackPath(next: string, source: string | null = null, pl
     const key = signupPlanKey(plan);
     if (src) params.set(LANDING_SOURCE_PARAM, src);
     if (key) params.set(SIGNUP_PLAN_PARAM, key);
+    const code = signupPartnerCode(partner);
+    if (code) params.set(SIGNUP_PARTNER_PARAM, code);
   }
   const query = params.toString();
   return query ? `/auth/callback?${query}` : "/auth/callback";
@@ -40,7 +44,7 @@ type CallbackUser = {
  * well-formed values, and never a key the metadata already holds.
  */
 export function oauthSignupMetadata(
-  params: { next: string; source: string | null; plan: string | null },
+  params: { next: string; source: string | null; plan: string | null; partner?: string | null },
   user: CallbackUser,
   now: Date = new Date(),
 ): Record<string, string> | null {
@@ -51,6 +55,8 @@ export function oauthSignupMetadata(
   const src = carriedSource(params.source);
   if (key && !(SIGNUP_META_PLAN in meta)) data[SIGNUP_META_PLAN] = key;
   if (src && !(SIGNUP_META_SOURCE in meta)) data[SIGNUP_META_SOURCE] = src;
+  const code = signupPartnerCode(params.partner ?? null);
+  if (code && !(SIGNUP_META_PARTNER in meta)) data[SIGNUP_META_PARTNER] = code;
   return Object.keys(data).length > 0 ? data : null;
 }
 

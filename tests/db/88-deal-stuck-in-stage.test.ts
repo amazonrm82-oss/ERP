@@ -777,6 +777,8 @@ const RERUN = [
   // PRJ-06: the expense's project column grant
   migrationFile("_project_budget.sql"),
   migrationFile("_project_budget_validate.sql"),
+  // CHN-02: app.plan_key_defaults() last (the agency_reports key)
+  migrationFile("_agency_reports.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

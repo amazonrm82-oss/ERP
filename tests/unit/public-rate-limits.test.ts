@@ -359,6 +359,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: PAGE_TEXT,
     sender: "first",
   },
+  // CHN-02 (as ADS-06; an approved report only)
+  "/f/agency/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "agency_report_public"],
+    limit: SENDER + "120 views per report and 60 per sender (keyed IP hash, scope agency, re-scoped per report) in 10 min, after the lookup; a preview bot gets a generic page and no read",
+    refusal: PAGE_TEXT,
+    sender: "first",
+  },
   // CNS-09 / CNS-10 (owner's answer (225) א)
   "/f/prefs/[token]": {
     guard: "database",

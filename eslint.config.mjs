@@ -266,6 +266,8 @@ const serviceKeyAllowList = {
     "src/features/project-status/public-server.ts",
     // ADS-06: the shared lead quality report, approved public secret-link pattern (owner's answer (790) א)
     "src/features/ad-report-links/public-server.ts",
+    // CHN-02: the monthly report to a client, approved public secret-link pattern (as ADS-06; an approved report only)
+    "src/features/agency-reports/public-server.ts",
     // LIB-02: a library item sent by a tracked link, approved public secret-link pattern (owner, 11 November 2026)
     "src/features/library-links/public-server.ts",
     // CHN-03: the accountant's download of a document's file, after the person's own session got a ticket (owner (828) ב)

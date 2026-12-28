@@ -130,6 +130,8 @@ export const paths = {
   adminHealth: "/admin/health",
   adminCosts: "/admin/costs",
   adminUsage: "/admin/usage",
+  // CHN-04: partner referrals
+  adminPartners: "/admin/partners",
   // USR-12: what's new, and the support request form
   whatsNew: (orgId: string) => `/o/${orgId}/whats-new`,
   // UX-05: the help center inside the business (the same articles as the public /help)

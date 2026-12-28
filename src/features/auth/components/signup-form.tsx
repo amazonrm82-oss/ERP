@@ -8,7 +8,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
-import { LANDING_SOURCE_FIELD, SIGNUP_PLAN_FIELD } from "@/features/landing/measure";
+import { LANDING_SOURCE_FIELD, SIGNUP_PARTNER_FIELD, SIGNUP_PLAN_FIELD } from "@/features/landing/measure";
 import { paths } from "@/lib/paths";
 
 import { resendConfirmationAction, signUpAction } from "../actions";
@@ -22,11 +22,14 @@ export function SignupForm({
   turnstileSiteKey,
   landingSource = null,
   signupPlan = null,
+  signupPartner = null,
 }: {
   next: string;
   turnstileSiteKey?: string | null;
   landingSource?: string | null;
   signupPlan?: string | null;
+  // CHN-04: a partner's code from the partner's personal link
+  signupPartner?: string | null;
 }) {
   const [state, formAction] = useActionState<FormState, FormData>(signUpAction, null);
   const failure = state && !state.ok ? state : null;
@@ -50,7 +53,7 @@ export function SignupForm({
     <>
       {GOOGLE_ENABLED ? (
         <div className="mb-4 space-y-4">
-          <GoogleButton next={next} landingSource={landingSource} signupPlan={signupPlan} />
+          <GoogleButton next={next} landingSource={landingSource} signupPlan={signupPlan} signupPartner={signupPartner} />
           <p className="text-center text-sm text-ink-soft">או עם אימייל וסיסמה</p>
         </div>
       ) : null}
@@ -66,6 +69,7 @@ export function SignupForm({
         <input type="hidden" name="next" value={next} />
         {landingSource ? <input type="hidden" name={LANDING_SOURCE_FIELD} value={landingSource} /> : null}
         {signupPlan ? <input type="hidden" name={SIGNUP_PLAN_FIELD} value={signupPlan} /> : null}
+        {signupPartner ? <input type="hidden" name={SIGNUP_PARTNER_FIELD} value={signupPartner} /> : null}
         <FormError message={failure?.message} />
         <TextField
           label="שם מלא"

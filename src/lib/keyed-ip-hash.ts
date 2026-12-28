@@ -14,7 +14,7 @@ import { logEvent } from "@/lib/log";
 /** `api` (API-02): the public API's count of answers to keys that are not valid, per sender; only a bucket number kept. */
 /** `google-leads` (CAP-13): the Google Ads lead webhook's count of wrong keys per connection and sender (the hook a part). */
 /** `public` (OPS-02, owner (40) ב) is the one value per visitor across every public page, for the shared limit before a token is looked up. */
-export type IpHashScope = "intake" | "booking" | "card" | "widget" | "waitlist" | "order" | "quote" | "preview" | "statement" | "document" | "public" | "privacy" | "preferences" | "signature" | "library" | "bizpage" | "prefill" | "login" | "login-email" | "digest" | "landing" | "portal" | "project" | "api" | "ads" | "email-track" | "google-leads" | "nps";
+export type IpHashScope = "intake" | "booking" | "card" | "widget" | "waitlist" | "order" | "quote" | "preview" | "statement" | "document" | "public" | "privacy" | "preferences" | "signature" | "library" | "bizpage" | "prefill" | "login" | "login-email" | "digest" | "landing" | "portal" | "project" | "api" | "ads" | "agency" | "email-track" | "google-leads" | "nps";
 
 const missingLogged = new Set<string>();
 

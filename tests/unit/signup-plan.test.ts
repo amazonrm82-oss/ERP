@@ -129,6 +129,6 @@ describe("Google sign-up carries the plan and the source (WEB-02, (403) ב)", ()
     expect(route).toMatch(/supabase\.auth\.updateUser\(\{ data: signupMeta \}\)/);
     expect(route).not.toMatch(/cookies\(\)|service/);
     const button = readFileSync("src/features/auth/components/google-button.tsx", "utf8");
-    expect(button).toMatch(/oauthCallbackPath\(next, landingSource, signupPlan\)/);
+    expect(button).toMatch(/oauthCallbackPath\(next, landingSource, signupPlan, signupPartner\)/);
   });
 });
