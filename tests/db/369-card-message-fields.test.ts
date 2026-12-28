@@ -72,9 +72,12 @@ const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // a failed WhatsApp delivery gives the wallet's charge back (schema app only, never fails the write), and
 // messages_whatsapp_outbound_text, which writes the sent text into public.whatsapp_messages (outbound) and clears the copy kept in
 // app.whatsapp_sends; it writes a PUBLIC table; reviewed before merge (an independent review and two delta reviews, 15 December 2026).
+// ECM-03 (_site_chat.sql) adds messages_site_chat_follow (after update of lead_id, contact_id, only for channel site): it moves the
+// visitor's text in public.site_chat_messages with its message on a conversion or merge (a PUBLIC table, that one row only).
 const MESSAGES_TRIGGERS = [
   "messages_conversation_state",
   "messages_refused_sender_notice",
+  "messages_site_chat_follow",
   "messages_sms_failed_refund",
   "messages_sms_failed_refund_batch",
   "messages_touch",

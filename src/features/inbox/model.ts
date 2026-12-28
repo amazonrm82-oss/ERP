@@ -10,10 +10,11 @@ export const CONVERSATION_STATUS_LABELS: Record<ConversationStatus, string> = {
   closed: "סגורה",
 };
 
-export const CONVERSATION_CHANNELS = ["whatsapp", "sms", "email"] as const;
+export const CONVERSATION_CHANNELS = ["whatsapp", "sms", "email", "site"] as const;
 export type ConversationChannel = (typeof CONVERSATION_CHANNELS)[number];
 
-export const CHANNEL_LABELS: Record<ConversationChannel, string> = { whatsapp: "WhatsApp", sms: "SMS", email: "אימייל" };
+// ECM-03: site = the site widget's chat box (= the check constraint conversation_states_channels)
+export const CHANNEL_LABELS: Record<ConversationChannel, string> = { whatsapp: "WhatsApp", sms: "SMS", email: "אימייל", site: "צ'אט באתר" };
 
 export const INBOX_WHO = ["all", "mine", "unassigned"] as const;
 export type InboxWho = (typeof INBOX_WHO)[number];

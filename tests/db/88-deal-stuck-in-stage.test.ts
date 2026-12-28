@@ -771,6 +771,9 @@ const RERUN = [
   migrationFile("_customer_price_review_validate.sql"),
   // (987) ב / (988) ב: the stamp trigger, app.customer_prices_check and app.run_automation_actions last
   migrationFile("_customer_price_stamp_backfill.sql"),
+  // ECM-03: public.site_widget_public, public.site_widget_submit and site_widgets' grants last, then the validation
+  migrationFile("_site_chat.sql"),
+  migrationFile("_site_chat_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -2,6 +2,7 @@ import "server-only";
 
 import { contactDisplayName } from "@/features/contacts/display";
 import { leadDisplayName } from "@/features/leads/display";
+import { siteChatTexts } from "@/features/messaging/queries";
 import { notStoredCounts, type EmailEntryContent, type WhatsAppEntryContent } from "@/features/messaging/timeline-entry";
 import { getUserNames } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
@@ -182,6 +183,8 @@ export type ConversationMessage = {
   whatsapp: WhatsAppEntryContent | null;
   // CAP-14 / EML-04: the kept subject and plain text of an inbound email
   email: EmailEntryContent | null;
+  // ECM-03: the visitor's text from the site widget's chat box
+  siteText: string | null;
 };
 
 /**
@@ -242,6 +245,8 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
       });
     }
   }
+  // ECM-03: the visitor's text of the site chat messages among them (site_chat_messages_select)
+  const siteTexts = await siteChatTexts(supabase, orgId, shown.filter((r) => r.channel === "site").map((r) => r.id));
   const messages = shown
     .map((r) => ({
       id: r.id,
@@ -254,6 +259,7 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
       occurredAt: r.occurred_at,
       whatsapp: texts.get(r.id) ?? null,
       email: emails.get(r.id) ?? null,
+      siteText: siteTexts.get(r.id) ?? null,
     }))
     .reverse();
   return { messages, more: rows.length > CONVERSATION_MESSAGES };

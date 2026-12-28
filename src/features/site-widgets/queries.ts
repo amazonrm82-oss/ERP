@@ -14,6 +14,8 @@ export type SiteWidget = {
   showWhatsapp: boolean;
   showCall: boolean;
   showForm: boolean;
+  // ECM-03: the form is shown as a chat box
+  chatMode: boolean;
   phone: string | null;
   position: WidgetPosition;
   assignMode: "owner" | "round_robin";
@@ -27,7 +29,7 @@ export async function listSiteWidgets(orgId: string): Promise<SiteWidget[]> {
   const rows = must(
     await supabase
       .from("site_widgets")
-      .select("id, name, token, is_active, button_label, show_whatsapp, show_call, show_form, phone, position, assign_mode, owner_id, team_id")
+      .select("id, name, token, is_active, button_label, show_whatsapp, show_call, show_form, chat_mode, phone, position, assign_mode, owner_id, team_id")
       .eq("organization_id", orgId)
       .order("created_at")
       .order("id"),
@@ -42,6 +44,7 @@ export async function listSiteWidgets(orgId: string): Promise<SiteWidget[]> {
     showWhatsapp: row.show_whatsapp,
     showCall: row.show_call,
     showForm: row.show_form,
+    chatMode: row.chat_mode,
     phone: row.phone,
     position: row.position === "right" ? "right" : "left",
     assignMode: row.assign_mode === "owner" ? "owner" : "round_robin",

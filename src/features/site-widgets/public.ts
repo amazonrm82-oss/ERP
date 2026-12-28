@@ -16,6 +16,8 @@ export type PublicWidget = {
   call: string | null;
   // the short form (a business that takes leads, and the widget shows it)
   form: boolean;
+  // ECM-03: the form is shown as a chat box (a form, not live chat); its message also reaches the conversation inbox
+  chat: boolean;
   // LEGAL-2 (4): the business's name and contact for the privacy notice under the short form (null before the migration)
   notice: PublicNoticeContact | null;
 };
@@ -41,6 +43,7 @@ export function publicWidgetFrom(data: unknown): PublicWidget | null {
     whatsapp: whatsapp && /^[1-9][0-9]{7,14}$/.test(whatsapp) ? whatsapp : null,
     call: call && /^\+[1-9][0-9]{7,14}$/.test(call) ? call : null,
     form: d.form === true,
+    chat: d.form === true && d.chat === true,
     notice: noticeContactFrom(d.notice),
   };
 }

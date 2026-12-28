@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { PublicPageFooter } from "@/features/branding/components/public-page";
 import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
+import { PublicWidgetChat } from "@/features/site-widgets/components/public-widget-chat";
 import { PublicWidgetForm } from "@/features/site-widgets/components/public-widget-form";
 import { getPublicWidget, widgetFloodCaptcha } from "@/features/site-widgets/public-server";
 import { clientIp } from "@/lib/keyed-ip-hash";
@@ -45,9 +46,19 @@ export default async function WidgetFormPage({ params }: Props) {
     // FLD-04 / DSN-17: the business's colour (corrected for contrast) on its own form
     <BrandScope color={widget.brand.color}>
       <main className="mx-auto w-full max-w-md px-4 py-5">
-        <h1 className="text-lead font-semibold break-words">השאירו פרטים</h1>
-        <p className="mt-1 mb-4 text-md text-ink-soft break-words">{widget.business} יחזרו אליכם בהקדם.</p>
-        <PublicWidgetForm token={token} business={widget.business} captchaSiteKey={captchaSiteKey} />
+        {widget.chat ? (
+          <>
+            {/* ECM-03: the form dressed as a chat (not live chat); the message reaches the business's conversation inbox */}
+            <h1 className="mb-4 text-lead font-semibold break-words">כתבו לנו</h1>
+            <PublicWidgetChat token={token} business={widget.business} captchaSiteKey={captchaSiteKey} />
+          </>
+        ) : (
+          <>
+            <h1 className="text-lead font-semibold break-words">השאירו פרטים</h1>
+            <p className="mt-1 mb-4 text-md text-ink-soft break-words">{widget.business} יחזרו אליכם בהקדם.</p>
+            <PublicWidgetForm token={token} business={widget.business} captchaSiteKey={captchaSiteKey} />
+          </>
+        )}
         {/* LEGAL-2 (4): the privacy notice (section 11) */}
         <PublicPrivacyNotice contact={widget.notice ?? { business: widget.business, email: null, phone: null }} />
         <PublicPageFooter builtWith={widget.builtWith} />

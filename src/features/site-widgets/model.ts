@@ -13,6 +13,8 @@ export const widgetSchema = z.object({
   show_whatsapp: z.boolean(),
   show_call: z.boolean(),
   show_form: z.boolean(),
+  // ECM-03: the form as a chat box (a form, not live chat)
+  chat_mode: z.boolean(),
   phone: optionalText(40, "מספר הטלפון ארוך מדי.").refine((v) => v === null || /^[0-9+()\- ]+$/.test(v), "מספר טלפון בספרות בלבד."),
   position: z.enum(["left", "right"], { error: "יש לבחור צד." }),
   assign_mode: z.enum(["owner", "round_robin"], { error: "יש לבחור למי הולך ליד חדש." }),

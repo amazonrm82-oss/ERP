@@ -20,6 +20,8 @@ export type WidgetScriptSettings = {
   call: string | null;
   // the form's path on this app (/f/widget/<token>), or null when the widget shows no form
   formPath: string | null;
+  // ECM-03: the form is shown as a chat box (a form dressed as a chat, not live chat)
+  chat: boolean;
   // the business's colour, corrected for contrast (brandPalette), and the text on it
   accent: string;
   onAccent: string;
@@ -132,7 +134,8 @@ export function widgetScript(settings: WidgetScriptSettings): string {
     });
     panel.style[side] = "16px";
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "השאירו פרטים");
+    var panelTitle = S.chat ? "כתבו לנו" : "השאירו פרטים";
+    panel.setAttribute("aria-label", panelTitle);
     var close = el("button", {
       alignSelf: "flex-start", margin: "4px", minHeight: "44px", minWidth: "44px", border: "none", background: "transparent",
       color: "#1f2933", fontSize: "16px", fontFamily: font, cursor: "pointer"
@@ -140,7 +143,7 @@ export function widgetScript(settings: WidgetScriptSettings): string {
     close.type = "button";
     close.addEventListener("click", closePanel);
     var frame = el("iframe", { flex: "1", width: "100%", border: "0" });
-    frame.title = "השאירו פרטים";
+    frame.title = panelTitle;
     frame.src = formUrl();
     panel.appendChild(close);
     panel.appendChild(frame);
@@ -148,7 +151,7 @@ export function widgetScript(settings: WidgetScriptSettings): string {
     close.focus();
   }
   if (S.formPath) {
-    var form = el("button", choiceStyle, "השאירו פרטים");
+    var form = el("button", choiceStyle, S.chat ? "כתבו לנו הודעה" : "השאירו פרטים");
     form.type = "button";
     form.addEventListener("click", function () { setOpen(false); openPanel(); });
     menu.appendChild(form);

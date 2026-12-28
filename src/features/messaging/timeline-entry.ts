@@ -3,7 +3,8 @@
 export const MESSAGE_TIMELINE_TYPE = "message_log";
 
 const OUTBOUND: Record<string, string> = { email: "אימייל יוצא", sms: "SMS יוצא", whatsapp: "הודעת WhatsApp יוצאת" };
-const INBOUND: Record<string, string> = { email: "אימייל נכנס", sms: "SMS נכנס", whatsapp: "הודעת WhatsApp נכנסת" };
+// ECM-03: site = the site widget's chat box (a form dressed as a chat; the text is kept in public.site_chat_messages)
+const INBOUND: Record<string, string> = { email: "אימייל נכנס", sms: "SMS נכנס", whatsapp: "הודעת WhatsApp נכנסת", site: "הודעה מהצ'אט באתר" };
 
 const STATUS: Record<string, string> = {
   sent: "נשלחה.",
@@ -273,6 +274,11 @@ export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppE
   const text = content?.body ? (extra ? `${content.body}\n${extra}` : content.body) : (extra ?? (kind ? `(${kind}; התוכן לא נשמר במערכת)` : ""));
   if (!text) return status || STATUS[message.status] || "";
   return status ? `${text}\n${status}` : text;
+}
+
+/** ECM-03: a site chat message: the visitor's kept text (public.site_chat_messages), else the plain status line. */
+export function siteChatEntryText(message: MessageEntryInput, body: string | undefined, now: number = Date.now()): string {
+  return body && body.trim() !== "" ? body : messageEntryText(message, now);
 }
 
 /** CAP-14 / EML-04: the kept subject and plain text of an inbound email (public.email_messages). */
