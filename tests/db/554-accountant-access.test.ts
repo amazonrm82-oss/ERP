@@ -462,7 +462,26 @@ describe("accountant's account (CHN-03)", () => {
     const both = await createUser("ac-both");
     const id = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, both.email])).id);
     await asMfaUser(both.id, (q) => q("select public.accountant_access_answer($1, true)", [id]));
+    // item 12: a ticket taken while only the accountant, used after joining, gives nothing (the download judges the rule again)
+    const homeOf = (u: U) => asUser(u.id, async (q) => (await one<{ r: { invitations: Json[]; businesses: Json[] } }>(q, "select public.accountant_home() as r")).r);
+    const fileId = await asAdmin(async (q) => {
+      const fid = (await one<{ id: string }>(q, "select gen_random_uuid() as id")).id;
+      const doc = (await one<{ id: string }>(q, "select id from public.accounting_documents where organization_id = $1 and number like 'AC-%' order by number limit 1", [org])).id;
+      await q(
+        `insert into public.files (id, organization_id, accounting_document_id, name, mime_type, size_bytes, storage_path, uploaded_by)
+         values ($1::uuid, $2::uuid, $3, 'joined.pdf', 'application/pdf', 10, $2::text || '/' || $1::text, $4)`,
+        [fid, org, doc, owner.id],
+      );
+      return fid;
+    });
+    const ticketBefore = (await call(both, "select public.accountant_file_ticket($1, $2) as r", [org, fileId])) as { ticket: string };
+    expect(ticketBefore.ticket).toMatch(/^[0-9a-f]{64}$/);
+    expect((await homeOf(both)).businesses.map((b) => b.organization_id)).toEqual([org]);
     await join(both);
+    expect(await asService(async (q) => (await one<{ r: Json | null }>(q, "select public.accountant_file($1, $2) as r", [ticketBefore.ticket, both.id])).r)).toBeNull();
+    // item 12: the home page lists no business through the grant an active member still holds
+    expect((await homeOf(both)).businesses).toEqual([]);
+    expect((await call(both, "select public.accountant_file_ticket($1, $2) as r", [org, fileId]))).toEqual({ allowed: false, reason: "none" });
     expect(await asAdmin((q) => one<{ revoked: boolean }>(q, "select revoked_at is not null as revoked from public.accountant_access where id = $1", [id]))).toEqual({ revoked: false });
     expect(await docs(both)).toEqual({ allowed: false, reason: "none" });
     expect(await pays(both)).toEqual({ allowed: false, reason: "none" });
@@ -471,7 +490,10 @@ describe("accountant's account (CHN-03)", () => {
     // a pending invitation to someone who became a member meanwhile cannot be accepted
     const later = await createUser("ac-later-member");
     const id2 = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, later.email])).id);
+    expect((await homeOf(later)).invitations.map((i) => i.id)).toEqual([id2]);
     await join(later);
+    // item 12: an invitation the member cannot accept is not offered on the home page
+    expect((await homeOf(later)).invitations).toEqual([]);
     expect((await pgError(asMfaUser(later.id, (q) => q("select public.accountant_access_answer($1, true)", [id2])))).hint).toBe("accountant:is_member");
     await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id2]));
   });
@@ -531,7 +553,9 @@ describe("accountant's account (CHN-03)", () => {
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.accountant_invite_email_queue": "191f2f8f01754dc487e4ace716cec946",
       "public.accountant_access_email": "d9a8beaf66eb7e6dd59b83c1226308f1",
-      "public.accountant_file": "968f8a7482a4f61dbde97190569e181e",
+      // item 12 (_accountant_member_rule.sql): 021616's body plus the RVW-232 member rule judged again at download time;
+      // rechecked: the ticket lookup, the grant, the plan keys and the logging are unchanged
+      "public.accountant_file": "779b530679a26fcc9e8deaca096e3ada",
       "public.accountant_file_ticket": "c56674ba04245f29f20ccded28b3cf41",
       "public.accountant_invite_compose": "3b17874fb5146228fdabf12af5b1652a",
     });
