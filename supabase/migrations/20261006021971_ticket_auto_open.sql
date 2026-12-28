@@ -29,6 +29,12 @@
 --   readable (021695's rule extended); a conversion moves the lead's tickets to its contact (trigger leads_tickets_convert); a
 --   lead's merge moves them to the kept lead (app.merge_tickets, 021688's body plus the lead branch); a privacy erasure of the
 --   lead empties them (app.tickets_erase, 021751's body plus 'leads').
+-- * Review fixes: a lead's purge keeps server-only tickets.former_lead_id and stamps customer_deleted_at (trigger
+--   leads_tickets_detach, app.tickets_detach_customer = 021693's body plus the lead's branch, skipped while the business itself
+--   is deleted); such a ticket is read and changed only by owners, admins, managers by role and its owner
+--   (tickets_detached_limit_select / _update, 021695's bodies plus former_lead_id; app.ticket_recipient_may_read's customer-less
+--   branch too), and the lead's erasure still finds it. An automatic ticket takes the record's team with its owner.
+--   app.shared_inbox_ticket_open takes an explicit unproven flag (a proven sender's empty email is not "unproven").
 -- No statement starts with drop; nothing is deleted; no escaped code point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -46,6 +52,11 @@ begin
 end;
 $$;
 create index if not exists tickets_lead_idx on public.tickets (organization_id, lead_id);
+-- review (MEDIUM): a purged lead's ticket keeps the lead's id, server only, so the person's erasure still finds it and the
+-- ticket is read like a purged contact's (owners, admins, managers by role and its owner; tickets_detached_limit_*)
+alter table public.tickets add column if not exists former_lead_id uuid;
+comment on column public.tickets.former_lead_id is 'server only: the lead this ticket named when the lead was purged';
+create index if not exists tickets_former_lead_idx on public.tickets (organization_id, former_lead_id) where former_lead_id is not null;
 create index if not exists tickets_auto_created_idx on public.tickets (organization_id, created_at)
   where opened_via <> 'manual';
 
@@ -139,6 +150,7 @@ begin
     -- TKT-01 review (021693): the detach columns are the server's
     new.former_contact_id := null;
     new.former_company_id := null;
+    new.former_lead_id := null;
     new.customer_deleted_at := null;
     -- owner answers (021751): a new ticket is not binned and has no reply yet
     new.deleted_at := null;
@@ -152,6 +164,7 @@ begin
     if not (pg_trigger_depth() > 1 and current_setting('app.ticket_detach', true) = 'on') then
       new.former_contact_id := old.former_contact_id;
       new.former_company_id := old.former_company_id;
+      new.former_lead_id := old.former_lead_id;
       new.customer_deleted_at := old.customer_deleted_at;
     end if;
     -- (942) ב: a person changes nothing on a binned ticket but taking it out of the bin (the server's own writes pass: a
@@ -282,6 +295,7 @@ declare
   -- the contact wins (a lead converted into it, or a repeat inquiry on it)
   v_lead uuid := case when p_contact is null then p_lead end;
   v_owner uuid;
+  v_team uuid;
   v_subject text := left(nullif(btrim(regexp_replace(coalesce(p_subject, ''), '[[:cntrl:]]+', ' ', 'g')), ''), 200);
   v_id uuid;
 begin
@@ -292,10 +306,10 @@ begin
     return null;
   end if;
   if p_contact is not null then
-    select c.owner_id into v_owner from public.contacts c
+    select c.owner_id, c.team_id into v_owner, v_team from public.contacts c
      where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null for key share;
   else
-    select l.owner_id into v_owner from public.leads l
+    select l.owner_id, l.team_id into v_owner, v_team from public.leads l
      where l.organization_id = p_org and l.id = v_lead and l.deleted_at is null and l.converted_at is null for key share;
   end if;
   if not found then
@@ -319,10 +333,11 @@ begin
     v_owner := null;
   end if;
   perform set_config('app.ticket_auto', p_via || ':' || coalesce(p_contact, v_lead)::text, true);
-  insert into public.tickets (organization_id, subject, description, contact_id, lead_id, channel, owner_id)
+  -- review (LOW): the record's team goes with its owner
+  insert into public.tickets (organization_id, subject, description, contact_id, lead_id, channel, owner_id, team_id)
   values (p_org, coalesce(v_subject, case p_via when 'form' then 'פנייה מטופס' else 'פנייה מאימייל' end),
           left(nullif(btrim(coalesce(p_description, '')), ''), 10000),
-          p_contact, v_lead, case p_via when 'form' then 'web' else 'email' end, v_owner)
+          p_contact, v_lead, case p_via when 'form' then 'web' else 'email' end, v_owner, v_team)
   returning id into v_id;
   perform set_config('app.ticket_auto', '', true);
   return v_id;
@@ -353,9 +368,10 @@ end;
 $$;
 revoke all on function app.form_ticket_open(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- The shared inbox's path: the inbox marked; null text = an unproven sender's existing record (a fixed text, (996) א)
+-- The shared inbox's path: the inbox marked; p_unproven = an unproven sender's existing record (a fixed text, (996) א);
+-- a kept email with no subject and no text gets the inbox's subject and no description
 create or replace function app.shared_inbox_ticket_open(p_org uuid, p_local text, p_lead uuid, p_contact uuid,
-                                                        p_subject text, p_text text)
+                                                        p_subject text, p_text text, p_unproven boolean)
 returns uuid
 language plpgsql volatile security definer
 set search_path = ''
@@ -370,7 +386,7 @@ begin
     if not found then
       return null;
     end if;
-    if p_subject is null and p_text is null then
+    if coalesce(p_unproven, true) then
       v_id := app.ticket_auto_open(p_org, 'email', p_lead, p_contact, 'פנייה לתיבה ' || v_label,
                                    'התקבל אימייל משולח שלא אומת. תוכן האימייל לא נשמר ברשומה.');
     else
@@ -386,7 +402,7 @@ begin
   end;
 end;
 $$;
-revoke all on function app.shared_inbox_ticket_open(uuid, text, uuid, uuid, text, text) from public, anon, authenticated, service_role;
+revoke all on function app.shared_inbox_ticket_open(uuid, text, uuid, uuid, text, text, boolean) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- app.emit_form_submitted: 021225's body plus the form's ticket
@@ -601,7 +617,7 @@ begin
               case when v_result ->> 'lead_id' ~ '^[0-9a-f-]{36}$' and coalesce(v_result ->> 'contact_id', '') !~ '^[0-9a-f-]{36}$'
                    then (v_result ->> 'lead_id')::uuid end,
               case when v_result ->> 'contact_id' ~ '^[0-9a-f-]{36}$' then (v_result ->> 'contact_id')::uuid end,
-              null, null);
+              null, null, true);
           end if;
           return jsonb_build_object('status', 'stored');
         end;
@@ -743,7 +759,7 @@ begin
       -- TKT-02 (owner (1026) ב, 021971): a shared inbox marked "opens support tickets" opens one on the record the email is
       -- kept on (a proven sender, or a new record); the email's subject and text (its own exception block)
       perform app.shared_inbox_ticket_open(v_route.organization_id, v_local, case when v_contact is null then v_lead end,
-                                           v_contact, v_subject, v_text);
+                                           v_contact, v_subject, v_text, false);
     end if;
     if v_route.kind = 'reply' then
       -- owner (783) א: the reply also goes to the person's own mailbox (its own exception block; counted when nobody)
@@ -873,7 +889,7 @@ begin
   if v_role is null then
     return false;
   end if;
-  select t.owner_id, t.contact_id, t.company_id, t.former_contact_id, t.former_company_id, t.lead_id into v_t
+  select t.owner_id, t.contact_id, t.company_id, t.former_contact_id, t.former_company_id, t.lead_id, t.former_lead_id into v_t
     from public.tickets t where t.organization_id = p_org and t.id = p_ticket;
   if not found then
     return false;
@@ -882,7 +898,7 @@ begin
     return true;
   end if;
   if v_t.contact_id is null and v_t.company_id is null and v_t.lead_id is null then
-    return (v_t.former_contact_id is null and v_t.former_company_id is null) or v_role = 'manager';
+    return (v_t.former_contact_id is null and v_t.former_company_id is null and v_t.former_lead_id is null) or v_role = 'manager';
   end if;
   if v_t.contact_id is not null then
     select c.owner_id, c.team_id, c.created_by into v_c from public.contacts c
@@ -942,6 +958,63 @@ alter policy tickets_customer_limit_delete on public.tickets
                                                      where co.organization_id = tickets.organization_id and co.id = tickets.company_id))
                  and (lead_id is null or exists (select 1 from public.leads l
                                                   where l.organization_id = tickets.organization_id and l.id = tickets.lead_id))));
+
+-- ----------------------------------------------------------------------------
+-- A lead's purge (review, MEDIUM): 021693's app.tickets_detach_customer plus the lead's branch; the ticket keeps
+-- former_lead_id and, left with no customer, customer_deleted_at; then only owners, admins, managers by role and its owner
+-- read or change it (tickets_detached_limit_select / _update, 021695's bodies plus former_lead_id). Deleting needs no third
+-- policy: tickets_delete already allows only owners and admins.
+-- ----------------------------------------------------------------------------
+create or replace function app.tickets_detach_customer() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  -- the whole business is being deleted: its tickets go with it
+  if not app.org_exists(old.organization_id) then
+    return old;
+  end if;
+  perform set_config('app.ticket_detach', 'on', true);
+  if tg_table_name = 'contacts' then
+    update public.tickets t
+       set contact_id = null,
+           former_contact_id = old.id,
+           customer_deleted_at = case when t.company_id is null then now() else t.customer_deleted_at end
+     where t.organization_id = old.organization_id and t.contact_id = old.id;
+  elsif tg_table_name = 'leads' then
+    update public.tickets t
+       set lead_id = null,
+           former_lead_id = old.id,
+           customer_deleted_at = case when t.contact_id is null and t.company_id is null then now() else t.customer_deleted_at end
+     where t.organization_id = old.organization_id and t.lead_id = old.id;
+  else
+    update public.tickets t
+       set company_id = null,
+           former_company_id = old.id,
+           customer_deleted_at = case when t.contact_id is null then now() else t.customer_deleted_at end
+     where t.organization_id = old.organization_id and t.company_id = old.id;
+  end if;
+  perform set_config('app.ticket_detach', '', true);
+  return old;
+end;
+$$;
+revoke all on function app.tickets_detach_customer() from public, anon, authenticated, service_role;
+
+create or replace trigger leads_tickets_detach before delete on public.leads
+  for each row execute function app.tickets_detach_customer();
+
+alter policy tickets_detached_limit_select on public.tickets
+  using (not (contact_id is null and company_id is null and lead_id is null
+                  and (former_contact_id is not null or former_company_id is not null or former_lead_id is not null))
+             or owner_id = (select auth.uid())
+             or app.is_admin(organization_id)
+             or coalesce(app.role_in(organization_id) in ('owner', 'admin', 'manager'), false));
+alter policy tickets_detached_limit_update on public.tickets
+  using (not (contact_id is null and company_id is null and lead_id is null
+                  and (former_contact_id is not null or former_company_id is not null or former_lead_id is not null))
+             or owner_id = (select auth.uid())
+             or app.is_admin(organization_id)
+             or coalesce(app.role_in(organization_id) in ('owner', 'admin', 'manager'), false));
 
 -- ----------------------------------------------------------------------------
 -- A lead's conversion, merge and erasure
@@ -1025,7 +1098,7 @@ begin
       select t.id from public.tickets t
        where t.organization_id = p_org
          and (case p_type when 'contacts' then t.contact_id = p_id or t.former_contact_id = p_id
-                          when 'leads' then t.lead_id = p_id
+                          when 'leads' then t.lead_id = p_id or t.former_lead_id = p_id
                           else t.company_id = p_id or t.former_company_id = p_id end)
       union
       select a.entity_id from public.audit_log a

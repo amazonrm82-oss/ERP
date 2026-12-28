@@ -71,8 +71,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // with the transaction-local app.shared_inbox_source naming the inbox's own lead source, cleared right after them; nothing else
   // TKT-02 owner (1026) ב (_ticket_auto_open.sql, was 63c45255…): that body plus app.shared_inbox_ticket_open (own exception
   // block) after the shared inbox's assignment, and on the unproven bare-inquiry path with no subject or text ((996) א);
-  // rechecked by a diff of the bodies
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "18b7f1e2f95faba22dc33ba6df48f20d",
+  // rechecked by a diff of the bodies; TKT-02 review (was 18b7f1e2…): the two calls pass the explicit unproven flag (true on
+  // the unproven bare-inquiry path, false where the email is kept); rechecked by a diff of the bodies
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "0108fb11da6edc0e464ec44c9d58e18c",
 };
 
 /**

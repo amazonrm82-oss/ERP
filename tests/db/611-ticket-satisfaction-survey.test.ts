@@ -227,6 +227,12 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     expect((await pgError(page(s.token))).code).toBe("P0002");
     await setFeatures(org, { tickets: true });
     expect((await page(s.token)).status).toBe("open");
+    // review (LOW): a ticket opened again answers not found (page and submit) until it is resolved or closed again
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [s.ticket]));
+    expect((await pgError(page(s.token))).code).toBe("P0002");
+    expect((await pgError(submit(s.token, 4))).code).toBe("P0002");
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'resolved' where id = $1", [s.ticket]));
+    expect((await page(s.token)).status).toBe("open");
   });
 
   it("one answer per link: the score, the comment apart and never audited; shown to whoever reads the ticket", async () => {
@@ -234,13 +240,16 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     expect(await submit(s.token, 0)).toEqual({ status: "invalid", field: "score" });
     expect(await submit(s.token, 6)).toEqual({ status: "invalid", field: "score" });
     expect(await submit(s.token, 3, "x".repeat(501))).toEqual({ status: "invalid", field: "comment" });
-    expect(await submit(s.token, 2, `  התגובה איטית${String.fromCharCode(8207)}  `)).toEqual({ status: "saved" });
+    // review (LOW): every control character goes (a tab, an escape, a bell, a DEL), the invisible class too, a line break stays
+    expect(
+      await submit(s.token, 2, `  התגובה${String.fromCharCode(9)}${String.fromCharCode(27)} איטית${String.fromCharCode(8207)}${String.fromCharCode(7)}${String.fromCharCode(127)}\nמאוד  `),
+    ).toEqual({ status: "saved" });
     expect(await submit(s.token, 5, "שוב")).toEqual({ status: "answered" });
     expect(await page(s.token)).toMatchObject({ status: "answered" });
     const rows = await asUser(member.id, async (q) =>
       (await q<{ score: number; comment: string | null }>("select r.score, c.comment from public.ticket_survey_responses r left join public.ticket_survey_comments c on c.response_id = r.id where r.ticket_id = $1", [s.ticket])).rows,
     );
-    expect(rows).toEqual([{ score: 2, comment: "התגובה איטית" }]);
+    expect(rows).toEqual([{ score: 2, comment: "התגובה איטית\nמאוד" }]);
     expect(await status(owner, s.ticket)).toMatchObject({ state: "answered" });
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and changes::text like '%התגובה איטית%'", [org]))).toBe(0);
     expect(await asUser(outsider.id, (q) => count(q, "select 1 from public.ticket_survey_responses where organization_id = $1", [org]))).toBe(0);

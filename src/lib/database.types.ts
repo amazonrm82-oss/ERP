@@ -5118,6 +5118,8 @@ export type TicketRow = {
   resolve_paused_minutes: number;
   // TKT-02: server only, the lead a web form or a shared inbox opened the ticket for (a conversion moves it to the contact)
   lead_id: string | null;
+  // TKT-02 review: server only, set when a purge removed the ticket's lead
+  former_lead_id: string | null;
 };
 
 // TKT-05: a customer's satisfaction score (1..5) on a closed ticket, written once by the answer page

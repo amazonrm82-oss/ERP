@@ -6,7 +6,7 @@ afterAll(closePool);
 
 type U = { id: string; email: string };
 type R = Record<string, unknown>;
-type Ticket = { id: string; subject: string; description: string | null; contact_id: string | null; lead_id: string | null; channel: string; opened_via: string; owner_id: string | null };
+type Ticket = { id: string; subject: string; description: string | null; contact_id: string | null; lead_id: string | null; channel: string; opened_via: string; owner_id: string | null; team_id: string | null };
 
 /**
  * TKT-02 (owner's answer (1026) ב, migration ticket_auto_open): a web form marked "opens a support ticket" and a shared inbox
@@ -32,7 +32,7 @@ describe("tickets opened by a web form or a shared inbox (TKT-02, owner (1026) �
     asService(async (q) => (await q<{ r: R }>("select public.email_inbound('fake', $1, $2, $3) as r", [local, JSON.stringify(email), aligned])).rows[0].r);
   const ticketsOf = (field: "lead_id" | "contact_id", id: string) =>
     asAdmin(async (q) =>
-      (await q<Ticket>(`select id, subject, description, contact_id, lead_id, channel, opened_via, owner_id from public.tickets where ${field} = $1 order by created_at, number`, [id])).rows,
+      (await q<Ticket>(`select id, subject, description, contact_id, lead_id, channel, opened_via, owner_id, team_id from public.tickets where ${field} = $1 order by created_at, number`, [id])).rows,
     );
   const makeForm = async (o: string, u: U, name: string) =>
     asUser(u.id, async (q) => (await q<{ id: string; token: string }>("insert into public.forms (organization_id, name) values ($1, $2) returning id, token", [o, name])).rows[0]);
@@ -92,10 +92,13 @@ describe("tickets opened by a web form or a shared inbox (TKT-02, owner (1026) �
     );
     await asAdmin((q) => q("update public.org_modules set leads_enabled = false where organization_id = $1", [org]).then(() =>
       q("insert into public.org_modules (organization_id, leads_enabled) values ($1, false) on conflict (organization_id) do update set leads_enabled = false", [org])));
+    // review (LOW): the record's team goes with its owner
+    const team = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות שירות') returning id", [org])).rows[0].id);
+    await asAdmin((q) => q("update public.contacts set team_id = $2 where id = $1", [contact, team]));
     const r = await submit(support.token, { full_name: "מיה", email: "mia@cust.example", message: "בעיה בחשבון" });
     expect(r.contact_id).toBe(contact);
     const [t] = await ticketsOf("contact_id", contact);
-    expect(t).toMatchObject({ description: "בעיה בחשבון", lead_id: null, owner_id: member.id, opened_via: "form" });
+    expect(t).toMatchObject({ description: "בעיה בחשבון", lead_id: null, owner_id: member.id, team_id: team, opened_via: "form" });
     await asAdmin((q) => q("update public.org_modules set leads_enabled = true where organization_id = $1", [org]));
   });
 
@@ -165,6 +168,13 @@ describe("tickets opened by a web form or a shared inbox (TKT-02, owner (1026) �
     expect(JSON.stringify(all)).not.toContain("זדוני");
     expect(JSON.stringify(all)).not.toContain("זיוף");
 
+    // review (LOW): an empty email kept on its record (here a new sender's new lead) is not "unproven": the inbox's subject and
+    // no description, never the fixed unproven text
+    expect(await inbound(inbox.local_part, { id: mid(), from: { address: "empty@cust.example" } }, false)).toEqual({ status: "stored" });
+    const emptyLead = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and email = 'empty@cust.example'", [org])).rows[0].id);
+    const [empty] = await ticketsOf("lead_id", emptyLead);
+    expect(empty).toMatchObject({ subject: "פנייה לתיבה שירות", description: null });
+
     // an unmarked inbox opens none
     await asUser(owner.id, (q) => q("select public.shared_inbox_tickets_set($1, $2, false)", [org, inbox.id]));
     expect(await inbound(inbox.local_part, { id: mid(), from: { address: "other@cust.example" }, text: "x" })).toEqual({ status: "stored" });
@@ -213,11 +223,45 @@ describe("tickets opened by a web form or a shared inbox (TKT-02, owner (1026) �
     expect(after).toEqual({ subject: "פנייה (פרטי הלקוח נמחקו)", description: null });
   });
 
+  it("review (MEDIUM): a purged lead's ticket keeps former_lead_id and is read only by owners, admins and managers; the erasure still finds it", async () => {
+    const manager = await addMember(org, owner.id, "manager", "tk-manager");
+    const support = await makeForm(org, owner, "תמיכה לפני מחיקה");
+    await asUser(owner.id, (q) => q("update public.forms set opens_ticket = true where id = $1", [support.id]));
+    const lead = (await submit(support.token, { full_name: "נמחק", email: "purge@cust.example", message: "הטקסט של הפונה" })).lead_id as string;
+    const [t] = await ticketsOf("lead_id", lead);
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.tickets set owner_id = null, team_id = null, created_by = null where id = $1", [t.id]);
+    });
+    const sees = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.tickets where id = $1", [t.id]));
+    expect(await sees(member)).toBe(1);
+    // the purge (the recycle bin's last step)
+    await asAdmin((q) => q("delete from public.leads where id = $1", [lead]));
+    const row = await asAdmin(async (q) => (await q<{ lead_id: string | null; former_lead_id: string | null; customer_deleted_at: string | null; description: string | null }>("select lead_id, former_lead_id, customer_deleted_at, description from public.tickets where id = $1", [t.id])).rows[0]);
+    expect(row.lead_id).toBeNull();
+    expect(row.former_lead_id).toBe(lead);
+    expect(row.customer_deleted_at).not.toBeNull();
+    expect(row.description).toBe("הטקסט של הפונה");
+    expect(await sees(member)).toBe(0);
+    expect(await asUser(member.id, async (q) => (await q("update public.tickets set priority = 'high' where id = $1", [t.id])).rowCount)).toBe(0);
+    expect(await sees(manager)).toBe(1);
+    expect(await sees(owner)).toBe(1);
+    expect(await asAdmin(async (q) => (await q<{ ok: boolean }>("select app.ticket_recipient_may_read($1, $2, $3) as ok", [org, t.id, member.id])).rows[0].ok)).toBe(false);
+    expect(await asAdmin(async (q) => (await q<{ ok: boolean }>("select app.ticket_recipient_may_read($1, $2, $3) as ok", [org, t.id, manager.id])).rows[0].ok)).toBe(true);
+    // a person cannot write former_lead_id
+    await asUser(owner.id, (q) => q("update public.tickets set subject = subject where id = $1", [t.id]));
+    expect(await asAdmin(async (q) => (await q<{ f: string }>("select former_lead_id as f from public.tickets where id = $1", [t.id])).rows[0].f)).toBe(lead);
+    // the person's erasure after the purge
+    await asAdmin((q) => q("select app.tickets_erase($1, 'leads', $2)", [org, lead]));
+    const after = await asAdmin(async (q) => (await q<{ subject: string; description: string | null }>("select subject, description from public.tickets where id = $1", [t.id])).rows[0]);
+    expect(after).toEqual({ subject: "פנייה (פרטי הלקוח נמחקו)", description: null });
+  });
+
   it("no client calls the server's openers; the other business is untouched", async () => {
     for (const sql of [
       "select app.ticket_auto_open($1, 'form', null, null, 'x', 'y')",
       "select app.form_ticket_open($1, null, null, null)",
-      "select app.shared_inbox_ticket_open($1, 'x', null, null, null, null)",
+      "select app.shared_inbox_ticket_open($1, 'x', null, null, null, null, true)",
     ]) {
       expect((await pgError(asUser(owner.id, (q) => q(sql, [org])))).code).toBe("42501");
     }

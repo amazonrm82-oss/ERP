@@ -38,8 +38,9 @@
 --   display name, logo, colour, built-with, the customer's language, open|answered and, while open, the privacy notice's
 --   contact; never an id, a ticket number, its subject or a customer's name) and public.ticket_survey_public_submit() (one score
 --   1..5 per link into public.ticket_survey_responses, an optional comment of up to 500 kept apart in
---   public.ticket_survey_comments, cleaned of app.signup_invisible_class line by line), both service_role only. One not-found
---   rule app.ticket_survey_link_usable (unknown token, past its end, public pages closed, no key, the ticket in the bin or gone).
+--   public.ticket_survey_comments, cleaned of every control character and app.signup_invisible_class line by line), both
+--   service_role only. One not-found rule app.ticket_survey_link_usable (unknown token, past its end, public pages closed, no key,
+--   the ticket in the bin, gone, or opened again and not resolved or closed).
 --   Limits after the token lookup, before anything else is read: 120 calls per link and 60 per sender (the keyed IP hash, scope
 --   csat, re-scoped per link by app.ticket_survey_link_sender, one of 1,024 buckets in app.ticket_survey_link_view_counts, no
 --   hash kept) in 10 minutes, page and submit together.
@@ -677,7 +678,9 @@ as $$
      and coalesce(app.org_public_pages_open(p_request.organization_id), false)
      and coalesce(app.org_has_feature(p_request.organization_id, 'tickets'), false)
      and exists (select 1 from public.tickets t
-                  where t.organization_id = p_request.organization_id and t.id = p_request.ticket_id and t.deleted_at is null)
+                  where t.organization_id = p_request.organization_id and t.id = p_request.ticket_id and t.deleted_at is null
+                    -- review (LOW): a ticket opened again answers not found until it is resolved or closed again
+                    and t.status in ('resolved', 'closed'))
 $$;
 revoke all on function app.ticket_survey_link_usable(app.ticket_survey_requests) from public, anon, authenticated, service_role;
 
@@ -800,9 +803,10 @@ begin
   if p_score is null or p_score < 1 or p_score > 5 then
     return jsonb_build_object('status', 'invalid', 'field', 'score');
   end if;
-  -- the comment: the project's invisible class removed line by line (a line break kept), trimmed, empty = none
+  -- the comment: every control character (review, LOW) and the project's invisible class removed line by line (a line break
+  -- kept), trimmed, empty = none
   v_comment := nullif(btrim(array_to_string(array(
-    select regexp_replace(u.l, app.signup_invisible_class(), '', 'g')
+    select regexp_replace(regexp_replace(u.l, '[[:cntrl:]]', '', 'g'), app.signup_invisible_class(), '', 'g')
       from unnest(string_to_array(replace(replace(coalesce(p_comment, ''), chr(13) || chr(10), chr(10)), chr(13), chr(10)), chr(10)))
            with ordinality as u(l, n)
      order by u.n), chr(10)), ' ' || chr(10)), '');
@@ -2969,7 +2973,7 @@ begin
       select t.id from public.tickets t
        where t.organization_id = p_org
          and (case p_type when 'contacts' then t.contact_id = p_id or t.former_contact_id = p_id
-                          when 'leads' then t.lead_id = p_id
+                          when 'leads' then t.lead_id = p_id or t.former_lead_id = p_id
                           else t.company_id = p_id or t.former_company_id = p_id end)
       union
       select a.entity_id from public.audit_log a
