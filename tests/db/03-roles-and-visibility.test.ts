@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -4476,5 +4476,62 @@ describe("sequences by role (CMP-04)", () => {
       if (writers.includes(role)) expect(enroll.hint, role).toBe("sequence:not_active");
       else expect(enroll.code, role).toBe("42501");
     }
+  });
+});
+
+// PRJ-05 (owner (1019) ב): an employee's hourly rate is read and written by owners and admins only; managers, members,
+// viewers and a support session (app.role_in answers viewer) read nothing and write nothing
+describe("employee hourly rates by role (PRJ-05)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+  let staff: { id: string; email: string };
+
+  beforeAll(async () => {
+    const owner = await createUser("raterole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `raterole-${role}`);
+    }
+    staff = await createUser("raterole-staff");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"projects\": true}' where organization_id = $1", [org]);
+      await q("insert into app.platform_staff (user_id, role) values ($1, 'support')", [staff.id]);
+      await q("insert into public.support_access_grants (organization_id, expires_at) values ($1, now() + interval '2 hours')", [org]);
+    });
+    await asMfaUser(staff.id, (q) => q("select public.platform_open_support($1)", [org]));
+  });
+
+  afterAll(async () => {
+    await asAdmin((q) => q("delete from app.platform_staff where user_id = $1", [staff.id]));
+  });
+
+  it("owners and admins add, read, change and remove rates; everyone else, a support session too, nothing", async () => {
+    const writers = ["owner", "admin"];
+    let day = 1;
+    for (const [role, user] of Object.entries(people)) {
+      const insert = asUser(user.id, (q) =>
+        q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 10000, $3::date)", [org, people.member.id, `2026-01-${String(day++).padStart(2, "0")}`]),
+      );
+      if (writers.includes(role)) await insert;
+      else expect((await pgError(insert)).code, role).toBe("42501");
+    }
+    const support = asMfaUser(staff.id, (q) =>
+      q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 10000, '2026-02-01')", [org, people.member.id]),
+    );
+    expect((await pgError(support)).code).toBe("42501");
+    for (const [role, user] of Object.entries(people)) {
+      const seen = await asUser(user.id, (q) => count(q, "select 1 from public.member_hourly_rates where organization_id = $1", [org]));
+      expect(seen, role).toBe(writers.includes(role) ? 2 : 0);
+      const changed = await asUser(user.id, async (q) => (await q("update public.member_hourly_rates set rate_agorot = rate_agorot where organization_id = $1", [org])).rowCount);
+      expect(changed, role).toBe(writers.includes(role) ? 2 : 0);
+    }
+    expect(await asMfaUser(staff.id, (q) => count(q, "select 1 from public.member_hourly_rates where organization_id = $1", [org]))).toBe(0);
+    expect(await asMfaUser(staff.id, async (q) => (await q("update public.member_hourly_rates set rate_agorot = 1 where organization_id = $1", [org])).rowCount)).toBe(0);
+    expect(await asMfaUser(staff.id, async (q) => (await q("delete from public.member_hourly_rates where organization_id = $1", [org])).rowCount)).toBe(0);
+    for (const role of ["manager", "member", "viewer"]) {
+      expect(await asUser(people[role].id, async (q) => (await q("delete from public.member_hourly_rates where organization_id = $1", [org])).rowCount), role).toBe(0);
+    }
+    expect(await asUser(people.admin.id, async (q) => (await q("delete from public.member_hourly_rates where organization_id = $1", [org])).rowCount)).toBe(2);
   });
 });
