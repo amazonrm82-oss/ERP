@@ -33,6 +33,12 @@ export function WidgetEditor({ orgId, widget, members, teams }: { orgId: string;
         <Checkbox name="show_whatsapp" label="WhatsApp" defaultChecked={checked("show_whatsapp", widget?.showWhatsapp, true)} />
         <Checkbox name="show_call" label="חיוג" defaultChecked={checked("show_call", widget?.showCall, true)} />
         <Checkbox name="show_form" label="טופס קצר (שם, טלפון, אימייל והודעה)" defaultChecked={checked("show_form", widget?.showForm, true)} />
+        <Checkbox
+          name="chat_mode"
+          label="להציג את הטופס כצ'אט"
+          hint="הגולש כותב הודעה ומשאיר טלפון או אימייל. ההודעה נכנסת לתיבת השיחות, ועונים לו בערוץ שהשאיר. זה לא צ'אט חי: אין תשובה בתוך האתר."
+          defaultChecked={checked("chat_mode", widget?.chatMode, false)}
+        />
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField

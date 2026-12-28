@@ -67,6 +67,7 @@ export async function handleWidgetScript(token: string): Promise<Response> {
     whatsapp: widget.whatsapp,
     call: widget.call,
     formPath: widget.form ? widgetFormPath(token) : null,
+    chat: widget.chat,
     accent: palette.accent,
     onAccent: palette.onAccent,
   });
@@ -90,6 +91,9 @@ const MESSAGES = {
   badRequest: "לא הצלחנו לקרוא את הפרטים שנשלחו.",
   tooLarge: "הפרטים שנשלחו ארוכים מדי.",
   missing: "יש לכתוב שם ומספר טלפון או אימייל.",
+  contactMissing: "יש לכתוב מספר טלפון או אימייל.",
+  // ECM-03: the chat box needs the message and a way back to the visitor
+  chatMissing: "יש לכתוב הודעה ומספר טלפון או אימייל, כדי שנוכל לחזור אליכם.",
   email: "כתובת האימייל אינה תקינה.",
   rateLimited: RATE_LIMITED_TEXT,
   error: "משהו השתבש. נסו שוב בעוד רגע.",
@@ -131,7 +135,9 @@ export async function handleWidgetSubmit(request: Request, token: string): Promi
     message: text(body.message, 2000),
     attribution: parseAttribution(body),
   };
-  if (!payload.full_name || (!payload.phone && !payload.email)) return json(400, { ok: false, message: MESSAGES.missing });
+  // a way back to the visitor in both modes; ECM-03: the name (short form) or the message and a valid phone or email (chat
+  // box) are judged by the database from the widget's stored mode, never from anything the visitor sends
+  if (!payload.phone && !payload.email) return json(400, { ok: false, message: MESSAGES.contactMissing });
 
   // CAP-12: only while the form is flooded, the send needs a valid Turnstile token. A refused send is still handed to the
   // submit as spam with nothing in it (counted against the sender, nothing kept), so the flood holds while refused sends keep coming
@@ -156,6 +162,8 @@ export async function handleWidgetSubmit(request: Request, token: string): Promi
   if (error) {
     if (error.code === "P0002") return json(404, { ok: false, message: MESSAGES.notFound });
     if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });
+    if (error.code === "22023" && error.hint === "site_chat:incomplete") return json(400, { ok: false, message: MESSAGES.chatMissing });
+    if (error.code === "22023" && error.hint === "site_widget:name") return json(400, { ok: false, message: MESSAGES.missing });
     if (error.code === "22023") return json(400, { ok: false, message: /email/i.test(error.message) ? MESSAGES.email : MESSAGES.missing });
     if (!flood.ok) return error.code === "P0001" ? json(503, { ok: false, message: MESSAGES.notConfigured }) : captchaRefusal();
     await serverLog("error", "site_widget.submit_failed", { code: error.code, error: error.message });

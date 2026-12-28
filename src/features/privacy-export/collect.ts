@@ -264,7 +264,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const promiseFilter = [contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null, ownDocumentIds.length ? `document_id.in.(${ownDocumentIds.join(",")})` : null]
     .filter(Boolean)
     .join(",");
-  const [accountingDocumentLines, paymentPromises, privacyRequests, dealLines, taskChecklistItems, messages, whatsappMessages, emailMessages, libraryLinks] = await Promise.all([
+  const [accountingDocumentLines, paymentPromises, privacyRequests, dealLines, taskChecklistItems, messages, whatsappMessages, emailMessages, libraryLinks, siteChatMessages] = await Promise.all([
     readByIds(supabase, orgId, "accounting_document_lines", "*", "document_id", ownDocumentIds),
     readLinked(supabase, orgId, "payment_promises", "*", promiseFilter || null),
     readLinked(supabase, orgId, "privacy_requests", PRIVACY_REQUEST_COLUMNS, personOnly),
@@ -278,6 +278,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     readLinked(supabase, orgId, "email_messages", "*", personOnly),
     // LIB-02: the library items sent to the person by a tracked link, and when they opened them (never the token)
     readLinked(supabase, orgId, "library_links", "*", linked),
+    // ECM-03: the text the person wrote in the business's site chat box
+    readLinked(supabase, orgId, "site_chat_messages", "*", personOnly),
   ]);
 
   // PRJ-01 / PRJ-02 (review M5): the projects on the person's contacts or deals, and their timelines
@@ -391,6 +393,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     messages,
     whatsapp_messages: whatsappMessages,
     email_messages: emailMessages,
+    site_chat_messages: siteChatMessages,
     email_tracking: emailTracking,
     library_links: libraryLinks,
     projects,

@@ -6,6 +6,8 @@ import { campaignOnlyUrl, collectAttribution } from "@/features/intake/attributi
 import { embedSnippet } from "@/features/site-widgets/model";
 import { isWidgetToken, widgetScriptToken } from "@/features/site-widgets/paths";
 import { publicWidgetFrom } from "@/features/site-widgets/public";
+import { messageEntryLabel, SITE_CHAT_REPEAT_TEXT, siteChatEntryText } from "@/features/messaging/timeline-entry";
+import { chatReplyChannel } from "@/features/site-widgets/chat";
 import { widgetScript, type WidgetScriptSettings } from "@/features/site-widgets/script";
 
 type Listener = (event: { key?: string }) => void;
@@ -27,6 +29,7 @@ const SETTINGS: WidgetScriptSettings = {
   whatsapp: "97235551234",
   call: "+97235551234",
   formPath: `/f/widget/${TOKEN}`,
+  chat: false,
   accent: "#1e56d6",
   onAccent: "#ffffff",
 };
@@ -159,6 +162,18 @@ describe("SPD-07: the site widget's script", () => {
     expect(page.touched).toEqual([]);
   });
 
+  it("ECM-03: in chat mode the choice and the frame say 'write to us'; the frame is the same form page", () => {
+    const page = runScript(widgetScript({ ...SETTINGS, chat: true }));
+    const chatButton = page.nodes().find((n) => n.tag === "button" && n.textContent === "כתבו לנו הודעה")!;
+    expect(chatButton).toBeDefined();
+    click(chatButton);
+    const frame = page.nodes().find((n) => n.tag === "iframe")!;
+    expect(frame.title).toBe("כתבו לנו");
+    expect(page.nodes().find((n) => n.attrs.role === "dialog")!.attrs["aria-label"]).toBe("כתבו לנו");
+    expect(new URL(String(frame.src)).pathname).toBe(`/f/widget/${TOKEN}`);
+    expect(page.touched).toEqual([]);
+  });
+
   it("text goes in as text: a value cannot close the script or add markup", () => {
     const script = widgetScript({ ...SETTINGS, label: "</script><img src=x onerror=alert(1)>" });
     expect(script).not.toContain("</script>");
@@ -190,12 +205,31 @@ describe("SPD-07: the site widget's script", () => {
       whatsapp: "97235551234",
       call: "+97235551234",
       form: true,
+      chat: false,
       notice: null,
     });
+    // ECM-03: a chat only with the form
+    expect(publicWidgetFrom({ label: "x", business: "y", form: true, chat: true })).toMatchObject({ form: true, chat: true });
+    expect(publicWidgetFrom({ label: "x", business: "y", form: false, chat: true })).toMatchObject({ form: false, chat: false });
+    expect(publicWidgetFrom({ label: "x", business: "y", form: true, chat: "yes" })).toMatchObject({ chat: false });
     const odd = publicWidgetFrom({ label: "x", business: "y", position: "top", brand: { color: "red" }, whatsapp: "javascript:alert(1)", call: "tel:1", form: "yes" })!;
     expect(odd).toMatchObject({ position: "left", brand: { color: null }, whatsapp: null, call: null, form: false });
     expect(publicWidgetFrom({ business: "y" })).toBeNull();
     expect(publicWidgetFrom(null)).toBeNull();
+  });
+
+  it("ECM-03: the chat box's reply line follows what the visitor left", () => {
+    expect(chatReplyChannel("050-1234567", "")).toBe("בטלפון שהשארתם");
+    expect(chatReplyChannel(" ", "a@b.co")).toBe("באימייל שהשארתם");
+    expect(chatReplyChannel("050-1234567", "a@b.co")).toBe("בטלפון או באימייל שהשארתם");
+  });
+
+  it("ECM-03: a new chat shows the visitor's text; a repeat inquiry never does (owner (996) א's rule)", () => {
+    const base = { channel: "site", direction: "inbound", status: "received" };
+    expect(siteChatEntryText({ ...base, template_code: "site_chat.new" }, "שלום")).toBe("שלום");
+    expect(siteChatEntryText({ ...base, template_code: "site_chat.repeat" }, "טקסט שלא אמור להופיע")).toBe(SITE_CHAT_REPEAT_TEXT);
+    expect(messageEntryLabel({ ...base, template_code: "site_chat.new" })).toBe("הודעה מהצ'אט באתר");
+    expect(messageEntryLabel({ ...base, template_code: "site_chat.repeat" })).toBe("פנייה חוזרת מהצ'אט באתר");
   });
 
   it("tokens and the embed line", () => {

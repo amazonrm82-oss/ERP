@@ -52,6 +52,9 @@ describe("MSG-07 conversation inbox", () => {
   it("the statuses and channels equal the database's check constraints", () => {
     const sql = readFileSync(path.resolve(__dirname, "../../supabase/migrations/20261006021495_conversation_inbox.sql"), "utf8");
     expect(sql).toContain(`check (status in (${CONVERSATION_STATUSES.map((s) => `'${s}'`).join(", ")}))`);
-    for (const c of CONVERSATION_CHANNELS) expect(sql).toMatch(new RegExp(`channels <@ array\\[[^\\]]*'${c}'`));
+    // ECM-03 (_site_chat.sql) re-adds the channels check with 'site'; the latest one is the rule
+    const latest = readFileSync(path.resolve(__dirname, "../../supabase/migrations/20261006021931_site_chat.sql"), "utf8");
+    const channels = /channels <@ array\[([^\]]*)\]/.exec(latest)?.[1] ?? "";
+    expect(channels.match(/'[a-z]+'/g)?.map((c) => c.slice(1, -1)).sort()).toEqual([...CONVERSATION_CHANNELS].sort());
   });
 });

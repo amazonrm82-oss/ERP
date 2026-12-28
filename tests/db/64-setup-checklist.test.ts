@@ -1645,6 +1645,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // public.plans_public() of _wave5_plan_keys.sql last
       "_agency_report_own_numbers.sql",
       "_agency_reports_plan.sql",
+      // ECM-03: public.site_widget_public and public.site_widget_submit last (re-run of the privacy notice and the
+      // timeouts), and site_widgets' column grants (chat_mode), then the validation of the channel checks
+      "_site_chat.sql",
+      "_site_chat_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

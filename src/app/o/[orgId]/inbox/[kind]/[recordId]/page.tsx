@@ -14,7 +14,7 @@ import { ConversationStateForm } from "@/features/inbox/components/conversation-
 import { isConversationKind } from "@/features/inbox/model";
 import { inboxPath } from "@/features/inbox/paths";
 import { assignableMembers, conversationMessages, getConversation } from "@/features/inbox/queries";
-import { emailEntryText, messageEntryLabel, messageEntryText, whatsappEntryText, whatsappLocationUrl } from "@/features/messaging/timeline-entry";
+import { emailEntryText, messageEntryLabel, messageEntryText, siteChatEntryText, whatsappEntryText, whatsappLocationUrl } from "@/features/messaging/timeline-entry";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
 import { logRecordView } from "@/features/record-views/log-server";
@@ -126,13 +126,15 @@ export default async function ConversationPage({ params }: Props) {
             <ol className="space-y-3 px-4 py-4 sm:px-5">
               {more ? <li className="text-center text-sm text-ink-soft">מוצגות 100 ההודעות האחרונות.</li> : null}
               {messages.map((m) => {
-                const input = { channel: m.channel, direction: m.direction, status: m.status, provider: m.provider, provider_error_code: m.providerErrorCode, sent_at: m.sentAt };
+                const input = { channel: m.channel, direction: m.direction, status: m.status, provider: m.provider, provider_error_code: m.providerErrorCode, sent_at: m.sentAt, template_code: m.templateCode };
                 const text =
                   m.channel === "whatsapp"
                     ? whatsappEntryText(input, m.whatsapp ?? undefined, now)
                     : m.channel === "email" && m.email
                       ? emailEntryText(input, m.email, now)
-                      : messageEntryText(input, now);
+                      : m.channel === "site"
+                        ? siteChatEntryText(input, m.siteText ?? undefined, now)
+                        : messageEntryText(input, now);
                 const inbound = m.direction === "inbound";
                 return (
                   <li key={m.id} className={cn("flex", inbound ? "justify-start" : "justify-end")}>

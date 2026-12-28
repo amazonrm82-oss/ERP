@@ -12,6 +12,7 @@ import {
   messageEntryLabel,
   messageEntryText,
   notStoredCounts,
+  siteChatEntryText,
   whatsappEntryText,
   type EmailEntryContent,
   type WhatsAppEntryContent,
@@ -20,6 +21,23 @@ import {
 export { mergeTimeline } from "./timeline-entry";
 
 export const MESSAGES_ON_TIMELINE = 50;
+
+/**
+ * ECM-03: the visitors' texts of these site chat messages, read with the caller's session (site_chat_messages_select: whoever
+ * reads the record), in chunks of 100 ids.
+ */
+export async function siteChatTexts(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, messageIds: string[]): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  for (let at = 0; at < messageIds.length; at += 100) {
+    for (const t of must(
+      await supabase.from("site_chat_messages").select("message_id, body").eq("organization_id", orgId).in("message_id", messageIds.slice(at, at + 100)),
+      "site chat texts",
+    )) {
+      texts.set(t.message_id, t.body);
+    }
+  }
+  return texts;
+}
 
 /**
  * MSG-03: the messages of a lead or contact as read-only timeline entries (newest 50), read with the user's session: the
@@ -32,7 +50,7 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
   const rows = must(
     await supabase
       .from("messages")
-      .select("id, channel, direction, status, provider, provider_error_code, sent_at, occurred_at, created_at")
+      .select("id, channel, direction, status, provider, provider_error_code, sent_at, occurred_at, created_at, template_code")
       .eq("organization_id", orgId)
       .eq(subject.kind === "lead" ? "lead_id" : "contact_id", subject.id)
       .order("occurred_at", { ascending: false })
@@ -105,6 +123,8 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
       });
     }
   }
+  // ECM-03: the visitor's text of the site chat messages among them
+  const siteTexts = await siteChatTexts(supabase, orgId, rows.filter((row) => row.channel === "site").map((row) => row.id));
   // SMS-05b: the "no delivery report" line is judged against the time the page is drawn
   const now = Date.now();
   return rows.map((row) => ({
@@ -117,9 +137,11 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
         ? whatsappEntryText(row, contents.get(row.id), now)
         : row.channel === "email" && emails.has(row.id)
           ? emailEntryText(row, emails.get(row.id), now)
-          : messageEntryText(row, now),
+          : row.channel === "site"
+            ? siteChatEntryText(row, siteTexts.get(row.id), now)
+            : messageEntryText(row, now),
     // the customer's own words are drawn like user content (plain text, never Markdown)
-    isUserContent: (row.channel === "whatsapp" && !!contents.get(row.id)?.body) || (row.channel === "email" && emails.has(row.id)),
+    isUserContent: (row.channel === "whatsapp" && !!contents.get(row.id)?.body) || (row.channel === "email" && emails.has(row.id)) || (row.channel === "site" && siteTexts.has(row.id)),
     body: "",
     occurredAt: row.occurred_at,
     authorName: null,

@@ -102,6 +102,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - messages: יומן ההודעות שנשלחו לליד או לאיש הקשר או התקבלו מהם (ערוץ, סטטוס וזמנים, בלי תוכן)
 - whatsapp_messages: הטקסט של הודעות WhatsApp שנשלחו אליו או התקבלו ממנו
 - email_messages: הנושא והטקסט של אימיילים שהתקבלו ממנו (קבצים מצורפים שנשמרו נמצאים בין קבצי הרשומה)
+- site_chat_messages: הטקסט של הודעות שכתב בצ'אט שבאתר העסק
 - email_tracking: כמה פעמים נפתחו האימיילים שנשלחו אליו מהכרטיס ונלחץ בהם קישור, ומתי (רק כשהעסק הפעיל מעקב; בלי כתובת IP)
 - library_links: פריטים מספריית התוכן שנשלחו אליו בקישור אישי, ומתי נפתחו
 - projects, project_events: הפרויקטים שנפתחו לאיש הקשר או לעסקאות שלו, וציר הזמן שלהם (שינויי שלב, תאריכים, משימות שבוצעו)
@@ -174,6 +175,7 @@ export const PERSON_EXPORT_TABLES = [
   "messages",
   "whatsapp_messages",
   "email_messages",
+  "site_chat_messages",
   "email_tracking",
   "library_links",
   "projects",

@@ -1066,6 +1066,8 @@ export type SiteWidgetRow = {
   show_whatsapp: boolean;
   show_call: boolean;
   show_form: boolean;
+  // ECM-03: the form is shown as a chat box; its message also goes to the conversation inbox
+  chat_mode: boolean;
   phone: string | null;
   position: string;
   assign_mode: string;
@@ -1082,6 +1084,7 @@ export type SiteWidgetWrite = {
   show_whatsapp?: boolean;
   show_call?: boolean;
   show_form?: boolean;
+  chat_mode?: boolean;
   phone?: string | null;
   position?: string;
   assign_mode?: string;
@@ -4530,6 +4533,19 @@ export type WhatsAppMessageRow = {
 
 // EML-04 / CAP-14 (migration inbound_email): the subject and plain text of an inbound email, one row per public.messages row of
 // channel email, on the same lead or contact. Written by the server only; read by whoever reads the record.
+// ECM-03: the text a visitor wrote in the site widget's chat box, kept with its public.messages row (channel 'site');
+// read by whoever reads the record; server writes only
+export type SiteChatMessageRow = {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  // plain text, never drawn as HTML
+  body: string;
+  created_at: string;
+};
+
 export type EmailMessageRow = {
   id: string;
   organization_id: string;
@@ -6215,6 +6231,7 @@ export type Database = {
       // WA-03: no client writes
       whatsapp_messages: ReadOnlyTable<WhatsAppMessageRow>;
       email_messages: ReadOnlyTable<EmailMessageRow>;
+      site_chat_messages: ReadOnlyTable<SiteChatMessageRow>;
       conversation_states: Table<ConversationStateRow, Record<string, never>, { assigned_to?: string | null; status?: string }>;
       // WA-04: owners and admins write the content of a draft or a rejected template (column grants)
       whatsapp_cloud_templates: Table<

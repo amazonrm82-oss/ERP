@@ -3,7 +3,8 @@
 export const MESSAGE_TIMELINE_TYPE = "message_log";
 
 const OUTBOUND: Record<string, string> = { email: "אימייל יוצא", sms: "SMS יוצא", whatsapp: "הודעת WhatsApp יוצאת" };
-const INBOUND: Record<string, string> = { email: "אימייל נכנס", sms: "SMS נכנס", whatsapp: "הודעת WhatsApp נכנסת" };
+// ECM-03: site = the site widget's chat box (a form dressed as a chat; the text is kept in public.site_chat_messages)
+const INBOUND: Record<string, string> = { email: "אימייל נכנס", sms: "SMS נכנס", whatsapp: "הודעת WhatsApp נכנסת", site: "הודעה מהצ'אט באתר" };
 
 const STATUS: Record<string, string> = {
   sent: "נשלחה.",
@@ -26,6 +27,8 @@ export type MessageEntryInput = {
   provider_error_code?: string | null;
   // SMS-05b (owner (430) א): when the message went out, for the "no delivery report" line
   sent_at?: string | null;
+  // ECM-03: a site chat message's kind ('site_chat.new' | 'site_chat.repeat')
+  template_code?: string | null;
 };
 
 /**
@@ -164,6 +167,7 @@ export const REFUSED: Record<string, string> = {
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */
 export function messageEntryLabel(message: MessageEntryInput): string {
+  if (message.channel === "site" && message.template_code === SITE_CHAT_REPEAT) return "פנייה חוזרת מהצ'אט באתר";
   const labels = message.direction === "inbound" ? INBOUND : OUTBOUND;
   return labels[message.channel] ?? (message.direction === "inbound" ? "הודעה נכנסת" : "הודעה יוצאת");
 }
@@ -278,6 +282,21 @@ export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppE
   const text = content?.body ? (extra ? `${content.body}\n${extra}` : content.body) : (extra ?? (kind ? `(${kind}; התוכן לא נשמר במערכת)` : ""));
   if (!text) return status || STATUS[message.status] || "";
   return status ? `${text}\n${status}` : text;
+}
+
+/** ECM-03: the kind of a site chat message on an existing record (021931, messages.template_code). */
+export const SITE_CHAT_REPEAT = "site_chat.repeat";
+
+/**
+ * ECM-03 (owner (996) א's rule): the line of a repeat inquiry from the site chat. An unproven visitor's text is never written
+ * into an existing record's conversation; it is in the inquiry entry on the timeline, like every public form's.
+ */
+export const SITE_CHAT_REPEAT_TEXT = "פנייה חוזרת מהצ'אט באתר, מאדם שלא אומת. הטקסט שכתב נמצא ברישום הפנייה בציר הזמן של הרשומה.";
+
+/** ECM-03: a site chat message: the visitor's kept text (public.site_chat_messages), the repeat line, else the status. */
+export function siteChatEntryText(message: MessageEntryInput, body: string | undefined, now: number = Date.now()): string {
+  if (message.template_code === SITE_CHAT_REPEAT) return SITE_CHAT_REPEAT_TEXT;
+  return body && body.trim() !== "" ? body : messageEntryText(message, now);
 }
 
 /** CAP-14 / EML-04: the kept subject and plain text of an inbound email (public.email_messages). */

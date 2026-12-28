@@ -16,6 +16,7 @@ function parse(formData: FormData) {
     show_whatsapp: formData.get("show_whatsapp") === "on",
     show_call: formData.get("show_call") === "on",
     show_form: formData.get("show_form") === "on",
+    chat_mode: formData.get("chat_mode") === "on",
     is_active: formData.get("is_active") === "on",
   });
 }

@@ -814,6 +814,9 @@ const RERUN = [
   // key back in pro and business and public.plans_public() last
   migrationFile("_agency_report_own_numbers.sql"),
   migrationFile("_agency_reports_plan.sql"),
+  // ECM-03: public.site_widget_public, public.site_widget_submit and site_widgets' grants last, then the validation
+  migrationFile("_site_chat.sql"),
+  migrationFile("_site_chat_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
