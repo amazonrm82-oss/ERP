@@ -129,7 +129,7 @@ afterAll(closePool);
 // 'stage_checklists', 'call_scripts', 'forecast_categories', 'customer_portal', 'booking_waitlist', 'cancellation_policy' and
 // 'group_classes' added (the keys are now held by plans); rechecked by diff: only the list changed (no new field, table,
 // argument or grant; the grants re-asserted: anon and authenticated only).
-// Owner (999) א (migration 20261006021961_shared_inbox_source_plans.sql; 84c2370c990b06964639eec1dcbac382 before, 021851's
+// Owner (999) א (migration 20261006021925_shared_inbox_source_plans.sql; 84c2370c990b06964639eec1dcbac382 before, 021851's
 // body): 'shared_inbox' added after 'email_inbound' (now a built capability held by basic and up); rechecked by diff: only the
 // list changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
 const REVIEWED_BODY_MD5 = "6584bfe87684df624c3d519410cc34ad";

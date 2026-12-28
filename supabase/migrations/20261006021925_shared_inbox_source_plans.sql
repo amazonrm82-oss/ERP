@@ -4,7 +4,7 @@
 -- (997) ב: a new lead (or, with leads off, a contact) that a shared inbox makes gets a lead source of its own inbox, named
 -- "אימייל: <the inbox's label>" (e.g. "אימייל: info"), instead of CAP-14's "אימייל" (which stays for the leads- address).
 -- * app.shared_inboxes.source_id (server only, composite FK to public.lead_sources on delete set null of the column, added
---   not valid here and validated in 021962): the inbox's source, made once by the server through
+--   not valid here and validated in 021926): the inbox's source, made once by the server through
 --   app.shared_inbox_lead_source(org, local part) (definer, no grants; app.qr_lead_source's shape): the stored source while it
 --   exists (so renaming the source, or the inbox, keeps it), else a source of the business with exactly that name, else a new
 --   one of kind 'shared_inbox'; made again after the source is deleted (the FK clears the column). It runs in its own exception

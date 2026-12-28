@@ -67,7 +67,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // EML-07 review (_shared_inbox_review.sql, 021911; was a8e26520…): 021910's body; a reply (reply+) is taken under either
   // inbound key (email_inbound or shared_inbox); nothing else
   // merge into merge/w5-n5 (was f3317aaa…): only the renumbered comment inside the body (021882 -> 021911)
-  // owner (997) ב (_shared_inbox_source_plans.sql, 021961; was e6ae6f25…): 021911's body; a shared inbox's intake calls run
+  // owner (997) ב (_shared_inbox_source_plans.sql, 021925; was e6ae6f25…): 021911's body; a shared inbox's intake calls run
   // with the transaction-local app.shared_inbox_source naming the inbox's own lead source, cleared right after them; nothing else
   "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "63c45255bc26326ebe9a123b7eed0273",
 };

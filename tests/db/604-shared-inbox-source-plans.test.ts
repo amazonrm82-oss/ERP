@@ -10,7 +10,7 @@ type Item = { id: string; label: string; local_part: string | null };
 type List = { items: Item[] };
 
 /**
- * EML-07, the owner's answers of 28 December 2026 (migrations 021961, 021962):
+ * EML-07, the owner's answers of 28 December 2026 (migrations 021925, 021926):
  * (997) ב  a new lead from a shared inbox gets a lead source of its own inbox, "אימייל: <label>", made once by the server
  *          (app.shared_inboxes.source_id keeps it, so a rename keeps it; made again after a delete), through intake's path
  *          (app.intake_qr_source honours the transaction-local setting public.email_inbound sets around its intake calls);
