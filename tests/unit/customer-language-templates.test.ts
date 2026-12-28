@@ -130,8 +130,9 @@ describe("HEB-07 review 1: adding an English system template back", () => {
       .at(-1)!;
     const sql = readFileSync(join(dir, latest), "utf8");
     const pairs = [...sql.matchAll(/^\s+\((\d+), '([a-z_]+)', '(sms|email|whatsapp)', '[a-z_]+', '/gm)].map((m) => `${m[2]}/${m[3]}`);
-    // 29 and 30 since 021776 (CAL-16, owner (960) ב); 31 and 32 since the NPS survey page (RET-03, owner (977) א)
-    expect(pairs.length).toBe(32);
+    // 29 and 30 since 021776 (CAL-16, owner (960) ב); 31 and 32 since the NPS survey page (RET-03, owner (977) א); 33 and 34
+    // since the ticket satisfaction survey (TKT-05, owner (1031) א)
+    expect(pairs.length).toBe(34);
     expect(new Set(ENGLISH_SYSTEM_TEMPLATES.map((e) => `${e.noticeKind}/${e.channel}`))).toEqual(new Set(pairs));
   });
 

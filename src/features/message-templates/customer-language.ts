@@ -99,6 +99,8 @@ export const ENGLISH_SYSTEM_TEMPLATES: readonly { noticeKind: string; channel: s
   { noticeKind: "deposit_reminder", channel: "email" },
   { noticeKind: "nps_survey", channel: "sms" },
   { noticeKind: "nps_survey", channel: "email" },
+  { noticeKind: "ticket_survey", channel: "sms" },
+  { noticeKind: "ticket_survey", channel: "email" },
 ];
 
 /**

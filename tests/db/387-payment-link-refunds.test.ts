@@ -67,7 +67,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // or none, marketing only, never with a campaign's ids or another subject, booking_deposit_id and nps_request_id included);
   // CMP-05 (_email_blocks_ab.sql): that body plus subject_variant (only 'b', on a campaign's email); rechecked by a diff of the
   // bodies against 021781's
-  "app.job_payload_ok": "42287de8c1c83ccc455aa5c81a19f02b",
+  // TKT-05 owner (1031) א (_ticket_satisfaction_survey.sql, was 42287de8…): that body plus the optional ticket_survey_request_id
+  // (type ticket_survey only and always with it, a contact or a lead, email or SMS, no other subject or person, never with a
+  // sequence's ids); rechecked by a diff of the bodies
+  "app.job_payload_ok": "4a95c81559be0ca9d20f6336ca534bc0",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

@@ -186,11 +186,13 @@ describe("message templates (MSG-02)", () => {
     const types = await asAdmin(async (q) => (await q<{ t: string[] }>("select app.message_types() as t")).rows[0].t);
     // CAL-16 (owner (960) ב): booking_deposit too (constraint message_templates_booking_deposit_mark)
     // RET-03 follow-up (owner (977) א): nps_survey too (constraint message_templates_nps_survey_mark)
-    for (const type of types.filter((t) => t !== "review_request" && t !== "consent_confirm" && t !== "booking_deposit" && t !== "nps_survey")) await add(admin.id, { type, channel: "whatsapp" });
+    // TKT-05 (owner (1031) א): ticket_survey too (constraint message_templates_ticket_survey_mark)
+    for (const type of types.filter((t) => t !== "review_request" && t !== "consent_confirm" && t !== "booking_deposit" && t !== "nps_survey" && t !== "ticket_survey")) await add(admin.id, { type, channel: "whatsapp" });
     expect((await pgError(add(admin.id, { type: "review_request", channel: "sms" }))).code).toBe("23514");
     expect((await pgError(add(admin.id, { type: "consent_confirm", channel: "sms" }))).code).toBe("23514");
     expect((await pgError(add(admin.id, { type: "booking_deposit", channel: "sms" }))).code).toBe("23514");
     expect((await pgError(add(admin.id, { type: "nps_survey", channel: "sms" }))).code).toBe("23514");
+    expect((await pgError(add(admin.id, { type: "ticket_survey", channel: "sms" }))).code).toBe("23514");
   });
 
   it("names are unique per business, ignoring case", async () => {

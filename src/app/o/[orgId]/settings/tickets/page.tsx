@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 
+import { ActionButton } from "@/components/action-button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { setTicketSurveyAction } from "@/features/ticket-survey/actions";
+import { getTicketSurveySettings } from "@/features/ticket-survey/queries";
+import { SURVEY_SETTING_HINT, SURVEY_SETTING_LABEL } from "@/features/ticket-survey/staff";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { getTicketsAccess } from "@/features/tickets/access";
@@ -18,11 +22,12 @@ type Props = { params: Promise<{ orgId: string }> };
 export default async function TicketSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
-  const [access, categories, targets, replies] = await Promise.all([
+  const [access, categories, targets, replies, survey] = await Promise.all([
     getTicketsAccess(orgId),
     listTicketCategories(orgId),
     listTicketTargets(orgId),
     listCannedReplies(orgId),
+    getTicketSurveySettings(orgId),
   ]);
   const editable = isAdminRole(context.role) && context.canWrite;
   return (
@@ -45,6 +50,25 @@ export default async function TicketSettingsPage({ params }: Props) {
             הזמנים נספרים בשעות העבודה של העסק, בלי ימי מנוחה וחגים. פנייה שחרגה מהיעד נשלחת כהתראה למנהלי הצוות שלה, ואם אין צוות, לבעלים ולמנהלי המערכת.
           </p>
           <TicketTargets orgId={orgId} targets={targets} editable={editable} />
+        </CardBody>
+      </Card>
+      {/* TKT-05 (owner (1031) א): the satisfaction survey sent once when a ticket closes */}
+      <Card aria-labelledby="ticket-survey-title">
+        <CardHeader id="ticket-survey-title" title={SURVEY_SETTING_LABEL} />
+        <CardBody className="space-y-3">
+          <p className="text-sm text-ink-soft">{SURVEY_SETTING_HINT}</p>
+          <p className="text-md">{survey.enabled ? "הסקר פעיל." : "הסקר כבוי."}</p>
+          {editable ? (
+            survey.enabled ? (
+              <ActionButton action={setTicketSurveyAction.bind(null, orgId, false)} pendingText="מכבים…" variant="danger-ghost">
+                כיבוי הסקר
+              </ActionButton>
+            ) : survey.inPlan ? (
+              <ActionButton action={setTicketSurveyAction.bind(null, orgId, true)} pendingText="מפעילים…" variant="primary">
+                הפעלת הסקר
+              </ActionButton>
+            ) : null
+          ) : null}
         </CardBody>
       </Card>
       <Card aria-labelledby="ticket-replies-title">

@@ -14,6 +14,8 @@ import { TicketForm } from "@/features/tickets/components/ticket-form";
 import { dueState, DUE_STATE_LABELS, TICKET_CHANNEL_LABELS, TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from "@/features/tickets/model";
 import { ticketsPath } from "@/features/tickets/paths";
 import { getTicket, getTicketPeople, listCannedReplies, listTicketCategories, listTicketReplies } from "@/features/tickets/queries";
+import { getTicketSurvey } from "@/features/ticket-survey/queries";
+import { scoreText, surveyStateText } from "@/features/ticket-survey/staff";
 import { OPENED_VIA_LABELS } from "@/features/tickets/auto-open";
 import { formatDateTime } from "@/lib/format";
 
@@ -42,7 +44,7 @@ export default async function TicketPage({ params }: Props) {
   const [context, access] = await Promise.all([getOrgContext(orgId), getTicketsAccess(orgId)]);
   const ticket = await getTicket(orgId, ticketId);
   if (!ticket) notFound();
-  const [categories, people, replies, logged] = await Promise.all([
+  const [categories, people, replies, logged, , survey] = await Promise.all([
     listTicketCategories(orgId),
     getTicketPeople(orgId),
     listCannedReplies(orgId),
@@ -50,6 +52,8 @@ export default async function TicketPage({ params }: Props) {
     // PRV-05 (review LOW 6): the ticket shows its contact's name and phone, so it is a view of the contact (logged only
     // in sensitive information mode)
     ticket.contact_id ? logRecordView(orgId, "contact", ticket.contact_id) : Promise.resolve(),
+    // TKT-05: the satisfaction survey sent when the ticket closed, and its answer
+    getTicketSurvey(orgId, ticketId),
   ]);
   // review LOW 4: without the plan key a ticket is read-only on this screen
   const binned = ticket.deleted_at !== null;
@@ -140,6 +144,26 @@ export default async function TicketPage({ params }: Props) {
                 {/* TKT-02: an automatic ticket says where it came from, and the lead it belongs to */}
                 <p>{OPENED_VIA_LABELS[ticket.opened_via] ?? OPENED_VIA_LABELS.manual}</p>
                 {ticket.leadName ? <p className="text-ink-soft">{`ליד: ${ticket.leadName}`}</p> : null}
+              </CardBody>
+            </Card>
+          ) : null}
+          {survey.status && survey.status.state !== "none" ? (
+            <Card aria-labelledby="ticket-survey-title">
+              <CardHeader id="ticket-survey-title" title="סקר שביעות רצון" />
+              <CardBody className="space-y-2 text-sm">
+                {survey.result ? (
+                  <>
+                    <p className="text-md font-medium">{scoreText(survey.result.score)}</p>
+                    <p className="text-ink-soft">{`נענה ${formatDateTime(survey.result.respondedAt)}`}</p>
+                    {survey.result.commentErased ? (
+                      <p className="text-ink-soft">ההערה נמחקה (מחיקת פרטיות).</p>
+                    ) : survey.result.comment ? (
+                      <p className="whitespace-pre-line">{survey.result.comment}</p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p>{surveyStateText(survey.status)}</p>
+                )}
               </CardBody>
             </Card>
           ) : null}

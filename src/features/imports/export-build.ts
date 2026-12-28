@@ -284,6 +284,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "nps_responses", file: "nps_responses.csv" },
   // RET-03 follow-up (owner (976) ב): the customers' comments on their answers
   { table: "nps_response_comments", file: "nps_response_comments.csv" },
+  // TKT-05: the satisfaction scores of closed tickets, and the customers' comments apart from them
+  { table: "ticket_survey_responses", file: "ticket_survey_responses.csv" },
+  { table: "ticket_survey_comments", file: "ticket_survey_comments.csv" },
   // RET-04: customers' referral codes
   { table: "referral_links", file: "referral_links.csv" },
   // AI-01 / AI-02: the switch and the usage log (ids, codes and numbers only; never text)

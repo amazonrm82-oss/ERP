@@ -35,6 +35,8 @@ export const SERVICE_TYPE_FIELDS: Record<ServiceMessageType, readonly MergeField
   consent_confirm: ["firstName", "businessName", "businessPhone", "confirmLink"],
   // CAL-16 (owner (960) ב): the business signs it; the meeting's day and time, the amount, the provider's page only through its field
   booking_deposit: ["firstName", "businessName", "businessPhone", "date", "time", "amount", "depositPayLink"],
+  // TKT-05 (owner (1031) א): the business signs it; the answer page only through its field (the NPS survey's field)
+  ticket_survey: ["firstName", "businessName", "businessPhone", "surveyLink"],
 };
 
 /**
@@ -721,8 +723,8 @@ export function messageTemplateProblem(template: TemplateText): TemplateProblem 
   if (!isJudgedType(template.messageType)) return null;
   if (fieldsNotAllowed(template).length > 0) return "field_not_allowed";
   const text = `${template.subject ?? ""}\n${template.body}`;
-  // SPD-04 (282) ב: judged for an instant reply only
-  if (template.messageType === "instant_reply" && messageOffer(text)) return "offer";
+  // SPD-04 (282) ב: judged for an instant reply; TKT-05 (1031) א: and for the ticket's satisfaction survey
+  if ((template.messageType === "instant_reply" || template.messageType === "ticket_survey") && messageOffer(text)) return "offer";
   const glue = messageAddressGlue(text, template.ownDomain ?? null, template.businessEmail ?? null);
   if (glue === "glued_address") return "glued_address";
   if (glue === "external_link" || messageExternalLink(text, template.ownDomain ?? null, template.businessEmail ?? null)) {
@@ -745,12 +747,16 @@ export function editedTemplateProblemText(
 }
 
 /** Why the template will not be sent, in Hebrew, for the settings page and the editor; null when it may be sent. */
+/** TKT-05 (owner (1031) א): the survey of a closed ticket is part of the service, never an offer. */
+export const TICKET_SURVEY_OFFER = "התבנית לא תישלח: סקר שביעות רצון מפנייה הוא חלק מהשירות, ולכן אסור שיכלול הצעה, מחיר או הנחה.";
+
 export function templateProblemText(template: TemplateText): string | null {
   const problem = messageTemplateProblem(template);
   if (!problem || !isJudgedType(template.messageType)) return null;
   // RET-02: a review request is a marketing message held to the same rule
   const inKind = isService(template.messageType) ? "בהודעת שירות" : "בבקשת ביקורת";
   // SPD-04 (282) ב: an instant reply with an offer or an external link is not saved at all
+  if (problem === "offer" && template.messageType === "ticket_survey") return TICKET_SURVEY_OFFER;
   if (problem === "offer") return INSTANT_REPLY_OFFER;
   if (problem === "external_link" && template.messageType === "instant_reply") return INSTANT_REPLY_LINK;
   if (problem === "field_not_allowed") {

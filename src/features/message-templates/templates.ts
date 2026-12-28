@@ -29,6 +29,7 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   booking_deposit: "תזכורת על מקדמה לתור",
   review_request: "בקשת ביקורת",
   nps_survey: "סקר המלצה",
+  ticket_survey: "סקר שביעות רצון מפנייה",
   marketing: "שיווק",
 };
 
@@ -467,11 +468,41 @@ export const DEFAULT_NPS_SURVEY_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// TKT-05 (owner's answer (1031) א, migration _ticket_satisfaction_survey.sql): the satisfaction survey a ticket sends once at
+// its close, a SERVICE message (its own type ticket_survey, server-only mark notice_kind 'ticket_survey'; constraint
+// message_templates_ticket_survey_mark ties the two) carrying the link to the customer's answer page. Seeded by
+// app.seed_ticket_survey_templates with the wording version below the first time a ticket closes with the survey on (unit test
+// ticket-survey and db test 611 keep them equal). DRAFT wording until the lawyer edits it.
+export const TICKET_SURVEY_WORDING_VERSION = "csat-draft-1";
+
+const TICKET_SURVEY_SMS_BODY = "שלום {שם פרטי}, הפנייה שלך אצל {שם העסק} נסגרה. איך היה הטיפול? נשמח לדירוג קצר מ-1 עד 5: {קישור לסקר}";
+const TICKET_SURVEY_EMAIL_BODY =
+  "שלום {שם פרטי}, הפנייה שלך אצל {שם העסק} נסגרה. נשמח לדעת איך היה הטיפול: דירוג קצר מ-1 עד 5, ואם תרצו, כמה מילים: {קישור לסקר}. לשאלות: {טלפון העסק}";
+
+export const DEFAULT_TICKET_SURVEY_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: "ticket_survey";
+  subject: string | null;
+  body: string;
+  noticeKind: "ticket_survey";
+}> = [
+  { name: "סקר שביעות רצון מפנייה (SMS)", channel: "sms", messageType: "ticket_survey", subject: null, body: TICKET_SURVEY_SMS_BODY, noticeKind: "ticket_survey" },
+  {
+    name: "סקר שביעות רצון מפנייה (אימייל)",
+    channel: "email",
+    messageType: "ticket_survey",
+    subject: "איך היה הטיפול בפנייה שלך?",
+    body: TICKET_SURVEY_EMAIL_BODY,
+    noticeKind: "ticket_survey",
+  },
+];
+
 /**
  * RET-02 / CAP-07 / CAL-16 / RET-03: a type only the system's own templates carry (constraints
  * message_templates_review_request_mark, message_templates_consent_confirm_mark, message_templates_booking_deposit_mark and
  * message_templates_nps_survey_mark); never offered to pick.
  */
 export function isSystemOnlyType(type: MessageType): boolean {
-  return type === "review_request" || type === "consent_confirm" || type === "booking_deposit" || type === "nps_survey";
+  return type === "review_request" || type === "consent_confirm" || type === "booking_deposit" || type === "nps_survey" || type === "ticket_survey";
 }

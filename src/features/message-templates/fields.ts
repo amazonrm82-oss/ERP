@@ -52,7 +52,7 @@ export const MESSAGE_MERGE_FIELDS = {
   depositPayLink: { token: "{קישור לתשלום}", label: "הדף המאובטח של ספק הסליקה לתשלום מקדמה לתור, בתזכורת של המערכת לפני ביטול התור" },
   // RET-03 follow-up (owner (977) א, migration nps_survey_page): the customer's answer page of the recommendation survey, in
   // the system's own survey message only
-  surveyLink: { token: "{קישור לסקר}", label: "הקישור שבו הלקוח עונה על סקר ההמלצה, בהודעת הסקר של המערכת" },
+  surveyLink: { token: "{קישור לסקר}", label: "הקישור שבו הלקוח עונה על הסקר (סקר המלצה או סקר שביעות רצון מפנייה), בהודעת הסקר של המערכת" },
 } as const;
 
 export type MergeFieldKey = keyof typeof MESSAGE_MERGE_FIELDS;

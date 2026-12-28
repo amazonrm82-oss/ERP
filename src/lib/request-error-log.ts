@@ -17,6 +17,7 @@ const TOKEN_PREFIXES = [
   "/api/forms/card/",
   "/api/forms/fill/",
   "/api/forms/nps/",
+  "/api/forms/csat/",
   "/api/forms/lib/",
   "/api/forms/order/",
   "/api/forms/prefs/",
@@ -43,6 +44,7 @@ const TOKEN_PREFIXES = [
   "/f/card/",
   "/f/fill/",
   "/f/nps/",
+  "/f/csat/",
   "/f/digest-stop/",
   "/f/waitlist-stop/",
   "/f/doc/",
@@ -64,8 +66,8 @@ const TOKEN_PREFIXES = [
 ] as const;
 // a form's own link (/f/<token>, /api/forms/<token>): the next segment, unless it is one of the fixed words above
 const FORM_PREFIXES: { prefix: string; fixed: readonly string[] }[] = [
-  { prefix: "/api/forms/", fixed: ["biz", "booking", "card", "digest-stop", "doc", "lib", "nps", "order", "prefs", "privacy", "quote", "sign", "statement", "unsub", "waitlist-stop", "widget"] },
-  { prefix: "/f/", fixed: ["ads", "agency", "biz", "book", "card", "digest-stop", "doc", "lib", "nps", "order", "portal", "prefs", "privacy", "project", "quote", "q", "sign", "statement", "unsub", "w", "waitlist-stop", "widget", "embed.js"] },
+  { prefix: "/api/forms/", fixed: ["biz", "booking", "card", "csat", "digest-stop", "doc", "lib", "nps", "order", "prefs", "privacy", "quote", "sign", "statement", "unsub", "waitlist-stop", "widget"] },
+  { prefix: "/f/", fixed: ["ads", "agency", "biz", "book", "card", "csat", "digest-stop", "doc", "lib", "nps", "order", "portal", "prefs", "privacy", "project", "quote", "q", "sign", "statement", "unsub", "w", "waitlist-stop", "widget", "embed.js"] },
 ];
 
 function redactSegment(path: string, prefix: string): string {

@@ -1659,6 +1659,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.merge_tickets() and public.shared_inboxes_list() last, then validates the ticket's opened_via check
       "_ticket_auto_open.sql",
       "_ticket_auto_open_validate.sql",
+      // TKT-05 (1031) א redefines the message type lists, app.job_payload_ok(), app.job_reference_columns(), both composers,
+      // app.english_notice_texts() and app.tickets_erase() last, then validates the template checks
+      "_ticket_satisfaction_survey.sql",
+      "_ticket_satisfaction_survey_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

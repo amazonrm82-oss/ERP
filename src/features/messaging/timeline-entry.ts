@@ -163,6 +163,8 @@ export const REFUSED: Record<string, string> = {
   survey_answered: "לא נשלחה: הלקוח כבר ענה על הסקר.",
   survey_expired: "לא נשלחה: עבר המועד של הסקר.",
   survey_pages_closed: "לא נשלחה: הדפים ללקוחות של העסק סגורים, ולכן קישור הסקר לא נפתח.",
+  // TKT-05 (owner (1031) א): the ticket's satisfaction survey (app.ticket_survey_refusal)
+  ticket_reopened: "לא נשלחה: הפנייה נפתחה מחדש או הועברה לסל המחזור.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */

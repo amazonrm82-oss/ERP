@@ -89,6 +89,8 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - customer_prices: מחירים מיוחדים שהעסק קבע לאיש הקשר
 - tickets: פניות השירות שנפתחו לאיש הקשר או לליד
 - ticket_replies: התשובות שנרשמו בפניות האלה (ערוץ והערה)
+- ticket_survey_responses: הדירוג שנתן בסקר שביעות הרצון בסגירת פנייה (1 עד 5 ויום)
+- ticket_survey_comments: ההערה שכתב בסקר לצד הדירוג
 - expenses: הוצאות שהעסק שילם לאיש הקשר כספק (סכום, תיאור ומספר המסמך שלו; הקבלות נמצאות בין הקבצים). מופיעות רק כשמי שהפיק את הקובץ רשאי לראות עלויות
 - order_decisions: אישור או דחייה של הזמנה בקישור: שם החותם, מספר זהות, החתימה, כתובת IP, הדפדפן וסיבת הדחייה
 - accounting_documents: מסמכים חשבונאיים (חשבוניות וקבלות) שהופקו מחוץ למערכת ונרשמו על איש הקשר או העסקאות
@@ -161,6 +163,9 @@ export const PERSON_EXPORT_TABLES = [
   // TKT-01
   "tickets",
   "ticket_replies",
+  // TKT-05
+  "ticket_survey_responses",
+  "ticket_survey_comments",
   // EXP-01, owner (911) ב: the expenses paid to the person as a supplier
   "expenses",
   "payment_promises",

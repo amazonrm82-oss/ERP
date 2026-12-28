@@ -24,7 +24,7 @@ export function isMessageChannel(value: unknown): value is MessageChannel {
  * blocklist or blocked by a privacy erasure. The database's send check judges; an adapter adds what the law asks of an
  * advertisement ("פרסומת", sender, opt-out) to a marketing message only.
  */
-export const MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "booking_deposit", "review_request", "nps_survey", "marketing"] as const;
+export const MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "booking_deposit", "review_request", "nps_survey", "ticket_survey", "marketing"] as const;
 // RET-02: review_request, a request for a Google review after a won deal or a held meeting: MARKETING (a grant of the
 // channel, the caps); its templates are judged by a closed field list like a service type (service-rule.ts)
 // RET-03 follow-up (owner (977) א): nps_survey, the recommendation survey a person sends from the contact card: MARKETING
@@ -36,7 +36,9 @@ export type MessageType = (typeof MESSAGE_TYPES)[number];
 // mechanism sends it, from its own marked templates (constraint message_templates_consent_confirm_mark)
 // CAL-16 (owner (960) ב): booking_deposit, the reminder of a booking's unpaid deposit an hour before it is cancelled; only the
 // sweep sends it, from its own marked templates (constraint message_templates_booking_deposit_mark)
-export const SERVICE_MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "booking_deposit"] as const;
+// TKT-05 (owner (1031) א): ticket_survey, the satisfaction survey a closed ticket sends once on the customer's channel: a
+// SERVICE message (no envelope, no offer, no outside link), from its own marked templates (message_templates_ticket_survey_mark)
+export const SERVICE_MESSAGE_TYPES = ["meeting_reminder", "requested_document", "collection", "verification_code", "punch_card_notice", "instant_reply", "consent_confirm", "booking_deposit", "ticket_survey"] as const;
 export type MessagePurpose = "marketing" | "service";
 
 export function isMessageType(value: unknown): value is MessageType {
