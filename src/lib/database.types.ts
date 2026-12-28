@@ -2349,6 +2349,27 @@ export type TimeEntryInsert = {
   billable?: boolean;
 };
 
+// PRJ-05 (1019) ב: an employee's hourly price from a day on (owners and admins only; prices the billed hours of that day)
+export type MemberHourlyRateRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  rate_agorot: number;
+  currency: string;
+  effective_from: string;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MemberHourlyRateInsert = {
+  organization_id: string;
+  user_id: string;
+  rate_agorot: number;
+  effective_from: string;
+};
+
 // BRN-01: a member's default branch (one row per member)
 export type MemberDefaultBranchRow = {
   id: string;
@@ -5352,6 +5373,7 @@ export type Database = {
       project_events: ReadOnlyTable<ProjectEventRow>;
       // PRJ-04: the organization and the person are fixed (column-level grants)
       time_entries: Table<TimeEntryRow, TimeEntryInsert, Partial<Omit<TimeEntryInsert, "organization_id" | "user_id">>>;
+      member_hourly_rates: Table<MemberHourlyRateRow, MemberHourlyRateInsert, Partial<Pick<MemberHourlyRateInsert, "rate_agorot" | "effective_from">>>;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<
         BranchRow,
@@ -7516,7 +7538,7 @@ export type Database = {
       project_status_link_status: { Args: { p_org: string; p_project: string }; Returns: Json };
       project_status_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       project_bill_hours: {
-        Args: { p_org: string; p_project: string; p_entries: string[]; p_unit_price_agorot: number; p_order?: string | null };
+        Args: { p_org: string; p_project: string; p_entries: string[]; p_unit_price_agorot: number | null; p_order?: string | null };
         Returns: Json;
       };
       // CHN-03 (migration accountant_access): the accountant's grant and reads (definer, authenticated)

@@ -4,6 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import {
+  deleteMemberHourlyRateAction,
   deleteStageAction,
   deleteTemplateAction,
   initTemplateStagesAction,
@@ -11,11 +12,14 @@ import {
   setProjectsModuleAction,
   setTemplateActiveAction,
 } from "@/features/projects/actions";
+import { HourlyRateForm } from "@/features/projects/components/hourly-rate-form";
 import { StageForm } from "@/features/projects/components/stage-form";
 import { TemplateForm } from "@/features/projects/components/template-form";
 import { STAGES_MAX, TASK_TYPE_LABELS, TEMPLATES_MAX, boardOf, boardStages, type ProjectStage } from "@/features/projects/model";
-import { getProjectsAccess, listProjectStages, listProjectTemplates, pipelineOptions } from "@/features/projects/queries";
+import { getProjectsAccess, listMemberHourlyRates, listProjectStages, listProjectTemplates, pipelineOptions } from "@/features/projects/queries";
 import { isAdminRole } from "@/features/settings/permissions";
+import { listMembers } from "@/features/settings/queries";
+import { formatDate, formatMoney, zoneDate } from "@/lib/format";
 import { getOrgContext } from "@/features/shell/queries";
 
 export const metadata: Metadata = { title: "פרויקטים" };
@@ -36,7 +40,13 @@ export default async function ProjectSettingsPage({ params }: Props) {
     listProjectTemplates(orgId),
     pipelineOptions(orgId),
   ]);
-  const manageable = isAdminRole(context.role) && context.canWrite;
+  const admin = isAdminRole(context.role);
+  const manageable = admin && context.canWrite;
+  // owner (1019) ב: the employees' hourly rates, for owners and admins only (RLS answers nothing to anyone else)
+  const [rates, members] = admin && access.inPlan ? await Promise.all([listMemberHourlyRates(orgId), listMembers(orgId)]) : [[], []];
+  const memberName = new Map(members.map((member) => [member.userId, member.name]));
+  const rateMembers = members.filter((member) => member.status === "active" && member.role !== "viewer").map((member) => ({ userId: member.userId, name: member.name }));
+  const today = zoneDate(new Date(), context.org.timeZone);
   const editable = manageable && access.inPlan;
   const generalOptions = boardStages(stages, null).map((stage) => ({ id: stage.id, name: stage.name }));
   const stageName = new Map(stages.map((stage) => [stage.id, stage.name]));
@@ -140,6 +150,44 @@ export default async function ProjectSettingsPage({ params }: Props) {
           </CardBody>
         ) : null}
       </Card>
+
+      {admin && access.inPlan ? (
+        <Card aria-labelledby="projects-hourly-rates">
+          <CardHeader id="projects-hourly-rates" title="תעריף שעתי לעובד" />
+          <CardBody className="space-y-3 text-sm">
+            <p className="text-ink-soft">
+              שעות שעובד רשם מחויבות בהזמנה לפי התעריף שלו שהיה בתוקף ביום הרישום. לעובד בלי תעריף, לפי המחיר לשעה של הפרויקט. רק בעלים ומנהלי מערכת רואים את התעריפים; בהזמנה מופיע המחיר של כל שורה.
+            </p>
+            {rates.length === 0 ? <p className="text-ink-soft">עוד לא נקבעו תעריפים.</p> : null}
+          </CardBody>
+          {rates.length > 0 ? (
+            <ul className="divide-y divide-line border-t border-line">
+              {rates.map((rate) => {
+                const name = memberName.get(rate.userId) ?? "משתמש";
+                return (
+                  <li key={rate.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-md sm:px-5">
+                    <span>
+                      <bdi className="font-medium">{name}</bdi>
+                      <span className="text-ink-soft">{` · ${formatMoney(rate.rateAgorot)} לשעה · מ-${formatDate(rate.effectiveFrom)}`}</span>
+                    </span>
+                    {manageable ? (
+                      <ActionButton action={deleteMemberHourlyRateAction.bind(null, orgId, rate.id)} pendingText="מסירים…" variant="danger-ghost" srLabel={name} confirm="להסיר את התעריף? שעות מהימים האלה יחויבו לפי התעריף הקודם של העובד, ובלעדיו לפי המחיר של הפרויקט.">
+                        הסרה
+                      </ActionButton>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {manageable ? (
+            <CardBody className="space-y-2 border-t border-line">
+              <h3 className="text-md font-medium">תעריף חדש</h3>
+              <HourlyRateForm orgId={orgId} today={today} members={rateMembers} />
+            </CardBody>
+          ) : null}
+        </Card>
+      ) : null}
 
       {!manageable ? (
         <Card>

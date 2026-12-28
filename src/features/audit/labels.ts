@@ -93,6 +93,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   project_templates: "תבנית פרויקט",
   projects: "פרויקט",
   time_entries: "רישום שעות",
+  member_hourly_rates: "תעריף שעתי לעובד",
   // PRM-03
   custom_roles: "תפקיד מותאם",
   // PRM-04

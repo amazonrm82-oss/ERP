@@ -29,15 +29,15 @@ describe("project billing and portal answers (1009, 1010, 1012)", () => {
 
   const FEATURES = JSON.stringify({ projects: true, time_tracking: true, orders: true, customer_portal: true });
 
-  async function entry(userId: string, minutes: number): Promise<string> {
+  async function entry(userId: string, minutes: number, day: string | null = null): Promise<string> {
     return asUser(owner.id, async (q) =>
-      (await one<{ id: string }>(q, "insert into public.time_entries (organization_id, user_id, project_id, minutes, billable) values ($1, $2, $3, $4, true) returning id", [org, userId, project, minutes])).id,
+      (await one<{ id: string }>(q, "insert into public.time_entries (organization_id, user_id, project_id, minutes, billable, entry_date) values ($1, $2, $3, $4, true, coalesce($5::date, current_date)) returning id", [org, userId, project, minutes, day])).id,
     );
   }
-  const bill = (entries: string[], order: string | null = null) =>
-    asUser(owner.id, async (q) =>
+  const bill = (entries: string[], order: string | null = null, price: number | null = 25000, by: U = owner) =>
+    asUser(by.id, async (q) =>
       (await one<{ r: { order_id: string; line_id: string; line_ids: string[]; lines: number; entries: number; minutes: number } }>(
-        q, "select public.project_bill_hours($1, $2, $3, 25000, $4) as r", [org, project, entries, order])).r,
+        q, "select public.project_bill_hours($1, $2, $3, $5, $4) as r", [org, project, entries, order, price])).r,
     );
 
   beforeAll(async () => {
@@ -63,7 +63,7 @@ describe("project billing and portal answers (1009, 1010, 1012)", () => {
     project = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.project_create($1, null, $2, null) as id", [org, deal])).id);
   });
 
-  it("(1010) ב makes one line per employee, each with its own hours at the price given", async () => {
+  it("(1010) ב / (1020) ב makes one line per employee, named by the first name, each with its own hours at the price given", async () => {
     const a1 = await entry(member.id, 90);
     const a2 = await entry(member.id, 10);
     const b1 = await entry(second.id, 50);
@@ -76,8 +76,8 @@ describe("project billing and portal answers (1009, 1010, 1012)", () => {
       const lines = (await q<{ id: string; name: string; quantity: string; unit_price_agorot: string; position: number }>(
         "select id, name, quantity::text, unit_price_agorot::text, position from public.order_lines where order_id = $1 order by position", [r.order_id])).rows;
       expect(lines.map((l) => [l.name, l.quantity, l.unit_price_agorot])).toEqual([
-        ["שעות עבודה: מיתוג · אבי כהן", "1.667", "25000"],
-        ["שעות עבודה: מיתוג · בתיה לוי", "0.833", "25000"],
+        ["שעות עבודה: מיתוג · אבי", "1.667", "25000"],
+        ["שעות עבודה: מיתוג · בתיה", "0.833", "25000"],
       ]);
       expect(lines.map((l) => l.id)).toEqual(r.line_ids);
       // each person's entries are marked on that person's line
@@ -85,6 +85,72 @@ describe("project billing and portal answers (1009, 1010, 1012)", () => {
       expect(await count(q, "select 1 from public.time_entries where id = $1 and billed_order_line_id = $2", [b1, lines[1].id])).toBe(1);
     });
     // clean up: deleting the draft releases them
+    await asUser(owner.id, (q) => q("delete from public.orders where id = $1", [r.order_id]));
+  });
+
+  it("(1019) ב rates per employee: owners and admins only; a line per employee and rate of the day", async () => {
+    // only owners and admins read or write rates
+    const admin = await addMember(org, owner.id, "admin", "prjans-admin");
+    const manager = await addMember(org, owner.id, "manager", "prjans-mgr");
+    await asUser(admin.id, (q) =>
+      q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 30000, '2026-01-01'), ($1, $2, 35000, '2026-06-01')", [org, member.id]),
+    );
+    for (const u of [member, manager, second]) {
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.member_hourly_rates where organization_id = $1", [org]))).toBe(0);
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 1, '2026-01-01')", [org, u.id])))).code).toBe("42501");
+    }
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.member_hourly_rates where organization_id = $1", [org]))).toBe(2);
+    expect(await asUser(stranger.id, (q) => count(q, "select 1 from public.member_hourly_rates where organization_id = $1", [org]))).toBe(0);
+    // a day more than a year ahead is refused
+    expect((await pgError(asUser(owner.id, (q) => q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 1, current_date + 400)", [org, second.id])))).hint).toBe("hourly_rate:day");
+    // the key gates adding a rate, never removing one
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ time_tracking: true, orders: true, projects: false })]));
+    expect((await pgError(asUser(owner.id, (q) => q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 1, '2026-01-01')", [org, second.id])))).hint).toBe("feature:projects");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, FEATURES]));
+    // audited
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and entity_type = 'member_hourly_rates'", [org]))).toBeGreaterThanOrEqual(2);
+
+    // hours on three days: two before June (30000), one after (35000); the second employee has no rate (the typed price)
+    const a1 = await entry(member.id, 60, "2026-03-01");
+    const a2 = await entry(member.id, 30, "2026-07-01");
+    const b1 = await entry(second.id, 60, "2026-07-01");
+    const r = await bill([a1, a2, b1], null, 12000);
+    expect(r.lines).toBe(3);
+    const lines = await asAdmin(async (q) =>
+      (await q<{ name: string; quantity: string; unit_price_agorot: string }>("select name, quantity::text, unit_price_agorot::text from public.order_lines where order_id = $1 order by position", [r.order_id])).rows,
+    );
+    expect(lines.map((l) => [l.name, l.quantity, l.unit_price_agorot])).toEqual([
+      ["שעות עבודה: מיתוג · אבי", "1.000", "30000"],
+      ["שעות עבודה: מיתוג · אבי", "0.500", "35000"],
+      ["שעות עבודה: מיתוג · בתיה", "1.000", "12000"],
+    ]);
+    await asUser(owner.id, (q) => q("delete from public.orders where id = $1", [r.order_id]));
+
+    // no typed price and no project rate: the hours without an employee rate are refused, nothing is written
+    expect((await pgError(bill([b1], null, null))).hint).toBe("project_bill:no_rate");
+    // the project's hourly rate fills when nothing is typed
+    await asUser(owner.id, (q) => q("update public.projects set hourly_rate_agorot = 18000 where id = $1", [project]));
+    const filled = await bill([b1], null, null);
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select unit_price_agorot::text as p from public.order_lines where id = $1", [filled.line_id])).p)).toBe("18000");
+    await asUser(owner.id, (q) => q("delete from public.orders where id = $1", [filled.order_id]));
+    await asUser(owner.id, (q) => q("update public.projects set hourly_rate_agorot = null where id = $1", [project]));
+
+    // an admin who bills gets the employee's rate on the line (the line's price is what readers of the order see)
+    const m = await bill([a1], null, null, admin);
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select unit_price_agorot::text as p from public.order_lines where id = $1", [m.line_id])).p)).toBe("30000");
+    await asUser(owner.id, (q) => q("delete from public.orders where id = $1", [m.order_id]));
+    // a member never learns another employee's rate: the helper refuses hours beyond the caller's reach
+    expect((await pgError(asUser(second.id, (q) => q("select * from app.project_bill_groups($1, $2, $3)", [org, project, [a1]])))).hint).toBe("project_bill:entries");
+    // the rate helper answers nothing to someone who cannot bill those hours
+    expect((await pgError(asUser(stranger.id, (q) => q("select * from app.project_bill_groups($1, $2, $3)", [org, project, [a1]])))).code).toBe("42501");
+  });
+
+  it("(1020) ב a name that is not a safe first name reads עובד/ת", async () => {
+    const odd = await addMember(org, owner.id, "member", "prjans-odd");
+    await asAdmin((q) => q("update public.profiles set full_name = 'www.example.com כהן' where id = $1", [odd.id]));
+    const e = await entry(odd.id, 30);
+    const r = await bill([e]);
+    expect(await asAdmin(async (q) => (await one<{ n: string }>(q, "select name as n from public.order_lines where id = $1", [r.line_id])).n)).toBe("שעות עבודה: מיתוג · עובד/ת");
     await asUser(owner.id, (q) => q("delete from public.orders where id = $1", [r.order_id]));
   });
 
