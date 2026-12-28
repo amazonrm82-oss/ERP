@@ -159,6 +159,7 @@ export async function listMonthExpenses(orgId: string, month: string, categories
           .gte("spent_on", from)
           .lt("spent_on", to)
           .order("spent_on", { ascending: false })
+          .order("created_at", { ascending: false })
           .order("id")
           .range(start, end),
         "expenses",
