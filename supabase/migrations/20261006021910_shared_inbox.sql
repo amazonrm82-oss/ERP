@@ -61,7 +61,7 @@ update public.plans p
    set features = jsonb_build_object('shared_inbox', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'shared_inbox');
 
--- app.plan_key_defaults: 021716's body plus "shared_inbox": false
+-- app.plan_key_defaults: 021907's body (CHN-02's agency_reports, merged in after renumbering) plus "shared_inbox": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb
  LANGUAGE sql
@@ -149,6 +149,7 @@ AS $function$
     "booking_deposits": false,
     "cancellation_policy": false,
     "group_classes": false,
+    "agency_reports": false,
     "shared_inbox": false
   },
   "limits": {
