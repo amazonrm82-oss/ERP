@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Detail, DetailList } from "@/components/detail-list";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { MarketingSmsDetailsNotice } from "@/features/message-sending/components/marketing-sms-details-notice";
+import { CampaignClickLinksForm } from "@/features/message-sending/components/campaign-click-links-form";
 import { EmailReplyForwardForm } from "@/features/message-sending/components/email-reply-forward-form";
 import { EmailTrackingForm } from "@/features/message-sending/components/email-tracking-form";
 import { EMAIL_REPLY_FORWARD_TEXTS } from "@/features/message-sending/email-reply-forward";
@@ -14,7 +15,7 @@ import { SmsSenderForm } from "@/features/message-sending/components/sms-sender-
 import { RATE_PER_MINUTE, SHORT_DAY_UNTIL, windowText } from "@/features/message-sending/hours";
 import { MEETING_MESSAGE_TEXTS, MEETING_REMINDERS_FEATURE } from "@/features/message-sending/meeting-messages";
 import { EMAIL_TRACKING_FEATURE, EMAIL_TRACKING_TEXTS } from "@/features/message-sending/email-tracking";
-import { getEmailReplyForward, getEmailTracking, getMarketingSmsMissing, getMeetingMessages, getMessageCaps, getMessageUsage, getSendingHours, getSmsSender } from "@/features/message-sending/queries";
+import { getCampaignClickLinks, getEmailReplyForward, getEmailTracking, getMarketingSmsMissing, getMeetingMessages, getMessageCaps, getMessageUsage, getSendingHours, getSmsSender } from "@/features/message-sending/queries";
 import { CHANNEL_LABELS, MESSAGE_CHANNELS } from "@/features/message-sending/usage";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -35,7 +36,7 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
   const { role, canWrite } = await getOrgContext(orgId);
   const admin = isAdminRole(role);
   const editable = admin && canWrite;
-  const [hours, caps, meetingMessages, meetingRemindersInPlan, usage, smsSender, smsInPlan, smsMissing, smsBalance, emailTracking, emailTrackingInPlan, emailReplyForward] = await Promise.all([
+  const [hours, caps, meetingMessages, meetingRemindersInPlan, usage, smsSender, smsInPlan, smsMissing, smsBalance, emailTracking, emailTrackingInPlan, emailReplyForward, campaignsInPlan, campaignClicks] = await Promise.all([
     getSendingHours(orgId),
     getMessageCaps(orgId),
     getMeetingMessages(orgId),
@@ -50,6 +51,9 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
     orgHasFeature(orgId, EMAIL_TRACKING_FEATURE),
     // owner (817) ב: customers' email replies also forwarded to the rep (on by default)
     getEmailReplyForward(orgId),
+    // CMP-03 (1028) א: the links whose clicks campaign emails count (shown while the plan holds campaigns and open counts)
+    orgHasFeature(orgId, "campaigns"),
+    admin ? getCampaignClickLinks(orgId) : Promise.resolve({ site: false, links: [] as string[] }),
   ]);
   // RVW-89: a marketing SMS without the business's address or phone is refused by the composer; say so first
   const smsDetails = smsInPlan ? <MarketingSmsDetailsNotice orgId={orgId} missing={smsMissing} /> : null;
@@ -97,6 +101,9 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
         <MeetingMessagesForm orgId={orgId} settings={meetingMessages} available={meetingRemindersInPlan} />
         <SmsSenderForm orgId={orgId} sender={smsSender} smsInPlan={smsInPlan} />
         <EmailTrackingForm orgId={orgId} enabled={emailTracking} available={emailTrackingInPlan} />
+        {campaignsInPlan && emailTrackingInPlan ? (
+          <CampaignClickLinksForm orgId={orgId} site={campaignClicks.site} links={campaignClicks.links} trackingOn={emailTracking} />
+        ) : null}
         <EmailReplyForwardForm orgId={orgId} enabled={emailReplyForward} />
         {rules}
       </div>

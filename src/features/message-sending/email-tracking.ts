@@ -10,9 +10,10 @@ export const EMAIL_TRACKING_TEXTS = {
   title: "מעקב פתיחות באימייל",
   label: "לספור פתיחות באימיילים ללקוחות",
   // owner (809) א: opens only; the links the business writes are never wrapped in tracking links. Owner (990) א: campaign
-  // emails are counted too (and the subject test decides by their opens)
+  // emails are counted too (and the subject test decides by their opens); owner (1028) א: and a campaign's clicks on the
+  // business's closed list of links
   intro:
-    "כשהמעקב פעיל, המערכת מוסיפה לכל אימייל ללקוח מכרטיס הרשומה, ולכל אימייל של קמפיין, תמונה שקופה קטנה. כך מופיע ברשימת האימיילים שבכרטיס אם האימייל נפתח ומתי, ובקמפיין עם בדיקת נושא הנושא שזוכה נבחר לפי הפתיחות. הקישורים שכתבתם באימייל נשארים כמו שהם. נשמרים רק מספרים וזמנים: בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
+    "כשהמעקב פעיל, המערכת מוסיפה לכל אימייל ללקוח מכרטיס הרשומה, ולכל אימייל של קמפיין, תמונה שקופה קטנה. כך מופיע ברשימת האימיילים שבכרטיס אם האימייל נפתח ומתי, ובקמפיין עם בדיקת נושא הנושא שזוכה נבחר לפי הפתיחות. הקישורים שכתבתם באימייל נשארים כמו שהם, חוץ מקישורים מהרשימה של הקמפיינים (בכרטיס שלמטה), שבאימייל של קמפיין עוברים דרך המערכת. נשמרים רק מספרים וזמנים: בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
   privacy:
     "שימו לב: זה עיבוד של מידע אישי על הלקוחות שלכם (מתי הם פתחו אימייל). לפני שמפעילים, עדכנו את מדיניות הפרטיות של העסק שלכם ותארו בה את המעקב.",
   accuracy:
@@ -38,3 +39,15 @@ export function lastTrackedAt(lastOpenedAt: string | null, lastClickedAt: string
   if (!lastClickedAt) return lastOpenedAt;
   return Date.parse(lastClickedAt) > Date.parse(lastOpenedAt) ? lastClickedAt : lastOpenedAt;
 }
+
+/** CMP-03, owner (1028) א: the links whose clicks a campaign email counts (DRAFT wording). */
+export const CAMPAIGN_CLICK_TEXTS = {
+  title: "הקלקות בקמפיינים",
+  intro:
+    "באימייל של קמפיין נספרות הקלקות רק על קישורים שברשימה הזו. הקישור עובר דרך המערכת ומוביל תמיד לכתובת השמורה. נשמרים רק מספרים: כמה נמענים הקליקו, בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
+  trackingOff: "מעקב הפתיחות באימייל כבוי, ולכן כרגע לא נספרות גם הקלקות.",
+  site: "לספור הקלקות על קישורים לאתר של העסק",
+  siteHint: "לפי כתובת האתר בפרטי העסק, כולל כל העמודים שבו.",
+  links: "קישורים נוספים שנספרים",
+  linksHint: (max: number) => `קישור אחד בכל שורה, מתחיל ב-https://. עד ${max} קישורים. נספר רק קישור שמופיע בדיוק כך.`,
+} as const;

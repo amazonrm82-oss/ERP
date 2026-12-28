@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { portalEmpty, portalOpenPath, type PortalProject, type PublicPortal } from "../public";
+import { portalEmpty, portalOpenPath, type PortalBalance, type PortalProject, type PortalTicket, type PublicPortal } from "../public";
 
 type Props = { token: string; portal: PublicPortal };
 
@@ -83,6 +83,51 @@ function ProjectRow({ project }: { project: PortalProject }) {
   );
 }
 
+/** Owner (1027) א: a support ticket, read-only: what the customer sees of it, never an internal note or the handler. */
+function TicketRow({ ticket }: { ticket: PortalTicket }) {
+  const dates = [`נפתחה ${formatDate(ticket.openedOn)}`, ticket.closedOn ? `נסגרה ${formatDate(ticket.closedOn)}` : ""].filter(Boolean);
+  const last = ticket.replies[0];
+  const replies =
+    ticket.repliesCount === 0
+      ? "עוד לא חזרנו אליכם"
+      : `${ticket.repliesCount === 1 ? "תשובה אחת" : `${ticket.repliesCount} תשובות`}${last ? `, האחרונה ב-${formatDate(last.on)} (${last.channelLabel})` : ""}`;
+  return (
+    <li className="space-y-1 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="font-medium text-ink">
+          <bdi>{ticket.subject}</bdi>
+        </span>
+        <span className="text-sm text-ink-soft">{ticket.statusLabel}</span>
+      </div>
+      <p className="text-sm text-ink-soft">{[...dates, replies].join(" · ")}</p>
+    </li>
+  );
+}
+
+/** Owner (1027) א: the statement page's totals (open, past due, credit); the documents are listed in their own section. */
+function BalanceCard({ balance }: { balance: PortalBalance }) {
+  const rows: [string, number][] = [
+    ["יתרה לתשלום", balance.openAgorot],
+    ...(balance.overdueAgorot > 0 ? ([["מתוכה עבר מועד התשלום", balance.overdueAgorot]] as [string, number][]) : []),
+    ...(balance.creditAgorot > 0 ? ([["זיכוי לזכותכם", balance.creditAgorot]] as [string, number][]) : []),
+  ];
+  return (
+    <section aria-labelledby="portal-balance" className="space-y-2">
+      <h2 id="portal-balance" className="text-md font-semibold text-ink">
+        היתרה שלכם
+      </h2>
+      <dl className="divide-y divide-line rounded-lg border border-line bg-surface">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex min-h-12 items-center justify-between gap-4 px-4 py-3">
+            <dt className="text-ink-soft">{label}</dt>
+            <dd className="font-medium tabular-nums text-ink">{formatMoney(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 /**
  * PTL-02..PTL-04: what is waiting for the customer, by section. A quote or document opens its own customer page
  * through the portal (a link made for this portal); a payment link opens the provider's page in a new tab.
@@ -95,9 +140,10 @@ export function PortalView({ token, portal }: Props) {
       </p>
     );
   }
-  const { quotes, documents, payments, acceptedQuotes, orders, projects } = portal;
+  const { quotes, documents, payments, acceptedQuotes, orders, projects, tickets, balance } = portal;
   return (
     <div className="space-y-6">
+      {balance && (balance.openAgorot > 0 || balance.creditAgorot > 0) ? <BalanceCard balance={balance} /> : null}
       {payments && payments.items.length > 0 ? (
         <Section id="portal-payments" title="תשלומים" more={payments.more}>
           {payments.items.map((p, index) => (
@@ -168,6 +214,13 @@ export function PortalView({ token, portal }: Props) {
         <Section id="portal-projects" title="פרויקטים" more={projects.more}>
           {projects.items.map((p, index) => (
             <ProjectRow key={`${p.name}-${index}`} project={p} />
+          ))}
+        </Section>
+      ) : null}
+      {tickets && tickets.items.length > 0 ? (
+        <Section id="portal-tickets" title="הפניות שלכם" more={tickets.more}>
+          {tickets.items.map((t, index) => (
+            <TicketRow key={`${t.subject}-${t.openedOn}-${index}`} ticket={t} />
           ))}
         </Section>
       ) : null}

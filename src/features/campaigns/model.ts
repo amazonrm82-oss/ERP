@@ -175,7 +175,11 @@ export type CampaignReport = {
     skippedBy: Record<string, number>;
     refusedBy: Record<string, number>;
   };
+  // EML-06 (990) א, (1028) א: opens and clicks where the business counted them; null = not measured
   tracked: boolean;
+  clicksTracked: boolean;
+  opened: number | null;
+  clicked: number | null;
   unsubscribed: number;
   wonDeals: number;
   revenueAgorot: number;
@@ -213,6 +217,9 @@ export function readReport(raw: unknown): CampaignReport | null {
       refusedBy: countMap(c.refused_by),
     },
     tracked: r.tracked === true,
+    clicksTracked: r.clicks_tracked === true,
+    opened: r.tracked === true && r.opened !== null && r.opened !== undefined ? num(r.opened) : null,
+    clicked: r.tracked === true && r.clicked !== null && r.clicked !== undefined ? num(r.clicked) : null,
     unsubscribed: num(r.unsubscribed),
     wonDeals: num(r.won_deals),
     revenueAgorot: num(r.revenue_agorot),
@@ -248,7 +255,7 @@ export const SKIP_REASON_LABELS: Record<string, string> = {
 };
 
 /** CMP-05: the subject test's state as public.campaign_ab_status answers it. */
-export type CampaignAbCounts = { queued: number; sent: number; opened: number };
+export type CampaignAbCounts = { queued: number; sent: number; opened: number; clicked: number };
 export type CampaignAbStatus = {
   test: boolean;
   share: number;
@@ -271,7 +278,7 @@ export function readAbStatus(raw: unknown): CampaignAbStatus | null {
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   const counts = (v: unknown): CampaignAbCounts => {
     const c = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-    return { queued: num(c.queued), sent: num(c.sent), opened: num(c.opened) };
+    return { queued: num(c.queued), sent: num(c.sent), opened: num(c.opened), clicked: num(c.clicked) };
   };
   const all = r.counts && typeof r.counts === "object" ? (r.counts as Record<string, unknown>) : {};
   return {

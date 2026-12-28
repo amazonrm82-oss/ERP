@@ -99,4 +99,40 @@ describe("PTL-02..PTL-04: the customer portal's answer", () => {
     expect(publicPortalFrom(answer())?.projects).toBeNull();
     expect(publicPortalFrom(answer({ projects: { items: [{ ...project, tasks_total: -1 }], more: 0 } }))).toBeNull();
   });
+
+  it("owner (1027) א: reads the balance and the tickets read-only; an older database answers null; a balance alone is not empty", () => {
+    const p = publicPortalFrom(
+      answer({
+        quotes: null,
+        payment_links: { items: [], more: 0 },
+        balance: { open_agorot: 11500, overdue_agorot: 7500, credit_agorot: 0 },
+        tickets: {
+          items: [
+            { subject: "תקלה", status: "waiting", opened_on: "2026-12-01", closed_on: null, replies_count: 2, replies: [{ on: "2026-12-03", channel: "phone" }, { on: "2026-12-02", channel: "nope" }] },
+          ],
+          more: 0,
+        },
+      }),
+    );
+    expect(p?.balance).toEqual({ openAgorot: 11500, overdueAgorot: 7500, creditAgorot: 0 });
+    expect(p?.tickets?.items[0]).toEqual({
+      subject: "תקלה",
+      statusLabel: "ממתינה ללקוח",
+      openedOn: "2026-12-01",
+      closedOn: null,
+      repliesCount: 2,
+      replies: [
+        { on: "2026-12-03", channelLabel: "טלפון" },
+        { on: "2026-12-02", channelLabel: "אחר" },
+      ],
+    });
+    expect(p && portalEmpty(p)).toBe(false);
+    const balanceOnly = publicPortalFrom(answer({ quotes: null, payment_links: { items: [], more: 0 }, balance: { open_agorot: 100, overdue_agorot: 0, credit_agorot: 0 } }));
+    expect(balanceOnly && portalEmpty(balanceOnly)).toBe(false);
+    const zero = publicPortalFrom(answer({ quotes: null, payment_links: { items: [], more: 0 }, balance: { open_agorot: 0, overdue_agorot: 0, credit_agorot: 0 } }));
+    expect(zero && portalEmpty(zero)).toBe(true);
+    const old = publicPortalFrom(answer());
+    expect(old?.tickets).toBeNull();
+    expect(old?.balance).toBeNull();
+  });
 });

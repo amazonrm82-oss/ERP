@@ -15,8 +15,8 @@ export function CampaignReportCard({ report, limited = false }: { report: Campai
     ["עדיין ממתינות לשליחה", String(c.waiting + c.pending)],
     ["נשלחו", String(c.sent)],
     ["נמסרו", String(c.delivered)],
-    ["נפתחו", report.tracked ? "" : "לא נמדד"],
-    ["הקליקו", report.tracked ? "" : "לא נמדד"],
+    ["נפתחו", report.opened !== null ? String(report.opened) : "לא נמדד"],
+    ["הקליקו", report.clicked !== null && report.clicksTracked ? String(report.clicked) : "לא נמדד"],
     ["ביקשו הסרה אחרי ההודעה", String(report.unsubscribed)],
     ["נכשלו", String(c.failed)],
     ["דולגו", String(c.skipped)],
@@ -52,7 +52,8 @@ export function CampaignReportCard({ report, limited = false }: { report: Campai
           </p>
         ) : null}
         <p className="text-sm text-ink-soft">
-          פתיחות והקלקות לא נמדדות בקמפיינים. ההכנסה המיוחסת היא סכום העסקאות שנסגרו כזכייה אצל נמענים בתוך חלון הייחוס, והדוח מראה רק
+          פתיחות נספרות רק כשמעקב הפתיחות באימייל פעיל בעסק, והקלקות רק על קישורים שהעסק שמר ברשימת הקישורים הנספרים (הגדרות
+          שליחת הודעות). הספירה היא רמז ולא הוכחה. ההכנסה המיוחסת היא סכום העסקאות שנסגרו כזכייה אצל נמענים בתוך חלון הייחוס, והדוח מראה רק
           את מה שמותר לך לראות.
         </p>
       </CardBody>

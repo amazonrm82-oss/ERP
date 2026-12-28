@@ -38,6 +38,7 @@ export function CampaignAbCard({ orgId, campaignId, status, canPick }: { orgId: 
               <th className="py-1 text-start font-medium">בתור</th>
               <th className="py-1 text-start font-medium">נשלחו</th>
               <th className="py-1 text-start font-medium">נפתחו</th>
+              <th className="py-1 text-start font-medium">הקליקו</th>
             </tr>
           </thead>
           <tbody>
@@ -47,6 +48,7 @@ export function CampaignAbCard({ orgId, campaignId, status, canPick }: { orgId: 
                 <td className="py-1">{status.counts[v].queued}</td>
                 <td className="py-1">{status.counts[v].sent}</td>
                 <td className="py-1">{status.counts[v].opened}</td>
+                <td className="py-1">{status.counts[v].clicked}</td>
               </tr>
             ))}
           </tbody>

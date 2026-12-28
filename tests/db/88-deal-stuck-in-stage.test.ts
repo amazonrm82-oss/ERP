@@ -831,6 +831,10 @@ const RERUN = [
   migrationFile("_debt_overdue_company_rules.sql"),
   // MNY-01 redefines public.report_money_waiting() of _customer_price_review.sql last (sample leads left out)
   migrationFile("_money_waiting_no_sample_leads.sql"),
+  // PTL-02 (1027) א: app.portal_items() and public.portal_public() last
+  migrationFile("_portal_balance_tickets.sql"),
+  // CMP-03 (1028) א: app.email_tracking_mint(), app.campaign_ab_counts() and public.campaign_report() last
+  migrationFile("_campaign_click_links.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -3,13 +3,16 @@ import { z } from "zod";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { ORDER_STATUS_LABELS, type OrderStatus } from "@/features/orders/schema";
 import { sendablePayUrl } from "@/features/payment-links/share";
+import { TICKET_CHANNEL_LABELS, TICKET_STATUS_LABELS, type TicketChannel, type TicketStatus } from "@/features/tickets/model";
 
 // PTL-02..PTL-04 (owner (904) ב): the customer's portal page, from public.portal_public(token, ip_hash) (service_role only).
 // The answer holds no ids: the business's display name and brand, the customer's name, and per section (null while the
 // business lacks that section's plan key) the newest 50 items with public fields only. A quote or document item
 // carries an opaque `ref` that opens it only through this portal (GET /f/portal/<token>/go/<ref>). Owner (955) ב: accepted
 // quotes and orders too, read-only (an order with a ref only where the portal may open its one link). Owner (1012) ב: the
-// customer's projects that have a live status link, read-only, with the status page's fields.
+// customer's projects that have a live status link, read-only, with the status page's fields. Owner (1027) א: the customer's
+// balance (the statement page's totals: open, past due and credit) and support tickets (subject, status, opened and closed days,
+// and the day and channel of each reply given; never an internal note, the handler or an id).
 
 /** The customer's link: 64 base64url characters (only its SHA-256 is kept). */
 export const PORTAL_LINK_TOKEN = /^[A-Za-z0-9_-]{64}$/;
@@ -58,6 +61,21 @@ const answerSchema = z.object({
       note_on: day.nullable(),
     }),
   ).optional(),
+  // owner (1027) א: optional so the page keeps working against a database without them
+  tickets: section(
+    z.object({
+      subject: z.string(),
+      status: z.string(),
+      opened_on: day,
+      closed_on: day.nullable(),
+      replies_count: z.coerce.number().int().min(0),
+      replies: z.array(z.object({ on: day, channel: z.string() })),
+    }),
+  ).optional(),
+  balance: z
+    .object({ open_agorot: money, overdue_agorot: money, credit_agorot: money })
+    .nullable()
+    .optional(),
   built_with: z.boolean(),
 });
 
@@ -78,6 +96,15 @@ export type PortalProject = {
   note: string | null;
   noteOn: string | null;
 };
+export type PortalTicket = {
+  subject: string;
+  statusLabel: string;
+  openedOn: string;
+  closedOn: string | null;
+  repliesCount: number;
+  replies: { on: string; channelLabel: string }[];
+};
+export type PortalBalance = { openAgorot: number; overdueAgorot: number; creditAgorot: number };
 type Section<T> = { items: T[]; more: number } | null;
 
 export type PublicPortal = {
@@ -91,6 +118,8 @@ export type PublicPortal = {
   acceptedQuotes: Section<PortalAcceptedQuote>;
   orders: Section<PortalOrder>;
   projects: Section<PortalProject>;
+  tickets: Section<PortalTicket>;
+  balance: PortalBalance | null;
   builtWith: boolean;
 };
 
@@ -145,11 +174,21 @@ export function publicPortalFrom(data: unknown): PublicPortal | null {
       note: p.note,
       noteOn: p.note_on,
     })),
+    tickets: map(a.tickets ?? null, (t) => ({
+      subject: t.subject,
+      statusLabel: TICKET_STATUS_LABELS[t.status as TicketStatus] ?? "פנייה",
+      openedOn: t.opened_on,
+      closedOn: t.closed_on,
+      repliesCount: t.replies_count,
+      replies: t.replies.map((r) => ({ on: r.on, channelLabel: TICKET_CHANNEL_LABELS[r.channel as TicketChannel] ?? "אחר" })),
+    })),
+    balance: a.balance ? { openAgorot: a.balance.open_agorot, overdueAgorot: a.balance.overdue_agorot, creditAgorot: a.balance.credit_agorot } : null,
     builtWith: a.built_with,
   };
 }
 
 /** True when nothing is waiting for the customer in any section the business has. */
 export function portalEmpty(p: PublicPortal): boolean {
-  return [p.quotes, p.documents, p.payments, p.acceptedQuotes, p.orders, p.projects].every((s) => !s || s.items.length === 0);
+  const balanceShown = p.balance !== null && (p.balance.openAgorot > 0 || p.balance.creditAgorot > 0);
+  return !balanceShown && [p.quotes, p.documents, p.payments, p.acceptedQuotes, p.orders, p.projects, p.tickets].every((s) => !s || s.items.length === 0);
 }

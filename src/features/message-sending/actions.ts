@@ -11,6 +11,8 @@ import { pick } from "@/lib/validation";
 
 import { messageSendingSettingsPath } from "./paths";
 import {
+  CAMPAIGN_CLICK_FIELD_NAMES,
+  campaignClickSchema,
   EMAIL_REPLY_FORWARD_FIELD_NAMES,
   EMAIL_TRACKING_FIELD_NAMES,
   emailReplyForwardSchema,
@@ -42,6 +44,8 @@ type Values = {
   sms_sender_name?: string | null;
   email_tracking?: boolean;
   email_reply_forward?: boolean;
+  campaign_click_site?: boolean;
+  campaign_click_links?: string[];
 };
 
 /**
@@ -95,6 +99,13 @@ export async function saveMeetingMessagesAction(orgId: string, _prev: FormState,
 /** EML-06, owner (782) א: open and click counts of customer emails (off by default; owners and admins). */
 export async function saveEmailTrackingAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = emailTrackingSchema.safeParse(pick(formData, EMAIL_TRACKING_FIELD_NAMES));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  return saveSettings(orgId, parsed.data, formData);
+}
+
+/** CMP-03, owner (1028) א: the closed list of links whose clicks campaign emails count (owners and admins). */
+export async function saveCampaignClickLinksAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = campaignClickSchema.safeParse(pick(formData, CAMPAIGN_CLICK_FIELD_NAMES));
   if (!parsed.success) return invalid(parsed.error, formData);
   return saveSettings(orgId, parsed.data, formData);
 }
