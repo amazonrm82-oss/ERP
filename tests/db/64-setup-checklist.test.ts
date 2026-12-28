@@ -1661,6 +1661,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_merge_gender_pick.sql",
       // GAP-12 redefines app.scheduled_debt_overdue() of _invoice_imported_documents_out_of_debt.sql last (company rules)
       "_debt_overdue_company_rules.sql",
+      // MNY-01 redefines public.report_money_waiting() of _customer_price_review.sql last (sample leads left out)
+      "_money_waiting_no_sample_leads.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

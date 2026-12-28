@@ -829,6 +829,8 @@ const RERUN = [
   migrationFile("_merge_gender_pick.sql"),
   // GAP-12 redefines app.scheduled_debt_overdue() of _invoice_imported_documents_out_of_debt.sql last (company rules)
   migrationFile("_debt_overdue_company_rules.sql"),
+  // MNY-01 redefines public.report_money_waiting() of _customer_price_review.sql last (sample leads left out)
+  migrationFile("_money_waiting_no_sample_leads.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

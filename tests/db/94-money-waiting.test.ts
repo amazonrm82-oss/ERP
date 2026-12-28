@@ -200,4 +200,19 @@ describe("money waiting: private notes and taken leads (MNY-01)", () => {
     expect(otherSees).not.toContain(takenElsewhere);
     expect(otherSees).toContain(free);
   });
+
+  it("a sample lead (USR-04) is never an unhandled lead, nor counted in the estimate (MNY-01 follow-up)", async () => {
+    const sample = await insertLead(rep.id, org, { owner_id: rep.id, full_name: "ליד לדוגמה" });
+    const before = await leadIds(owner.id);
+    expect(before).toContain(sample);
+    await asAdmin((q) => q("insert into app.sample_records (organization_id, lead_id, snapshot) values ($1, $2, '{}'::jsonb)", [org, sample]));
+    const after = await leadIds(owner.id);
+    expect(after).not.toContain(sample);
+    expect(after.length).toBe(before.length - 1);
+    const estimate = await asUser(owner.id, async (q) => (await q<{ r: Money }>("select public.report_money_waiting($1) as r", [org])).rows[0].r.estimate);
+    expect(estimate.leads).toBe(after.length);
+    // the definer answers nothing to someone outside the business
+    const outsider = await createUser("mw-sample-outsider");
+    expect(await asUser(outsider.id, async (q) => (await q<{ ids: string[] }>("select app.sample_lead_ids($1) as ids", [org])).rows[0].ids)).toEqual([]);
+  });
 });
