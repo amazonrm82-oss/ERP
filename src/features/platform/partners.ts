@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // CHN-04: partner referrals at platform level, from public.platform_partners() and platform_partner_orgs(partner). A partner
-// is a person who refers businesses to Mexuz through a personal link (/go/signup?ref=<code>); the referred business may get
+// is a person who refers businesses to Mexuz through a personal link (/?ref=<code>, owner (1006) ב; the older /go/signup?ref=<code> still works); the referred business may get
 // extra trial days. Only ids, codes and counts are kept about a referral.
 
 export const PARTNER_LABEL_MAX = 80;

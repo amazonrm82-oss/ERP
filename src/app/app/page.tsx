@@ -10,6 +10,8 @@ import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { overviewOffered } from "@/features/multi-business/model";
 import { businessesOverviewPath } from "@/features/multi-business/paths";
 import { listMfaBlockedOrganizations, listMyOrganizations } from "@/features/onboarding/queries";
+import { partnerHomePath } from "@/features/partner-home/model";
+import { getPartnerHome } from "@/features/partner-home/queries";
 import { requireAgreement } from "@/features/legal/queries";
 import { getPlatformMe } from "@/features/platform/queries";
 import { ROLE_LABELS } from "@/features/shell/labels";
@@ -28,7 +30,9 @@ export default async function RootPage() {
   await requireAgreement(paths.home);
   const organizations = await listMyOrganizations(user.id);
 
-  const [blocked, closed, accountant] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations(), getAccountantHome()]);
+  const [blocked, closed, accountant, partner] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations(), getAccountantHome(), getPartnerHome()]);
+  // CHN-04 (1005) ב: a partner of Mexuz (a failed read counts as none)
+  const isPartner = (partner?.length ?? 0) > 0;
   // CHN-03: an accountant of other businesses (or invited to be one)
   const isAccountant = accountant.invitations.length > 0 || accountant.businesses.length > 0;
   const mfaHref = (orgId: string) => `${paths.loginMfa}?next=${encodeURIComponent(paths.org(orgId))}`;
@@ -38,11 +42,14 @@ export default async function RootPage() {
   if (organizations.length === 0 && closed.length === 0 && isAccountant) {
     redirect(accountantHomePath);
   }
+  if (organizations.length === 0 && closed.length === 0 && isPartner) {
+    redirect(partnerHomePath);
+  }
   if (organizations.length === 0 && closed.length === 0) {
     // platform staff without a business of their own go to the admin panel
     redirect((await getPlatformMe()) ? paths.admin : paths.onboarding);
   }
-  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && !isAccountant) {
+  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && !isAccountant && !isPartner) {
     redirect(paths.org(organizations[0].id));
   }
   // BIL-09: a business closed until payment shows nothing but its closed screen
@@ -109,6 +116,13 @@ export default async function RootPage() {
           <p className="mt-6 text-md">
             <Link href={accountantHomePath} className="text-accent underline underline-offset-4 hover:text-accent-strong">
               העסקים שלי כרואה חשבון
+            </Link>
+          </p>
+        ) : null}
+        {isPartner ? (
+          <p className="mt-6 text-md">
+            <Link href={partnerHomePath} className="text-accent underline underline-offset-4 hover:text-accent-strong">
+              תוכנית השותפים: הקישור שלי והעסקים שנרשמו דרכו
             </Link>
           </p>
         ) : null}

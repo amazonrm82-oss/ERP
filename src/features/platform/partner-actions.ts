@@ -71,3 +71,18 @@ export async function updatePartnerAction(_prev: FormState, formData: FormData):
   revalidatePath(paths.adminPartners);
   return { ok: true, message: "השינויים נשמרו." };
 }
+
+/** CHN-04 (1005) ב: which Mexuz account is the partner's (by sign-in email; empty = none). The platform owner only. */
+export async function setPartnerUserAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await sessionCheck()).ok) return fail(SESSION_EXPIRED);
+  const id = text(formData, "id");
+  if (!isUuid(id)) return fail(SESSION_EXPIRED);
+  const values = formValues(formData);
+  const email = text(formData, "user_email").trim();
+  if (email.length > 254) return fail("כתובת האימייל ארוכה מדי.", { values });
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("platform_partner_set_user", { p_partner: id, p_user_email: email === "" ? null : email });
+  if (error) return fail(partnerError(error), { values });
+  revalidatePath(paths.adminPartners);
+  return { ok: true, message: email === "" ? "החשבון נותק מהשותף." : "החשבון חובר. השותף יראה את הקישור ואת העסקים שלו בעמוד השותפים." };
+}
