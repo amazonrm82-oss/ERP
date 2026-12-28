@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { canReadCampaigns, canWriteCampaigns } from "@/features/campaigns/model";
 import { customRoleScope, customRoleScopesProblem, deniableKeys, scopeOptions, scopesFromForm } from "@/features/custom-roles/matrix";
 
 const MIGRATIONS = path.join(__dirname, "../../supabase/migrations");
@@ -50,6 +51,15 @@ describe("PRM-03 custom role matrix", () => {
     expect(deniableKeys("member", built)).toContain("mass_send");
     expect(deniableKeys("manager", built)).toContain("mass_send");
     expect(deniableKeys("admin", built)).not.toContain("mass_send");
+  });
+
+  it("the campaign screens mirror a custom role that denies mass_send (= app.role_denies, never an owner)", () => {
+    expect(canReadCampaigns("manager")).toBe(true);
+    expect(canReadCampaigns("manager", [], ["mass_send"])).toBe(false);
+    expect(canReadCampaigns("member", ["mass_send"], ["mass_send"])).toBe(false);
+    expect(canWriteCampaigns("manager", true, [], ["mass_send"])).toBe(false);
+    expect(canReadCampaigns("manager", [], ["export"])).toBe(true);
+    expect(canReadCampaigns("owner", [], ["mass_send"])).toBe(true);
   });
 
   it("the denied keys are the PRM-01 keys, as in the latest app.custom_role_denied_ok (mass_send since owner (1032) א)", () => {

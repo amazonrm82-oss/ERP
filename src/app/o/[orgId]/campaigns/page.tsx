@@ -22,6 +22,7 @@ import { SEGMENT_OBJECT_LABELS } from "@/features/segments/model";
 import { listSegments } from "@/features/segments/queries";
 import { sequencesPath } from "@/features/sequences/paths";
 import { orgHasFeature } from "@/features/settings/queries";
+import { getMyDeniedPermissions } from "@/features/custom-roles/queries";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate } from "@/lib/format";
@@ -33,17 +34,17 @@ type Props = { params: Promise<{ orgId: string }> };
 /** CMP-01: the business's campaigns. Owners, admins and managers read and draft them; owners and admins approve. */
 export default async function CampaignsPage({ params }: Props) {
   const { orgId } = await params;
-  const [{ role, canWrite }, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
-  if (!canReadCampaigns(role, granted)) {
+  const [{ role, canWrite }, granted, denied] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId), getMyDeniedPermissions(orgId)]);
+  if (!canReadCampaigns(role, granted, denied)) {
     return (
       <>
         <PageHeader title="קמפיינים" />
-        <EmptyState icon={<MailIcon />} title="אין גישה לקמפיינים" description="קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית." />
+        <EmptyState icon={<MailIcon />} title="אין גישה לקמפיינים" description={denied.includes("mass_send") ? "התפקיד המותאם שלכם בעסק לא כולל שליחה המונית." : "קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית."} />
       </>
     );
   }
   const [campaigns, inPlan] = await Promise.all([listCampaigns(orgId), orgHasFeature(orgId, "campaigns")]);
-  const writer = canWriteCampaigns(role, canWrite, granted) && inPlan;
+  const writer = canWriteCampaigns(role, canWrite, granted, denied) && inPlan;
   const [segments, templates] = writer ? await Promise.all([listSegments(orgId), campaignTemplateOptions(orgId)]) : [[], []];
 
   return (

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
 
 afterAll(closePool);
 
@@ -22,7 +22,7 @@ const allow = (org: string, features: Record<string, boolean>) =>
 describe("a custom role denies mass_send (PRM-03, (1032) א)", () => {
   let owner: U, admin: U, manager: U, sender: U, outsider: U;
   let org: string;
-  let segment: string, tpl: string;
+  let segment: string, tpl: string, campaign: string, sequence: string, lead: string;
   let managerRole: string, memberRole: string;
 
   const newCampaign = (who: U) =>
@@ -82,8 +82,10 @@ describe("a custom role denies mass_send (PRM-03, (1032) א)", () => {
           )
         ).rows[0].id,
     );
-    await newCampaign(owner);
-    await newSequence(owner);
+    lead = await insertLead(owner.id, org, { full_name: "לקוח", email: "c@example.test", owner_id: manager.id });
+    campaign = await newCampaign(owner);
+    sequence = await newSequence(owner);
+    await asUser(owner.id, (q) => q("select public.sequence_set_status($1, $2, 'active')", [org, sequence]));
     managerRole = await makeRole("מנהל צוות בלי דיוור", "manager", ["mass_send"]);
     memberRole = await makeRole("נציג בלי דיוור", "member", ["mass_send"]);
   });
@@ -107,6 +109,14 @@ describe("a custom role denies mass_send (PRM-03, (1032) א)", () => {
         expect((await pgError(newCampaign(who))).code).toBe("42501");
         expect((await pgError(newSequence(who))).code).toBe("42501");
       }
+      // the RPCs judge the same rule: recipients, the estimate and enrolling are refused to the denied manager and member
+      for (const who of [manager, sender]) {
+        expect((await pgError(asUser(who.id, (q) => q("select public.campaign_set_recipients($1, $2, $3::uuid[], true, true)", [org, campaign, [lead]])))).code).toBe("42501");
+        expect((await pgError(asUser(who.id, (q) => q("select public.campaign_estimate($1, $2)", [org, campaign])))).code).toBe("42501");
+        expect((await pgError(asUser(who.id, (q) => q("select public.sequence_enroll($1, $2, $3::uuid[], null)", [org, sequence, [lead]])))).code).toBe("42501");
+      }
+      const enrolled = await asAdmin((q) => count(q, "select 1 from public.sequence_enrollments where sequence_id = $1", [sequence]));
+      expect(enrolled).toBe(0);
       // the grant itself is kept; my_permissions no longer lists it
       const mine = await asUser(sender.id, async (q) => (await q<{ p: string[] }>("select public.my_permissions($1) as p", [org])).rows[0].p);
       expect(mine).not.toContain("mass_send");
