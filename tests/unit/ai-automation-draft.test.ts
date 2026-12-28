@@ -16,6 +16,7 @@ import { toDbRule, type BuilderInitial } from "@/features/automations/convert";
 import type { Lookups } from "@/features/automations/queries";
 import { ruleSchema } from "@/features/automations/schema";
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
+import type { FieldDefinition } from "@/features/custom-fields/types";
 
 // AIX-04: an automation drafted from one sentence. The model's answer is read defensively: only what the builder offers
 // this business, only ids of this business's lists, the rest dropped with a visible note; the draft goes through the same
@@ -309,5 +310,146 @@ describe("AIX-04 automationDraftInput", () => {
   it("the catalog holds only what the plan offers", () => {
     expect(catalog.refs.sms).toHaveLength(1);
     expect(draftCatalog({ ...AIX04_LOOKUPS, sms: false }).refs.sms).toHaveLength(0);
+  });
+});
+
+// BACKLOG wave 4 round, item 7 (AUT-15 in AIX-04): a draft may test the business's custom fields. Only label, kind and
+// options go to the model under short refs; every leaf is judged by the builder's own save rule before it prefills.
+describe("AIX-04 custom field conditions", () => {
+  const field = (over: Partial<FieldDefinition> & Pick<FieldDefinition, "key" | "label" | "type">): FieldDefinition => ({
+    id: `${over.key}-id-0000-4000-8000-000000000000`,
+    options: [],
+    isRequired: false,
+    isActive: true,
+    helpText: null,
+    ...over,
+  });
+  const CF_LOOKUPS: Lookups = {
+    ...AIX04_LOOKUPS,
+    fields: {
+      lead: [
+        field({ key: "budget_level", label: "רמת תקציב", type: "select", options: ["נמוך", "גבוה", "Premium"] }),
+        field({ key: "budget", label: "תקציב", type: "currency" }),
+        field({ key: "kupa", label: "קופת חולים", type: "select", options: ["כללית", "מכבי"], privacyClass: "sensitive" }),
+        field({ key: "old_note", label: "שדה ישן", type: "text", isActive: false }),
+        field({ key: "owner_pick", label: "נציג", type: "user" }),
+        field({ key: "vip", label: "לקוח VIP", type: "checkbox" }),
+      ],
+      contact: [field({ key: "city", label: "עיר מגורים", type: "text" })],
+      deal: [field({ key: "renew_on", label: "חידוש", type: "date" })],
+    },
+  };
+  const ADMIN_LOOKUPS: Lookups = { ...CF_LOOKUPS, ruleAdmin: true };
+  const parseCf = (answer: unknown, lookups: Lookups = CF_LOOKUPS) => {
+    const result = parseAutomationDraft(JSON.stringify(answer), lookups, draftCatalog(lookups), ME);
+    if (typeof result === "string") throw new Error(result);
+    return result;
+  };
+  const refOf = (lookups: Lookups, key: string) => draftCatalog(lookups).fields.find((f) => f.key === key)?.ref ?? "none";
+
+  it("sends only labels, kinds and options of usable fields under refs, never keys or ids, and no sensitive field to a member", () => {
+    const { text, catalog: sent } = automationDraftInput("כשליד חדש עם תקציב גבוה נוצר", CF_LOOKUPS);
+    expect(sent.fields.map((f) => f.key)).toEqual(["budget_level", "budget", "vip", "city", "renew_on"]);
+    expect(text).toContain("רמת תקציב");
+    expect(text).toContain("נמוך | גבוה | Premium");
+    expect(text).not.toContain("budget_level");
+    expect(text).not.toContain("-id-0000");
+    expect(text).not.toContain("קופת חולים");
+    expect(text).not.toContain("שדה ישן");
+    expect(text).not.toContain("נציג;");
+    // owner (795) ג: an owner or an admin may test a sensitive field, so it goes for them
+    expect(automationDraftInput("x", ADMIN_LOOKUPS).catalog.fields.map((f) => f.key)).toContain("kupa");
+    expect(automationDraftSystem()).toContain('"field"');
+  });
+
+  it("turns a choice condition into the builder's leaf, matched to the field's own option, and the save path accepts it", () => {
+    const draft = parseCf({
+      trigger: "lead:created",
+      conditions: [
+        { field: refOf(CF_LOOKUPS, "budget_level"), op: "eq", value: "premium" },
+        { field: refOf(CF_LOOKUPS, "budget"), op: "gte", value: 5000 },
+        { field: refOf(CF_LOOKUPS, "vip"), op: "is_true" },
+      ],
+      actions: [{ type: "notify", to: "owner", title: "ליד עם תקציב" }],
+    });
+    expect(draft.initial.conditions).toEqual([
+      { key: "cf:budget_level", op: "eq", value: "Premium" },
+      { key: "cf:budget", op: "gte", value: "5000" },
+      { key: "cf:vip", op: "is_true", value: "" },
+    ]);
+    expect(draft.notes).toEqual([]);
+    const stored = savePath(draft.initial, CF_LOOKUPS);
+    if (typeof stored === "string") throw new Error(stored);
+    expect(stored.conditions).toEqual([
+      { field: "cf:budget_level", op: "eq", value: "Premium" },
+      { field: "cf:budget", op: "gte", value: "500000" },
+      { field: "cf:vip", op: "is_true" },
+    ]);
+  });
+
+  it("drops an unknown option, an operator the field does not take, an unknown ref and a bad date, each with a note", () => {
+    const draft = parseCf({
+      trigger: "lead:created",
+      conditions: [
+        { field: refOf(CF_LOOKUPS, "budget_level"), op: "eq", value: "בינוני" },
+        { field: refOf(CF_LOOKUPS, "budget_level"), op: "gt", value: "גבוה" },
+        { field: "f99", op: "eq", value: "x" },
+        { field: "budget_level", op: "eq", value: "גבוה" },
+      ],
+      actions: [],
+    });
+    expect(draft.initial.conditions).toEqual([]);
+    expect(draft.notes).toEqual(
+      expect.arrayContaining([AIX04_TEXTS.notIncluded('תנאי על השדה "רמת תקציב"'), AIX04_TEXTS.unknown('"gt"'), AIX04_TEXTS.unknown('"f99"'), AIX04_TEXTS.unknown('"budget_level"')]),
+    );
+    const deal = parseCf({ trigger: "deal:won", conditions: [{ field: refOf(CF_LOOKUPS, "renew_on"), op: "lt", value: "2026-02-30" }], actions: [] });
+    expect(deal.initial.conditions).toEqual([]);
+    expect(deal.notes).toContain(AIX04_TEXTS.notIncluded('תנאי על השדה "חידוש"'));
+  });
+
+  it("tests a linked record's field through `on`, and leaves out a field of a record the rule cannot reach", () => {
+    const deal = parseCf({
+      trigger: "deal:won",
+      conditions: [{ field: refOf(CF_LOOKUPS, "city"), op: "contains", value: "חיפה" }],
+      actions: [{ type: "create_note", body: "לקוח מחיפה" }],
+    });
+    expect(deal.initial.conditions).toEqual([{ key: "cf:city", op: "contains", value: "חיפה", on: "contact" }]);
+    expect(savePath(deal.initial, CF_LOOKUPS)).toMatchObject({ conditions: [{ field: "cf:city", op: "contains", value: "חיפה", on: "contact" }] });
+    const lead = parseCf({ trigger: "lead:created", conditions: [{ field: refOf(CF_LOOKUPS, "city"), op: "contains", value: "חיפה" }], actions: [] });
+    expect(lead.initial.conditions).toEqual([]);
+    expect(lead.notes).toContain(AIX04_TEXTS.notIncluded('תנאי על השדה "עיר מגורים"'));
+  });
+
+  it("never prefills a sensitive field for a member, even by its label; an admin's draft may hold it", () => {
+    const member = parseCf({ trigger: "lead:created", conditions: [{ field: "קופת חולים", op: "eq", value: "מכבי" }], actions: [] });
+    expect(member.initial.conditions).toEqual([]);
+    const adminRef = refOf(ADMIN_LOOKUPS, "kupa");
+    const admin = parseCf({ trigger: "lead:created", conditions: [{ field: adminRef, op: "eq", value: "מכבי" }], actions: [] }, ADMIN_LOOKUPS);
+    expect(admin.initial.conditions).toEqual([{ key: "cf:kupa", op: "eq", value: "מכבי" }]);
+    // a catalog made for an admin read against a member's lookups (a role changed in between): the save rule refuses it
+    const stale = parseAutomationDraft(
+      JSON.stringify({ trigger: "lead:created", conditions: [{ field: adminRef, op: "eq", value: "מכבי" }], actions: [] }),
+      CF_LOOKUPS,
+      draftCatalog(ADMIN_LOOKUPS),
+      ME,
+    );
+    if (typeof stale === "string") throw new Error(stale);
+    expect(stale.initial.conditions).toEqual([]);
+  });
+
+  it("takes a custom field condition inside a branch after a wait", () => {
+    const draft = parseCf({
+      trigger: "lead:created",
+      actions: [
+        { type: "wait", amount: 1, unit: "days" },
+        { type: "if", conditions: [{ field: refOf(CF_LOOKUPS, "budget_level"), op: "eq", value: "גבוה" }] },
+        { type: "notify", to: "owner", title: "תקציב גבוה" },
+        { type: "end_if" },
+      ],
+    });
+    expect(draft.initial.actions[1]).toEqual({ type: "branch_if", conditions: JSON.stringify([{ key: "cf:budget_level", op: "eq", value: "גבוה" }]) });
+    const stored = savePath(draft.initial, CF_LOOKUPS);
+    if (typeof stored === "string") throw new Error(stored);
+    expect(stored.actions[1]).toEqual({ type: "branch_if", conditions: [{ field: "cf:budget_level", op: "eq", value: "גבוה" }] });
   });
 });
