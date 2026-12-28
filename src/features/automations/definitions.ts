@@ -129,9 +129,11 @@ export const TRIGGERS: TriggerOption[] = [
   { key: "contact:meeting_no_show", label: "איש הקשר לא הגיע לפגישה", entity: "contact", type: "meeting_no_show" },
   { key: "company:meeting_no_show", label: "פגישה עם החברה: הלקוח לא הגיע", entity: "company", type: "meeting_no_show" },
   { key: "deal:meeting_no_show", label: "פגישה בעסקה: הלקוח לא הגיע", entity: "deal", type: "meeting_no_show" },
-  // AUT-04 follow-up: a tax invoice or proforma of the deal / contact is past its due date with a balance left
+  // AUT-04 follow-up: a tax invoice or proforma of the deal / contact / company is past its due date with a balance left
   { key: "deal:debt_overdue", label: "חוב בעסקה עבר את מועדו", entity: "deal", type: "debt_overdue", overdue: true },
   { key: "contact:debt_overdue", label: "חוב של איש קשר עבר את מועדו", entity: "contact", type: "debt_overdue", overdue: true },
+  // GAP-12 follow-up: a document of the company, of its contacts or of its deals (one company per document)
+  { key: "company:debt_overdue", label: "חוב של חברה עבר את מועדו", entity: "company", type: "debt_overdue", overdue: true },
   // AUT-03 (rest): any field of the record changed (status and stage keep their own triggers above)
   { key: "lead:field", label: "שדה בליד השתנה", entity: "lead", type: "field_changed", anyField: true },
   { key: "contact:field", label: "שדה באיש קשר השתנה", entity: "contact", type: "field_changed", anyField: true },

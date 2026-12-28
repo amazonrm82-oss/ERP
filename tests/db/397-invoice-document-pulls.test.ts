@@ -110,8 +110,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",
-  // owner (472) ג: 021076's body plus `d.imported_at is null` only
-  "app.scheduled_debt_overdue": "d0d58a59ff19518f1fbb661391034015",
+  // owner (472) ג: 021076's body plus `d.imported_at is null`; GAP-12 follow-up (021943): company rules (the document's one company), rechecked
+  "app.scheduled_debt_overdue": "dfa97009fbbe4893c39fcdc6a6541e61",
   // owner (472) ג: 021226's body plus `d.imported_at is null` only
   "app.send_collection_reminders": "27487d7641a7239c299eea1855a6032e",
   // owner (472) ג: 021109's body plus `d.imported_at is null` only

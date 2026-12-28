@@ -1659,6 +1659,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_mass_send_permission.sql",
       // HEB-01 redefines app.merge_columns() of _merge_branch_pick.sql last (gender is a pick)
       "_merge_gender_pick.sql",
+      // GAP-12 redefines app.scheduled_debt_overdue() of _invoice_imported_documents_out_of_debt.sql last (company rules)
+      "_debt_overdue_company_rules.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

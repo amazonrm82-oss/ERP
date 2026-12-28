@@ -20,12 +20,13 @@ const store = (trigger: string, extra: Record<string, unknown> = {}, with_: Look
   toDbRule(ruleSchema.parse({ name: "כלל", trigger, conditions: [], actions: [{ type: "notify", to: "owner", title: "x" }], ...extra }), with_);
 
 describe("debt overdue trigger (AUT-04 follow-up)", () => {
-  it("is in the engine's constraint, for deals and contacts, and needs documents and payments as app.automation_trigger_flags", () => {
+  it("is in the engine's constraint, for deals, contacts and companies, and needs documents and payments as app.automation_trigger_flags", () => {
     expect(ENGINE.match(/automations_trigger_type_check check \(trigger_type = any \(array\[([^\]]*)\]/)![1]).toContain("'debt_overdue'");
     expect(ENGINE).toContain("when p_trigger = 'debt_overdue' then array['documents', 'payments']");
     expect(TRIGGERS.filter((t) => t.type === "debt_overdue").map((t) => [t.key, t.entity, t.label])).toEqual([
       ["deal:debt_overdue", "deal", "חוב בעסקה עבר את מועדו"],
       ["contact:debt_overdue", "contact", "חוב של איש קשר עבר את מועדו"],
+      ["company:debt_overdue", "company", "חוב של חברה עבר את מועדו"],
     ]);
     expect(triggerFlags("debt_overdue")).toEqual(["documents", "payments"]);
     expect(triggerFlags("quote_viewed")).toEqual(["quotes"]);
@@ -47,6 +48,8 @@ describe("debt overdue trigger (AUT-04 follow-up)", () => {
     const db = store("contact:debt_overdue", { trigger_days: "7" });
     expect(db).toMatchObject({ entity_type: "contact", trigger_config: { days_overdue: 7 } });
     expect(() => store("deal:debt_overdue", { trigger_days: "366" })).toThrow();
+    // GAP-12 follow-up: a company rule
+    expect(store("company:debt_overdue", { trigger_days: "3" })).toMatchObject({ entity_type: "company", trigger_config: { days_overdue: 3 } });
     expect(fromDbRule({ name: "כלל", entity: "contact", triggerType: "debt_overdue", triggerConfig: { days_overdue: 7 }, conditions: [], actions: [] })).toMatchObject({
       trigger: "contact:debt_overdue",
       triggerDays: "7",
