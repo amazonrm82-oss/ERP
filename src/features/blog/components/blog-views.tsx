@@ -3,7 +3,7 @@ import Link from "next/link";
 import { paths } from "@/lib/paths";
 
 import type { BlogPost } from "../content";
-import { BLOG_AUDIENCE_LABELS, BLOG_DRAFT_LABEL, BLOG_KIND_LABEL_ONE, blogDate } from "../posts";
+import { BLOG_AUDIENCE_LABELS, BLOG_KIND_LABEL_ONE, blogDate } from "../posts";
 import type { HelpBlock } from "../../help/types";
 import styles from "./blog.module.css";
 
@@ -17,7 +17,6 @@ export function BlogMeta({ post }: { post: BlogPost }) {
       <span>{BLOG_AUDIENCE_LABELS[post.audience]}</span>
       <span aria-hidden="true">·</span>
       <time dateTime={post.date}>{blogDate(post.date)}</time>
-      {post.draft ? <span className={styles.draft}>{BLOG_DRAFT_LABEL}</span> : null}
     </div>
   );
 }

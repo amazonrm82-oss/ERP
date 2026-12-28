@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
-import { INDEXED_BLOG_POSTS } from "@/features/blog/posts";
+import { PUBLISHED_BLOG_POSTS } from "@/features/blog/posts";
 import { PUBLIC_HELP_ARTICLES } from "@/features/help/articles";
 import { industryMetadata } from "@/features/landing/industry-metadata";
 import { INDUSTRY_PAGE_KEYS } from "@/features/landing/industries";
@@ -39,9 +39,9 @@ describe("sitemap", () => {
       `${SITE}/help`,
       `${SITE}/developers`,
       `${SITE}/help/roadmap`,
-      // WEB-07: the blog once a post is published, and its posts that are not drafts (drafts are noindex)
-      ...(INDEXED_BLOG_POSTS.length > 0 ? [`${SITE}/blog`] : []),
-      ...INDEXED_BLOG_POSTS.map((post) => `${SITE}/blog/${post.slug}`),
+      // WEB-07: the blog once a post is published, and its published posts (owner's answer (998) ב)
+      ...(PUBLISHED_BLOG_POSTS.length > 0 ? [`${SITE}/blog`] : []),
+      ...PUBLISHED_BLOG_POSTS.map((post) => `${SITE}/blog/${post.slug}`),
       ...PUBLIC_HELP_ARTICLES.map((article) => `${SITE}/help/${article.slug}`),
       ...LEGAL_DOCUMENTS.filter((doc) => !doc.interim).map((doc) => `${SITE}/legal/${doc.slug}`),
     ];

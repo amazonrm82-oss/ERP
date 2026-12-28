@@ -1636,6 +1636,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_ab_wallet_review.sql",
       // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
       "_sequence_delta_review.sql",
+      // owners (997) ב and (999) א redefine public.email_inbound() of _shared_inbox_review.sql, app.intake_qr_source() of
+      // _qr_lead_source.sql and public.plans_public() of _wave5_plan_keys.sql last, then validate the inbox's source key
+      "_shared_inbox_source_plans.sql",
+      "_shared_inbox_source_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -11,16 +11,14 @@ export const BLOG_AUDIENCE_LABELS: Record<BlogAudience, string> = {
   studio: "לסטודיו",
   contractor: "לקבלנים ובעלי מקצוע",
 };
-export const BLOG_DRAFT_LABEL = "טיוטה";
+/** The posts the public sees (owner's answer (998) ב): only those the owner published. The generated module holds no other,
+ * and the filter is kept so a stray entry still never shows. */
+export const PUBLISHED_BLOG_POSTS: readonly BlogPost[] = BLOG_POSTS.filter((post) => post.published === true);
 
-export const ALL_BLOG_POSTS: readonly BlogPost[] = BLOG_POSTS;
-
+/** A published post by its address; anything else is not found. */
 export function getBlogPost(slug: string): BlogPost | null {
-  return BLOG_POSTS.find((post) => post.slug === slug) ?? null;
+  return PUBLISHED_BLOG_POSTS.find((post) => post.slug === slug) ?? null;
 }
-
-/** The posts search engines may list: never a draft (it is noindex too). */
-export const INDEXED_BLOG_POSTS: readonly BlogPost[] = BLOG_POSTS.filter((post) => !post.draft);
 
 /** "27 בדצמבר 2026" for a YYYY-MM-DD day (a calendar day, no time zone). */
 export function blogDate(day: string): string {

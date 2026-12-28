@@ -807,6 +807,9 @@ const RERUN = [
   migrationFile("_campaign_ab_wallet_review.sql"),
   // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
   migrationFile("_sequence_delta_review.sql"),
+  // owners (997) ב and (999) א: public.email_inbound, app.intake_qr_source and public.plans_public last, then the validation
+  migrationFile("_shared_inbox_source_plans.sql"),
+  migrationFile("_shared_inbox_source_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

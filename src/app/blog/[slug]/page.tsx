@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { MAIN_CONTENT_ID } from "@/components/skip-link";
 import { BlogBody, BlogMeta } from "@/features/blog/components/blog-views";
 import blogStyles from "@/features/blog/components/blog.module.css";
-import { ALL_BLOG_POSTS, getBlogPost } from "@/features/blog/posts";
+import { getBlogPost, PUBLISHED_BLOG_POSTS } from "@/features/blog/posts";
 import styles from "@/features/landing/components/landing.module.css";
 import { LandingFooter, LandingNav } from "@/features/landing/components/sections";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
@@ -14,24 +14,24 @@ import { paths } from "@/lib/paths";
 
 type Props = { params: Promise<{ slug: string }> };
 
-// WEB-07: every post is built at build time; any other slug is not found
+// WEB-07: every published post is built at build time; any other slug (an unpublished post included) is not found
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return ALL_BLOG_POSTS.map((post) => ({ slug: post.slug }));
+  return PUBLISHED_BLOG_POSTS.map((post) => ({ slug: post.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const post = getBlogPost((await params).slug);
   if (!post) return {};
-  // a draft stays out of search engines (and out of the sitemap) until the owner approves its wording
+  // only a published post reaches here (owner's answer (998) ב)
   return publicPageMetadata({
     title: `${post.title} | ${APP_NAME}`,
     absoluteTitle: true,
     shareTitle: post.title,
     description: post.summary,
     path: paths.blogPost(post.slug),
-    index: !post.draft,
+    index: true,
     type: "article",
   });
 }
