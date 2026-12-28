@@ -214,8 +214,8 @@ describe("clicks in campaign emails (CMP-03, owner (1028) א)", () => {
     for (const url of Object.keys(many?.links ?? {})) expect(listed).toContain(url);
   });
 
-  it("review 2 and 4: never our own pages (the unsubscribe link, another port, case or query of our host), even when listed", async () => {
-    const ownPages = ["https://mexuz.test:8443/f/x?y=1", "https://www.mexuz.test/f/abc"];
+  it("review 2 and 4: never our own pages (the unsubscribe link, another port, case, query or subdomain of our host), even when listed", async () => {
+    const ownPages = ["https://mexuz.test:8443/f/x?y=1", "https://www.mexuz.test/f/abc", "https://api.mexuz.test/x"];
     await settings({ campaign_click_links: [...ownPages, LISTED], campaign_click_site: false, email_tracking: true });
     const unsub = `${SITE}/api/forms/unsub/${"a".repeat(64)}`;
     const t = await mint(await freshJob(), [unsub, "https://MEXUZ.test/f/q", ...ownPages, LISTED]);

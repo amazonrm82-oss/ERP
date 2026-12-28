@@ -159,13 +159,15 @@ begin
       select app.website_domain(o.website) into v_own from public.organizations o where o.id = v_job.organization_id;
     end if;
     -- review: every filter before the limit, so the listed links are the ones counted however many others the email holds;
-    -- our own pages are left out by host (any port, case, path or query of our site's host), and by prefix as well
+    -- our own pages are left out by host (any port, case, path or query of our site's host, and any subdomain of it), and by
+    -- prefix as well; only the site address in force is known here (another live address of ours carries no token of this email)
     v_site_host := app.website_domain(v_site);
     for v_url in
       select u from (select distinct u from jsonb_array_elements_text(p_links) u) x
        where char_length(u) <= 2048 and u ~ '^https://[^[:space:]<>"'']+$'
          and lower(left(u, char_length(v_site) + 1)) <> lower(v_site) || '/' and lower(u) <> lower(v_site)
-         and (v_site_host is null or app.website_domain(u) is distinct from v_site_host)
+         and (v_site_host is null or (app.website_domain(u) is distinct from v_site_host
+              and coalesce(right(app.website_domain(u), char_length(v_site_host) + 1) <> '.' || v_site_host, true)))
          and coalesce(app.qr_target_url_ok(u), false)
          and (u = any (v_click_links)
               or (v_own is not null and coalesce(app.message_host_own(app.website_domain(u), v_own), false)))
