@@ -844,6 +844,8 @@ const RERUN = [
   // TKT-05 (1031) א: the message type lists, app.job_payload_ok(), both composers and app.tickets_erase() last, then the validation
   migrationFile("_ticket_satisfaction_survey.sql"),
   migrationFile("_ticket_satisfaction_survey_validate.sql"),
+  migrationFile("_follower_role_scope.sql"),
+  migrationFile("_booking_branch_one_write.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

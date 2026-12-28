@@ -185,6 +185,98 @@ describe("after a wait: disqualified leads of a disqualification rule go on, tim
     await off(auto);
   });
 
+  it("(597) a disqualified status of ANOTHER business never keeps the wait going", async () => {
+    const disq = await statusOf("disqualified");
+    const stranger = await createUser("untimed-stranger");
+    const otherOrg = await createOrg(stranger.id, "עסק זר");
+    const foreignDisq = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "select id from public.lead_statuses where organization_id = $1 and kind = 'disqualified' limit 1", [otherOrg])).id,
+    );
+    expect(foreignDisq).not.toBe(disq);
+    const keeps = (trigger: string, config: unknown, conditions: unknown) =>
+      asAdmin(
+        async (q) =>
+          (
+            await one<{ r: boolean }>(q, "select app.automation_wait_keeps_disqualified($1, $2, $3::jsonb, $4::jsonb) as r", [
+              org,
+              trigger,
+              JSON.stringify(config),
+              JSON.stringify(conditions),
+            ])
+          ).r,
+      );
+    // the other business's status is judged as no disqualified status of this business at all
+    expect(await keeps("field_changed", { field: "status_id", to: foreignDisq }, [])).toBe(false);
+    expect(await keeps("created", {}, [{ field: "status_id", op: "eq", value: foreignDisq }])).toBe(false);
+    expect(await keeps("created", {}, [{ any: [{ field: "status_id", op: "eq", value: disq }, { field: "status_id", op: "eq", value: foreignDisq }] }])).toBe(false);
+    // end to end: an "or" group that holds through this business's status but also names the other business's one does
+    // not require a disqualified status, so the disqualified lead stops after the wait
+    const auto = await rule(timeWait, [], "field_changed", { field: "status_id" });
+    await asAdmin((q) =>
+      q("update public.automations set conditions = $2 where id = $1", [
+        auto,
+        JSON.stringify([{ any: [{ field: "status_id", op: "eq", value: disq }, { field: "status_id", op: "eq", value: foreignDisq }] }]),
+      ]),
+    );
+    const lead = await insertLead(owner.id, org, { full_name: "ליד עם סטטוס זר בתנאי" });
+    await setStatus(lead, disq);
+    await drain();
+    expect((await runOf(auto, lead)).status).toBe("waiting");
+    await wake(auto);
+    await stopped(auto, lead, "record_closed", closedText);
+    await off(auto);
+  });
+
+  it("(597) an until-wait whose condition never holds: the otherwise section runs for a disqualification rule, then the run ends", async () => {
+    const disq = await statusOf("disqualified");
+    await own((q) =>
+      q("insert into public.field_definitions (organization_id, object_type, key, label, field_type) values ($1, 'lead', 'b', 'b', 'text') on conflict do nothing", [org]),
+    );
+    const auto = await rule(
+      [
+        { type: "wait", amount: 2, unit: "hours", conditions: [{ field: "email", op: "not_empty" }] },
+        { type: "wait_else" },
+        { type: "set_field", field: "cf:b", value: "לא הגיע" },
+        { type: "wait_end" },
+        { type: "set_field", field: "cf:c", value: "אחרי" },
+      ],
+      [],
+      "field_changed",
+      { field: "status_id", to: disq },
+    );
+    const lead = await insertLead(owner.id, org, { full_name: "ליד שנפסל ומחכה לאימייל" });
+    await setStatus(lead, disq);
+    await drain();
+    expect((await runOf(auto, lead)).status).toBe("waiting");
+    // the deadline passes without an email: the otherwise section only, then the run ends (the disqualified lead is not
+    // stopped: the rule starts from the disqualification)
+    await wake(auto);
+    const run = await runOf(auto, lead);
+    expect(run.status).toBe("success");
+    expect(run.steps.filter((x) => x.action === "wait").map((x) => x.held ?? x.kind)).toEqual(["until", false]);
+    const b = await asAdmin(async (q) => (await one<{ v: string | null }>(q, "select custom_fields ->> 'b' as v from public.leads where id = $1", [lead])).v);
+    expect([b, await cf(lead)]).toEqual(["לא הגיע", null]);
+    expect(await reasons(auto, lead)).toEqual(["resumed"]);
+    // the same wait in a plain rule stops the disqualified lead before the otherwise section
+    const plain = await rule([
+      { type: "wait", amount: 2, unit: "hours", conditions: [{ field: "email", op: "not_empty" }] },
+      { type: "wait_else" },
+      { type: "set_field", field: "cf:b", value: "לא הגיע" },
+      { type: "wait_end" },
+    ]);
+    const lead2 = await insertLead(owner.id, org, { full_name: "ליד רגיל שנפסל" });
+    await drain();
+    await setStatus(lead2, disq);
+    await wake(plain);
+    const run2 = await runOf(plain, lead2);
+    expect(run2.status).toBe("stopped");
+    expect(await reasons(plain, lead2)).toEqual(["record_closed"]);
+    const b2 = await asAdmin(async (q) => (await one<{ v: string | null }>(q, "select custom_fields ->> 'b' as v from public.leads where id = $1", [lead2])).v);
+    expect(b2).toBeNull();
+    await off(auto);
+    await off(plain);
+  });
+
   it("(598) a working-hours condition is not judged again: the wait ends out of hours and the run goes on", async () => {
     await setCalendar(null);
     const auto = await rule(timeWait, [{ kind: "hours", value: "in" }]);

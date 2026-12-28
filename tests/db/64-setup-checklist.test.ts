@@ -1680,6 +1680,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.english_notice_texts() and app.tickets_erase() last, then validates the template checks
       "_ticket_satisfaction_survey.sql",
       "_ticket_satisfaction_survey_validate.sql",
+      // PRM-03 follow-up redefines app.convert_followers() of _convert_carries_followers.sql and app.merge_move_links() of
+      // _merge_docs_payments_move.sql last (a custom role or a pipeline rule keeps a follower off a record it hides)
+      "_follower_role_scope.sql",
+      // BRN-01/02 follow-up redefines app.branch_default_fill() / app.booking_links_branch() of _branch_routing_booking.sql
+      // and public.booking_submit() / public.booking_manage_change() of _booking_waitlist_deposits.sql last (one write)
+      "_booking_branch_one_write.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
