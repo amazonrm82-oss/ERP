@@ -21,8 +21,9 @@ type Props = {
 };
 
 /**
- * PRJ-05: billable hours of the project become one line of a draft order of its customer, at the hourly price typed. The
- * order then opens; deleting the line or the draft releases the hours.
+ * PRJ-05: billable hours of the project become lines of a draft order of its customer, one line per employee (owner (1010)
+ * ב), at the hourly price typed. The order then opens; deleting the line or the draft, or cancelling the order (owner (1009)
+ * ב), releases the hours.
  */
 export function BillHoursForm({ orgId, projectId, minutesLabel, defaultPrice, drafts }: Props) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(billProjectHoursAction.bind(null, orgId, projectId), null);
@@ -42,7 +43,7 @@ export function BillHoursForm({ orgId, projectId, minutesLabel, defaultPrice, dr
           required
           defaultValue={values?.hourly_price ?? defaultPrice}
           error={errors.hourly_price}
-          hint="כפי שיופיע בהזמנה, באותו מצב מע״מ של ההזמנה."
+          hint="כפי שיופיע בהזמנה, באותו מצב מע״מ של ההזמנה. נוצרת שורה לכל עובד לפי השעות שרשם."
         />
         <SelectField label="להזמנה" name="order_id" defaultValue={values?.order_id ?? "new"} error={errors.order_id}>
           <option value="new">טיוטת הזמנה חדשה</option>

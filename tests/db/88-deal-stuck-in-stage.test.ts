@@ -807,6 +807,10 @@ const RERUN = [
   migrationFile("_campaign_ab_wallet_review.sql"),
   // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
   migrationFile("_sequence_delta_review.sql"),
+  // PRJ-05 (1009) ב / (1010) ב: the cancelled order's release and public.project_bill_hours() last
+  migrationFile("_project_billing_answers.sql"),
+  // PRJ-07 (1012) ב: app.portal_items() and public.portal_public() last
+  migrationFile("_portal_project_status.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

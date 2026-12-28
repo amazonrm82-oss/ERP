@@ -1636,6 +1636,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_ab_wallet_review.sql",
       // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
       "_sequence_delta_review.sql",
+      // PRJ-05 (1009) ב / (1010) ב: the cancelled order's release and public.project_bill_hours() of _project_billing.sql last
+      "_project_billing_answers.sql",
+      // PRJ-07 (1012) ב redefines app.portal_items() and public.portal_public() of _portal_accepted_orders.sql last
+      "_portal_project_status.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -126,8 +126,8 @@ export async function deleteTimeEntryAction(orgId: string, entryId: string): Pro
 const BILL_ENTRIES_MAX = 500;
 
 /**
- * PRJ-05 (owner (906) ב): every billable, finished, not yet billed entry of the project the person reads becomes ONE line of
- * a draft order of the project's customer (a new draft, or one picked), at the hourly price typed. The database
+ * PRJ-05 (owner (906) ב): every billable, finished, not yet billed entry of the project the person reads becomes a line per
+ * employee (owner (1010) ב) of a draft order of the project's customer (a new draft, or one picked), at the hourly price typed. The database
  * (public.project_bill_hours, invoker) judges the rights, the order rules and the hours again, and marks them billed.
  */
 export async function billProjectHoursAction(orgId: string, projectId: string, _prev: FormState, formData: FormData): Promise<FormState> {

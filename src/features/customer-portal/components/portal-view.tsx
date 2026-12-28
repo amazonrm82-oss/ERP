@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { portalEmpty, portalOpenPath, type PublicPortal } from "../public";
+import { portalEmpty, portalOpenPath, type PortalProject, type PublicPortal } from "../public";
 
 type Props = { token: string; portal: PublicPortal };
 
@@ -57,6 +57,32 @@ function Row({ href, external, title, details, action }: { href: string; externa
   );
 }
 
+/** Owner (1012) ב: a project's status, read-only, with the fields its status page shows. */
+function ProjectRow({ project }: { project: PortalProject }) {
+  const dates = [
+    project.startDate ? `התחלה ${formatDate(project.startDate)}` : "",
+    project.completedOn ? `הושלם ${formatDate(project.completedOn)}` : project.dueDate ? `יעד ${formatDate(project.dueDate)}` : "",
+  ].filter(Boolean);
+  const progress = project.tasksTotal > 0 ? `${project.tasksDone} מתוך ${project.tasksTotal} משימות הושלמו` : "";
+  return (
+    <li className="space-y-1 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="font-medium text-ink">
+          <bdi>{project.name}</bdi>
+        </span>
+        {project.stage ? <span className="text-sm text-ink-soft">{project.stageDone ? `${project.stage} (הושלם)` : project.stage}</span> : null}
+      </div>
+      {progress || dates.length > 0 ? <p className="text-sm text-ink-soft">{[progress, ...dates].filter(Boolean).join(" · ")}</p> : null}
+      {project.note ? (
+        <p className="whitespace-pre-line text-sm text-ink">
+          <bdi>{project.note}</bdi>
+          {project.noteOn ? <span className="block text-ink-soft">{`עודכן ב-${formatDate(project.noteOn)}`}</span> : null}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
 /**
  * PTL-02..PTL-04: what is waiting for the customer, by section. A quote or document opens its own customer page
  * through the portal (a link made for this portal); a payment link opens the provider's page in a new tab.
@@ -69,7 +95,7 @@ export function PortalView({ token, portal }: Props) {
       </p>
     );
   }
-  const { quotes, documents, payments, acceptedQuotes, orders } = portal;
+  const { quotes, documents, payments, acceptedQuotes, orders, projects } = portal;
   return (
     <div className="space-y-6">
       {payments && payments.items.length > 0 ? (
@@ -136,6 +162,13 @@ export function PortalView({ token, portal }: Props) {
               <PlainRow key={`${o.number ?? "order"}-${index}`} title={title} details={details} status={o.statusLabel} />
             );
           })}
+        </Section>
+      ) : null}
+      {projects && projects.items.length > 0 ? (
+        <Section id="portal-projects" title="פרויקטים" more={projects.more}>
+          {projects.items.map((p, index) => (
+            <ProjectRow key={`${p.name}-${index}`} project={p} />
+          ))}
         </Section>
       ) : null}
     </div>

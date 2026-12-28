@@ -8,7 +8,8 @@ import { sendablePayUrl } from "@/features/payment-links/share";
 // The answer holds no ids: the business's display name and brand, the customer's name, and per section (null while the
 // business lacks that section's plan key) the newest 50 items with public fields only. A quote or document item
 // carries an opaque `ref` that opens it only through this portal (GET /f/portal/<token>/go/<ref>). Owner (955) ב: accepted
-// quotes and orders too, read-only (an order with a ref only where the portal may open its one link).
+// quotes and orders too, read-only (an order with a ref only where the portal may open its one link). Owner (1012) ב: the
+// customer's projects that have a live status link, read-only, with the status page's fields.
 
 /** The customer's link: 64 base64url characters (only its SHA-256 is kept). */
 export const PORTAL_LINK_TOKEN = /^[A-Za-z0-9_-]{64}$/;
@@ -41,6 +42,22 @@ const answerSchema = z.object({
   accepted_quotes: section(z.object({ number: text, title: text, total_agorot: money, accepted_on: day.nullable(), ref })).optional(),
   // an order carries a ref only where the portal may open it (else the customer uses the link the business sent)
   orders: section(z.object({ number: text, status: z.string(), total_agorot: money, order_date: day, ref: ref.optional() })).optional(),
+  // owner (1012) ב: the customer's projects with a live status link, the status page's public fields only; optional so the page
+  // keeps working against a database without them
+  projects: section(
+    z.object({
+      name: z.string(),
+      stage: text,
+      stage_done: z.boolean(),
+      tasks_total: z.coerce.number().int().min(0),
+      tasks_done: z.coerce.number().int().min(0),
+      start_date: day.nullable(),
+      due_date: day.nullable(),
+      completed_on: day.nullable(),
+      note: text,
+      note_on: day.nullable(),
+    }),
+  ).optional(),
   built_with: z.boolean(),
 });
 
@@ -49,6 +66,18 @@ export type PortalDocument = { typeLabel: string; number: string | null; docDate
 export type PortalPayment = { title: string | null; amountAgorot: number; expiresOn: string | null; url: string };
 export type PortalAcceptedQuote = { number: string | null; title: string | null; totalAgorot: number; acceptedOn: string | null; ref: string };
 export type PortalOrder = { number: string | null; statusLabel: string; totalAgorot: number; orderDate: string; ref: string | null };
+export type PortalProject = {
+  name: string;
+  stage: string | null;
+  stageDone: boolean;
+  tasksTotal: number;
+  tasksDone: number;
+  startDate: string | null;
+  dueDate: string | null;
+  completedOn: string | null;
+  note: string | null;
+  noteOn: string | null;
+};
 type Section<T> = { items: T[]; more: number } | null;
 
 export type PublicPortal = {
@@ -61,6 +90,7 @@ export type PublicPortal = {
   payments: Section<PortalPayment>;
   acceptedQuotes: Section<PortalAcceptedQuote>;
   orders: Section<PortalOrder>;
+  projects: Section<PortalProject>;
   builtWith: boolean;
 };
 
@@ -103,11 +133,23 @@ export function publicPortalFrom(data: unknown): PublicPortal | null {
       orderDate: o.order_date,
       ref: o.ref ?? null,
     })),
+    projects: map(a.projects ?? null, (p) => ({
+      name: p.name,
+      stage: p.stage,
+      stageDone: p.stage_done,
+      tasksTotal: p.tasks_total,
+      tasksDone: p.tasks_done,
+      startDate: p.start_date,
+      dueDate: p.due_date,
+      completedOn: p.completed_on,
+      note: p.note,
+      noteOn: p.note_on,
+    })),
     builtWith: a.built_with,
   };
 }
 
 /** True when nothing is waiting for the customer in any section the business has. */
 export function portalEmpty(p: PublicPortal): boolean {
-  return [p.quotes, p.documents, p.payments, p.acceptedQuotes, p.orders].every((s) => !s || s.items.length === 0);
+  return [p.quotes, p.documents, p.payments, p.acceptedQuotes, p.orders, p.projects].every((s) => !s || s.items.length === 0);
 }
