@@ -87,13 +87,14 @@ export const AIX04_FIELD_OPTIONS_MAX = 20;
 
 /**
  * The custom fields a drafted condition may test: active ones of a type AUT-15 tests (CF_CONDITION_KINDS), of the four
- * record types that have custom fields, never a field marked sensitive unless the person is an owner or an admin (owner
- * (795) ג; lookups.ruleAdmin), at most `max` of each record type.
+ * record types that have custom fields, at most `max` of each record type. A field marked sensitive (PRK-01) never goes to
+ * the model, for anyone, owners and admins included (lead's decision, as AIX-02 never sends a sensitive header); an owner or
+ * an admin adds a condition on it in the builder by hand (owner (795) ג).
  */
 export function draftCfFields(lookups: Lookups, max = AIX04_LIST_MAX): CfFieldRef[] {
   const out: CfFieldRef[] = [];
   for (const object of FIELD_OBJECTS) {
-    const usable = cfConditionFields(lookups.fields?.[object]).filter(({ field }) => !isSensitiveField(field) || lookups.ruleAdmin === true);
+    const usable = cfConditionFields(lookups.fields?.[object]).filter(({ field }) => !isSensitiveField(field));
     for (const { field, kind, ops } of usable.slice(0, max)) {
       out.push({ ref: `f${out.length + 1}`, object, key: field.key, label: field.label, type: field.type, kind, ops, options: field.options ?? [] });
     }
@@ -411,6 +412,11 @@ function cfDraftLeaf(raw: Record<string, unknown>, entity: TriggerOption["entity
     return null;
   }
   const label = `תנאי על השדה "${oneLine(field.label, 40)}"`;
+  // never a sensitive field, whatever the catalog held (a field marked sensitive after the catalog was made)
+  if ((lookups.fields?.[field.object] ?? []).some((f) => f.key === field.key && isSensitiveField(f))) {
+    note(AIX04_TEXTS.notIncluded(label));
+    return null;
+  }
   const on = field.object === entity ? undefined : (LINKS_FOR[entity] as readonly string[]).includes(field.object) ? (field.object as ConditionLeaf["on"]) : null;
   if (on === null) {
     note(AIX04_TEXTS.notIncluded(label));

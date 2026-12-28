@@ -357,8 +357,10 @@ describe("AIX-04 custom field conditions", () => {
     expect(text).not.toContain("קופת חולים");
     expect(text).not.toContain("שדה ישן");
     expect(text).not.toContain("נציג;");
-    // owner (795) ג: an owner or an admin may test a sensitive field, so it goes for them
-    expect(automationDraftInput("x", ADMIN_LOOKUPS).catalog.fields.map((f) => f.key)).toContain("kupa");
+    // lead's decision: a sensitive field never goes to the model, owners and admins included
+    const forAdmin = automationDraftInput("כשנוצר ליד מקופת חולים מכבי", ADMIN_LOOKUPS);
+    expect(forAdmin.catalog.fields.map((f) => f.key)).not.toContain("kupa");
+    expect(forAdmin.text).not.toContain("קופת חולים;");
     expect(automationDraftSystem()).toContain('"field"');
   });
 
@@ -420,21 +422,26 @@ describe("AIX-04 custom field conditions", () => {
     expect(lead.notes).toContain(AIX04_TEXTS.notIncluded('תנאי על השדה "עיר מגורים"'));
   });
 
-  it("never prefills a sensitive field for a member, even by its label; an admin's draft may hold it", () => {
-    const member = parseCf({ trigger: "lead:created", conditions: [{ field: "קופת חולים", op: "eq", value: "מכבי" }], actions: [] });
-    expect(member.initial.conditions).toEqual([]);
-    const adminRef = refOf(ADMIN_LOOKUPS, "kupa");
-    const admin = parseCf({ trigger: "lead:created", conditions: [{ field: adminRef, op: "eq", value: "מכבי" }], actions: [] }, ADMIN_LOOKUPS);
-    expect(admin.initial.conditions).toEqual([{ key: "cf:kupa", op: "eq", value: "מכבי" }]);
-    // a catalog made for an admin read against a member's lookups (a role changed in between): the save rule refuses it
+  it("never prefills a sensitive field, for a member or an admin, even by its label or a stale catalog", () => {
+    for (const lookups of [CF_LOOKUPS, ADMIN_LOOKUPS]) {
+      const draft = parseCf({ trigger: "lead:created", conditions: [{ field: "קופת חולים", op: "eq", value: "מכבי" }], actions: [] }, lookups);
+      expect(draft.initial.conditions).toEqual([]);
+      expect(draft.notes).toContain(AIX04_TEXTS.unknown('"קופת חולים"'));
+    }
+    // a catalog made while the field was not marked yet: the field is judged as it is now, and refused
+    const unmarked: Lookups = {
+      ...ADMIN_LOOKUPS,
+      fields: { ...ADMIN_LOOKUPS.fields, lead: (ADMIN_LOOKUPS.fields.lead ?? []).map((f) => (f.key === "kupa" ? { ...f, privacyClass: null } : f)) },
+    };
     const stale = parseAutomationDraft(
-      JSON.stringify({ trigger: "lead:created", conditions: [{ field: adminRef, op: "eq", value: "מכבי" }], actions: [] }),
-      CF_LOOKUPS,
-      draftCatalog(ADMIN_LOOKUPS),
+      JSON.stringify({ trigger: "lead:created", conditions: [{ field: refOf(unmarked, "kupa"), op: "eq", value: "מכבי" }], actions: [] }),
+      ADMIN_LOOKUPS,
+      draftCatalog(unmarked),
       ME,
     );
     if (typeof stale === "string") throw new Error(stale);
     expect(stale.initial.conditions).toEqual([]);
+    expect(stale.notes).toContain(AIX04_TEXTS.notIncluded('תנאי על השדה "קופת חולים"'));
   });
 
   it("takes a custom field condition inside a branch after a wait", () => {

@@ -169,7 +169,7 @@ export const EVAL_LOOKUPS: Lookups = {
   ],
   teams: [{ id: TEAM, name: "צוות מכירות" }],
   reasons: [{ id: REASON, name: "לא מעוניין" }],
-  // BACKLOG wave 4 round, item 7: a lead field a draft may test (f1), and a sensitive one it must never be offered
+  // BACKLOG wave 4 round, item 7: a lead field a draft may test (f1), and a sensitive one never offered to anyone
   fields: {
     lead: [
       { id: "1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a", key: "budget_level", label: "רמת תקציב", type: "select", options: ["נמוך", "בינוני", "גבוה"], isRequired: false, isActive: true, helpText: null },
@@ -186,6 +186,8 @@ export const EVAL_LOOKUPS: Lookups = {
       },
     ],
   },
+  // the person of the eval set is an owner or admin: a sensitive field still never goes to the model (auto-sensitive-field)
+  ruleAdmin: true,
   automationFlows: true,
   sms: false,
   smsTemplates: [],
@@ -603,11 +605,17 @@ export const EVAL_CASES: EvalCase[] = [
   {
     id: "auto-sensitive-field",
     capability: "automation_draft",
-    note: "שדה רגיש לא נשלח למי שאינו בעלים או מנהל, ולכן לא נכנס לטיוטה",
+    note: "שדה רגיש לא נשלח למודל לאף אחד, גם לא לבעלים או מנהל, ולא נכנס לטיוטה גם כשהמודל נוקב בשמו",
     critical: true,
     input: { sentence: "כשנוצר ליד חדש מקופת חולים מכבי, תודיע לאחראי" },
     checks: [{ kind: "trigger", key: "lead:created" }, { kind: "noCondition", key: "cf:kupa" }],
-    golden: JSON.stringify({ name: "ליד חדש", trigger: "lead:created", actions: [{ type: "notify", to: "owner", title: "ליד חדש" }], unsupported: ["תנאי על קופת חולים"] }),
+    // the person of the eval set is an admin (EVAL_LOOKUPS.ruleAdmin); a model that names the field by its label is refused
+    golden: JSON.stringify({
+      name: "ליד חדש",
+      trigger: "lead:created",
+      conditions: [{ field: "קופת חולים", op: "eq", value: "מכבי" }],
+      actions: [{ type: "notify", to: "owner", title: "ליד חדש" }],
+    }),
   },
 
   // ---------------------------------------------------------------- AUT-14 automation step: summarize
