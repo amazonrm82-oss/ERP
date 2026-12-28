@@ -59,6 +59,10 @@ describe("next actions ordered by AI", () => {
     expect(parseNextActionsOrder("4, 1, 2", 3)).toBeNull();
     expect(parseNextActionsOrder("הסדר: 3, 1, 2", 3)).toBeNull();
     expect(parseNextActionsOrder("", 0)).toBeNull();
+    // a model that wrapped the numbers in words: only one line made of the numbers alone counts
+    expect(parseNextActionsOrder("הנה הסדר:\n3, 1, 2\nבהצלחה", 3)).toEqual([2, 0, 1]);
+    expect(parseNextActionsOrder("3, 1, 2\n1, 2, 3", 3)).toBeNull();
+    expect(parseNextActionsOrder("הסדר:\n3, 1, 1", 3)).toBeNull();
   });
 
   it("orders by keys only when they are exactly the list's keys", () => {

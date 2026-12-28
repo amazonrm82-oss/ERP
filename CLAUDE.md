@@ -6091,7 +6091,6 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   were last redefined in 021912-021924 (tests 284, 367, 479 pins). Tests 587-589, 594-604. The advisor's findings on the new
   authenticated definers and app tables (`agency_reports`, `agency_report_view_counts`, `partners`, `partner_referral_users`,
   `project_status_links`, `project_status_link_view_counts`, `sequence_business_turns`, `shared_inboxes`) are expected.
-
 - Wave 1-5 gaps, batch five (owner 28 December 2026, answers (1025)-(1031); migrations 021941-021946; independent reviews and delta
   reviews; applied … md5 checked …): PRM-01 (021941): `mass_send` is built; a manager or member holding it (`app.has_grant`) is let
   in by `app.campaigns_readable` / `app.campaigns_writable` (last redefined there) and drafts campaigns and sequences like a manager;
