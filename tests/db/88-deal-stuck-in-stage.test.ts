@@ -835,6 +835,8 @@ const RERUN = [
   migrationFile("_portal_balance_tickets.sql"),
   // CMP-03 (1028) א: app.email_tracking_mint(), app.campaign_ab_counts() and public.campaign_report() last
   migrationFile("_campaign_click_links.sql"),
+  // PRM-03 (1032) א: app.custom_role_denied_ok() and app.campaigns_readable|_writable() last (a custom role may deny mass_send)
+  migrationFile("_custom_role_deny_mass_send.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -1668,6 +1668,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CMP-03 (1028) א redefines app.email_tracking_mint() of _campaign_email_opens.sql, app.campaign_ab_counts() and
       // public.campaign_report() last, and gives org_message_settings its two column grants back
       "_campaign_click_links.sql",
+      // PRM-03 (1032) א redefines app.custom_role_denied_ok() of _custom_roles.sql and app.campaigns_readable|_writable() of
+      // _mass_send_permission.sql last (a custom role may deny mass_send)
+      "_custom_role_deny_mass_send.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
