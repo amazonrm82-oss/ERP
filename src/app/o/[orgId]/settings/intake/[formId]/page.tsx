@@ -43,7 +43,7 @@ export default async function IntakeItemPage({ params }: Props) {
   if (!isUuid(formId) || !isAdminRole(role)) {
     notFound();
   }
-  const [intake, submissions, lookups, members, teams, origin, definitions, organization, productsOn, instantReplyOn, branchPicker] = await Promise.all([
+  const [intake, submissions, lookups, members, teams, origin, definitions, organization, productsOn, instantReplyOn, branchPicker, ticketsOn] = await Promise.all([
     getIntake(orgId, formId),
     listSubmissions(orgId, formId),
     getLeadLookups(orgId),
@@ -58,6 +58,8 @@ export default async function IntakeItemPage({ params }: Props) {
     orgHasFeature(orgId, "instant_reply"),
     // BRN-02: the form's branch
     getBranchPicker(orgId),
+    // TKT-02: a web form may open support tickets (the tickets plan key)
+    orgHasFeature(orgId, "tickets"),
   ]);
   if (!intake) {
     notFound();
@@ -199,6 +201,7 @@ export default async function IntakeItemPage({ params }: Props) {
               businessName={organization?.name ?? ""}
               productChoices={productChoices}
               instantReplyAvailable={instantReplyOn && intake.kind === "form"}
+              ticketsAvailable={ticketsOn && intake.kind === "form"}
               branches={branchPicker.pick && (intake.kind === "form" || intake.kind === "webhook") ? branchPicker.options : undefined}
             />
           ) : (

@@ -94,6 +94,8 @@ export type TicketDetails = Narrowed<TicketRow> & {
   contactName: string | null;
   contactPhone: string | null;
   companyName: string | null;
+  // TKT-02: the lead a web form or a shared inbox opened the ticket for (null when not read)
+  leadName: string | null;
 };
 
 /** One ticket the user reads, or null (not found or not permitted). */
@@ -101,14 +103,18 @@ export async function getTicket(orgId: string, ticketId: string): Promise<Ticket
   const supabase = await createClient();
   const ticket = must(await supabase.from("tickets").select("*").eq("organization_id", orgId).eq("id", ticketId).maybeSingle(), "ticket");
   if (!ticket) return null;
-  const [contact, company] = await Promise.all([
+  const [contact, company, lead] = await Promise.all([
     ticket.contact_id
       ? supabase.from("contacts").select("full_name, phone_e164").eq("organization_id", orgId).eq("id", ticket.contact_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     ticket.company_id
       ? supabase.from("companies").select("name").eq("organization_id", orgId).eq("id", ticket.company_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    ticket.lead_id
+      ? supabase.from("leads").select("full_name").eq("organization_id", orgId).eq("id", ticket.lead_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
+  const l = must(lead, "lead") as { full_name: string | null } | null;
   const c = must(contact, "contact") as { full_name: string | null; phone_e164: string | null } | null;
   const co = must(company, "company") as { name: string | null } | null;
   return {
@@ -116,6 +122,7 @@ export async function getTicket(orgId: string, ticketId: string): Promise<Ticket
     contactName: ticket.contact_id ? c?.full_name?.trim() || "איש קשר" : null,
     contactPhone: c?.phone_e164 ?? null,
     companyName: ticket.company_id ? co?.name?.trim() || "חברה" : null,
+    leadName: ticket.lead_id && l ? l.full_name?.trim() || "ליד" : null,
   };
 }
 

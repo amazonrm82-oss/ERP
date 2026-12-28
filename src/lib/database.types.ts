@@ -2504,6 +2504,8 @@ export type FormRow = {
   locale_choice: boolean;
   // SPD-04: an instant automatic reply to the address typed in each submission (web forms; owners/admins)
   instant_reply: boolean;
+  // TKT-02: each inquiry also opens a support ticket (web forms; owners/admins; the tickets key to switch on)
+  opens_ticket: boolean;
   // LEAD-04 / CAP-08: the hosted form asks for a requested product; which ones (null = every offerable product)
   product_choice: boolean;
   product_ids: string[] | null;
@@ -5114,6 +5116,8 @@ export type TicketRow = {
   waiting_since: string | null;
   response_paused_minutes: number;
   resolve_paused_minutes: number;
+  // TKT-02: server only, the lead a web form or a shared inbox opened the ticket for (a conversion moves it to the contact)
+  lead_id: string | null;
 };
 
 // owner (938) ב: a reply logged on a ticket (who and when are the server's; never changed or removed by a person)
@@ -5529,6 +5533,7 @@ export type Database = {
           channel_choice?: boolean;
           locale_choice?: boolean;
           instant_reply?: boolean;
+          opens_ticket?: boolean;
           product_choice?: boolean;
           product_ids?: string[] | null;
           product_category_ids?: string[] | null;
@@ -5555,6 +5560,7 @@ export type Database = {
           channel_choice?: boolean;
           locale_choice?: boolean;
           instant_reply?: boolean;
+          opens_ticket?: boolean;
           product_choice?: boolean;
           product_ids?: string[] | null;
           product_category_ids?: string[] | null;
@@ -6991,6 +6997,8 @@ export type Database = {
         Returns: Json;
       };
       shared_inbox_set: { Args: { p_org: string; p_id: string; p_action: "on" | "off" | "renew" }; Returns: Json };
+      // TKT-02: an inbox opens support tickets (owners/admins; the tickets key to switch on)
+      shared_inbox_tickets_set: { Args: { p_org: string; p_id: string; p_on: boolean }; Returns: Json };
       // WA-04 / WA-03 outbound: a template's submission (owners/admins), a person's send, and the worker's composer (service_role)
       whatsapp_template_submit: { Args: { p_org: string; p_template: string }; Returns: Json };
       whatsapp_send: {

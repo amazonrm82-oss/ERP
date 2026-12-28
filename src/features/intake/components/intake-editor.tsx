@@ -14,6 +14,8 @@ import type { Json } from "@/lib/database.types";
 
 import { createIntakeAction, updateIntakeAction } from "../actions";
 import { CALLBACK_SLOTS, slotInputName, slotLabel } from "../callback";
+import { FORM_TICKET_HINT, FORM_TICKET_LABEL, FORM_TICKET_MARKER } from "@/features/tickets/auto-open";
+
 import { INSTANT_REPLY_HINT, INSTANT_REPLY_LABEL, INSTANT_REPLY_MARKER } from "../instant-reply";
 import { parseFieldsConfig, storedFields, type FormFieldConfig, type FormFieldOption } from "../fields";
 import {
@@ -86,6 +88,8 @@ type EditProps = {
   productChoices?: ProductChoices | null;
   // SPD-04: whether the business has the instant_reply plan key (the switch shows only then)
   instantReplyAvailable?: boolean;
+  // TKT-02: whether the business has the tickets plan key (the switch shows only then)
+  ticketsAvailable?: boolean;
   // BRN-02: the business's branches when the field is shown
   branches?: BranchOption[];
 };
@@ -123,6 +127,7 @@ export function IntakeSettingsForm({
   businessName = "",
   productChoices = null,
   instantReplyAvailable = false,
+  ticketsAvailable = false,
   branches,
 }: EditProps) {
   const [state, formAction] = useActionState<FormState, FormData>(updateIntakeAction.bind(null, orgId, intake.id), null);
@@ -150,6 +155,7 @@ export function IntakeSettingsForm({
           <ChannelSettings intake={intake} values={values} />
           <LocaleSettings intake={intake} values={values} />
           {instantReplyAvailable ? <InstantReplySettings intake={intake} values={values} /> : null}
+          {ticketsAvailable ? <FormTicketSettings intake={intake} values={values} /> : null}
           <MarketingConsentSettings intake={intake} values={values} businessName={businessName} fieldKeys={builderInitial.map((field) => field.key)} />
           {productChoices ? <ProductSettings intake={intake} values={values} choices={productChoices} error={errors.product_ids} /> : null}
           <TextField label="טקסט הכפתור" name="submit_label" maxLength={40} autoComplete="off" placeholder="שליחת הפרטים" defaultValue={values?.submit_label ?? intake.submitLabel ?? ""} error={errors.submit_label} />
@@ -300,6 +306,25 @@ function CallbackSettings({ intake, values }: { intake: IntakeDetails; values?: 
         </fieldset>
       ) : null}
     </div>
+  );
+}
+
+/** TKT-02 (owner (1026) ב): each inquiry also opens a support ticket (off by default). */
+function FormTicketSettings({ intake, values }: { intake: IntakeDetails; values?: Record<string, string> }) {
+  return (
+    <label className="flex items-start gap-2.5 text-md">
+      <input type="hidden" name={FORM_TICKET_MARKER} value="1" />
+      <input
+        type="checkbox"
+        name="opens_ticket"
+        defaultChecked={values ? values.opens_ticket === "on" : intake.opensTicket}
+        className="mt-1 size-4.5 accent-accent"
+      />
+      <span>
+        {FORM_TICKET_LABEL}
+        <span className="block text-sm text-ink-soft">{FORM_TICKET_HINT}</span>
+      </span>
+    </label>
   );
 }
 

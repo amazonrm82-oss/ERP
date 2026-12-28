@@ -82,6 +82,8 @@ export type IntakeDetails = {
   localeChoice: boolean;
   // SPD-04: the form sends an instant automatic reply to the address typed in each submission
   instantReply: boolean;
+  // TKT-02
+  opensTicket: boolean;
   // LEAD-04 / CAP-08: the hosted form asks for a requested product; the picked ones (null = every offerable product)
   productChoice: boolean;
   productIds: string[] | null;
@@ -94,7 +96,7 @@ export async function getIntake(orgId: string, formId: string): Promise<IntakeDe
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("forms")
-    .select("id, kind, name, token, title, intro, submit_label, success_message, redirect_url, fields, source_id, owner_id, team_id, assign_mode, is_active, whatsapp_button, whatsapp_phone, whatsapp_text, callback_choice, callback_slots_off, channel_choice, locale_choice, instant_reply, product_choice, product_ids, product_category_ids, marketing_consent_channels, branch_id")
+    .select("id, kind, name, token, title, intro, submit_label, success_message, redirect_url, fields, source_id, owner_id, team_id, assign_mode, is_active, whatsapp_button, whatsapp_phone, whatsapp_text, callback_choice, callback_slots_off, channel_choice, locale_choice, instant_reply, opens_ticket, product_choice, product_ids, product_category_ids, marketing_consent_channels, branch_id")
     .eq("organization_id", orgId)
     .eq("id", formId)
     // BIZ-02 / SPD-07: a business card's or site widget's form is managed with its card or widget, not here
@@ -131,6 +133,7 @@ export async function getIntake(orgId: string, formId: string): Promise<IntakeDe
     channelChoice: data.channel_choice,
     localeChoice: data.locale_choice,
     instantReply: data.instant_reply,
+    opensTicket: data.opens_ticket,
     productChoice: data.product_choice,
     productIds: data.product_ids,
     productCategoryIds: data.product_category_ids,

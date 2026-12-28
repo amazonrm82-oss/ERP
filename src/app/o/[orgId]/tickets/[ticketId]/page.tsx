@@ -14,6 +14,7 @@ import { TicketForm } from "@/features/tickets/components/ticket-form";
 import { dueState, DUE_STATE_LABELS, TICKET_CHANNEL_LABELS, TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from "@/features/tickets/model";
 import { ticketsPath } from "@/features/tickets/paths";
 import { getTicket, getTicketPeople, listCannedReplies, listTicketCategories, listTicketReplies } from "@/features/tickets/queries";
+import { OPENED_VIA_LABELS } from "@/features/tickets/auto-open";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "פנייה" };
@@ -133,6 +134,15 @@ export default async function TicketPage({ params }: Props) {
           </Card>
         </div>
         <div className="space-y-5">
+          {ticket.opened_via !== "manual" || ticket.leadName ? (
+            <Card>
+              <CardBody className="space-y-1 text-sm">
+                {/* TKT-02: an automatic ticket says where it came from, and the lead it belongs to */}
+                <p>{OPENED_VIA_LABELS[ticket.opened_via] ?? OPENED_VIA_LABELS.manual}</p>
+                {ticket.leadName ? <p className="text-ink-soft">{`ליד: ${ticket.leadName}`}</p> : null}
+              </CardBody>
+            </Card>
+          ) : null}
           <Card aria-labelledby="ticket-targets-title">
             <CardHeader id="ticket-targets-title" title="יעדי זמן" />
             <CardBody>

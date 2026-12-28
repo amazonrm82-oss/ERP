@@ -823,6 +823,9 @@ const RERUN = [
   migrationFile("_portal_project_status.sql"),
   // PRJ-05 (1019) ב / (1020) ב: public.project_bill_hours() last (employee rates)
   migrationFile("_member_hourly_rates.sql"),
+  // TKT-02 (1026) ב: app.emit_form_submitted(), public.email_inbound(), the tickets functions last, then the validation
+  migrationFile("_ticket_auto_open.sql"),
+  migrationFile("_ticket_auto_open_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
