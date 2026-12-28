@@ -1690,6 +1690,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // of the text may be emptied), then validates it
       "_conversation_auto_reply_skip.sql",
       "_conversation_auto_reply_skip_validate.sql",
+      // TKT-05 follow-up (1042) ב redefines public.ticket_survey_public_submit() of _ticket_satisfaction_survey.sql last
+      "_ticket_survey_low_score_notice.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
