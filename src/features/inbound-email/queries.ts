@@ -47,15 +47,17 @@ export type SharedInbox = {
   teamId: string | null;
   /** the inbox's team was deleted, so its round robin was switched off (021911) */
   teamRemoved: boolean;
+  /** TKT-02: each email to this inbox also opens a support ticket */
+  opensTickets: boolean;
 };
-export type SharedInboxes = { inPlan: boolean; max: number; activeCount: number; items: SharedInbox[] };
+export type SharedInboxes = { inPlan: boolean; max: number; activeCount: number; items: SharedInbox[]; ticketsInPlan: boolean };
 
 /** EML-07: the business's shared inboxes, for owners and admins (public.shared_inboxes_list); anyone else gets null. */
 export async function getSharedInboxes(orgId: string): Promise<SharedInboxes | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("shared_inboxes_list", { p_org: orgId });
   if (error || !data || typeof data !== "object") return null;
-  const row = data as { in_plan?: boolean; max?: number; active_count?: number; items?: unknown };
+  const row = data as { in_plan?: boolean; max?: number; active_count?: number; items?: unknown; tickets_in_plan?: boolean };
   const items: SharedInbox[] = [];
   for (const raw of Array.isArray(row.items) ? row.items : []) {
     const item = raw as Record<string, unknown>;
@@ -69,9 +71,10 @@ export async function getSharedInboxes(orgId: string): Promise<SharedInboxes | n
       assignMode: item.assign_mode === "round_robin" ? "round_robin" : "none",
       teamId: typeof item.team_id === "string" ? item.team_id : null,
       teamRemoved: item.team_removed === true,
+      opensTickets: item.opens_tickets === true,
     });
   }
   const max = typeof row.max === "number" ? row.max : 3;
   const activeCount = typeof row.active_count === "number" ? row.active_count : items.filter((item) => item.active).length;
-  return { inPlan: row.in_plan === true, max, activeCount, items };
+  return { inPlan: row.in_plan === true, max, activeCount, items, ticketsInPlan: row.tickets_in_plan === true };
 }

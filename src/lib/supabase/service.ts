@@ -151,6 +151,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *     (src/features/prefill-links/public-server.ts): public.prefill_public() and prefill_public_submit() only;
  *   - the customer's answer page of the NPS survey (RET-03 follow-up, owner 27 December 2026, answer (923) א)
  *     (src/features/nps-survey/public-server.ts): public.nps_public() and nps_public_submit() only;
+ *   - the customer's answer page of a closed ticket's satisfaction survey (TKT-05, owner 28 December 2026, answer (1031) א)
+ *     (src/features/ticket-survey/public-server.ts): public.ticket_survey_public() and ticket_survey_public_submit() only;
  *   - the daily summary email's one-click stop link (USR-11 / WAB-03, owner 15 November 2026, answer (377) ב)
  *     (src/features/digest/stop-server.ts): public.digest_stop() only;
  *   - the public privacy-request page (PRK-02, owner 26 October 2026, wave 3 use (3))

@@ -58,7 +58,8 @@ describe("shared inbox (EML-07)", () => {
     expect((await pgError(save(outsider, null, "info")))).toMatchObject({ code: "42501" });
     expect((await pgError(asUser(owner.id, (q) => q("select * from app.shared_inboxes"))))).toMatchObject({ code: "42501" });
     expect((await pgError(asUser(owner.id, (q) => q("select app.shared_inbox_assign($1, 'x', null, null)", [org]))))).toMatchObject({ code: "42501" });
-    expect(await list(owner)).toEqual({ in_plan: false, max: 3, active_count: 0, items: [] });
+    // TKT-02 (_ticket_auto_open.sql): the list also says whether the plan holds tickets (judged in test 610)
+    expect(await list(owner)).toEqual({ in_plan: false, max: 3, active_count: 0, items: [], tickets_in_plan: expect.any(Boolean) });
     expect((await pgError(save(owner, null, "info"))).hint).toBe("feature:shared_inbox");
   });
 

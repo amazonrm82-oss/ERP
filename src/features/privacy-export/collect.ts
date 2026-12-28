@@ -58,6 +58,17 @@ async function readLinked(supabase: Supabase, orgId: string, table: string, colu
   return rows;
 }
 
+/** Rows read twice (by two links) kept once, by id. */
+function uniqueRows(rows: Row[]): Row[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const id = String(row.id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 async function readByIds(supabase: Supabase, orgId: string, table: string, columns: string, column: string, ids: string[], order = "id"): Promise<Row[]> {
   if (!ids.length) return [];
   return readLinked(supabase, orgId, table, columns, `${column}.in.(${ids.join(",")})`, order);
@@ -232,9 +243,24 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   // PL-04: the special prices set for the person (a company's prices are not about the person)
   const customerPrices = await readByIds(supabase, orgId, "customer_prices", "*", "contact_id", contactIds);
   // TKT-01: the support tickets opened for the person's contacts
-  const tickets = await readByIds(supabase, orgId, "tickets", "*", "contact_id", contactIds);
+  // TKT-02: and the ones a web form or a shared inbox opened for the person's leads
+  const tickets = uniqueRows([
+    ...(await readByIds(supabase, orgId, "tickets", "*", "contact_id", contactIds)),
+    ...(await readByIds(supabase, orgId, "tickets", "*", "lead_id", leadIds)),
+  ]);
+  const ticketIds = uniqueIds(tickets.map((t) => t.id));
   // owner (938) ב: the replies logged on those tickets
-  const ticketReplies = await readByIds(supabase, orgId, "ticket_replies", "*", "ticket_id", uniqueIds(tickets.map((t) => t.id)));
+  const ticketReplies = await readByIds(supabase, orgId, "ticket_replies", "*", "ticket_id", ticketIds);
+  // TKT-05: the person's satisfaction scores on those tickets, and the comments kept apart from them
+  const ticketSurveyResponses = await readByIds(supabase, orgId, "ticket_survey_responses", "*", "ticket_id", ticketIds);
+  const ticketSurveyComments = await readByIds(
+    supabase,
+    orgId,
+    "ticket_survey_comments",
+    "*",
+    "response_id",
+    ticketSurveyResponses.map((r) => String(r.id)),
+  );
   // EXP-01, owner (911) ב: the expenses paid to the person's contacts as a supplier (read under RLS: whoever sees costs),
   // and their receipts, stored like the records' files
   const expenses = await readByIds(supabase, orgId, "expenses", "*", "supplier_contact_id", contactIds);
@@ -377,6 +403,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     customer_prices: customerPrices,
     tickets,
     ticket_replies: ticketReplies,
+    ticket_survey_responses: ticketSurveyResponses,
+    ticket_survey_comments: ticketSurveyComments,
     expenses,
     order_decisions: orderDecisions,
     accounting_documents: accountingDocuments,

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { setIntakeAddressAction, setSharedInboxAction } from "@/features/inbound-email/actions";
+import { setIntakeAddressAction, setSharedInboxAction, setSharedInboxTicketsAction } from "@/features/inbound-email/actions";
+import { INBOX_TICKET_HINT, INBOX_TICKET_LABEL } from "@/features/tickets/auto-open";
 import { inboundEmailDomain, inboundEmailReady } from "@/features/inbound-email/providers/select";
 import { SharedInboxForm } from "@/features/inbound-email/components/shared-inbox-form";
 import { getIntakeAddress, getSharedInboxes, type SharedInboxes } from "@/features/inbound-email/queries";
@@ -181,7 +182,7 @@ function SharedInboxesCard({
   domain: string | null;
 }) {
   if (!shared) return null;
-  const { inPlan, max, activeCount, items } = shared;
+  const { inPlan, max, activeCount, items, ticketsInPlan } = shared;
   return (
     <Card aria-labelledby="si-title">
       <CardHeader id="si-title" title="תיבות משותפות" />
@@ -218,6 +219,7 @@ function SharedInboxesCard({
                       הצוות נמחק, החלוקה כובתה. בחרו חלוקה חדשה ושמרו.
                     </p>
                   ) : null}
+                  {inbox.opensTickets ? <p className="text-sm text-ink-soft">{INBOX_TICKET_LABEL}.</p> : null}
                   {canWrite ? (
                     <>
                       <SharedInboxForm orgId={orgId} teams={teams} inbox={inbox} disabled={!inPlan} />
@@ -266,6 +268,26 @@ function SharedInboxesCard({
                             </ActionButton>
                           </>
                         )}
+                        {/* TKT-02: switching off needs no key; switching on needs the tickets key */}
+                        {inbox.opensTickets ? (
+                          <ActionButton
+                            action={setSharedInboxTicketsAction.bind(null, orgId, inbox.id, false)}
+                            pendingText="שומרים…"
+                            srLabel={inbox.label}
+                          >
+                            בלי פניות לשירות
+                          </ActionButton>
+                        ) : ticketsInPlan ? (
+                          <ActionButton
+                            action={setSharedInboxTicketsAction.bind(null, orgId, inbox.id, true)}
+                            pendingText="שומרים…"
+                            confirm={INBOX_TICKET_HINT}
+                            confirmLabel="פתיחת פניות לשירות"
+                            srLabel={inbox.label}
+                          >
+                            פתיחת פנייה לשירות מכל אימייל
+                          </ActionButton>
+                        ) : null}
                       </div>
                     </>
                   ) : null}

@@ -42,6 +42,8 @@ const EXCEPTIONS = {
   // CAP-13 (migration _ad_platform_leads.sql, owner (818) א): Google Ads and TikTok leads go through intake_submit
   "public.google_lead_submit": "60s",
   "public.tiktok_lead_finish": "60s",
+  // TKT-05 (migration _ticket_satisfaction_survey.sql, owner (1031) א): the customer's answer on a secret link ((660) א's rule)
+  "public.ticket_survey_public_submit": "60s",
 };
 
 describe("ANS-645: the server role's statement timeout", () => {

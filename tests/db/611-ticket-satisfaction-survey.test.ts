@@ -1,0 +1,290 @@
+import { createHash } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { addMember, asAdmin, asAnon, asService, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+
+afterAll(closePool);
+
+type U = { id: string; email: string };
+type R = Record<string, unknown>;
+
+const SITE = "https://mexuzsystem.com";
+const IP_A = "a".repeat(64);
+
+/**
+ * TKT-05 (owner's answer (1031) א, migration ticket_satisfaction_survey): when a ticket closes, once per ticket, a SERVICE
+ * message (no envelope, no unsubscribe link, no offer, no outside link) on the channel the customer used carries a link to a
+ * secret-link page (hard rule 5's pattern) where the customer gives a score 1..5 and an optional comment, kept apart from the
+ * score, never audited, emptied by a privacy erasure. A business switch, off by default; the tickets key.
+ */
+describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
+  let owner: U, member: U, viewer: U, outsider: U;
+  let org: string, otherOrg: string;
+  let n = 0;
+
+  const setFeatures = (o: string, f: Record<string, boolean>) =>
+    asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || $2::jsonb where organization_id = $1", [o, JSON.stringify(f)]));
+  const contact = (fields: R = {}) =>
+    asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.contacts (organization_id, first_name, last_name, owner_id, email, phone, preferred_locale) values ($1, 'דנה', $2, $3, $4, $5, $6) returning id",
+          [org, `כהן${(n += 1)}`, owner.id, fields.email ?? null, fields.phone ?? null, fields.locale ?? null],
+        )
+      ).rows[0].id,
+    );
+  const ticket = (c: string | null, channel = "email") =>
+    asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.tickets (organization_id, subject, contact_id, channel) values ($1, 'המדפסת', $2, $3) returning id", [org, c, channel])).rows[0].id,
+    );
+  const close = (t: string, u: U = owner) => asUser(u.id, (q) => q("update public.tickets set status = 'closed' where id = $1", [t]));
+  const requestOf = (t: string) => asAdmin(async (q) => (await q<R>("select * from app.ticket_survey_requests where ticket_id = $1", [t])).rows[0]);
+  const status = (u: U, t: string) => asUser(u.id, async (q) => (await q<{ r: R }>("select public.ticket_survey_status($1, $2) as r", [org, t])).rows[0].r);
+  const setSwitch = (u: U, on: boolean) => asUser(u.id, async (q) => (await q<{ r: R }>("select public.ticket_survey_set($1, $2) as r", [org, on])).rows[0].r);
+  const compose = async (job: string, kind: "email" | "sms" = "email") => {
+    const lease = await asAdmin(async (q) =>
+      (
+        await q<{ lease_id: string }>(
+          `with l as (select gen_random_uuid() as id)
+           update app.jobs j set status = 'running', lease_id = l.id, send_checked_lease = l.id, usage_counted = true, attempts = 1,
+                                 locked_until = now() + interval '5 minutes', composed_lease = null
+             from l where j.id = $1 returning j.lease_id`,
+          [job],
+        )
+      ).rows[0].lease_id,
+    );
+    return asService(async (q) => (await q<{ r: R }>(`select public.${kind}_job_compose($1, $2, $3) as r`, [job, lease, SITE])).rows[0].r);
+  };
+  const tokenOf = (text: string) => {
+    const m = /\/f\/csat\/([0-9a-f]{64})/.exec(text);
+    expect(m, text).not.toBeNull();
+    return (m as RegExpExecArray)[1];
+  };
+  const page = (token: string, ip: string | null = IP_A) =>
+    asService(async (q) => (await q<{ r: R }>("select public.ticket_survey_public($1, $2) as r", [token, ip])).rows[0].r);
+  const submit = (token: string, score: number | null, comment: string | null = null, ip: string | null = IP_A) =>
+    asService(async (q) => (await q<{ r: R }>("select public.ticket_survey_public_submit($1, $2, $3, $4) as r", [token, ip, score, comment])).rows[0].r);
+  /** A contact with an email, a ticket closed and its survey composed: its token, request and answer. */
+  const surveyed = async (fields: R = {}) => {
+    const c = await contact({ email: `csat${n + 1}@example.test`, ...fields });
+    const t = await ticket(c);
+    await close(t);
+    const req = await requestOf(t);
+    expect(req).toMatchObject({ outcome: "queued", channel: "email", contact_id: c });
+    const answer = await compose(req.job_id as string);
+    expect(answer.refused, JSON.stringify(answer)).toBeUndefined();
+    return { contact: c, ticket: t, request: req, answer, token: tokenOf(String(answer.text)) };
+  };
+
+  beforeAll(async () => {
+    owner = await createUser("csat-owner");
+    org = await createOrg(owner.id, "מעבדת הדר");
+    member = await addMember(org, owner.id, "member", "csat-member");
+    viewer = await addMember(org, owner.id, "viewer", "csat-viewer");
+    outsider = await createUser("csat-outsider");
+    otherOrg = await createOrg(outsider.id, "עסק אחר");
+    await setFeatures(org, { tickets: true });
+    await asAdmin(async (q) => {
+      await q("update public.organizations set timezone = 'UTC', phone = '03-5550000' where id = $1", [org]);
+      await q("insert into public.org_message_settings (organization_id, window_from, window_until, skip_rest_days) values ($1, '00:00', '23:59', false) on conflict (organization_id) do update set window_from = '00:00', window_until = '23:59', skip_rest_days = false", [org]);
+      await q("update app.message_channels_asked set last_asked_at = now() where channel in ('email', 'sms')");
+    });
+  });
+
+  it("the switch: off by default, owners and admins only, the key to switch on; nothing is sent while off", async () => {
+    expect(await asUser(member.id, async (q) => (await q<{ r: R }>("select public.ticket_survey_settings($1) as r", [org])).rows[0].r)).toEqual({ in_plan: true, enabled: false });
+    const c = await contact({ email: "off@example.test" });
+    const t = await ticket(c);
+    await close(t);
+    expect(await requestOf(t)).toBeUndefined();
+    expect((await pgError(setSwitch(member, true))).code).toBe("42501");
+    expect((await pgError(setSwitch(outsider, true))).code).toBe("42501");
+    expect((await pgError(asUser(outsider.id, (q) => q("select public.ticket_survey_settings($1)", [org])))).code).toBe("42501");
+    await setFeatures(org, { tickets: false });
+    expect((await pgError(setSwitch(owner, true))).hint).toBe("feature:tickets");
+    await setFeatures(org, { tickets: true });
+    expect(await setSwitch(owner, true)).toEqual({ in_plan: true, enabled: true });
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'ticket_survey'", [org]))).toBe(1);
+    // no client reads the app tables
+    expect((await pgError(asUser(owner.id, (q) => q("select * from app.ticket_survey_requests")))).code).toBe("42501");
+  });
+
+  it("at the close: one service message with ids only, the system's DRAFT templates seeded; never twice for a ticket", async () => {
+    const c = await contact({ email: "first@example.test" });
+    const t = await ticket(c);
+    await close(t);
+    const req = await requestOf(t);
+    expect(req).toMatchObject({ outcome: "queued", channel: "email", contact_id: c, lead_id: null, token_hash: null });
+    const job = await asAdmin(async (q) => (await q<{ payload: R }>("select payload from app.jobs where id = $1", [req.job_id])).rows[0]);
+    expect(Object.keys(job.payload).sort()).toEqual(["channel", "contact_id", "event_at", "message_type", "template_id", "ticket_survey_request_id"]);
+    expect(job.payload).toMatchObject({ message_type: "ticket_survey", ticket_survey_request_id: req.id });
+    const templates = await asAdmin(async (q) =>
+      (await q<{ name: string; channel: string; wording_version: string; message_type: string }>("select name, channel, wording_version, message_type from public.message_templates where organization_id = $1 and notice_kind = 'ticket_survey' order by channel", [org])).rows,
+    );
+    expect(templates).toEqual([
+      { name: "סקר שביעות רצון מפנייה (אימייל)", channel: "email", wording_version: "csat-draft-1", message_type: "ticket_survey" },
+      { name: "סקר שביעות רצון מפנייה (SMS)", channel: "sms", wording_version: "csat-draft-1", message_type: "ticket_survey" },
+    ]);
+    // reopened and closed again: no second survey
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [t]));
+    await close(t);
+    expect(await asAdmin((q) => count(q, "select 1 from app.ticket_survey_requests where ticket_id = $1", [t]))).toBe(1);
+    // the composer refuses while it is open again
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [t]));
+    expect((await compose(req.job_id as string)).refused).toBe("ticket_reopened");
+    // the ticket's page tells staff what happened; an outsider gets nothing
+    expect(await status(owner, t)).toMatchObject({ state: "queued", channel: "email" });
+    expect(await status(outsider, t)).toBeNull();
+    // a person never makes a template of the type
+    expect((await pgError(asUser(owner.id, (q) => q("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'ticket_survey', 'שלום {קישור לסקר}')", [org])))).code).toBe("23514");
+  });
+
+  it("skipped, with its reason: a channel the survey does not use, no address, a blocked address, a company alone", async () => {
+    const inPerson = await ticket(await contact({ email: "inperson@example.test" }), "in_person");
+    await close(inPerson);
+    expect(await requestOf(inPerson)).toMatchObject({ outcome: "skipped", skip_reason: "channel" });
+    const wa = await ticket(await contact({ email: "wa@example.test" }), "whatsapp");
+    await close(wa);
+    expect(await requestOf(wa)).toMatchObject({ outcome: "skipped", skip_reason: "channel" });
+    const bare = await ticket(await contact({}));
+    await close(bare);
+    expect(await requestOf(bare)).toMatchObject({ outcome: "skipped", skip_reason: "no_address" });
+    expect(await status(owner, bare)).toMatchObject({ state: "skipped", reason: "no_address" });
+    const nobody = await ticket(null);
+    await close(nobody);
+    expect(await requestOf(nobody)).toMatchObject({ outcome: "skipped", skip_reason: "no_customer" });
+    // a service message: a withdrawn marketing consent does not stop it, a blocklist entry does
+    const optedOut = await contact({ email: "optout@example.test" });
+    await asAdmin((q) => q("insert into public.consents (organization_id, contact_id, channel, state, source) values ($1, $2, 'email', 'withdrawn', 'form')", [org, optedOut]));
+    const t1 = await ticket(optedOut);
+    await close(t1);
+    expect(await requestOf(t1)).toMatchObject({ outcome: "queued" });
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'all', $2, 'complaint')", [org, ["blocked@example.test"]]));
+    const t2 = await ticket(await contact({ email: "blocked@example.test" }));
+    await close(t2);
+    expect(await requestOf(t2)).toMatchObject({ outcome: "skipped", skip_reason: "blocked" });
+  });
+
+  it("the composer: no marketing envelope, no unsubscribe link; the survey link minted last (only its hash kept)", async () => {
+    const s = await surveyed();
+    expect(String(s.answer.subject)).not.toMatch(/פרסומת/);
+    expect(String(s.answer.text)).not.toContain("/f/unsub/");
+    expect(s.answer.list_unsubscribe ?? null).toBeNull();
+    expect(String(s.answer.text)).toContain(`${SITE}/f/csat/${s.token}`);
+    const req = await requestOf(s.ticket);
+    expect(req.token_hash).toBe(createHash("sha256").update(s.token).digest("hex"));
+    // the SMS composer too, for a ticket that came by phone
+    const c = await contact({ phone: "0501234567" });
+    await asAdmin((q) => q("update app.sms_balances set balance = 100 where organization_id = $1", [org]).catch(() => undefined));
+    const t = await ticket(c, "phone");
+    await close(t);
+    const sms = await requestOf(t);
+    if (sms.outcome === "queued") {
+      const answer = await compose(sms.job_id as string, "sms");
+      if (!answer.refused) {
+        expect(String(answer.text)).toContain("/f/csat/");
+        expect(String(answer.text)).not.toContain("/f/unsub/");
+      }
+    } else {
+      // no loaded SMS balance in the test business: the survey says why
+      expect(sms.skip_reason).toBe("no_address");
+    }
+  });
+
+  it("the template: an offer or an outside link in the business's edit is refused when sending (the service rule)", async () => {
+    const tpl = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.message_templates where organization_id = $1 and notice_kind = 'ticket_survey' and channel = 'email'", [org])).rows[0].id);
+    const problem = (body: string) =>
+      asAdmin(async (q) => {
+        await q("begin");
+        await q("update public.message_templates set body = $2 where id = $1", [tpl, body]);
+        const r = (await q<{ p: string | null }>("select app.message_template_sendable($1, $2) as p", [org, tpl])).rows[0].p;
+        await q("rollback");
+        return r;
+      });
+    expect(await problem("שלום {שם פרטי}, קבלו 20% הנחה: {קישור לסקר}")).toBe("offer");
+    expect(await problem("שלום {שם פרטי}, בקרו ב-https://example.com {קישור לסקר}")).toBe("external_link");
+    expect(await problem("שלום {שם פרטי}, {קישור לסקר}")).toBeNull();
+  });
+
+  it("the page: display fields only, one not-found rule, service_role only", async () => {
+    const s = await surveyed();
+    const open = await page(s.token);
+    expect(Object.keys(open).sort()).toEqual(["brand", "built_with", "business", "locale", "notice", "status"]);
+    expect(open).toMatchObject({ status: "open", business: "מעבדת הדר", locale: "he" });
+    for (const secret of [s.contact, s.ticket, org, "דנה", "המדפסת"]) expect(JSON.stringify(open)).not.toContain(secret);
+    expect((await pgError(page("0".repeat(64)))).code).toBe("P0002");
+    expect((await pgError(page("not-a-token"))).code).toBe("P0002");
+    expect((await pgError(asUser(owner.id, (q) => q("select public.ticket_survey_public($1, null)", [s.token])))).code).toBe("42501");
+    expect((await pgError(asAnon((q) => q("select public.ticket_survey_public_submit($1, null, 5, null)", [s.token])))).code).toBe("42501");
+    await asAdmin((q) => q("update app.ticket_survey_requests set expires_at = now() - interval '1 second' where id = $1", [s.request.id]));
+    expect((await pgError(page(s.token))).code).toBe("P0002");
+    await asAdmin((q) => q("update app.ticket_survey_requests set expires_at = now() + interval '14 days' where id = $1", [s.request.id]));
+    await asAdmin((q) => q("update public.tickets set deleted_at = now() where id = $1", [s.ticket]));
+    expect((await pgError(page(s.token))).code).toBe("P0002");
+    await asAdmin((q) => q("update public.tickets set deleted_at = null where id = $1", [s.ticket]));
+    await setFeatures(org, { tickets: false });
+    expect((await pgError(page(s.token))).code).toBe("P0002");
+    await setFeatures(org, { tickets: true });
+    expect((await page(s.token)).status).toBe("open");
+    // review (LOW): a ticket opened again answers not found (page and submit) until it is resolved or closed again
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [s.ticket]));
+    expect((await pgError(page(s.token))).code).toBe("P0002");
+    expect((await pgError(submit(s.token, 4))).code).toBe("P0002");
+    await asUser(owner.id, (q) => q("update public.tickets set status = 'resolved' where id = $1", [s.ticket]));
+    expect((await page(s.token)).status).toBe("open");
+  });
+
+  it("one answer per link: the score, the comment apart and never audited; shown to whoever reads the ticket", async () => {
+    const s = await surveyed();
+    expect(await submit(s.token, 0)).toEqual({ status: "invalid", field: "score" });
+    expect(await submit(s.token, 6)).toEqual({ status: "invalid", field: "score" });
+    expect(await submit(s.token, 3, "x".repeat(501))).toEqual({ status: "invalid", field: "comment" });
+    // review (LOW): every control character goes (a tab, an escape, a bell, a DEL), the invisible class too, a line break stays
+    expect(
+      await submit(s.token, 2, `  התגובה${String.fromCharCode(9)}${String.fromCharCode(27)} איטית${String.fromCharCode(8207)}${String.fromCharCode(7)}${String.fromCharCode(127)}\nמאוד  `),
+    ).toEqual({ status: "saved" });
+    expect(await submit(s.token, 5, "שוב")).toEqual({ status: "answered" });
+    expect(await page(s.token)).toMatchObject({ status: "answered" });
+    const rows = await asUser(member.id, async (q) =>
+      (await q<{ score: number; comment: string | null }>("select r.score, c.comment from public.ticket_survey_responses r left join public.ticket_survey_comments c on c.response_id = r.id where r.ticket_id = $1", [s.ticket])).rows,
+    );
+    expect(rows).toEqual([{ score: 2, comment: "התגובה איטית\nמאוד" }]);
+    expect(await status(owner, s.ticket)).toMatchObject({ state: "answered" });
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and changes::text like '%התגובה איטית%'", [org]))).toBe(0);
+    expect(await asUser(outsider.id, (q) => count(q, "select 1 from public.ticket_survey_responses where organization_id = $1", [org]))).toBe(0);
+    expect((await pgError(asUser(owner.id, (q) => q("update public.ticket_survey_responses set score = 5 where ticket_id = $1", [s.ticket])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("delete from public.ticket_survey_comments")))).code).toBe("42501");
+    expect((await compose(s.request.job_id as string)).refused).toBe("survey_answered");
+    // a privacy erasure empties the comment (the score stays)
+    await asAdmin((q) => q("select app.tickets_erase($1, 'contacts', $2)", [org, s.contact]));
+    expect(await asAdmin(async (q) => (await q<{ comment: string | null; erased: boolean }>("select c.comment, c.erased_at is not null as erased from public.ticket_survey_comments c join public.ticket_survey_responses r on r.id = c.response_id where r.ticket_id = $1", [s.ticket])).rows[0])).toEqual({ comment: null, erased: true });
+    // a viewer reads it like the ticket
+    expect(await asUser(viewer.id, (q) => count(q, "select 1 from public.ticket_survey_responses where ticket_id = $1", [s.ticket]))).toBe(1);
+  });
+
+  it("limits after the lookup: 60 per sender and 120 per link in 10 minutes, page and submit together", async () => {
+    const s = await surveyed();
+    for (let i = 0; i < 59; i += 1) await page(s.token);
+    await submit(s.token, 9);
+    expect(await page(s.token)).toEqual({ rate_limited: true });
+    expect(await submit(s.token, 4)).toEqual({ rate_limited: true });
+    expect((await page(s.token, "b".repeat(64))).status).toBe("open");
+    await asAdmin((q) => q("update app.ticket_survey_requests set window_count = 120 where id = $1", [s.request.id]));
+    expect(await page(s.token, "c".repeat(64))).toEqual({ rate_limited: true });
+    const kept = await asAdmin(async (q) => (await q<{ cols: string[] }>("select array_agg(column_name::text order by column_name) cols from information_schema.columns where table_schema = 'app' and table_name = 'ticket_survey_link_view_counts'")).rows[0].cols);
+    expect(kept).toEqual(["bucket", "request_id", "views", "window_start"]);
+  });
+
+  it("an English customer gets only the English template (HEB-07); the other business is untouched; no client calls the server's parts", async () => {
+    const s = await surveyed({ locale: "en" });
+    const tpl = await asAdmin(async (q) => (await q<{ locale: string }>("select locale from public.message_templates where id = $1", [s.request.template_id])).rows[0]);
+    expect(tpl.locale).toBe("en");
+    expect(String(s.answer.text)).toContain("how our handling was");
+    expect((await page(s.token)).locale).toBe("en");
+    for (const sql of ["select app.ticket_survey_link_issue($1, null)", "select app.seed_ticket_survey_templates($1)"]) {
+      expect((await pgError(asUser(owner.id, (q) => q(sql, [org])))).code).toBe("42501");
+    }
+    expect(await asAdmin((q) => count(q, "select 1 from app.ticket_survey_requests where organization_id = $1", [otherOrg]))).toBe(0);
+  });
+});

@@ -77,7 +77,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // booking_deposit branch (payload booking_deposit_id: app.booking_deposit_refusal, the meeting's day and time, the amount and
   // {קישור לתשלום} only from the deposit link's stored page); rechecked by a diff of the bodies; test 586.
   // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 52c91c7e…): 021776's body plus one nps_survey branch (app.nps_survey_refusal) and the {קישור לסקר} link minted last by app.nps_survey_link_issue; rechecked by a diff of the bodies; test 591.
-  "app.sms_compose_core(uuid,uuid,text)": "93c2ae172b9a61a53f5463dcf61e0979",
+  // TKT-05 owner (1031) א (_ticket_satisfaction_survey.sql, was 93c2ae17…): that body plus the ticket_survey branch (the
+  // refusal right before sending, the survey link minted last); rechecked by a diff of the bodies
+  "app.sms_compose_core(uuid,uuid,text)": "2d9c1d7da511a2813a58aa3cacfd786a",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

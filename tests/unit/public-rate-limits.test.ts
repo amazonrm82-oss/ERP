@@ -468,6 +468,21 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: JSON_429,
     sender: "first",
   },
+  // TKT-05 (owner's answer (1031) א): the customer's answer to a closed ticket's satisfaction survey, by a personal link
+  "/f/csat/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "ticket_survey_public"],
+    limit: SENDER + "120 calls per link and 60 per sender (keyed IP hash, scope csat, re-scoped per link, 1,024 buckets) in 10 min, after the lookup, shared with the submit route; a preview bot gets a generic page and no read",
+    refusal: PAGE_TEXT,
+    sender: "first",
+  },
+  "/api/forms/csat/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "ticket_survey_public_submit"],
+    limit: SENDER + "the page's call counters (120 per link, 60 per sender in 10 min, after the lookup); one answer per link",
+    refusal: JSON_429,
+    sender: "first",
+  },
   // USR-11 / WAB-03 (owner (377) ב, 15 November 2026): the daily summary's one-click stop link
   "/f/digest-stop/[token]": {
     guard: "database",

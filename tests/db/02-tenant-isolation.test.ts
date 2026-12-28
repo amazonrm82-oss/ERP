@@ -364,6 +364,9 @@ describe("tenant isolation", () => {
       ids.ticketA = (await q<{ id: string }>("insert into public.tickets (organization_id, subject, owner_id, contact_id, category_id) values ($1, 'פנייה של א', $2, $3, $4) returning id", [orgA, a.id, ids.contactA, ids.ticketCategoryA])).rows[0].id;
       // owner (938) ב: a reply logged on A's ticket
       await q("insert into public.ticket_replies (organization_id, ticket_id, body) values ($1, $2, 'תשובה של א')", [orgA, ids.ticketA]);
+      // TKT-05: the customer's score on A's ticket and its comment (only the answer page writes them)
+      await q("insert into public.ticket_survey_responses (organization_id, ticket_id, score) values ($1, $2, 4)", [orgA, ids.ticketA]);
+      await q("insert into public.ticket_survey_comments (organization_id, response_id, comment) select $1, r.id, 'הערה' from public.ticket_survey_responses r where r.organization_id = $1 limit 1", [orgA]);
       ids.kbCategoryA = (await q<{ id: string }>("select id from public.kb_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
       await q("insert into public.kb_articles (organization_id, title, body, category_id, is_published) values ($1, 'מאמר של א', 'תוכן', $2, true)", [orgA, ids.kbCategoryA]);
       // PRM-03: a custom role of A (the superuser writes, no plan key asked)
@@ -819,6 +822,9 @@ describe("tenant isolation", () => {
     "ticket_canned_replies",
     // owner (938) ב: the reply log
     "ticket_replies",
+    // TKT-05
+    "ticket_survey_responses",
+    "ticket_survey_comments",
     "kb_categories",
     "kb_articles",
     // API-04
@@ -1189,6 +1195,9 @@ describe("tenant isolation", () => {
       ticket_canned_replies: "name = name",
       // no update or delete grant at all (a log): a permission error is the expected outcome
       ticket_replies: "body = body",
+      // no client write grant at all (public.ticket_survey_public_submit writes): a permission error is the expected outcome
+      ticket_survey_responses: "score = score",
+      ticket_survey_comments: "comment = comment",
       kb_categories: "name = name",
       kb_articles: "title = title",
       // no update grant at all: a permission error is the expected outcome
@@ -1487,6 +1496,8 @@ describe("tenant isolation", () => {
       ["insert into public.ticket_targets (organization_id, priority, response_minutes) values ($1, 'low', 60)", [orgA]],
       ["insert into public.ticket_canned_replies (organization_id, name, body) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.ticket_replies (organization_id, ticket_id) values ($1, $2)", [orgA, ids.ticketA]],
+      ["insert into public.ticket_survey_responses (organization_id, ticket_id, score) values ($1, $2, 3)", [orgA, ids.ticketA]],
+      ["insert into public.ticket_survey_comments (organization_id, response_id, comment) select $1, r.id, 'x' from public.ticket_survey_responses r where r.organization_id = $1 limit 1", [orgA]],
       ["insert into public.kb_categories (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.kb_articles (organization_id, title, body) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.contact_relations (organization_id, contact_id, related_contact_id, type_id) values ($1, $3, $2, $4)", [orgA, ids.contactA, ids.contact2A, ids.parentTypeA]],

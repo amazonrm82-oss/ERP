@@ -69,7 +69,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // merge into merge/w5-n5 (was f3317aaa…): only the renumbered comment inside the body (021882 -> 021911)
   // owner (997) ב (_shared_inbox_source_plans.sql, 021925; was e6ae6f25…): 021911's body; a shared inbox's intake calls run
   // with the transaction-local app.shared_inbox_source naming the inbox's own lead source, cleared right after them; nothing else
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "63c45255bc26326ebe9a123b7eed0273",
+  // TKT-02 owner (1026) ב (_ticket_auto_open.sql, was 63c45255…): that body plus app.shared_inbox_ticket_open (own exception
+  // block) after the shared inbox's assignment, and on the unproven bare-inquiry path with no subject or text ((996) א);
+  // rechecked by a diff of the bodies; TKT-02 review (was 18b7f1e2…): the two calls pass the explicit unproven flag (true on
+  // the unproven bare-inquiry path, false where the email is kept); rechecked by a diff of the bodies
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "0108fb11da6edc0e464ec44c9d58e18c",
 };
 
 /**

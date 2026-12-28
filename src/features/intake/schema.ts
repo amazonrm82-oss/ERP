@@ -62,6 +62,8 @@ export const updateIntakeSchema = z.object({
   locale_choice: checkbox,
   // SPD-04: an instant automatic reply to the address typed in each submission
   instant_reply: checkbox,
+  // TKT-02: each inquiry also opens a support ticket
+  opens_ticket: checkbox,
 });
 
 const slotsOffSchema = z.array(z.enum(CALLBACK_SLOT_STARTS as [CallbackSlotStart, ...CallbackSlotStart[]])).max(CALLBACK_SLOT_STARTS.length);

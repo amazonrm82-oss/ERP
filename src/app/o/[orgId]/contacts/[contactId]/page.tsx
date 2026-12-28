@@ -17,6 +17,8 @@ import { getFollowState } from "@/features/followers/queries";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+
 import { ContactActions } from "@/components/contact-actions";
 import { recordTemplateValues } from "@/features/whatsapp/templates";
 import { ShareSummary } from "@/features/share/components/share-summary";
@@ -95,6 +97,8 @@ import { orgHasFeature } from "@/features/settings/queries";
 import { withHebrewDate } from "@/features/custom-fields/values";
 import { NpsScoreCard } from "@/features/nps/components/nps-score-card";
 import { getNpsSummary } from "@/features/nps/queries";
+import { getContactSurveySummary } from "@/features/ticket-survey/queries";
+import { scoreText } from "@/features/ticket-survey/staff";
 import { ReferralLinkCard } from "@/features/referral-links/components/referral-link-card";
 import { getReferralCard } from "@/features/referral-links/queries";
 import { referralUrl } from "@/features/referral-links/referral";
@@ -172,6 +176,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
   const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
   // RET-03: the latest recommendation score (plan key nps_surveys)
   const npsSummary = (await orgHasFeature(orgId, "nps_surveys")) ? await getNpsSummary(orgId, contactId) : null;
+  // TKT-05: the satisfaction scores of this contact's closed tickets (plan key tickets)
+  const ticketSurvey = (await orgHasFeature(orgId, "tickets")) ? await getContactSurveySummary(orgId, contactId) : null;
   // RET-04: the customer's referral link (plan key referral_links)
   const referral = (await orgHasFeature(orgId, "referral_links")) ? await getReferralCard(orgId, contactId) : null;
   const referralForm = referral?.summary.formId ? referral.forms.find((f) => f.id === referral.summary.formId) : undefined;
@@ -344,6 +350,16 @@ export default async function ContactPage({ params, searchParams }: Props) {
               respondedOnText={npsSummary.respondedOn ? formatDate(npsSummary.respondedOn) : null}
               canWrite={context.canWrite}
             />
+          ) : null}
+
+          {ticketSurvey ? (
+            <Card aria-labelledby="contact-ticket-survey-title">
+              <CardHeader id="contact-ticket-survey-title" title="שביעות רצון מפניות שירות" />
+              <CardBody className="space-y-1 text-sm">
+                <p className="text-md">{`אחרון: ${scoreText(ticketSurvey.latest)} (${formatDate(ticketSurvey.latestAt)})`}</p>
+                <p className="text-ink-soft">{`ממוצע ${ticketSurvey.average} מתוך ${ticketSurvey.count === 1 ? "תשובה אחת" : `${ticketSurvey.count} תשובות`}`}</p>
+              </CardBody>
+            </Card>
           ) : null}
 
           {referral?.summary.allowed ? (

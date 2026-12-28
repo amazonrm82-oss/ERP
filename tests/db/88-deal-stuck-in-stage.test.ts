@@ -838,6 +838,12 @@ const RERUN = [
   // WA-07 (1025) א: app.whatsapp_inbound_extras() and public.whatsapp_job_compose() last
   migrationFile("_whatsapp_auto_reply.sql"),
   migrationFile("_whatsapp_auto_reply_validate.sql"),
+  // TKT-02 (1026) ב: app.emit_form_submitted(), public.email_inbound(), the tickets functions last, then the validation
+  migrationFile("_ticket_auto_open.sql"),
+  migrationFile("_ticket_auto_open_validate.sql"),
+  // TKT-05 (1031) א: the message type lists, app.job_payload_ok(), both composers and app.tickets_erase() last, then the validation
+  migrationFile("_ticket_satisfaction_survey.sql"),
+  migrationFile("_ticket_satisfaction_survey_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

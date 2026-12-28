@@ -94,3 +94,14 @@ export async function setSharedInboxAction(orgId: string, inboxId: string, actio
   revalidatePath(inboundEmailSettingsPath(orgId));
   return ok(undefined, SHARED_MESSAGES[action]);
 }
+
+/** TKT-02 (owner (1026) ב): each email to a shared inbox also opens a support ticket (owners/admins; the tickets key to switch on). */
+export async function setSharedInboxTicketsAction(orgId: string, inboxId: string, on: boolean): Promise<ActionResult> {
+  const context = await actionContext(orgId, inboxId);
+  if (!context.ok) return context;
+  if (!validArg(z.boolean(), on)) return fail("הפעולה לא מוכרת.");
+  const { error } = await context.supabase.rpc("shared_inbox_tickets_set", { p_org: orgId, p_id: inboxId, p_on: on });
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לעדכן את התיבה. נסו שוב."));
+  revalidatePath(inboundEmailSettingsPath(orgId));
+  return ok(undefined, on ? "מעכשיו כל אימייל לתיבה יפתח פנייה לשירות." : "אימיילים לתיבה לא יפתחו יותר פניות לשירות.");
+}

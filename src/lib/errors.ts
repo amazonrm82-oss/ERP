@@ -1305,6 +1305,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "ticket_categories:max": "אפשר לשמור עד 50 קטגוריות. מחקו קטגוריה שלא בשימוש כדי להוסיף חדשה.",
   "ticket:owner": "אפשר להעביר פנייה רק לחבר צוות פעיל שאינו צופה בלבד.",
   "ticket:category": "הקטגוריה שנבחרה כבר לא ברשימה. רעננו את הדף ובחרו אחרת.",
+  // TKT-02 (owner (1026) ב): only a web form opens support tickets
+  "form:opens_ticket": "רק טופס אתר יכול לפתוח פנייה לשירות. בטלו את הסימון בטופס הזה.",
   "ticket:customer": "אי אפשר לקשר את הלקוח הזה: ייתכן שהוא נמחק או שאין לכם הרשאה לראות אותו. בחרו לקוח אחר.",
   // owner (942) ב: a binned ticket changes only by being taken out of the bin
   "ticket:in_trash": "הפנייה בסל המחזור. כדי לשנות אותה או לרשום בה תשובה, שחזרו אותה קודם.",

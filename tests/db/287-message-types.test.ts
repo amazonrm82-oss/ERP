@@ -85,14 +85,16 @@ describe("message types: marketing and service (CNS-07)", () => {
     // service type that goes only with its confirmation (test 547)
     // CAL-16 (owner (960) ב): booking_deposit is a service type that goes only with its hold row (test 586)
     // RET-03 follow-up (owner (977) א): nps_survey is a marketing type that goes only with its request row (test 591)
+    // TKT-05 (owner (1031) א): ticket_survey is a service type that goes only with its request row (test 611)
     expect(lists).toEqual({
-      all: [...SERVICE, "consent_confirm", "booking_deposit", "review_request", "nps_survey", "marketing"],
-      service: [...SERVICE, "consent_confirm", "booking_deposit"],
+      all: [...SERVICE, "consent_confirm", "booking_deposit", "review_request", "nps_survey", "ticket_survey", "marketing"],
+      service: [...SERVICE, "consent_confirm", "booking_deposit", "ticket_survey"],
     });
-    for (const type of lists.all.filter((t) => t !== "consent_confirm" && t !== "booking_deposit" && t !== "nps_survey")) await enqueue(org, { channel: "email", lead_id: lead, message_type: type });
+    for (const type of lists.all.filter((t) => t !== "consent_confirm" && t !== "booking_deposit" && t !== "nps_survey" && t !== "ticket_survey")) await enqueue(org, { channel: "email", lead_id: lead, message_type: type });
     expect((await pgError(enqueue(org, { channel: "email", lead_id: lead, message_type: "consent_confirm" }))).hint).toBe("job:payload");
     expect((await pgError(enqueue(org, { channel: "email", lead_id: lead, message_type: "booking_deposit" }))).hint).toBe("job:payload");
     expect((await pgError(enqueue(org, { channel: "email", lead_id: lead, message_type: "nps_survey" }))).hint).toBe("job:payload");
+    expect((await pgError(enqueue(org, { channel: "email", lead_id: lead, message_type: "ticket_survey" }))).hint).toBe("job:payload");
   });
 
   it("opt-out + service = sent; opt-out + marketing = refused; marketing needs a grant of the channel", async () => {

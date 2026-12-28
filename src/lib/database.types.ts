@@ -2513,6 +2513,8 @@ export type FormRow = {
   locale_choice: boolean;
   // SPD-04: an instant automatic reply to the address typed in each submission (web forms; owners/admins)
   instant_reply: boolean;
+  // TKT-02: each inquiry also opens a support ticket (web forms; owners/admins; the tickets key to switch on)
+  opens_ticket: boolean;
   // LEAD-04 / CAP-08: the hosted form asks for a requested product; which ones (null = every offerable product)
   product_choice: boolean;
   product_ids: string[] | null;
@@ -5123,6 +5125,30 @@ export type TicketRow = {
   waiting_since: string | null;
   response_paused_minutes: number;
   resolve_paused_minutes: number;
+  // TKT-02: server only, the lead a web form or a shared inbox opened the ticket for (a conversion moves it to the contact)
+  lead_id: string | null;
+  // TKT-02 review: server only, set when a purge removed the ticket's lead
+  former_lead_id: string | null;
+};
+
+// TKT-05: a customer's satisfaction score (1..5) on a closed ticket, written once by the answer page
+export type TicketSurveyResponseRow = {
+  id: string;
+  organization_id: string;
+  ticket_id: string;
+  score: number;
+  responded_at: string;
+  created_at: string;
+};
+
+// TKT-05: the customer's optional comment, apart from the score (emptied by a privacy erasure)
+export type TicketSurveyCommentRow = {
+  id: string;
+  organization_id: string;
+  response_id: string;
+  comment: string | null;
+  erased_at: string | null;
+  created_at: string;
 };
 
 // owner (938) ב: a reply logged on a ticket (who and when are the server's; never changed or removed by a person)
@@ -5538,6 +5564,7 @@ export type Database = {
           channel_choice?: boolean;
           locale_choice?: boolean;
           instant_reply?: boolean;
+          opens_ticket?: boolean;
           product_choice?: boolean;
           product_ids?: string[] | null;
           product_category_ids?: string[] | null;
@@ -5564,6 +5591,7 @@ export type Database = {
           channel_choice?: boolean;
           locale_choice?: boolean;
           instant_reply?: boolean;
+          opens_ticket?: boolean;
           product_choice?: boolean;
           product_ids?: string[] | null;
           product_category_ids?: string[] | null;
@@ -5763,6 +5791,9 @@ export type Database = {
         { organization_id: string; subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null },
         Partial<{ subject: string; description?: string | null; contact_id?: string | null; company_id?: string | null; channel?: TicketRow["channel"]; category_id?: string | null; priority?: TicketRow["priority"]; status?: TicketRow["status"]; owner_id?: string | null; team_id?: string | null; deleted_at?: string | null }>
       >;
+      // TKT-05: written only by public.ticket_survey_public_submit (the customer's answer page)
+      ticket_survey_responses: ReadOnlyTable<TicketSurveyResponseRow>;
+      ticket_survey_comments: ReadOnlyTable<TicketSurveyCommentRow>;
       // owner (938) ב: the reply log (insert only)
       ticket_replies: Table<
         TicketReplyRow,
@@ -7010,6 +7041,8 @@ export type Database = {
         Returns: Json;
       };
       shared_inbox_set: { Args: { p_org: string; p_id: string; p_action: "on" | "off" | "renew" }; Returns: Json };
+      // TKT-02: an inbox opens support tickets (owners/admins; the tickets key to switch on)
+      shared_inbox_tickets_set: { Args: { p_org: string; p_id: string; p_on: boolean }; Returns: Json };
       // WA-04 / WA-03 outbound: a template's submission (owners/admins), a person's send, and the worker's composer (service_role)
       whatsapp_template_submit: { Args: { p_org: string; p_template: string }; Returns: Json };
       whatsapp_send: {
@@ -7099,6 +7132,12 @@ export type Database = {
       // RET-03 follow-up (owner (923) א): the customer's NPS answer page (service_role only)
       nps_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       nps_public_submit: { Args: { p_token: string; p_ip_hash?: string | null; p_score?: number | null; p_comment?: string | null }; Returns: Json };
+      // TKT-05: the ticket satisfaction survey's page (service_role only), its switch and the ticket's survey state
+      ticket_survey_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      ticket_survey_public_submit: { Args: { p_token: string; p_ip_hash?: string | null; p_score?: number | null; p_comment?: string | null }; Returns: Json };
+      ticket_survey_settings: { Args: { p_org: string }; Returns: Json };
+      ticket_survey_set: { Args: { p_org: string; p_enabled: boolean }; Returns: Json };
+      ticket_survey_status: { Args: { p_org: string; p_ticket: string }; Returns: Json };
       // USR-11 / WAB-03 (service_role only): the daily summary's composer (the worker) and its one-click stop link
       digest_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       scheduled_report_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };

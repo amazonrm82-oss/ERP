@@ -170,7 +170,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // or none, marketing only, never with a campaign's ids or another subject, booking_deposit_id and nps_request_id included);
   // CMP-05 (_email_blocks_ab.sql): that body plus subject_variant (only 'b', on a campaign's email); rechecked by a diff of the
   // bodies against 021781's
-  "app.job_payload_ok": "42287de8c1c83ccc455aa5c81a19f02b",
+  // TKT-05 owner (1031) א (_ticket_satisfaction_survey.sql, was 42287de8…): that body plus the optional ticket_survey_request_id
+  // (type ticket_survey only and always with it, a contact or a lead, email or SMS, no other subject or person, never with a
+  // sequence's ids); rechecked by a diff of the bodies
+  "app.job_payload_ok": "4a95c81559be0ca9d20f6336ca534bc0",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

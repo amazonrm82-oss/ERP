@@ -178,17 +178,19 @@ describe("CNS-07: a closed list of message types; service is a closed list too",
       ["consent_confirm", "service"],
       // CAL-16 (owner (960) ב)
       ["booking_deposit", "service"],
+      // TKT-05 (owner (1031) א): the closed ticket's satisfaction survey is service (in the closed list's order, after nps_survey)
       // RET-02: a review request is marketing
       ["review_request", "marketing"],
       // RET-03 follow-up (owner (977) א): the NPS survey is marketing
       ["nps_survey", "marketing"],
+      ["ticket_survey", "service"],
       ["marketing", "marketing"],
       [null, "marketing"],
     ]);
     for (const bad of ["service", "promo", 1]) {
       expect(await handler(job({ channel: "sms", lead_id: lead, message_type: bad }))).toEqual({ status: "failed", error: "payload", final: true });
     }
-    expect(maySend).toHaveBeenCalledTimes(12);
+    expect(maySend).toHaveBeenCalledTimes(13);
   });
 
   it("the types and the service list mirror the migration", () => {
