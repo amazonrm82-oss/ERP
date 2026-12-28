@@ -161,6 +161,27 @@ describe("product import (PRD-05)", () => {
       asAdmin(async (q) => (await q<{ c: Record<string, unknown> }>("select custom_fields as c from public.products where id = $1", [pid])).rows[0]?.c);
     expect(await read(id)).toEqual({ imp_color: "כחול", imp_weight: 3 });
     expect(await read(empty)).toEqual({ imp_weight: null });
+    // the leads import stores the same row the same way (one rule, app.custom_field_defaults_apply)
+    await asUser(owner.id, (q) =>
+      q(
+        `insert into public.field_definitions (organization_id, object_type, key, label, field_type, options, default_value)
+         values ($1, 'lead', 'imp_color', 'צבע', 'select', '["אדום","כחול"]', '"אדום"'),
+                ($1, 'lead', 'imp_weight', 'משקל', 'number', '[]', null)`,
+        [org],
+      ),
+    );
+    const leadJob = await newJob(owner.id, org, "lead");
+    const lead = await asUser(owner.id, async (q) =>
+      (
+        await q<{ c: Record<string, unknown> }>(
+          `insert into public.leads (organization_id, full_name, status_id, import_job_id, custom_fields)
+           select $1, 'ליד מיובא', s.id, $2, $3 from public.lead_statuses s where s.organization_id = $1 order by s.position limit 1
+           returning custom_fields as c`,
+          [org, leadJob, JSON.stringify({ imp_color: null, imp_weight: null })],
+        )
+      ).rows[0].c,
+    );
+    expect(lead).toEqual({ imp_weight: null });
     // a value the field does not take, or a key the business has no field for, is refused
     expect((await pgError(insertProduct(owner.id, org, { name: "x", import_job_id: job, custom_fields: JSON.stringify({ imp_color: "ירוק" }) }))).hint).toBe("custom_field:invalid");
     expect((await pgError(insertProduct(owner.id, org, { name: "x", import_job_id: job, custom_fields: JSON.stringify({ nope: "1" }) }))).hint).toBe("custom_field:invalid");
