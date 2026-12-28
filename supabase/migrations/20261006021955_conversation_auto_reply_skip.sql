@@ -24,8 +24,10 @@
 --   but the send row's copy of the text is emptied once the message is recorded (app.messages_whatsapp_outbound_text, 021498)
 --   or ended (the crm-whatsapp-sends-sweep). The check failed inside messages_whatsapp_outbound_text's exception block, so the
 --   reply's text never reached public.whatsapp_messages (the thread showed nothing) and the copy was never emptied. The
---   constraint is re-added without "body is not null" (021947's otherwise): the composer still sends only a row with a body.
---   Added not valid here and validated in the next file. Rows already sent keep their copy until the sweep empties it.
+--   constraint is re-added with "body is not null or recorded_at is not null" (021947's otherwise): every path that empties
+--   the copy also stamps recorded_at (app.messages_whatsapp_outbound_text and app.whatsapp_sends_sweep, 021498), so an
+--   unsent automatic reply always keeps its text. Added not valid here and validated in the next file. Rows already sent
+--   keep their copy until the sweep empties it.
 -- No statement starts with drop; nothing is deleted or rewritten (a conversation an earlier reply already marked as answered
 -- keeps its state until its next message). Every statement is safe to run twice.
 
@@ -64,6 +66,7 @@ revoke all on function app.messages_conversation_state() from public, anon, auth
 
 -- ----------------------------------------------------------------------------
 -- whatsapp_sends_automatic_shape: 021947's, an 'auto_reply' row's copy of the text may be emptied once recorded or ended
+-- (recorded_at set), never before
 -- ----------------------------------------------------------------------------
 alter table app.whatsapp_sends drop constraint if exists whatsapp_sends_automatic_shape;
 alter table app.whatsapp_sends add constraint whatsapp_sends_automatic_shape
@@ -79,4 +82,4 @@ alter table app.whatsapp_sends add constraint whatsapp_sends_automatic_shape
          or (automatic in ('campaign', 'sequence') and notice_kind is null and kind = 'template'
              and category in ('utility', 'marketing') and sent_by is null)
          or (automatic = 'auto_reply' and notice_kind is null and kind = 'text' and category = 'service'
-             and sent_by is null)) not valid;
+             and sent_by is null and (body is not null or recorded_at is not null))) not valid;

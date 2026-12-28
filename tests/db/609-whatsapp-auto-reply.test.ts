@@ -461,6 +461,14 @@ describe("WhatsApp automatic out-of-hours reply (WA-07)", () => {
       ),
     ).toEqual([{ body: row.body }]);
     expect(await asAdmin((q) => count(q, "select 1 from app.whatsapp_sends where job_id = $1 and body is null and recorded_at is not null", [row.job_id]))).toBe(1);
+    // an unsent automatic reply always keeps its text: emptying it without recorded_at is refused
+    const [other] = await autoJobs(await (async () => {
+      const f = phone();
+      const l = await insertLead(member.id, org, { phone: `+${f}`, owner_id: member.id });
+      await inbound(number, [text(f, "שלום")]);
+      return l;
+    })());
+    expect((await pgError(asAdmin((q) => q("update app.whatsapp_sends set body = null where job_id = $1", [other.job_id])))).code).toBe("23514");
     const afterReply = await state(lead);
     expect(afterReply.last_direction).toBe("inbound");
     expect(afterReply.last_message_at.getTime()).toBe(inboundState.last_message_at.getTime());
