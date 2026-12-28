@@ -88,6 +88,25 @@ describe("debt overdue on company rules (GAP-12 follow-up)", () => {
     expect(await runsOf(companyRule, acme)).toBe(3);
   });
 
+  it("a company is reached through a contact or a deal only while it is not in the bin (review L1)", async () => {
+    const companyRule = await rule("company");
+    const beta = await company();
+    const binnedContact = await contact(beta);
+    const binnedDeal = await deal(beta);
+    await invoice({ contact: binnedContact }, -1);
+    await invoice({ deal: binnedDeal }, -1);
+    await asUser(owner.id, async (q) => {
+      await q("update public.contacts set deleted_at = now() where id = $1", [binnedContact]);
+      await q("update public.deals set deleted_at = now() where id = $1", [binnedDeal]);
+    });
+    await pass();
+    expect(await runsOf(companyRule, beta)).toBe(0);
+    // back from the bin, the contact's document reaches the company again
+    await asUser(owner.id, (q) => q("update public.contacts set deleted_at = null where id = $1", [binnedContact]));
+    await pass();
+    expect(await runsOf(companyRule, beta)).toBe(1);
+  });
+
   it("a document with no company, or a company in the bin, runs no company rule", async () => {
     const companyRule = await rule("company");
     const loner = await contact(null);
@@ -97,8 +116,9 @@ describe("debt overdue on company rules (GAP-12 follow-up)", () => {
     await invoice({ contact: goneContact }, -1);
     await asUser(owner.id, (q) => q("update public.companies set deleted_at = now() where id = $1", [gone]));
     await pass();
-    // only the first test's company (three documents) runs: the loner's document and the binned company's run nothing
+    // only the first tests' companies run (three documents and one restored contact's document): the loner's document
+    // and the binned company's run nothing
     expect(await runsOf(companyRule, gone)).toBe(0);
-    expect(await asAdmin((q) => count(q, "select 1 from public.automation_runs where automation_id = $1", [companyRule]))).toBe(3);
+    expect(await asAdmin((q) => count(q, "select 1 from public.automation_runs where automation_id = $1", [companyRule]))).toBe(4);
   });
 });
