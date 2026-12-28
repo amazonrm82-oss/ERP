@@ -944,7 +944,8 @@ try {
   await expectText(ownerDesk, "אין צעד הבא");
   await ownerDesk.getByRole("button", { name: "עריכה", exact: true }).click();
   await ownerDesk.getByLabel("שווי (₪)").fill("15,000");
-  await ownerDesk.getByRole("button", { name: "שמירה" }).click();
+  // the deal page also has the commission card's own save button (commissions in pro and up, owner (967))
+  await ownerDesk.getByLabel("שווי (₪)").locator("xpath=ancestor::form").getByRole("button", { name: "שמירה" }).click();
   await expectText(ownerDesk, "15,000");
   await shot(ownerDesk, "21-deal-1280");
 
