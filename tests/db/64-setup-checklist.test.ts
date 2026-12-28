@@ -1657,6 +1657,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_member_hourly_rates.sql",
       // item 12 (CHN-03): public.accountant_file and public.accountant_home of _accountant_access.sql last
       "_accountant_member_rule.sql",
+      // item 15 (TRU-05): app.org_health_facts and public.platform_health_watch of _org_health_score.sql last
+      "_org_health_sign_in_days.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
