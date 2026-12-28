@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 
+import { hasMedicalWord } from "@/features/ai/medical-words";
 import { neutralize, oneLine } from "@/features/ai/record-ai";
 
 import { searchNorm } from "@/lib/search-norm";
@@ -89,12 +90,13 @@ export const AIX04_FIELD_OPTIONS_MAX = 20;
  * The custom fields a drafted condition may test: active ones of a type AUT-15 tests (CF_CONDITION_KINDS), of the four
  * record types that have custom fields, at most `max` of each record type. A field marked sensitive (PRK-01) never goes to
  * the model, for anyone, owners and admins included (lead's decision, as AIX-02 never sends a sensitive header); an owner or
- * an admin adds a condition on it in the builder by hand (owner (795) ג).
+ * an admin adds a condition on it in the builder by hand (owner (795) ג). Nor does a field whose label holds a medical word
+ * (hasMedicalWord, AIX-02's screen), whether or not it was marked.
  */
 export function draftCfFields(lookups: Lookups, max = AIX04_LIST_MAX): CfFieldRef[] {
   const out: CfFieldRef[] = [];
   for (const object of FIELD_OBJECTS) {
-    const usable = cfConditionFields(lookups.fields?.[object]).filter(({ field }) => !isSensitiveField(field));
+    const usable = cfConditionFields(lookups.fields?.[object]).filter(({ field }) => !isSensitiveField(field) && !hasMedicalWord(field.label));
     for (const { field, kind, ops } of usable.slice(0, max)) {
       out.push({ ref: `f${out.length + 1}`, object, key: field.key, label: field.label, type: field.type, kind, ops, options: field.options ?? [] });
     }

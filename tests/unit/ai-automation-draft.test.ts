@@ -331,6 +331,7 @@ describe("AIX-04 custom field conditions", () => {
         field({ key: "budget_level", label: "רמת תקציב", type: "select", options: ["נמוך", "גבוה", "Premium"] }),
         field({ key: "budget", label: "תקציב", type: "currency" }),
         field({ key: "kupa", label: "קופת חולים", type: "select", options: ["כללית", "מכבי"], privacyClass: "sensitive" }),
+        field({ key: "income", label: "הכנסה חודשית", type: "number", privacyClass: "sensitive" }),
         field({ key: "old_note", label: "שדה ישן", type: "text", isActive: false }),
         field({ key: "owner_pick", label: "נציג", type: "user" }),
         field({ key: "vip", label: "לקוח VIP", type: "checkbox" }),
@@ -428,20 +429,33 @@ describe("AIX-04 custom field conditions", () => {
       expect(draft.initial.conditions).toEqual([]);
       expect(draft.notes).toContain(AIX04_TEXTS.unknown('"קופת חולים"'));
     }
-    // a catalog made while the field was not marked yet: the field is judged as it is now, and refused
+    // a catalog made while a (non-medical) field was not marked yet: the field is judged as it is now, and refused
     const unmarked: Lookups = {
       ...ADMIN_LOOKUPS,
-      fields: { ...ADMIN_LOOKUPS.fields, lead: (ADMIN_LOOKUPS.fields.lead ?? []).map((f) => (f.key === "kupa" ? { ...f, privacyClass: null } : f)) },
+      fields: { ...ADMIN_LOOKUPS.fields, lead: (ADMIN_LOOKUPS.fields.lead ?? []).map((f) => (f.key === "income" ? { ...f, privacyClass: null } : f)) },
     };
+    expect(draftCatalog(ADMIN_LOOKUPS).fields.map((f) => f.key)).not.toContain("income");
     const stale = parseAutomationDraft(
-      JSON.stringify({ trigger: "lead:created", conditions: [{ field: refOf(unmarked, "kupa"), op: "eq", value: "מכבי" }], actions: [] }),
+      JSON.stringify({ trigger: "lead:created", conditions: [{ field: refOf(unmarked, "income"), op: "gt", value: 1000 }], actions: [] }),
       ADMIN_LOOKUPS,
       draftCatalog(unmarked),
       ME,
     );
     if (typeof stale === "string") throw new Error(stale);
     expect(stale.initial.conditions).toEqual([]);
-    expect(stale.notes).toContain(AIX04_TEXTS.notIncluded('תנאי על השדה "קופת חולים"'));
+    expect(stale.notes).toContain(AIX04_TEXTS.notIncluded('תנאי על השדה "הכנסה חודשית"'));
+  });
+
+  it("leaves out a field whose label holds a medical word (AIX-02's screen), marked or not, for an admin too", () => {
+    const lookups: Lookups = {
+      ...ADMIN_LOOKUPS,
+      fields: { ...ADMIN_LOOKUPS.fields, lead: [...(ADMIN_LOOKUPS.fields.lead ?? []), field({ key: "diagnosis", label: "אבחנה", type: "text" })] },
+    };
+    const input = automationDraftInput("כשנוצר ליד עם אבחנה, תודיע לאחראי", lookups);
+    expect(input.catalog.fields.map((f) => f.key)).not.toContain("diagnosis");
+    expect(input.text).not.toContain("אבחנה;");
+    const draft = parseCf({ trigger: "lead:created", conditions: [{ field: "אבחנה", op: "not_empty" }], actions: [] }, lookups);
+    expect(draft.initial.conditions).toEqual([]);
   });
 
   it("takes a custom field condition inside a branch after a wait", () => {

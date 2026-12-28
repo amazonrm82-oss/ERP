@@ -9,8 +9,13 @@
 --     the source state (read without a lock, so it cannot deadlock again) in app.conversation_fold_retries, and the sweep
 --     applies it later with the fold's own rules (insert on conflict: the target keeps its own status and assignee when it
 --     has a row; the assignee is carried only while app.conversation_assignee_ok still allows them on the target; times are
---     the greater; channels the union). A kept lead converted meanwhile hands it to its contact (RVW-205's rule). A repair
---     that fails is tried again on the next runs, then given up after 24 tries. The snapshot holds ids, codes and times only.
+--     the greater; channels the union). The assignee fills an empty one only while no person changed the target's
+--     conversation since the snapshot was kept (updated_by null, or updated_at not after it), so a person's later clearing
+--     stands. A kept lead converted meanwhile hands it to its contact (RVW-205's rule); a target that no longer exists ends
+--     the row `target_gone`. A repair that fails is tried again on the next runs and given up after 24 counted tries; a lock
+--     conflict (40P01/40001/55P03) only skips the row for that run and counts no try. Accepted: a later merge of the target
+--     record itself drops a snapshot still waiting for it (the row cascades with the target), as the old fold would have lost
+--     it. The snapshot holds ids, codes and times only.
 -- (2) A merge cancels the duplicate's waiting customer messages and tells their senders (021598), but a job a worker holds at
 --     that moment (skipped, `for update skip locked`), or a running job whose address differs, is left as is: its payload
 --     still names the duplicate, so its composer refuses it later and nobody was told. Now a second BEFORE INSERT trigger on
@@ -22,10 +27,12 @@
 --     a job that ended done (sent before the merge took effect) or dead after reaching a provider tells nobody (it may have
 --     gone out); a job no longer in the queue tells nobody. No composer and no app.jobs trigger is redefined (tests 284, 352,
 --     367, 479 pins unchanged); app.merge_waiting_messages is unchanged (test 514).
--- pg_cron crm-merge-followups (every 10 minutes from :06) runs app.run_merge_followups: each part in its own exception block
--- (40P01/40001/55P03 end that part for the run), rows taken `for update skip locked`, 200 retries and 500 noted jobs a run.
--- Done rows are kept and marked (removal would need a hand-pasted delete; they hold ids, codes and times only and cascade
--- with the business and the target record). No statement starts with drop; no row is removed. Safe to run twice.
+-- pg_cron crm-merge-followups (every 10 minutes from :06) runs app.run_merge_followups: each part in its own exception block,
+-- rows taken `for update skip locked`, 200 retries and 500 ended noted jobs a run (only notes whose job ended, or left the
+-- queue, are read, so a job queued for long never holds back newer ones).
+-- Follow-up: done rows of both new tables are kept and marked; their removal waits for a hand-pasted purge (they hold ids,
+-- codes and times only and cascade with the business and the target record). No statement starts with drop; no row is
+-- removed. Safe to run twice.
 -- =============================================================================
 
 -- ----------------------------------------------------------------------------
@@ -149,7 +156,9 @@ begin
           last_message_at = greatest(s.last_message_at, v_row.last_message_at),
           last_inbound_at = greatest(s.last_inbound_at, v_row.last_inbound_at),
           channels = array(select distinct c from unnest(s.channels || v_row.channels) c order by c),
-          assigned_to = coalesce(s.assigned_to, v_assignee);
+          -- a person's change of the target since the snapshot (e.g. clearing the assignee) stands
+          assigned_to = case when s.updated_by is null or s.updated_at <= v_row.created_at
+                             then coalesce(s.assigned_to, v_assignee) else s.assigned_to end;
   else
     insert into public.conversation_states as s (organization_id, contact_id, assigned_to, status, status_changed_at,
                                                  last_message_at, last_direction, last_inbound_at, channels)
@@ -160,7 +169,9 @@ begin
           last_message_at = greatest(s.last_message_at, v_row.last_message_at),
           last_inbound_at = greatest(s.last_inbound_at, v_row.last_inbound_at),
           channels = array(select distinct c from unnest(s.channels || v_row.channels) c order by c),
-          assigned_to = coalesce(s.assigned_to, v_assignee);
+          -- a person's change of the target since the snapshot (e.g. clearing the assignee) stands
+          assigned_to = case when s.updated_by is null or s.updated_at <= v_row.created_at
+                             then coalesce(s.assigned_to, v_assignee) else s.assigned_to end;
   end if;
   update app.conversation_fold_retries r set done_at = now(), outcome = 'folded', tries = r.tries + 1 where r.id = p_id;
   return 'folded';
@@ -185,10 +196,10 @@ begin
         v_done := v_done + 1;
       end if;
     exception
+      when lock_not_available or deadlock_detected or serialization_failure then
+        -- a lock conflict: skipped for this run, no try counted
+        raise warning 'conversation fold repair % skipped for this run (%)', v_id, sqlstate;
       when others then
-        if sqlstate = '57014' then
-          raise;
-        end if;
         update app.conversation_fold_retries r
            set tries = r.tries + 1,
                done_at = case when r.tries + 1 >= 24 then now() end,
@@ -394,7 +405,9 @@ declare
 begin
   with picked as (
     select h.id, h.job_id from app.merge_held_messages h
+      left join app.jobs j on j.id = h.job_id
      where h.ended_at is null
+       and (j.id is null or j.status in ('done', 'refused', 'dead'))
      order by h.created_at, h.id
      limit greatest(p_limit, 0)
      for update of h skip locked
