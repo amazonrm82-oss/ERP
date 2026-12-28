@@ -187,6 +187,14 @@ describe("a partner's own view (CHN-04, owner (1005) ב)", () => {
     await setUser(platformOwner, partner.id, partnerUser.email);
   });
 
+  it("(1023) ב: the account menu's link asks only whether the caller is a linked partner", async () => {
+    const yes = (u: U) => asUser(u.id, async (q) => (await q<{ r: boolean }>("select public.is_partner() as r")).rows[0].r);
+    expect(await yes(partnerUser)).toBe(true);
+    expect(await yes(otherPartnerUser)).toBe(true);
+    expect(await yes(stranger)).toBe(false);
+    expect((await pgError(asAnon((q) => q("select public.is_partner()")))).code).toBe("42501");
+  });
+
   it("anonymous and the server role are refused", async () => {
     expect((await pgError(asAnon((q) => q("select public.partner_home()")))).code).toBe("42501");
     expect(["42501", "28000"]).toContain((await pgError(asService((q) => q("select public.partner_home()")))).code);

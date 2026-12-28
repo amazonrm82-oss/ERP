@@ -31,7 +31,8 @@ export default async function RootPage() {
   const organizations = await listMyOrganizations(user.id);
 
   const [blocked, closed, accountant, partner] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations(), getAccountantHome(), getPartnerHome()]);
-  // CHN-04 (1005) ב: a partner of Mexuz (a failed read counts as none)
+  // CHN-04 (1005) ב: a partner of Mexuz (a failed read counts as none). (1023) ב: a partner with one business goes straight
+  // in as before (the account menu links the partner page); one with no business lands on the partner page
   const isPartner = (partner?.length ?? 0) > 0;
   // CHN-03: an accountant of other businesses (or invited to be one)
   const isAccountant = accountant.invitations.length > 0 || accountant.businesses.length > 0;
@@ -49,7 +50,7 @@ export default async function RootPage() {
     // platform staff without a business of their own go to the admin panel
     redirect((await getPlatformMe()) ? paths.admin : paths.onboarding);
   }
-  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && !isAccountant && !isPartner) {
+  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && !isAccountant) {
     redirect(paths.org(organizations[0].id));
   }
   // BIL-09: a business closed until payment shows nothing but its closed screen

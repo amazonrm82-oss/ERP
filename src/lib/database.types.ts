@@ -6987,6 +6987,7 @@ export type Database = {
       platform_partner_update: { Args: { p_partner: string; p_label: string; p_trial_extra_days: number; p_active: boolean }; Returns: boolean };
       platform_partner_set_user: { Args: { p_partner: string; p_user_email?: string | null }; Returns: boolean };
       partner_home: { Args: Record<string, never>; Returns: Json };
+      is_partner: { Args: Record<string, never>; Returns: boolean };
       // CHN-02: the monthly report to a client (owners and admins; the page: service_role)
       agency_report_create: { Args: { p_org: string; p_month: string }; Returns: string };
       agency_report_approve: { Args: { p_org: string; p_report: string; p_days?: number }; Returns: Json };

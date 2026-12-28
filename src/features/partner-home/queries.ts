@@ -11,3 +11,10 @@ export async function getPartnerHome(): Promise<PartnerHome[] | null> {
   if (error) return null;
   return partnerHomeFrom(data);
 }
+
+/** CHN-04 (1023) ב: whether the signed-in person is a linked partner (the account menu's link); a failed read = false. */
+export async function isPartner(): Promise<boolean> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("is_partner");
+  return !error && data === true;
+}
