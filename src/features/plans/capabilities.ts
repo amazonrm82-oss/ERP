@@ -91,6 +91,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "meta_leads", label: "לידים מפלטפורמות פרסום", built: true },
   // CAP-14 / EML-03 / EML-04 (owner (524) ב): basic and up; the real inbound provider waits (only the fake)
   { feature: "email_inbound", label: "אימייל נכנס: כתובת ללידים, העתק סמוי ותשובות לקוחות", built: true },
+  // EML-07 (owner (999) א, 28 December 2026): basic and up, as email_inbound; the real inbound provider waits (only the fake)
+  { feature: "shared_inbox", label: "תיבת אימייל משותפת לעסק (כמו info@), עם חלוקת שיחות לצוות", built: true },
   // EML-06 (owner (810) ב, 21 December 2026): basic and up
   { feature: "email_tracking", label: "מעקב פתיחות באימיילים ללקוחות", built: true },
   // CAL-12 (owner, 9 November 2026, answer (178) ב): the plans that hold lead_distribution
@@ -153,8 +155,6 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "group_classes", label: "שיעורים קבוצתיים: קיבולת, רשימת המתנה ונוכחות", built: true },
   // CHN-02 (owner (902) ב): off in every plan until the owner assigns it; needs ad_platforms too (owner question)
   { feature: "agency_reports", label: "דוח חודשי ללקוח: לידים, איכות, עסקאות והחזר על הפרסום, באישור לפני שיוצא", built: false },
-  // EML-07 (wave 5): built, off in every plan until the owner assigns it; not on the landing page's list
-  { feature: "shared_inbox", label: "תיבת אימייל משותפת לעסק (כמו info@), עם חלוקת שיחות לצוות", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

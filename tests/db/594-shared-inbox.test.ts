@@ -13,7 +13,7 @@ type List = { in_plan: boolean; max: number; active_count: number; items: Item[]
  * EML-07 (wave 5): the shared inbox (inbox-<32 hex>, like info@). Mail arrives through CAP-14's webhook functions
  * (public.email_inbound_rate_take, public.email_inbound), takes CAP-14's intake path and lands in the MSG-07 conversation
  * inbox; round robin gives an unassigned conversation to the next member who may take it, with MSG-07's notice. Plan key
- * `shared_inbox`, off in every plan. The review fixes of 021911 are the last cases.
+ * `shared_inbox`, basic and up since the owner's answer (999) א (021961; test 604). The review fixes of 021911 are the last cases.
  */
 describe("shared inbox (EML-07)", () => {
   let owner: U, admin: U, member: U, viewer: U, outsider: U;
@@ -49,10 +49,9 @@ describe("shared inbox (EML-07)", () => {
     otherOrg = await createOrg(outsider.id, "עסק אחר");
   });
 
-  it("the key is off in every plan; only owners and admins see or change the inboxes; no client reads the table", async () => {
-    const plans = await asAdmin(async (q) => (await q<{ f: boolean | null }>("select (features ->> 'shared_inbox')::boolean f from public.plans")).rows);
-    expect(plans.length).toBeGreaterThan(0);
-    expect(plans.every((p) => p.f === false)).toBe(true);
+  it("without the key (taken away by override); only owners and admins see or change the inboxes; no client reads the table", async () => {
+    // owner (999) א: the trial's plan (pro) holds the key now, so it is taken away here to see the refusal
+    await setFeatures(org, { shared_inbox: false });
     expect((await pgError(list(member))).code).toBe("42501");
     expect((await pgError(list(viewer))).code).toBe("42501");
     expect((await pgError(list(outsider))).code).toBe("42501");
