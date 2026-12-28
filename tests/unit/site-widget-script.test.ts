@@ -6,6 +6,7 @@ import { campaignOnlyUrl, collectAttribution } from "@/features/intake/attributi
 import { embedSnippet } from "@/features/site-widgets/model";
 import { isWidgetToken, widgetScriptToken } from "@/features/site-widgets/paths";
 import { publicWidgetFrom } from "@/features/site-widgets/public";
+import { messageEntryLabel, SITE_CHAT_REPEAT_TEXT, siteChatEntryText } from "@/features/messaging/timeline-entry";
 import { chatReplyChannel } from "@/features/site-widgets/chat";
 import { widgetScript, type WidgetScriptSettings } from "@/features/site-widgets/script";
 
@@ -221,6 +222,14 @@ describe("SPD-07: the site widget's script", () => {
     expect(chatReplyChannel("050-1234567", "")).toBe("בטלפון שהשארתם");
     expect(chatReplyChannel(" ", "a@b.co")).toBe("באימייל שהשארתם");
     expect(chatReplyChannel("050-1234567", "a@b.co")).toBe("בטלפון או באימייל שהשארתם");
+  });
+
+  it("ECM-03: a new chat shows the visitor's text; a repeat inquiry never does (owner (996) א's rule)", () => {
+    const base = { channel: "site", direction: "inbound", status: "received" };
+    expect(siteChatEntryText({ ...base, template_code: "site_chat.new" }, "שלום")).toBe("שלום");
+    expect(siteChatEntryText({ ...base, template_code: "site_chat.repeat" }, "טקסט שלא אמור להופיע")).toBe(SITE_CHAT_REPEAT_TEXT);
+    expect(messageEntryLabel({ ...base, template_code: "site_chat.new" })).toBe("הודעה מהצ'אט באתר");
+    expect(messageEntryLabel({ ...base, template_code: "site_chat.repeat" })).toBe("פנייה חוזרת מהצ'אט באתר");
   });
 
   it("tokens and the embed line", () => {

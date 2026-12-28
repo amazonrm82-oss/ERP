@@ -126,7 +126,7 @@ export default async function ConversationPage({ params }: Props) {
             <ol className="space-y-3 px-4 py-4 sm:px-5">
               {more ? <li className="text-center text-sm text-ink-soft">מוצגות 100 ההודעות האחרונות.</li> : null}
               {messages.map((m) => {
-                const input = { channel: m.channel, direction: m.direction, status: m.status, provider: m.provider, provider_error_code: m.providerErrorCode, sent_at: m.sentAt };
+                const input = { channel: m.channel, direction: m.direction, status: m.status, provider: m.provider, provider_error_code: m.providerErrorCode, sent_at: m.sentAt, template_code: m.templateCode };
                 const text =
                   m.channel === "whatsapp"
                     ? whatsappEntryText(input, m.whatsapp ?? undefined, now)

@@ -185,6 +185,8 @@ export type ConversationMessage = {
   email: EmailEntryContent | null;
   // ECM-03: the visitor's text from the site widget's chat box
   siteText: string | null;
+  // ECM-03: 'site_chat.new' | 'site_chat.repeat' on a site chat message
+  templateCode: string | null;
 };
 
 /**
@@ -196,7 +198,7 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
   const rows = must(
     await supabase
       .from("messages")
-      .select("id, channel, direction, status, provider, provider_error_code, sent_at, occurred_at")
+      .select("id, channel, direction, status, provider, provider_error_code, sent_at, occurred_at, template_code")
       .eq("organization_id", orgId)
       .eq(kind === "lead" ? "lead_id" : "contact_id", recordId)
       .order("occurred_at", { ascending: false })
@@ -260,6 +262,7 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
       whatsapp: texts.get(r.id) ?? null,
       email: emails.get(r.id) ?? null,
       siteText: siteTexts.get(r.id) ?? null,
+      templateCode: r.template_code,
     }))
     .reverse();
   return { messages, more: rows.length > CONVERSATION_MESSAGES };

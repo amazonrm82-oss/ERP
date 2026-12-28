@@ -9,10 +9,17 @@
 --   function and no new service-key file.
 -- * Only in chat mode, only for a send that is not spam and that intake accepted, the message is ALSO kept as one inbound
 --   public.messages row of the new channel 'site' (status 'received', no provider) on the record intake answered (a converted
---   lead's contact), with its text in public.site_chat_messages (read like email_messages: whoever reads the record; no
---   client writes; not audited). The messages insert keeps the inbox state (messages_conversation_state, unchanged), so the
---   conversation opens (or reopens) in /inbox. At most 20 site messages a record an hour are kept (the lead or the repeat
---   inquiry is still made). app.site_chat_record never fails the send: any error is a warning and the intake stands.
+--   lead's contact). For a NEW lead (template_code 'site_chat.new') its text goes to public.site_chat_messages (read like
+--   email_messages: whoever reads the record; no client writes; not audited). For a repeat inquiry on an EXISTING record
+--   (template_code 'site_chat.repeat'; owner (996) א's rule: an unproven sender never writes into an existing record) only
+--   the message row is kept, so the conversation shows the repeat inquiry and reopens; the text stays where every public
+--   form puts it, in intake's inquiry entry on the timeline, and the inbox says the sender is unverified. The messages insert
+--   keeps the inbox state (messages_conversation_state, unchanged). At most 20 site messages a record an hour are kept,
+--   counted under a per-record transaction lock (the lead or the repeat inquiry is still made). app.site_chat_record never
+--   fails the send: any error is a warning and the intake stands.
+-- * In chat mode the database judges the way back: a phone that normalizes to a valid E.164 number (app.normalize_phone)
+--   or a plain email (app.email_address_ok), and the text; outside chat mode the name is required (the form's own rule,
+--   judged here by the widget's stored mode, never by the visitor's claim).
 -- * There is no conversation with the anonymous visitor: no visitor id, no cookie, nothing polls. Staff answer through the
 --   existing card sends (email, SMS, WhatsApp) on the channel the visitor left.
 -- * The text row follows its message when a conversion or a merge moves it (trigger messages_site_chat_follow).
@@ -116,14 +123,38 @@ create or replace trigger messages_site_chat_follow after update of lead_id, con
 -- ----------------------------------------------------------------------------
 -- Keeping the visitor's message (called only by public.site_widget_submit)
 -- ----------------------------------------------------------------------------
--- The visitor's text as kept: control characters other than tab and line breaks removed, trimmed, 2,000 characters
+-- The visitor's text as kept: control, format (bidi, zero-width) and other invisible characters removed (the class of
+-- app.signup_invisible_class without tab and line feed, so line breaks stay), trimmed, 2,000 characters. Built with chr()
+-- only, no backslash escapes.
+create or replace function app.site_chat_invisible_class() returns text
+language sql immutable
+set search_path = ''
+as $$
+  select '[' || chr(1) || '-' || chr(8) || chr(11) || '-' || chr(31) || chr(127) || '-' || chr(159) || chr(173) || chr(1564)
+         || chr(6158) || chr(8203) || '-' || chr(8207) || chr(8232) || '-' || chr(8238) || chr(8288) || '-' || chr(8303)
+         || chr(65024) || '-' || chr(65039) || chr(65279) || chr(917504) || '-' || chr(917631)
+         || chr(917760) || '-' || chr(917999) || ']'
+$$;
+revoke all on function app.site_chat_invisible_class() from public, anon, authenticated, service_role;
+
 create or replace function app.site_chat_text(p_text text) returns text
 language sql immutable
 set search_path = ''
 as $$
-  select nullif(btrim(left(regexp_replace(coalesce(p_text, ''), '[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]', '', 'g'), 2000)), '')
+  select nullif(btrim(left(regexp_replace(coalesce(p_text, ''), app.site_chat_invisible_class(), '', 'g'), 2000),
+                      ' ' || chr(9) || chr(10)), '')
 $$;
 revoke all on function app.site_chat_text(text) from public, anon, authenticated, service_role;
+
+-- A way back to the visitor: a phone that normalizes to a valid E.164 number, or a plain email address
+create or replace function app.site_chat_return_ok(p_phone text, p_email text) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce(app.normalize_phone(nullif(btrim(coalesce(p_phone, '')), '')) ~ '^[+][1-9][0-9]{7,14}$', false)
+      or coalesce(app.email_address_ok(nullif(btrim(coalesce(p_email, '')), '')), false)
+$$;
+revoke all on function app.site_chat_return_ok(text, text) from public, anon, authenticated, service_role;
 
 -- The record intake answered (a converted lead's contact), live and of the business; else nothing is kept
 create or replace function app.site_chat_record(p_org uuid, p_result jsonb, p_text text) returns uuid
@@ -135,6 +166,7 @@ declare
   v_contact uuid;
   v_body text := app.site_chat_text(p_text);
   v_message uuid;
+  v_repeat boolean := (p_result ->> 'status') = 'duplicate';
 begin
   if v_body is null or p_org is null or p_result is null then
     return null;
@@ -152,17 +184,24 @@ begin
     if v_lead is null and v_contact is null then
       return null;
     end if;
-    -- at most 20 site messages a record an hour (a flood into one conversation from many senders)
+    -- at most 20 site messages a record an hour (a flood into one conversation from many senders), counted under a lock
+    -- per record so parallel sends cannot pass it together
+    perform pg_advisory_xact_lock(hashtextextended('site_chat:' || coalesce(v_lead, v_contact)::text, 0));
     if (select count(*) from public.messages m
          where m.organization_id = p_org and m.channel = 'site' and m.occurred_at > now() - interval '1 hour'
            and (case when v_lead is not null then m.lead_id = v_lead else m.contact_id = v_contact end)) >= 20 then
       return null;
     end if;
-    insert into public.messages (organization_id, lead_id, contact_id, channel, direction, status)
-    values (p_org, v_lead, v_contact, 'site', 'inbound', 'received')
+    insert into public.messages (organization_id, lead_id, contact_id, channel, direction, status, template_code)
+    values (p_org, v_lead, v_contact, 'site', 'inbound', 'received',
+            case when v_repeat then 'site_chat.repeat' else 'site_chat.new' end)
     returning id into v_message;
-    insert into public.site_chat_messages (organization_id, message_id, lead_id, contact_id, body)
-    values (p_org, v_message, v_lead, v_contact, v_body);
+    -- owner (996) א: an unproven sender's text is kept with the message only for the NEW lead it made; a repeat inquiry's
+    -- text stays in intake's inquiry entry on the timeline, like every public form's
+    if not v_repeat then
+      insert into public.site_chat_messages (organization_id, message_id, lead_id, contact_id, body)
+      values (p_org, v_message, v_lead, v_contact, v_body);
+    end if;
     return v_message;
   exception
     when others then
@@ -266,9 +305,13 @@ begin
   -- ECM-03: a chat message needs its text and a way back to the visitor (a phone or an email)
   v_chat := v_widget.chat_mode and not coalesce(p_is_spam, false);
   if v_chat and (app.site_chat_text(p_payload ->> 'message') is null
-                 or (nullif(btrim(coalesce(p_payload ->> 'phone', '')), '') is null
-                     and nullif(btrim(coalesce(p_payload ->> 'email', '')), '') is null)) then
-    raise exception 'a chat message needs its text and a phone or email' using errcode = '22023', hint = 'site_chat:incomplete';
+                 or not app.site_chat_return_ok(p_payload ->> 'phone', p_payload ->> 'email')) then
+    raise exception 'a chat message needs its text and a valid phone or email' using errcode = '22023', hint = 'site_chat:incomplete';
+  end if;
+  -- the short form (not a chat) asks for a name; judged by the widget's stored mode, never by what the visitor sent
+  if not v_widget.chat_mode and not coalesce(p_is_spam, false)
+     and nullif(btrim(coalesce(p_payload ->> 'full_name', '')), '') is null then
+    raise exception 'the widget''s form needs a name' using errcode = '22023', hint = 'site_widget:name';
   end if;
   v_result := public.intake_submit(
     v_form_token, 'widget',

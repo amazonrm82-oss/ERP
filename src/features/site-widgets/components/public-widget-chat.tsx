@@ -73,7 +73,6 @@ export function PublicWidgetChat({ token, business, captchaSiteKey = null }: { t
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...collectAttribution(window.location.href, document.referrer),
-          chat: true,
           full_name: value("full_name"),
           phone: value("phone"),
           email: value("email"),

@@ -40,9 +40,9 @@ describe("site chat (ECM-03)", () => {
   const siteMessages = (o: string) =>
     asAdmin(async (q) =>
       (
-        await q<{ id: string; lead_id: string | null; contact_id: string | null; direction: string; status: string; provider: string | null; body: string }>(
-          `select m.id, m.lead_id, m.contact_id, m.direction, m.status, m.provider, t.body
-             from public.messages m join public.site_chat_messages t on t.organization_id = m.organization_id and t.message_id = m.id
+        await q<{ id: string; lead_id: string | null; contact_id: string | null; direction: string; status: string; provider: string | null; kind: string | null; body: string | null }>(
+          `select m.id, m.lead_id, m.contact_id, m.direction, m.status, m.provider, m.template_code as kind, t.body
+             from public.messages m left join public.site_chat_messages t on t.organization_id = m.organization_id and t.message_id = m.id
             where m.organization_id = $1 and m.channel = 'site' order by m.created_at, m.id`,
           [o],
         )
@@ -80,10 +80,16 @@ describe("site chat (ECM-03)", () => {
     for (const secret of [chat.id, chat.token, org]) expect(text).not.toContain(secret);
   });
 
-  it("a chat message needs its text and a phone or an email; the name is optional", async () => {
+  it("a chat message needs its text and a valid phone or email; the name is optional; the short form needs a name", async () => {
     expect(await pgError(submit(chat.token, { phone: phone() }))).toMatchObject({ code: "22023", hint: "site_chat:incomplete" });
-    expect(await pgError(submit(chat.token, { phone: phone(), message: " \u0001 " }))).toMatchObject({ code: "22023", hint: "site_chat:incomplete" });
+    expect(await pgError(submit(chat.token, { phone: phone(), message: " \u0001\u200f\u202e\ufeff " }))).toMatchObject({ code: "22023", hint: "site_chat:incomplete" });
     expect(await pgError(submit(chat.token, { full_name: "בלי דרך חזרה", message: "שלום" }))).toMatchObject({ code: "22023", hint: "site_chat:incomplete" });
+    // the way back is judged by the database: a phone that is not a number, an email that is not an address
+    expect(await pgError(submit(chat.token, { phone: "12", message: "שלום" }))).toMatchObject({ code: "22023", hint: "site_chat:incomplete" });
+    expect(await pgError(submit(chat.token, { email: "not-an-address", message: "שלום" }))).toMatchObject({ code: "22023", hint: "site_chat:incomplete" });
+    expect(await submit(chat.token, { email: `chat-${process.pid}-${++seq}@example.test`, message: "באימייל" })).toEqual({ status: "accepted" });
+    // the short form (not a chat) asks for a name, by the widget's stored mode whatever the visitor sends
+    expect(await pgError(submit(plain.token, { phone: phone(), message: "בלי שם", chat: true }))).toMatchObject({ code: "22023", hint: "site_widget:name" });
     const p = phone();
     expect(await submit(chat.token, { phone: p, message: "מה השעות שלכם?" })).toEqual({ status: "accepted" });
     expect(await leadByPhone(org, p)).not.toBeNull();
@@ -91,33 +97,42 @@ describe("site chat (ECM-03)", () => {
 
   it("a new inquiry: one lead, one inbound site message with the text, an open conversation; the answer is the status only", async () => {
     const p = phone();
-    const answer = await submit(chat.token, { full_name: "גלית", phone: p, message: "שלום,\nאפשר הצעת מחיר?\u0007", attribution: { utm_source: "site" } });
+    const answer = await submit(chat.token, { full_name: "גלית", phone: p, message: "\u200fשלום,\nאפשר\u200b הצעת מחיר?\u0007\u2066", attribution: { utm_source: "site" } });
     expect(answer).toEqual({ status: "accepted" });
     const lead = await leadByPhone(org, p);
     expect(lead).not.toBeNull();
     const mine = (await siteMessages(org)).filter((m) => m.lead_id === lead);
     expect(mine).toHaveLength(1);
-    expect(mine[0]).toMatchObject({ contact_id: null, direction: "inbound", status: "received", provider: null, body: "שלום,\nאפשר הצעת מחיר?" });
+    expect(mine[0]).toMatchObject({ contact_id: null, direction: "inbound", status: "received", provider: null, kind: "site_chat.new", body: "שלום,\nאפשר הצעת מחיר?" });
     const state = await asAdmin(async (q) =>
       (await q<{ status: string; channels: string[]; last_direction: string }>("select status, channels, last_direction from public.conversation_states where organization_id = $1 and lead_id = $2", [org, lead])).rows[0],
     );
     expect(state).toEqual({ status: "open", channels: ["site"], last_direction: "inbound" });
   });
 
-  it("a repeat inquiry lands on the same record; a converted lead's message goes to its contact, and the text follows a conversion", async () => {
+  it("a repeat inquiry reopens the same record's conversation but never writes the unproven text into it (owner (996) א's rule)", async () => {
     const p = phone();
     await submit(chat.token, { phone: p, message: "ראשונה" });
     const lead = (await leadByPhone(org, p))!;
-    await submit(chat.token, { phone: p, message: "שנייה" });
-    expect((await siteMessages(org)).filter((m) => m.lead_id === lead).map((m) => m.body)).toEqual(["ראשונה", "שנייה"]);
+    await asAdmin((q) => q("update public.conversation_states set status = 'closed' where organization_id = $1 and lead_id = $2", [org, lead]));
+    await submit(chat.token, { phone: p, message: "שנייה, מישהו אחר" });
+    const mine = (await siteMessages(org)).filter((m) => m.lead_id === lead);
+    expect(mine.map((m) => [m.kind, m.body])).toEqual([
+      ["site_chat.new", "ראשונה"],
+      ["site_chat.repeat", null],
+    ]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.site_chat_messages where organization_id = $1 and body like '%מישהו אחר%'", [org]))).toBe(0);
+    // the conversation reopened; the text is in intake's inquiry entry on the timeline, as every public form's
+    const status = await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.conversation_states where organization_id = $1 and lead_id = $2", [org, lead])).rows[0].s);
+    expect(status).toBe("open");
     const contact = (await asUser(owner.id, async (q) => (await q<{ r: { contact_id: string } }>("select public.convert_lead($1) as r", [lead])).rows[0].r)).contact_id;
-    // the messages and their texts moved with the conversion (leads_messages_convert, messages_site_chat_follow)
-    const moved = (await siteMessages(org)).filter((m) => m.contact_id === contact);
-    expect(moved.map((m) => m.body)).toEqual(["ראשונה", "שנייה"]);
-    expect(await asAdmin((q) => count(q, "select 1 from public.site_chat_messages where organization_id = $1 and contact_id = $2", [org, contact]))).toBe(2);
+    // the messages and the kept text moved with the conversion (leads_messages_convert, messages_site_chat_follow)
+    expect((await siteMessages(org)).filter((m) => m.contact_id === contact).map((m) => m.body)).toEqual(["ראשונה", null]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.site_chat_messages where organization_id = $1 and contact_id = $2", [org, contact]))).toBe(1);
+    // a converted lead's repeat inquiry lands on its contact, as a repeat
     await submit(chat.token, { phone: p, message: "שלישית" });
     const after = (await siteMessages(org)).filter((m) => m.contact_id === contact);
-    expect(after.map((m) => m.body)).toEqual(["ראשונה", "שנייה", "שלישית"]);
+    expect(after.map((m) => m.kind)).toEqual(["site_chat.new", "site_chat.repeat", "site_chat.repeat"]);
   });
 
   it("nothing is kept outside chat mode, for spam, or past 20 site messages a record an hour", async () => {

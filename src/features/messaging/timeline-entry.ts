@@ -27,6 +27,8 @@ export type MessageEntryInput = {
   provider_error_code?: string | null;
   // SMS-05b (owner (430) א): when the message went out, for the "no delivery report" line
   sent_at?: string | null;
+  // ECM-03: a site chat message's kind ('site_chat.new' | 'site_chat.repeat')
+  template_code?: string | null;
 };
 
 /**
@@ -160,6 +162,7 @@ export const REFUSED: Record<string, string> = {
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */
 export function messageEntryLabel(message: MessageEntryInput): string {
+  if (message.channel === "site" && message.template_code === SITE_CHAT_REPEAT) return "פנייה חוזרת מהצ'אט באתר";
   const labels = message.direction === "inbound" ? INBOUND : OUTBOUND;
   return labels[message.channel] ?? (message.direction === "inbound" ? "הודעה נכנסת" : "הודעה יוצאת");
 }
@@ -276,8 +279,18 @@ export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppE
   return status ? `${text}\n${status}` : text;
 }
 
-/** ECM-03: a site chat message: the visitor's kept text (public.site_chat_messages), else the plain status line. */
+/** ECM-03: the kind of a site chat message on an existing record (021951, messages.template_code). */
+export const SITE_CHAT_REPEAT = "site_chat.repeat";
+
+/**
+ * ECM-03 (owner (996) א's rule): the line of a repeat inquiry from the site chat. An unproven visitor's text is never written
+ * into an existing record's conversation; it is in the inquiry entry on the timeline, like every public form's.
+ */
+export const SITE_CHAT_REPEAT_TEXT = "פנייה חוזרת מהצ'אט באתר, מאדם שלא אומת. הטקסט שכתב נמצא ברישום הפנייה בציר הזמן של הרשומה.";
+
+/** ECM-03: a site chat message: the visitor's kept text (public.site_chat_messages), the repeat line, else the status. */
 export function siteChatEntryText(message: MessageEntryInput, body: string | undefined, now: number = Date.now()): string {
+  if (message.template_code === SITE_CHAT_REPEAT) return SITE_CHAT_REPEAT_TEXT;
   return body && body.trim() !== "" ? body : messageEntryText(message, now);
 }
 
