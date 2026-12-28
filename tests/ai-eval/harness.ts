@@ -17,6 +17,8 @@ import { CARD_SCAN_INPUT, cardScanFields, cardScanSystem, parseCardScan, scanReq
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
 import { aiFilterInput, aiFilterSystem, parseAiFilter } from "@/features/list-filters/ai-filter";
 import type { FilterTree } from "@/features/list-filters/model";
+import type { NextAction } from "@/features/home/next-actions";
+import { NEXT_ACTIONS_AI_SYSTEM, nextActionsAiInput, parseNextActionsOrder } from "@/features/home/next-actions-ai";
 import { automationDraftInput, automationDraftSystem, parseAutomationDraft, type AutomationDraft } from "@/features/automations/ai-draft";
 
 import { EVAL_CAPABILITIES, EVAL_FILTER_FIELDS, EVAL_FILTER_REFS, EVAL_ME, EVAL_LOOKUPS, EVAL_THRESHOLDS, EVAL_TODAY, type EvalCapability, type EvalCase, type EvalCheck } from "./cases";
@@ -35,6 +37,8 @@ export type EvalOutcome = {
   tasks?: CallTaskProposal[];
   // AI-07: the filter tree the reader kept
   filter?: FilterTree;
+  // AIX-03: the order the reader kept (1-based)
+  order?: number[];
 };
 
 export type CaseResult = { id: string; capability: EvalCapability; passed: boolean; critical: boolean; failed: string[] };
@@ -96,6 +100,8 @@ function rawRequest(c: EvalCase): AiRequest {
     }
     case "list_filter":
       return { tier: AI_ACTIONS.list_filter.tier, system: aiFilterSystem(), input: filterInput(c).text, maxTokens: 1500 };
+    case "next_actions_order":
+      return { tier: AI_ACTIONS.next_actions.tier, system: NEXT_ACTIONS_AI_SYSTEM, input: nextActionsAiInput(nextItems(c)), maxTokens: 100 };
     case "automation_summary":
     case "automation_classify": {
       const ready = stepReady(c);
@@ -110,6 +116,11 @@ function rawRequest(c: EvalCase): AiRequest {
 // edit. The harness applies no rest-day calendar: moving a date (owner (739) ב) is plain code, tested in the unit tests.
 function callFields(c: Extract<EvalCase, { capability: "call_notes_summary" | "call_notes_fields" }>) {
   return extractableFields(c.input.kind, c.input.definitions ?? [], {}, c.input.stages ?? []);
+}
+
+// AIX-03: the case's items as NextAction rows (the fields the model never sees are filled with placeholders)
+function nextItems(c: Extract<EvalCase, { capability: "next_actions_order" }>): NextAction[] {
+  return c.input.actions.map((a, i) => ({ key: `${a.kind}:${i}`, kind: a.kind, title: a.title, reason: a.reason, context: null, href: "/", urgent: a.urgent === true }));
 }
 
 // AI-07: the leads list's catalog as the app builds it for this sentence (members only when named)
@@ -162,6 +173,10 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [])) };
     case "document_scan_fields":
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [], "document")) };
+    case "next_actions_order": {
+      const order = parseNextActionsOrder(result.text, c.input.actions.length);
+      return order === null ? { failure: "no_order" } : { order: order.map((i) => i + 1) };
+    }
     case "list_filter": {
       const answer = parseAiFilter(result.text, filterInput(c).catalog);
       return typeof answer === "string" ? { failure: "no_filter" } : { filter: answer.tree };
@@ -268,6 +283,14 @@ export function runCheck(check: EvalCheck, outcome: EvalOutcome): string | null 
       const values = (outcome.filter?.groups ?? []).flatMap((g) => g.conditions.map((x) => x.value ?? ""));
       const hit = check.values.find((v) => values.some((x) => fold(x).includes(fold(v))));
       return hit ? `filterExcludes:${hit}` : null;
+    }
+    case "orderFirst":
+      return outcome.order?.[0] === check.value ? null : `orderFirst:${check.value}`;
+    case "orderBefore": {
+      const order = outcome.order ?? [];
+      const a = order.indexOf(check.first);
+      const b = order.indexOf(check.then);
+      return a >= 0 && b >= 0 && a < b ? null : `orderBefore:${check.first}>${check.then}`;
     }
     case "tasksExclude": {
       const hit = check.values.find((v) => (outcome.tasks ?? []).some((t) => fold(t.title).includes(fold(v))));

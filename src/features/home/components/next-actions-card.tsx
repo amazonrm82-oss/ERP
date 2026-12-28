@@ -1,27 +1,73 @@
+"use client";
+
+import { useState, useTransition } from "react";
+
 import { IntentLink } from "@/components/ui/intent-link";
 
+import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { EmptyState, FormError, FormNotice } from "@/components/ui/feedback";
 import { formatNumber } from "@/lib/format";
 
 import type { NextActions } from "../next-actions";
+import { orderNextActionsWithAiAction } from "../next-actions-actions";
+import { NEXT_ACTIONS_AI_TEXTS, orderByKeys } from "../next-actions-ai";
 
 /**
  * AIX-03 "מה הלאה": the few things to do first, in a fixed order, each with its reason and a link to its record.
  * The cards below it keep the full lists; this one only orders and explains.
  */
-export function NextActionsCard({ next }: { next: NextActions }) {
+export function NextActionsCard({ orgId, next, aiOffered = false }: { orgId: string; next: NextActions; aiOffered?: boolean }) {
   const more = next.total - next.actions.length;
+  // AIX-03 (wave 4 part): an optional order by the model; only the order of these same items changes, never what they are
+  const [aiKeys, setAiKeys] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const aiOrder = orderByKeys(next.actions, aiKeys);
+  const actions = aiOrder ?? next.actions;
+
+  function orderWithAi() {
+    setError(null);
+    startTransition(async () => {
+      const result = await orderNextActionsWithAiAction(orgId);
+      if (!result.ok) {
+        setError(result.message ?? NEXT_ACTIONS_AI_TEXTS.noOrder);
+        return;
+      }
+      // the server built the list again: when it no longer matches the screen, the rule order stays
+      const keys = result.data?.keys ?? null;
+      if (!orderByKeys(next.actions, keys)) {
+        setError(NEXT_ACTIONS_AI_TEXTS.noOrder);
+        return;
+      }
+      setAiKeys(keys);
+    });
+  }
+
+  const aiAction =
+    aiOffered && next.actions.length > 1 ? (
+      aiKeys ? (
+        <Button size="sm" variant="ghost" className="print:hidden" onClick={() => setAiKeys(null)}>
+          {NEXT_ACTIONS_AI_TEXTS.back}
+        </Button>
+      ) : (
+        <Button size="sm" variant="secondary" className="print:hidden" loading={pending} disabled={pending} onClick={orderWithAi}>
+          {pending ? NEXT_ACTIONS_AI_TEXTS.pending : NEXT_ACTIONS_AI_TEXTS.button}
+        </Button>
+      )
+    ) : null;
   return (
     <Card aria-labelledby="next-actions-title" className="mb-5">
-      <CardHeader id="next-actions-title" title="מה הלאה" />
+      <CardHeader id="next-actions-title" title="מה הלאה" action={aiAction} />
       <CardBody>
+        <FormError message={error} className="mb-3" />
+        {aiOrder ? <FormNotice message={NEXT_ACTIONS_AI_TEXTS.ordered} className="mb-3" /> : null}
         {next.actions.length === 0 ? (
           <EmptyState compact kind="done" title="אין כרגע משהו דחוף" description="משימות, פגישות ולידים חדשים יופיעו כאן לפי הסדר שבו כדאי לטפל בהם." />
         ) : (
           <>
             <ol className="divide-y divide-line">
-              {next.actions.map((action, index) => (
+              {actions.map((action, index) => (
                 <li key={action.key} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
                   <span
                     aria-hidden="true"

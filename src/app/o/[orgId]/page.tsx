@@ -14,6 +14,7 @@ import { calendarPath } from "@/features/calendar/range";
 import { tomorrowPath } from "@/features/calendar/tomorrow";
 import { idleText, meetingSpanText, quoteEndsSoonText, quoteWaitText, teamTaskDue, teamTasksMoreText } from "@/features/home/my-day";
 import { TeamTasksList } from "@/features/home/components/team-tasks-list";
+import { cardScanOffered } from "@/features/ai/card-scan-server";
 import { NextActionsCard } from "@/features/home/components/next-actions-card";
 import { nextActions } from "@/features/home/next-actions";
 import { getWaitingLeads } from "@/features/leads/waiting";
@@ -72,7 +73,7 @@ export default async function HomePage({ params, searchParams }: Props) {
   // owners and admins see where the setup wizard stopped (USR-03) until it is finished,
   // and then the setup checklist (USR-04) until they close it
   const setupOwner = isAdminRole(role) && canWrite;
-  const [day, setupStep, goals, modules, teamTasks, terms, monthSummary] = await Promise.all([
+  const [day, setupStep, goals, modules, teamTasks, terms, monthSummary, aiOpen] = await Promise.all([
     getMyDay(orgId, user.id, org.timeZone),
     setupOwner ? getSetupStep(orgId) : Promise.resolve(null),
     // GOL-03: the person's own goals whose period holds today; no goal, no card
@@ -85,6 +86,8 @@ export default async function HomePage({ params, searchParams }: Props) {
     getOrgTerms(orgId),
     // MNY-06 (312) ב: what the system did this month, counts only, owners and admins only (never throws: a failed read is one line)
     isAdminRole(role) ? getMonthlySummary(orgId, null) : Promise.resolve(null),
+    // AIX-03 (wave 4 part): "סדר לפי AI" while AI is on in the business and open on the platform (never for a viewer)
+    role === "viewer" ? Promise.resolve(false) : cardScanOffered(orgId),
   ]);
   // AIX-03: the person's own leads nobody answered yet (SPD-02's rule); none while leads are switched off
   const waitingLeads = modules.leads ? await getWaitingLeads(orgId, user.id) : { leads: [], truncated: false };
@@ -192,7 +195,7 @@ export default async function HomePage({ params, searchParams }: Props) {
       ) : null}
 
       {/* AIX-03: the order to work in, with a reason each; the lists below stay as they are */}
-      <NextActionsCard next={next} />
+      <NextActionsCard orgId={orgId} next={next} aiOffered={aiOpen} />
 
       <ul aria-label="סיכום" className={cn("mb-5 grid gap-2 sm:gap-3", summary.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
         {summary.map((item) => (
