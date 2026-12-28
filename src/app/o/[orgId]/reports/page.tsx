@@ -62,8 +62,8 @@ export default async function ReportsPage({
     orgHasFeature(orgId, "custom_reports"),
     // GOL-05: the leaderboard for an office screen
     orgHasFeature(orgId, "forecast_categories"),
-    // CHN-02: the monthly report to a client (owners and admins; the numbers are ADS-04's, so ad_platforms too)
-    (async () => isAdminRole(role) && (await orgHasFeature(orgId, "agency_reports")) && (await orgHasFeature(orgId, "ad_platforms")))(),
+    // CHN-02: the monthly report to a client (owners and admins; owner (1000) ב: its own key only)
+    (async () => isAdminRole(role) && (await orgHasFeature(orgId, "agency_reports")))(),
   ]);
   // EXP-01: the expenses screen (plan key, module switch, cost rights)
   const expenses = await getExpensesAccess(orgId);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { oauthCallbackPath, oauthSignupMetadata } from "@/features/auth/oauth-signup";
-import { partnerLinkPath, signupHrefWithSource, signupPartnerCode } from "@/features/landing/measure";
+import { partnerLinkPath, signupClickHref, signupHrefWithPlan, signupHrefWithSource, signupPartnerCode } from "@/features/landing/measure";
+import { partnerHomeFrom } from "@/features/partner-home/model";
 import { partnerDays, partnerLabel, partnerOrgsFrom, partnerOrgStateText, partnersFrom } from "@/features/platform/partners";
 
 // CHN-04: a partner's personal link carries its code (16 lowercase hex) through sign-up into the person's own metadata; the
@@ -14,7 +15,7 @@ describe("partner referrals (CHN-04)", () => {
     expect(signupPartnerCode(CODE)).toBe(CODE);
     expect(signupPartnerCode([CODE, "x"])).toBe(CODE);
     for (const bad of ["0123456789ABCDEF", "0123456789abcde", `${CODE}0`, "", null, 7]) expect(signupPartnerCode(bad)).toBeNull();
-    expect(partnerLinkPath(CODE)).toBe(`/go/signup?ref=${CODE}`);
+    expect(partnerLinkPath(CODE)).toBe(`/?ref=${CODE}`);
     expect(signupHrefWithSource("direct", null, CODE)).toBe(`/signup?src=direct&ref=${CODE}`);
     expect(signupHrefWithSource("direct")).toBe("/signup?src=direct");
   });
@@ -48,5 +49,25 @@ describe("partner referrals (CHN-04)", () => {
     ]);
     expect(partnerOrgStateText(o![0])).toBe("בתקופת ניסיון");
     expect(partnerOrgStateText({ status: "active", deleted: true })).toBe("נמחק");
+  });
+
+  it("owner (1006) ב: the landing page carries the code on to sign-up in its links, the old link still works", () => {
+    expect(signupClickHref("direct", CODE)).toBe(`/go/signup?src=direct&ref=${CODE}`);
+    expect(signupClickHref("direct", "BAD")).toBe("/go/signup?src=direct");
+    expect(signupClickHref("direct")).toBe("/go/signup?src=direct");
+    // a price card keeps the code beside its plan
+    expect(signupHrefWithPlan(signupClickHref("direct", CODE), "pro")).toBe(`/go/signup?src=direct&ref=${CODE}&plan=pro`);
+  });
+
+  it("owner (1005) ב: the partner's own page reads strictly", () => {
+    const home = partnerHomeFrom([
+      {
+        code: CODE, active: true, trial_extra_days: 7, created_at: "2026-12-28",
+        orgs: [{ name: null, status: "trial", deleted: true, subscription_status: "trialing", plan_key: "pro", plan_name: "מקצועית", trial_ends_at: null, trial_extra_days: 7, created_at: "2026-12-28" }],
+      },
+    ]);
+    expect(home?.[0]).toMatchObject({ code: CODE, trialExtraDays: 7, orgs: [{ name: null, deleted: true, planName: "מקצועית" }] });
+    expect(partnerHomeFrom([{ code: "x" }])).toBeNull();
+    expect(partnerHomeFrom([])).toEqual([]);
   });
 });

@@ -22,6 +22,8 @@ import { GuideTour } from "@/features/guide/components/guide-tour";
 import { ReplayTourButton } from "@/features/guide/components/replay-tour-button";
 import { tourSteps } from "@/features/guide/guide";
 import { getFrameProfile } from "@/features/profile/frame-fields";
+import { partnerHomePath } from "@/features/partner-home/model";
+import { isPartner } from "@/features/partner-home/queries";
 import { ThemeSync } from "@/features/theme/components/theme-sync";
 import { THEME_COOKIE } from "@/features/theme/theme";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
@@ -111,7 +113,7 @@ export default async function OrgLayout({ children, params }: Props) {
   const hasThemeCookie = (await cookies()).has(THEME_COOKIE);
   // APR-02 (owner (571) ב): owners, admins and managers see "אישורים" with what waits for their decision
   const approver = context.role === "owner" || context.role === "admin" || context.role === "manager";
-  const [notifications, unread, branding, trialEnd, frame, terms, storedModules, quickSale, cardScan, unownedLeads, waitingApprovals] = await Promise.all([
+  const [notifications, unread, branding, trialEnd, frame, terms, storedModules, quickSale, cardScan, unownedLeads, waitingApprovals, partner] = await Promise.all([
     listNotifications(org.id, user.id, 8),
     countUnread(org.id, user.id),
     getOrgBranding(org.id),
@@ -130,6 +132,8 @@ export default async function OrgLayout({ children, params }: Props) {
     context.canWrite ? countUnownedLeads(org.id).catch(() => null) : Promise.resolve(null),
     // APR-02: one count call; a failed read shows no counter and never breaks the page
     approver ? countWaitingApprovals(org.id).catch(() => null) : Promise.resolve(null),
+    // CHN-04 (1023) ב: the partner page's link in the account menu, only for a linked partner; never in a support session
+    context.supportUntil ? Promise.resolve(false) : isPartner().catch(() => false),
   ]);
   // ORD-01: orders show only while the plan holds them too; asked only when the business switched them on, and a failed
   // read hides them (the menu never breaks the page)
@@ -199,6 +203,7 @@ export default async function OrgLayout({ children, params }: Props) {
               { href: paths.orgHelp(org.id), label: "מרכז עזרה" },
               { href: paths.whatsNew(org.id), label: "מה חדש", dot: whatsNewUnread },
               { href: paths.support(org.id), label: "פנייה לתמיכה" },
+              ...(partner ? [{ href: partnerHomePath, label: "תוכנית השותפים" }] : []),
             ]}
           >
             <ReplayTourButton />

@@ -13,7 +13,7 @@ import { PricingSection } from "@/features/landing/components/pricing-section";
 import { Cta, Faq, Hero, LandingFooter, LandingNav, Marquee, ProductBlocks, Quote, Steps } from "@/features/landing/components/sections";
 import { StandaloneRedirect } from "@/features/landing/components/standalone-redirect";
 import { INDUSTRY_PAGE_LINKS } from "@/features/landing/industries";
-import { landingSource, notAVisit, signupClickHref } from "@/features/landing/measure";
+import { landingSource, notAVisit, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { readPublicPlans } from "@/features/landing/price-list-server";
 import { providerReadiness, waitingForProvider } from "@/features/landing/provider-readiness";
@@ -45,10 +45,13 @@ export const metadata: Metadata = publicPageMetadata({
 export const dynamic = "force-dynamic";
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 export default async function LandingPage({ searchParams }: Props) {
-  const source = landingSource((await searchParams).utm_source);
+  const query = await searchParams;
+  const source = landingSource(query.utm_source);
+  // CHN-04 (1006) ב: a partner's link opens this page; its code (closed shape only) rides on in the sign-up links
+  const partner = signupPartnerCode(query.ref);
   const requestHeaders = new Headers(await headers());
   if (!notAVisit(requestHeaders)) after(() => recordLandingEvent("visit", source, requestHeaders));
-  const signupHref = signupClickHref(source);
+  const signupHref = signupClickHref(source, partner);
   const plans = await readPublicPlans();
   // owner (339) ב: read from the provider configuration on the server; only feature keys go on
   const waiting = waitingForProvider(providerReadiness());

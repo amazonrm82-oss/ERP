@@ -1640,6 +1640,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _qr_lead_source.sql and public.plans_public() of _wave5_plan_keys.sql last, then validate the inbox's source key
       "_shared_inbox_source_plans.sql",
       "_shared_inbox_source_validate.sql",
+      // CHN-02 (1000) ב / (1002) ב redefines app.agency_report_store() and public.agency_report_create() of _agency_reports.sql
+      // last; (1014) ב puts the agency_reports key back in pro and business (_agency_reports.sql sets it false) and
+      // public.plans_public() of _wave5_plan_keys.sql last
+      "_agency_report_own_numbers.sql",
+      "_agency_reports_plan.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

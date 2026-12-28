@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { partnerLinkPath } from "@/features/landing/measure";
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { canDo } from "@/features/platform/labels";
-import { addPartnerAction, updatePartnerAction } from "@/features/platform/partner-actions";
+import { addPartnerAction, setPartnerUserAction, updatePartnerAction } from "@/features/platform/partner-actions";
 import { listPartnerOrgs, listPartners } from "@/features/platform/partner-queries";
 import { PARTNER_DAYS_MAX, PARTNER_LABEL_MAX, partnerOrgStateText, type Partner } from "@/features/platform/partners";
 import { platformReady } from "@/features/platform/queries";
@@ -97,6 +97,19 @@ export default async function AdminPartnersPage({ searchParams }: Props) {
                           <PlatformForm action={updatePartnerAction} submitLabel="שמירת השינויים">
                             <PartnerFields partner={p} />
                           </PlatformForm>
+                          {/* CHN-04 (1005) ב: the account the partner signs in with sees its own link and referred businesses */}
+                          <div className="mt-4 border-t border-line pt-4">
+                            <PlatformForm action={setPartnerUserAction} submitLabel="שמירת החשבון">
+                              <input type="hidden" name="id" value={p.id} />
+                              <TextField
+                                label="חשבון המשתמש של השותף (אימייל)"
+                                name="user_email"
+                                type="email"
+                                dir="ltr"
+                                hint="השותף רואה בחשבון הזה את הקישור שלו ואת העסקים שנרשמו דרכו. ריק = לנתק."
+                              />
+                            </PlatformForm>
+                          </div>
                         </div>
                       </details>
                     ) : null}

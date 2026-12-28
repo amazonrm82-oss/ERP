@@ -810,6 +810,10 @@ const RERUN = [
   // owners (997) ב and (999) א: public.email_inbound, app.intake_qr_source and public.plans_public last, then the validation
   migrationFile("_shared_inbox_source_plans.sql"),
   migrationFile("_shared_inbox_source_validate.sql"),
+  // CHN-02 (1000) ב / (1002) ב: app.agency_report_store() and public.agency_report_create() last; (1014) ב: the agency_reports
+  // key back in pro and business and public.plans_public() last
+  migrationFile("_agency_report_own_numbers.sql"),
+  migrationFile("_agency_reports_plan.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

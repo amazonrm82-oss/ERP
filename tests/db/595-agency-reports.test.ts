@@ -21,7 +21,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.agency_report_public": "5daf9d13b1922a458a35d6d830eb9bbc",
   "app.agency_report_answer": "5cfa8710286a192b66be3830762fea05",
   "app.agency_report_usable": "8a362e4ef0d93742c808da14196976ab",
-  "app.agency_report_store": "e80152d501e39c24e8db4fa4988d4d1c",
+  // owner (1000) ב (migration 021927): the store without the ad_platforms check; reviewed again
+  "app.agency_report_store": "9170c6af459fe2e468f2b6a37915fdbf",
 };
 
 /**
@@ -97,14 +98,16 @@ describe("the monthly report to a client (CHN-02)", () => {
     }
     // the store is reachable by authenticated only for the invoker wrapper (schema app is not in the API)
     expect(by["app.agency_report_store"]).toMatchObject({ anon: false, authenticated: true, service: false });
+    // owner (1000) ב: the numbers are read under the caller's rights (invoker), for the invoker wrapper only
+    expect(by["app.agency_report_numbers"]).toMatchObject({ anon: false, authenticated: true, service: false });
     for (const name of ["app.agency_report_answer", "app.agency_report_usable", "app.agency_report_sender", "app.agency_report_month_ok", "app.agency_report_max"]) {
       expect(by[name], name).toMatchObject({ anon: false, authenticated: false, service: false });
     }
     expect((await pgError(asAnon((q) => q("select public.agency_report_public($1, null)", ["x".repeat(64)])))).code).toBe("42501");
-    // the key is off in every plan and in the fallback until the owner assigns it (owner (902) ב)
+    // owner (1014) ב: pro and business only; off in the fallback
     const keys = await asAdmin(async (q) =>
       (await q<{ k: string; v: unknown }>("select p.key as k, p.features -> 'agency_reports' as v from public.plans p order by 1")).rows);
-    for (const k of keys) expect(k.v, k.k).toBe(false);
+    for (const k of keys) expect(k.v, k.k).toBe(k.k === "pro" || k.k === "business");
     expect(await asAdmin(async (q) => (await q<{ v: unknown }>("select app.plan_key_defaults() -> 'features' -> 'agency_reports' as v")).rows[0].v)).toBe(false);
   });
 
@@ -216,9 +219,12 @@ describe("the monthly report to a client (CHN-02)", () => {
     } finally {
       await setKeys(org, true);
     }
+    // owner (1000) ב: the report's own key only; without ad platforms it is made from the business's own numbers
     await setKeys(org, true, false);
     try {
-      expect((await pgError(create(owner))).hint).toBe("feature:ad_platforms");
+      const own = await create(owner);
+      expect(((await preview(owner, own)).totals as Row).leads).toBeGreaterThan(0);
+      await discard(owner, own);
     } finally {
       await setKeys(org, true);
     }

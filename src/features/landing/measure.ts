@@ -40,9 +40,14 @@ export function carriedSource(raw: unknown): string | null {
   return typeof value === "string" && SOURCE_SHAPE.test(value) ? value : null;
 }
 
-/** The sign-up button's link on the landing page, carrying the visit's source. */
-export function signupClickHref(source: string): string {
-  return `${SIGNUP_CLICK_PATH}?${LANDING_SOURCE_PARAM}=${encodeURIComponent(source)}`;
+/**
+ * The sign-up button's link on the landing page, carrying the visit's source and (CHN-04, owner (1006) ב) the partner's code
+ * the visitor arrived with (`/?ref=<code>`), in its closed shape only. No cookie: the code rides in the links only.
+ */
+export function signupClickHref(source: string, partner: string | null = null): string {
+  const code = signupPartnerCode(partner);
+  const base = `${SIGNUP_CLICK_PATH}?${LANDING_SOURCE_PARAM}=${encodeURIComponent(source)}`;
+  return code ? `${base}&${SIGNUP_PARTNER_PARAM}=${code}` : base;
 }
 
 /**
@@ -75,7 +80,8 @@ export function signupPlanKey(raw: unknown): string | null {
 }
 
 /**
- * CHN-04: a partner's personal link (`/go/signup?ref=<code>`) carries its code to /signup and the sign-up form's hidden field;
+ * CHN-04: a partner's code rides from the landing page (`/?ref=<code>`, owner (1006) ב) through /go/signup (an older link
+ * `/go/signup?ref=<code>` still works) to /signup and the sign-up form's hidden field;
  * the form writes it into the person's own Auth metadata. Only its shape is judged here (16 lowercase hex); the database
  * honours it at business creation only for an active partner (public.create_organization).
  */
@@ -90,9 +96,9 @@ export function signupPartnerCode(raw: unknown): string | null {
   return typeof value === "string" && PARTNER_CODE_SHAPE.test(value) ? value : null;
 }
 
-/** A partner's personal link (CHN-04). */
+/** A partner's personal link (CHN-04, owner (1006) ב): the landing page, which carries the code on to sign-up. */
 export function partnerLinkPath(code: string): string {
-  return `${SIGNUP_CLICK_PATH}?${SIGNUP_PARTNER_PARAM}=${encodeURIComponent(code)}`;
+  return `${paths.landing}?${SIGNUP_PARTNER_PARAM}=${encodeURIComponent(code)}`;
 }
 
 /** A sign-up link with the price card's plan added (WEB-02), keeping its other parameters. */
