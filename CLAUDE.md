@@ -5995,6 +5995,34 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   The advisor's findings on `app.booking_deposit_holds`, `app.booking_deposit_template_seeds`, `app.campaign_send_rate` and the new
   `privacy_erase_person` signature are expected.
 
+- Owner answers of 27 December 2026, batch three (migrations 021751, 021753, 021781, 021782, 021851-021860, 021862, applied by the
+  courier (021751, 021781, 021859, 021862 in statement-boundary parts) and md5 checked (71 functions, policies, constraints, indexes)
+  28 December 2026; 021752 and 021861 pasted by hand by the owner, md5 checked 28 December 2026; independent reviews and delta reviews per
+  lane). TKT (938) ב first response = the first reply logged in `public.ticket_replies` (append-only, not audited; `app.ticket_replies_stamp`,
+  `app.ticket_reply_allowed`); (942) ב tickets in the bin are removed after 30 days by the pasted `app.tickets_trash_purge_rows` through
+  `app.run_tickets_trash_purge` (pg_cron `crm-tickets-purge` 02:26 UTC); (983) ב 021753 cleared the old derived first response where no
+  reply was logged (`app.tickets_check` last redefined in 021751). Plans (967): `app.plan_key_defaults` unchanged, `public.plans_public` last
+  redefined in 021851 (test 344's pin). DSC-03 (917) ב a coupon's use is taken when its document leaves draft, (915) א judged again then
+  (`app.coupon_use_take`, hints `coupon:used_up`, `coupon:invalid_at_send`, `feature:coupons`). PLB-01 (919) ב the database refuses a
+  person's forward move past unticked required checklist items (`deals_zzzz_stage_checklist`, hint `stage_checklist:required`). CMS-03 (931)
+  ב only owners/admins write splits (`app.commission_splits_writable`), managers keep reading (`app.commission_splits_manager_reads`). QUO-21
+  (927) ב no alternative is preselected; reports count an open quote with alternatives at its base plus its cheapest alternative
+  (`app.quote_alternatives_floor`; `report_money_waiting`, `report_quotes` last redefined in 021859). PL-04 (914) א `price_source`
+  'customer_price' with `customer_price_id` on deal, quote, order and recurring billing lines (composite FK set null; copies keep it,
+  `app.quote_deal_lines_replace` in the pasted 021861, (988) ב the create_deal copy step, `app.run_automation_actions` last redefined in
+  021862); `customer_prices.written_by_role|written_at` (server only); an approval honours a special price only while an owner or admin wrote
+  it last; (987) ב 021862 stamped the older rows from the creator's role (0 rows on hosted). The advisor's findings on `app.nps_requests`,
+  `app.nps_link_view_counts`, `app.nps_survey_template_seeds` are expected.
+  In use (RET-03 NPS page, owner (923) א, (976) ב, (977) א, (984) ג, this rule's secret-link pattern; migrations 021781, 021782; an independent
+  review and a delta review): the survey page `/f/nps/<token>` and route `POST /api/forms/nps/<token>` (`src/features/nps-survey/public-server.ts`,
+  in the eslint allow-list) call only `public.nps_public()` (display name, logo, colour, built-with, language, open|answered, the privacy
+  notice contact; never an id or a name) and `public.nps_public_submit()` (one score 0..10 per link, an optional comment of up to 500 kept
+  apart in `public.nps_response_comments`, never audited), both service_role only. One not-found rule `app.nps_link_usable`; limits after the
+  lookup: 120 per link and 60 per sender (keyed IP hash scope `nps`, re-scoped per link, 1,024 buckets) in 10 minutes. Staff send through
+  `public.nps_survey_send` (invoker) over `app.nps_survey_enqueue` (30 a person an hour, one open request per contact); type `nps_survey`
+  is MARKETING (consent, caps, hours, envelope); the composers ask `app.nps_survey_refusal` and mint the link last; only the token's SHA-256
+  in `app.nps_requests` (30 days). A score 0..6 tells the contact's owner, else owners/admins (`system`). Never framed, no-referrer, no cookies.
+
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
