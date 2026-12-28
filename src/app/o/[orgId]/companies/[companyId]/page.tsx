@@ -16,6 +16,7 @@ import { PrintButton } from "@/features/print/components/print-button";
 import { PrintHeader } from "@/features/print/components/print-header";
 import { Timeline } from "@/features/activities/components/timeline";
 import { RecordTasks } from "@/features/tasks/components/record-tasks";
+import { whatsappListContext } from "@/features/whatsapp/templates";
 import { RecordMeetings } from "@/features/meetings/components/record-meetings";
 import { RecordSummaryCard } from "@/features/record-summary/components/record-summary-card";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
@@ -167,7 +168,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         <div className="order-1 space-y-5 lg:order-2">
 
           <RecordSummaryCard orgId={orgId} type="company" id={company.id} currency={context.org.currency} timeZone={context.org.timeZone} />
-          <RecordTasks orgId={orgId} subject={{ kind: "company", id: company.id }} canWrite={context.canWrite} />
+          <RecordTasks orgId={orgId} subject={{ kind: "company", id: company.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
           <RecordMeetings orgId={orgId} subject={{ kind: "company", id: company.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
           <div className="print:hidden empty:hidden">
             <CompletenessCard orgId={orgId} type="company" id={company.id} editBase={canEditRecordHint(context, company.owner_id) ? paths.company(orgId, company.id) : null} />

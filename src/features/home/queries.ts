@@ -18,6 +18,7 @@ import {
   type WaitingQuoteRow,
 } from "./my-day";
 import { parseReportData } from "@/features/reports/schemas";
+import { madeWhilePaused } from "@/features/sending-pause/pause";
 
 // related: the record the task belongs to, when it has one (FXU-01)
 export type MyTask = {
@@ -29,6 +30,10 @@ export type MyTask = {
   // AIX-03: a call task is a promised call; its lead (whatever record `related` shows) is not listed as waiting
   taskType: string;
   leadId: string | null;
+  // COL-04: a collection reminder task names its document (the row offers the WhatsApp reminder)
+  collectionDocumentId: string | null;
+  // HEB-09: made while customer sending was paused (the button says so while it still is)
+  madeWhilePaused: boolean;
 };
 export type MyNewLead = {
   id: string;
@@ -89,7 +94,7 @@ export async function getMyDay(orgId: string, userId: string, timeZone?: string)
   const [tasks, leads, deals, calendar, stuck, quotes] = await Promise.all([
     supabase
       .from("tasks")
-      .select("id, title, due_at, task_type, lead_id, contact_id, company_id, deal_id")
+      .select("id, title, due_at, task_type, lead_id, contact_id, company_id, deal_id, collection_document_id, description")
       .eq("organization_id", orgId)
       .eq("owner_id", userId)
       .eq("status", "open")
@@ -195,6 +200,8 @@ export async function getMyDay(orgId: string, userId: string, timeZone?: string)
       related: related(task),
       taskType: task.task_type,
       leadId: task.lead_id,
+      collectionDocumentId: task.collection_document_id,
+      madeWhilePaused: task.collection_document_id !== null && madeWhilePaused(task.description),
     })),
     newLeads: (leads.data ?? []).map((lead) => ({
       id: lead.id,

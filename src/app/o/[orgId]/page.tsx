@@ -15,6 +15,8 @@ import { tomorrowPath } from "@/features/calendar/tomorrow";
 import { idleText, meetingSpanText, quoteEndsSoonText, quoteWaitText, teamTaskDue, teamTasksMoreText } from "@/features/home/my-day";
 import { TeamTasksList } from "@/features/home/components/team-tasks-list";
 import { cardScanOffered } from "@/features/ai/card-scan-server";
+import { CollectionWhatsapp } from "@/features/collection/components/collection-whatsapp";
+import { getSendingPauseQuiet } from "@/features/sending-pause/queries";
 import { NextActionsCard } from "@/features/home/components/next-actions-card";
 import { nextActions } from "@/features/home/next-actions";
 import { getWaitingLeads } from "@/features/leads/waiting";
@@ -73,7 +75,7 @@ export default async function HomePage({ params, searchParams }: Props) {
   // owners and admins see where the setup wizard stopped (USR-03) until it is finished,
   // and then the setup checklist (USR-04) until they close it
   const setupOwner = isAdminRole(role) && canWrite;
-  const [day, setupStep, goals, modules, teamTasks, terms, monthSummary, aiOpen] = await Promise.all([
+  const [day, setupStep, goals, modules, teamTasks, terms, monthSummary, aiOpen, sendingPause] = await Promise.all([
     getMyDay(orgId, user.id, org.timeZone),
     setupOwner ? getSetupStep(orgId) : Promise.resolve(null),
     // GOL-03: the person's own goals whose period holds today; no goal, no card
@@ -88,6 +90,8 @@ export default async function HomePage({ params, searchParams }: Props) {
     isAdminRole(role) ? getMonthlySummary(orgId, null) : Promise.resolve(null),
     // AIX-03 (wave 4 part): "סדר לפי AI" while AI is on in the business and open on the platform (never for a viewer)
     role === "viewer" ? Promise.resolve(false) : cardScanOffered(orgId),
+    // HEB-09: whether customer sending is paused now (the collection reminder's WhatsApp button says so)
+    getSendingPauseQuiet(orgId),
   ]);
   // AIX-03: the person's own leads nobody answered yet (SPD-02's rule); none while leads are switched off
   const waitingLeads = modules.leads ? await getWaitingLeads(orgId, user.id) : { leads: [], truncated: false };
@@ -353,6 +357,12 @@ export default async function HomePage({ params, searchParams }: Props) {
                           </IntentLink>
                         ) : null}
                       </span>
+                      {/* COL-04: a collection reminder task offers the WhatsApp reminder here too (the tasks list's rule) */}
+                      {task.collectionDocumentId && whatsappContext && canWrite ? (
+                        <span className="mt-2 block print:hidden">
+                          <CollectionWhatsapp orgId={orgId} taskId={task.id} context={whatsappContext} paused={task.madeWhilePaused && sendingPause.paused} />
+                        </span>
+                      ) : null}
                     </span>
                     {canWrite ? <CompleteTaskButton orgId={orgId} taskId={task.id} title={task.title} /> : null}
                   </li>

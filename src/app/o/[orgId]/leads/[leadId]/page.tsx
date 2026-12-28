@@ -37,6 +37,7 @@ import { PersonEraseButton } from "@/features/privacy-erase/components/person-er
 import { PrintHeader } from "@/features/print/components/print-header";
 import { Timeline } from "@/features/activities/components/timeline";
 import { RecordTasks } from "@/features/tasks/components/record-tasks";
+import { whatsappListContext } from "@/features/whatsapp/templates";
 import { RecordMeetings } from "@/features/meetings/components/record-meetings";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
@@ -260,7 +261,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
           </Suspense>
-          <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} />
+          <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
           <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
           {isConverted ? (
             <Card aria-labelledby="converted-title">

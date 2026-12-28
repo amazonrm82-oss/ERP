@@ -31,6 +31,7 @@ import { PersonEraseButton } from "@/features/privacy-erase/components/person-er
 import { PrintHeader } from "@/features/print/components/print-header";
 import { Timeline } from "@/features/activities/components/timeline";
 import { RecordTasks } from "@/features/tasks/components/record-tasks";
+import { whatsappListContext } from "@/features/whatsapp/templates";
 import { RecordMeetings } from "@/features/meetings/components/record-meetings";
 import { RecordSummaryCard } from "@/features/record-summary/components/record-summary-card";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
@@ -297,7 +298,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <AiRecordCard orgId={orgId} kind="contact" recordId={contact.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, contact.owner_id)} timeZone={context.org.timeZone} />
           </Suspense>
-          <RecordTasks orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} />
+          <RecordTasks orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
           <RecordMeetings orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
           <div className="print:hidden empty:hidden">
             <CompletenessCard orgId={orgId} type="contact" id={contact.id} editBase={canEdit ? paths.contact(orgId, contact.id) : null} />

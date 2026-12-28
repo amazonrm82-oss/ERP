@@ -425,7 +425,16 @@ export async function relatedRecords(orgId: string, rows: LinkColumns[]): Promis
   };
 }
 
-export type RecordTask = { id: string; title: string; dueAt: string | null; isOverdue: boolean; ownerName: string | null };
+export type RecordTask = {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  isOverdue: boolean;
+  ownerName: string | null;
+  // COL-04: a collection reminder task names its document; HEB-09: made while sending to customers was paused
+  collectionDocumentId: string | null;
+  madeWhilePaused: boolean;
+};
 
 /** The open tasks of one record (FXU-01), nearest due first; tasks without a date last. */
 export async function listRecordTasks(orgId: string, column: keyof LinkColumns, recordId: string): Promise<RecordTask[]> {
@@ -433,7 +442,7 @@ export async function listRecordTasks(orgId: string, column: keyof LinkColumns, 
   const data = must(
     await supabase
       .from("tasks")
-      .select("id, title, due_at, owner_id")
+      .select("id, title, due_at, owner_id, collection_document_id, description")
       .eq("organization_id", orgId)
       .eq(column, recordId)
       .eq("status", "open")
@@ -452,6 +461,8 @@ export async function listRecordTasks(orgId: string, column: keyof LinkColumns, 
     dueAt: row.due_at,
     isOverdue: row.due_at !== null && Date.parse(row.due_at) < startOfToday,
     ownerName: row.owner_id ? (owners.get(row.owner_id) ?? null) : null,
+    collectionDocumentId: row.collection_document_id,
+    madeWhilePaused: row.collection_document_id !== null && madeWhilePaused(row.description),
   }));
 }
 

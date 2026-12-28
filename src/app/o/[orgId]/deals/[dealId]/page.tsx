@@ -32,6 +32,7 @@ import { Timeline } from "@/features/activities/components/timeline";
 import { ShareSummary } from "@/features/share/components/share-summary";
 import { recordSummary } from "@/features/share/summary";
 import { RecordTasks } from "@/features/tasks/components/record-tasks";
+import { whatsappListContext } from "@/features/whatsapp/templates";
 import { RecordMeetings } from "@/features/meetings/components/record-meetings";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
@@ -419,7 +420,7 @@ export default async function DealPage({ params, searchParams }: Props) {
               }}
             />
           </Suspense>
-          <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} />
+          <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
           <RecordMeetings orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
           <Card aria-labelledby="deal-stage-title">
             <CardHeader id="deal-stage-title" title="שלב" />

@@ -2,20 +2,27 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { TimelineSubject } from "@/features/activities/schema";
 import { SUBJECT_COLUMN } from "@/features/activities/schema";
+import { CollectionWhatsapp } from "@/features/collection/components/collection-whatsapp";
+import { getSendingPauseQuiet } from "@/features/sending-pause/queries";
+import type { WhatsappListContext } from "@/features/whatsapp/templates";
 import { formatDateTime } from "@/lib/format";
 
 import { listRecordTasks } from "../queries";
 import { CompleteTaskButton } from "./complete-task-button";
 import { RecordTaskForm } from "./record-task-form";
 
-type Props = { orgId: string; subject: TimelineSubject; canWrite: boolean };
+// whatsapp: the user's and business's names for COL-04's collection reminder (null for someone who cannot write)
+type Props = { orgId: string; subject: TimelineSubject; canWrite: boolean; whatsapp?: WhatsappListContext | null };
 
 /**
  * The "משימות" card of a lead, contact, company or deal (FXU-01): its open
  * tasks, each done in one tap, and a task added in one line without leaving the record.
  */
-export async function RecordTasks({ orgId, subject, canWrite }: Props) {
+export async function RecordTasks({ orgId, subject, canWrite, whatsapp = null }: Props) {
   const tasks = await listRecordTasks(orgId, SUBJECT_COLUMN[subject.kind], subject.id);
+  // HEB-09: read only when a collection reminder task is listed
+  const collection = canWrite && whatsapp !== null && tasks.some((task) => task.collectionDocumentId !== null);
+  const pause = collection ? await getSendingPauseQuiet(orgId) : null;
   return (
     <Card aria-labelledby="record-tasks-title">
       <CardHeader id="record-tasks-title" title={tasks.length > 0 ? `משימות (${tasks.length})` : "משימות"} />
@@ -35,6 +42,12 @@ export async function RecordTasks({ orgId, subject, canWrite }: Props) {
                       {task.dueAt ? <time dateTime={task.dueAt}>{formatDateTime(task.dueAt)}</time> : <span>בלי תאריך</span>}
                       {task.ownerName ? <span>· {task.ownerName}</span> : null}
                     </span>
+                    {/* COL-04: the collection reminder's WhatsApp button, as on the tasks list */}
+                    {task.collectionDocumentId && whatsapp && canWrite ? (
+                      <span className="mt-2 block print:hidden">
+                        <CollectionWhatsapp orgId={orgId} taskId={task.id} context={whatsapp} paused={task.madeWhilePaused && pause?.paused === true} />
+                      </span>
+                    ) : null}
                   </span>
                   {canWrite ? <CompleteTaskButton orgId={orgId} taskId={task.id} title={task.title} /> : null}
                 </li>
