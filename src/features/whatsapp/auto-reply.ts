@@ -5,23 +5,32 @@
 
 /** DRAFT wording until the lawyer and the owner approve it. */
 export const AUTO_REPLY_DEFAULT_TEXT = "תודה על פנייתכם. קיבלנו את ההודעה ונחזור אליכם בשעות הפעילות של העסק.";
+/** HEB-07: the DRAFT default for an English customer (a business-typed text is sent as typed). */
+export const AUTO_REPLY_DEFAULT_TEXT_EN = "Thank you for contacting us. We received your message and will get back to you during business hours.";
 
 export const AUTO_REPLY_TEXT_MAX = 1000;
 export const AUTO_REPLY_MENU_MAX = 5;
 export const AUTO_REPLY_LABEL_MAX = 40;
 export const AUTO_REPLY_MENU_HEADER = "לבחירת נושא, השיבו במספר:";
+export const AUTO_REPLY_MENU_HEADER_EN = "To choose a topic, reply with a number:";
+
+export type AutoReplyLocale = "he" | "en";
 
 export type AutoReplyOption = { label: string; team_id?: string; user_id?: string };
 
 /** PostgreSQL's btrim(x): spaces only, never line breaks. */
 const trimSpaces = (value: string) => value.replace(/^ +| +$/g, "");
 
-/** The message as the customer gets it: the text (or the default), then the numbered menu. */
-export function autoReplyMessage(text: string | null | undefined, menu: readonly AutoReplyOption[]): string {
-  const body = trimSpaces(trimSpaces(text ?? "") || AUTO_REPLY_DEFAULT_TEXT);
+/**
+ * The message as the customer gets it: the text (or the default in the customer's language), then the numbered menu framed in
+ * that language; the labels stay as typed.
+ */
+export function autoReplyMessage(text: string | null | undefined, menu: readonly AutoReplyOption[], locale: AutoReplyLocale = "he"): string {
+  const english = locale === "en";
+  const body = trimSpaces(trimSpaces(text ?? "") || (english ? AUTO_REPLY_DEFAULT_TEXT_EN : AUTO_REPLY_DEFAULT_TEXT));
   if (menu.length === 0) return body;
   const lines = menu.map((option, i) => `\n${i + 1}. ${trimSpaces(option.label)}`).join("");
-  return `${body}\n\n${AUTO_REPLY_MENU_HEADER}${lines}`;
+  return `${body}\n\n${english ? AUTO_REPLY_MENU_HEADER_EN : AUTO_REPLY_MENU_HEADER}${lines}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

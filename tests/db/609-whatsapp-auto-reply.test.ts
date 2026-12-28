@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { AUTO_REPLY_DEFAULT_TEXT, autoReplyMessage } from "../../src/features/whatsapp/auto-reply";
+import { AUTO_REPLY_DEFAULT_TEXT, AUTO_REPLY_DEFAULT_TEXT_EN, autoReplyMessage } from "../../src/features/whatsapp/auto-reply";
 
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
 
@@ -124,8 +124,17 @@ describe("WhatsApp automatic out-of-hours reply (WA-07)", () => {
     for (const [t, menu] of cases) {
       const sql = await asAdmin(async (q) => (await q<{ m: string }>("select app.whatsapp_auto_reply_message($1, $2::jsonb) as m", [t, JSON.stringify(menu)])).rows[0].m);
       expect(sql).toBe(autoReplyMessage(t, menu));
+      for (const locale of ["he", "en"] as const) {
+        const byLocale = await asAdmin(async (q) =>
+          (await q<{ m: string }>("select app.whatsapp_auto_reply_message($1, $2::jsonb, $3) as m", [t, JSON.stringify(menu), locale])).rows[0].m,
+        );
+        expect(byLocale, locale).toBe(autoReplyMessage(t, menu, locale));
+      }
     }
     expect(await asAdmin(async (q) => (await q<{ t: string }>("select app.whatsapp_auto_reply_default() as t")).rows[0].t)).toBe(AUTO_REPLY_DEFAULT_TEXT);
+    expect(await asAdmin(async (q) => (await q<{ t: string }>("select app.whatsapp_auto_reply_default('en') as t")).rows[0].t)).toBe(AUTO_REPLY_DEFAULT_TEXT_EN);
+    // a business-typed text stays as typed; the menu's framing follows the language
+    expect(autoReplyMessage("שלום", [{ label: "מכירות" }], "en")).toBe("שלום\n\nTo choose a topic, reply with a number:\n1. מכירות");
   });
 
   it("settings: owners and admins only, off by default, the text, the menu and the service rule judged; never across businesses", async () => {
@@ -310,6 +319,116 @@ describe("WhatsApp automatic out-of-hours reply (WA-07)", () => {
     await asAdmin((q) => q("update app.whatsapp_auto_replies set created_at = now() - interval '25 hours' where job_id = $1", [third.job.id]));
     await inbound(number, [text(third.from, "1")]);
     expect(await assignee(third.lead)).toBeNull();
+  });
+
+  // a reply sent to a new lead (claimed, composed and finished as sent); the lead's fields as given
+  const sentReply = async (fields: Record<string, unknown> = {}) => {
+    const from = phone();
+    const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id, ...fields });
+    await inbound(number, [text(from, "שלום")]);
+    const [row] = await autoJobs(lead);
+    expect(row, "queued").toBeDefined();
+    const job = await claim(row.job_id);
+    expect(await compose(job)).toMatchObject({ kind: "text" });
+    await finish(job, `wamid.S${next()}`);
+    return { from, lead, body: row.body };
+  };
+  const leadTeam = (lead: string) =>
+    asAdmin(async (q) => (await q<{ t: string | null }>("select team_id as t from public.leads where id = $1", [lead])).rows[0].t);
+  const leadAssignee = (lead: string) =>
+    asAdmin(async (q) => (await q<{ a: string | null }>("select assigned_to as a from public.conversation_states where lead_id = $1", [lead])).rows[0]?.a ?? null);
+  const chosen = (lead: string) =>
+    asAdmin(async (q) => (await q<{ c: number | null }>("select chosen as c from app.whatsapp_auto_replies where lead_id = $1", [lead])).rows[0]?.c ?? null);
+
+  it("review 1: a digit takes nothing while the switch is off, the business is read-only or waiting for deletion", async () => {
+    const off = await sentReply();
+    await settings(owner, org, "whatsapp_auto_reply = false");
+    await inbound(number, [text(off.from, "1")]);
+    expect(await leadAssignee(off.lead)).toBeNull();
+    expect(await chosen(off.lead)).toBeNull();
+    await settings(owner, org, "whatsapp_auto_reply = true");
+
+    const readOnly = await sentReply();
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    await inbound(number, [text(readOnly.from, "1")]);
+    expect(await leadAssignee(readOnly.lead)).toBeNull();
+    expect(await chosen(readOnly.lead)).toBeNull();
+    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+
+    const waiting = await sentReply();
+    await asAdmin((q) =>
+      q(
+        `insert into app.org_deletions (organization_id, requested_by, requested_at, confirmed_at, scheduled_for)
+         values ($1, $2, now(), now(), now() + interval '30 days')`,
+        [org, owner.id],
+      ),
+    );
+    await inbound(number, [text(waiting.from, "1")]);
+    expect(await leadAssignee(waiting.lead)).toBeNull();
+    expect(await chosen(waiting.lead)).toBeNull();
+    await asAdmin((q) => q("update app.org_deletions set cancelled_at = now() where organization_id = $1 and cancelled_at is null", [org]));
+    // back to normal: the same digit is taken now
+    await inbound(number, [text(waiting.from, "1")]);
+    expect(await leadAssignee(waiting.lead)).toBe(admin.id);
+  });
+
+  it("review 2 and 3: a team only on a record with no team; nothing applied = the choice is not taken", async () => {
+    // a record that already has a team keeps it; the choice stays open, so the person option still works
+    const otherTeam = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'שירות') returning id", [org])).rows[0].id);
+    const teamed = await sentReply({ team_id: otherTeam });
+    await inbound(number, [text(teamed.from, "2")]);
+    expect(await leadTeam(teamed.lead)).toBe(otherTeam);
+    expect(await chosen(teamed.lead)).toBeNull();
+    await inbound(number, [text(teamed.from, "1")]);
+    expect(await leadAssignee(teamed.lead)).toBe(admin.id);
+    expect(await chosen(teamed.lead)).toBe(1);
+
+    // a member who no longer qualifies: nothing applied, not taken; the team option then still works
+    const extra = await addMember(org, owner.id, "member", "war-extra");
+    const tempTeam = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'זמני') returning id", [org])).rows[0].id);
+    await settings(owner, org, "whatsapp_auto_reply_menu = $2::jsonb", [JSON.stringify([{ label: "נציג", user_id: extra.id }, { label: "זמני", team_id: tempTeam }])]);
+    const gone = await sentReply();
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, extra.id]));
+    await inbound(number, [text(gone.from, "1")]);
+    expect(await leadAssignee(gone.lead)).toBeNull();
+    expect(await chosen(gone.lead)).toBeNull();
+    // a team removed after the reply: nothing applied, not taken
+    await asUser(owner.id, (q) => q("delete from public.teams where id = $1", [tempTeam]));
+    await inbound(number, [text(gone.from, "2")]);
+    expect(await leadTeam(gone.lead)).toBeNull();
+    expect(await chosen(gone.lead)).toBeNull();
+
+    // a binned record takes nothing
+    await settings(owner, org, "whatsapp_auto_reply_menu = $2::jsonb", [JSON.stringify([{ label: "מכירות", user_id: admin.id }, { label: "צוות", team_id: team }])]);
+    // (an inbound message never lands on a binned lead, so the route is asked directly about the lead's own message)
+    const binned = await sentReply();
+    const routeDigit = (lead: string) =>
+      asAdmin(async (q) => {
+        const wm = (
+          await q<{ id: string }>("select id from public.whatsapp_messages where lead_id = $1 and direction = 'inbound' order by occurred_at limit 1", [lead])
+        ).rows[0].id;
+        await q("update public.whatsapp_messages set body = '2' where id = $1", [wm]);
+        return (await q<{ r: boolean }>("select app.whatsapp_auto_reply_route($1, $2) as r", [org, wm])).rows[0].r;
+      });
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [binned.lead]));
+    expect(await routeDigit(binned.lead)).toBe(false);
+    expect(await leadTeam(binned.lead)).toBeNull();
+    expect(await chosen(binned.lead)).toBeNull();
+    await asAdmin((q) => q("update public.leads set deleted_at = null where id = $1", [binned.lead]));
+    expect(await routeDigit(binned.lead)).toBe(true);
+    expect(await leadTeam(binned.lead)).toBe(team);
+  });
+
+  it("HEB-07: an English customer gets the English default and menu framing; a typed text is sent as typed", async () => {
+    await settings(owner, org, "whatsapp_auto_reply_text = null");
+    const en = await sentReply({ preferred_locale: "en" });
+    expect(en.body).toBe(autoReplyMessage(null, [{ label: "מכירות" }, { label: "צוות" }], "en"));
+    expect(en.body.startsWith(AUTO_REPLY_DEFAULT_TEXT_EN)).toBe(true);
+    const he = await sentReply();
+    expect(he.body).toBe(autoReplyMessage(null, [{ label: "מכירות" }, { label: "צוות" }], "he"));
+    await settings(owner, org, "whatsapp_auto_reply_text = $2", ["סגור עכשיו, נחזור בבוקר."]);
+    const typed = await sentReply({ preferred_locale: "en" });
+    expect(typed.body).toBe(autoReplyMessage("סגור עכשיו, נחזור בבוקר.", [{ label: "מכירות" }, { label: "צוות" }], "en"));
   });
 
   it("the tracking table is the server's", async () => {

@@ -38,9 +38,20 @@
 --   answered, takes that option once (app.whatsapp_auto_reply_route, definer, no grants): a person option makes that member
 --   the conversation's assignee (public.conversation_states.assigned_to) when app.conversation_assignee_ok holds, with
 --   MSG-07's bell notice of kind conversation_assigned (the same title, as app.shared_inbox_assign); a team option puts that
---   team on the lead or contact (as the server, marked as an automation's write for its one statement, so it starts no
---   automation), when the team still exists. A digit with no such option, or anything else, is an ordinary message. The menu
+--   team on the lead or contact when the record has NO team yet and the team still exists (as the server, marked as an
+--   automation's write for its one statement, so it starts no automation). A digit with no such option, or anything else, is an ordinary message. The menu
 --   shown is kept on the tracking row, so the digit maps to what the customer saw.
+-- * Review fixes (lane review of 28 December 2026): the choice is taken only while the business is writable, not waiting for
+--   deletion, holds the key and the switch is still on; only on a live record (not binned, a lead not converted); a team option
+--   is applied ONLY to a record with no team yet (lead's decision: a customer's digit never moves who reads a record that
+--   already has a team; the person option is unchanged); a choice that applied nothing (a gone team, a member who no longer
+--   qualifies, a binned record, a record that already has a team) is not marked as taken. HEB-07: for an English customer
+--   (app.customer_locale) the DRAFT default text and the menu's framing are English (AUTO_REPLY_DEFAULT_TEXT_EN); a
+--   business-typed text and the labels are sent as typed; the save rule judges both languages.
+-- * Accepted (review): a merge or a lead's conversion on the same day breaks the link between the record and its reply (the
+--   tracking row stays on the old record: a digit then takes nothing, and the kept record may get one more reply that day).
+--   The reply is exempt from the sending hours only; a job held by the per-minute rates can go out a little after the
+--   business's opening, so the customer may get an "outside hours" reply a few minutes into the working day.
 -- * app.whatsapp_inbound_extras (021506's body; test 482's pin): the opt-out, location and media steps unchanged, then the
 --   menu choice and the reply. public.whatsapp_inbound is unchanged.
 -- * app.job_reference_columns (021914's body plus one row): the jobs purge never removes a job a tracking row names.
@@ -72,26 +83,33 @@ comment on column public.org_message_settings.whatsapp_auto_reply_text is
 comment on column public.org_message_settings.whatsapp_auto_reply_menu is
   'WA-07: the routing menu appended to the reply, 0..5 options {label, team_id | user_id}';
 
--- the DRAFT default text (= AUTO_REPLY_DEFAULT_TEXT in src/features/whatsapp/auto-reply.ts)
-create or replace function app.whatsapp_auto_reply_default() returns text
-language sql immutable
-set search_path = ''
-as $$ select 'תודה על פנייתכם. קיבלנו את ההודעה ונחזור אליכם בשעות הפעילות של העסק.'::text $$;
-revoke all on function app.whatsapp_auto_reply_default() from public, anon, authenticated, service_role;
-
--- the message as sent: the text (or the default), then the menu lines (= autoReplyMessage())
-create or replace function app.whatsapp_auto_reply_message(p_text text, p_menu jsonb) returns text
+-- the DRAFT default text (= AUTO_REPLY_DEFAULT_TEXT / AUTO_REPLY_DEFAULT_TEXT_EN in src/features/whatsapp/auto-reply.ts);
+-- HEB-07: English for an English customer
+create or replace function app.whatsapp_auto_reply_default(p_locale text default 'he') returns text
 language sql immutable
 set search_path = ''
 as $$
-  select btrim(coalesce(nullif(btrim(p_text), ''), app.whatsapp_auto_reply_default()))
+  select case when p_locale = 'en'
+              then 'Thank you for contacting us. We received your message and will get back to you during business hours.'
+              else 'תודה על פנייתכם. קיבלנו את ההודעה ונחזור אליכם בשעות הפעילות של העסק.' end
+$$;
+revoke all on function app.whatsapp_auto_reply_default(text) from public, anon, authenticated, service_role;
+
+-- the message as sent: the text (or the default in the customer's language), then the menu lines, framed in that language;
+-- a business-typed text and the labels stay as typed (= autoReplyMessage())
+create or replace function app.whatsapp_auto_reply_message(p_text text, p_menu jsonb, p_locale text default 'he') returns text
+language sql immutable
+set search_path = ''
+as $$
+  select btrim(coalesce(nullif(btrim(p_text), ''), app.whatsapp_auto_reply_default(p_locale)))
          || case when jsonb_typeof(p_menu) = 'array' and jsonb_array_length(p_menu) > 0 then
-              chr(10) || chr(10) || 'לבחירת נושא, השיבו במספר:'
+              chr(10) || chr(10)
+              || case when p_locale = 'en' then 'To choose a topic, reply with a number:' else 'לבחירת נושא, השיבו במספר:' end
               || (select string_agg(chr(10) || n::text || '. ' || btrim(o ->> 'label'), '' order by n)
                     from jsonb_array_elements(p_menu) with ordinality e(o, n))
             else '' end
 $$;
-revoke all on function app.whatsapp_auto_reply_message(text, jsonb) from public, anon, authenticated, service_role;
+revoke all on function app.whatsapp_auto_reply_message(text, jsonb, text) from public, anon, authenticated, service_role;
 
 create or replace function app.org_message_settings_auto_reply_check() returns trigger
 language plpgsql security definer
@@ -172,13 +190,17 @@ begin
       end if;
     end if;
   end loop;
-  -- the whole message as it is sent passes the service rule (no outside link, at most 1,000 characters)
+  -- the whole message as it is sent passes the service rule (no outside link, at most 1,000 characters), in Hebrew and in
+  -- English (HEB-07: the default text and the menu's framing follow the customer's language)
   select app.website_domain(o.website) into v_own from public.organizations o where o.id = new.organization_id;
   select s.email into v_email from public.org_document_settings s where s.organization_id = new.organization_id;
-  v_problem := app.message_template_problem('whatsapp', 'requested_document', null,
-                                            app.whatsapp_auto_reply_message(new.whatsapp_auto_reply_text,
-                                                                            new.whatsapp_auto_reply_menu),
-                                            v_own, v_email);
+  v_problem := coalesce(
+    app.message_template_problem('whatsapp', 'requested_document', null,
+                                 app.whatsapp_auto_reply_message(new.whatsapp_auto_reply_text, new.whatsapp_auto_reply_menu, 'he'),
+                                 v_own, v_email),
+    app.message_template_problem('whatsapp', 'requested_document', null,
+                                 app.whatsapp_auto_reply_message(new.whatsapp_auto_reply_text, new.whatsapp_auto_reply_menu, 'en'),
+                                 v_own, v_email));
   if v_problem is not null then
     raise exception 'the reply does not pass the service rule' using errcode = 'P0001', hint = 'whatsapp_auto_reply:rule',
       detail = v_problem;
@@ -297,11 +319,25 @@ declare
   v_state uuid;
   v_title text;
   v_running text;
+  v_done integer;
 begin
+  -- review 1: the business still takes the choice (writable, not waiting for deletion, the key, the switch still on)
+  if not coalesce(app.org_writable(p_org), false) or coalesce(app.org_deletion_waiting(p_org), false)
+     or not coalesce(app.org_has_feature(p_org, 'whatsapp_inbox'), false)
+     or not coalesce((select s.whatsapp_auto_reply from public.org_message_settings s where s.organization_id = p_org), false) then
+    return false;
+  end if;
   select w.lead_id, w.contact_id, w.body into v_lead, v_contact, v_body
     from public.whatsapp_messages w
    where w.organization_id = p_org and w.id = p_wm and w.direction = 'inbound';
   if num_nonnulls(v_lead, v_contact) <> 1 or v_body is null or v_body !~ '^\s*[1-5]\s*[.)]?\s*$' then
+    return false;
+  end if;
+  -- review 3: a live record only (not binned; a lead not converted)
+  if (v_lead is not null and not exists (select 1 from public.leads l where l.organization_id = p_org and l.id = v_lead
+                                            and l.deleted_at is null and l.converted_at is null))
+     or (v_contact is not null and not exists (select 1 from public.contacts c where c.organization_id = p_org
+                                                  and c.id = v_contact and c.deleted_at is null)) then
     return false;
   end if;
   v_digit := substring(v_body from '[1-5]')::integer;
@@ -319,18 +355,25 @@ begin
     return false;
   end if;
   v_opt := v_row.menu -> (v_digit - 1);
-  update app.whatsapp_auto_replies r set chosen = v_digit, chosen_at = now() where r.id = v_row.id;
   if (v_opt ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     v_user := (v_opt ->> 'user_id')::uuid;
+    -- review 3: a member who no longer qualifies: nothing applied, the choice not taken
     if not app.conversation_assignee_ok(p_org, v_lead, v_contact, v_user) then
-      return true;
+      return false;
     end if;
     perform app.conversation_lock(coalesce(v_lead, v_contact));
+    if not exists (select 1 from public.conversation_states cs
+                    where cs.organization_id = p_org
+                      and ((v_lead is not null and cs.lead_id = v_lead) or (v_lead is null and cs.contact_id = v_contact))) then
+      return false;
+    end if;
     update public.conversation_states cs set assigned_to = v_user
      where cs.organization_id = p_org and cs.assigned_to is distinct from v_user
        and ((v_lead is not null and cs.lead_id = v_lead) or (v_lead is null and cs.contact_id = v_contact))
     returning cs.id into v_state;
+    update app.whatsapp_auto_replies r set chosen = v_digit, chosen_at = now() where r.id = v_row.id;
     if v_state is null then
+      -- already this member's conversation
       return true;
     end if;
     -- MSG-07's notice (its trigger answers a person's change only; this is the server's), the same title
@@ -349,25 +392,34 @@ begin
       values (p_org, v_user, 'conversation_assigned', v_title,
               case when v_lead is not null then 'conversation_lead' else 'conversation_contact' end, coalesce(v_lead, v_contact));
     end if;
+    return true;
   elsif (v_opt ->> 'team_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     v_team := (v_opt ->> 'team_id')::uuid;
     if not exists (select 1 from public.teams t where t.organization_id = p_org and t.id = v_team) then
-      return true;
+      return false;
     end if;
     -- the customer's own choice, written as the server and marked as an automation's for its one statement (as
-    -- public.whatsapp_inbound writes a number), so it starts no automation; then the previous value comes back
+    -- public.whatsapp_inbound writes a number), so it starts no automation; then the previous value comes back.
+    -- Review 2 (lead's decision): only a record with NO team yet; a customer's digit never moves who reads a record
     v_running := current_setting('app.automation_running', true);
     perform set_config('app.automation_running', 'on', true);
     if v_lead is not null then
       update public.leads l set team_id = v_team
-       where l.organization_id = p_org and l.id = v_lead and l.team_id is distinct from v_team and l.deleted_at is null;
+       where l.organization_id = p_org and l.id = v_lead and l.team_id is null
+         and l.deleted_at is null and l.converted_at is null;
     else
       update public.contacts c set team_id = v_team
-       where c.organization_id = p_org and c.id = v_contact and c.team_id is distinct from v_team and c.deleted_at is null;
+       where c.organization_id = p_org and c.id = v_contact and c.team_id is null and c.deleted_at is null;
     end if;
+    get diagnostics v_done = row_count;
     perform set_config('app.automation_running', coalesce(v_running, ''), true);
+    if v_done = 0 then
+      return false;
+    end if;
+    update app.whatsapp_auto_replies r set chosen = v_digit, chosen_at = now() where r.id = v_row.id;
+    return true;
   end if;
-  return true;
+  return false;
 end;
 $$;
 revoke all on function app.whatsapp_auto_reply_route(uuid, uuid) from public, anon, authenticated, service_role;
@@ -429,7 +481,9 @@ begin
       v_menu := v_menu || jsonb_build_array(v_opt);
     end if;
   end loop;
-  v_body := app.whatsapp_auto_reply_message(v_settings.whatsapp_auto_reply_text, v_menu);
+  -- HEB-07: the customer's language (the default text and the menu's framing; a business-typed text is sent as typed)
+  v_body := app.whatsapp_auto_reply_message(v_settings.whatsapp_auto_reply_text, v_menu,
+                                            app.customer_locale(p_org, v_contact, v_lead, null));
   select app.website_domain(o.website) into v_own from public.organizations o where o.id = p_org;
   select s.email into v_email from public.org_document_settings s where s.organization_id = p_org;
   if app.message_template_problem('whatsapp', 'requested_document', null, v_body, v_own, v_email) is not null
