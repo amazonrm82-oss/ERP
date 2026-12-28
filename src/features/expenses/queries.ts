@@ -160,6 +160,8 @@ export async function listMonthExpenses(orgId: string, month: string, categories
           .lt("spent_on", to)
           .order("spent_on", { ascending: false })
           .order("created_at", { ascending: false })
+          // rows made in one transaction share created_at; the larger amount first keeps the order stable
+          .order("amount_agorot", { ascending: false })
           .order("id")
           .range(start, end),
         "expenses",
