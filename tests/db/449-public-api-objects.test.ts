@@ -26,6 +26,10 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
   let teamT: string, teamU: string;
   let closedPipe: string, closedStage: string, openPipe: string, openStage: string, wonStage: string;
   let customer: string;
+  // the records written with team T explicitly, by owner (the share below names these: a row inserted with no team, or the
+  // binned one, gets its owner's default team T from the trigger too, so "team T and owner X" matches several rows)
+  const teamTCompany = new Map<string, string>();
+  const teamTDeal = new Map<string, string>();
   const tokens = new Map<string, string>();
 
   const makeKey = async (user: U, opts: { readOnly?: boolean; objects?: string[]; target?: string } = {}) => {
@@ -76,7 +80,13 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
   };
   const rlsIds = (user: U, object: string) =>
     asUser(user.id, async (q) => (await q<{ id: string }>(LIVE[object], [org])).rows.map((r) => r.id).sort());
-  const one = async (sql: string, params: unknown[]) => asAdmin(async (q) => (await q<{ id: string }>(sql, params)).rows[0].id);
+  /** Exactly one row's id: a fixture lookup that matches more than one row is a broken test, not a pick (BACKLOG wave 4 round, item 9). */
+  const one = async (sql: string, params: unknown[]) =>
+    asAdmin(async (q) => {
+      const rows = (await q<{ id: string }>(sql, params)).rows;
+      if (rows.length !== 1) throw new Error(`fixture lookup matched ${rows.length} rows: ${sql}`);
+      return rows[0].id;
+    });
 
   beforeAll(async () => {
     owner = await createUser("apo-owner");
@@ -124,6 +134,10 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
           companies.push({ id: c, owner: o?.id ?? null });
           const [p, s] = n % 2 === 0 ? [closedPipe, closedStage] : [openPipe, openStage];
           const d = (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id, company_id) values ($1, $2, $3, $4, $5, $6, $7) returning id", [org, `עסקה ${n}`, p, s, o?.id ?? null, t, c])).rows[0].id;
+          if (o && t === teamT) {
+            teamTCompany.set(o.id, c);
+            teamTDeal.set(o.id, d);
+          }
           await q("insert into public.tasks (organization_id, title, owner_id, team_id, created_by) values ($1, $2, $3, $4, $3)", [org, `משימה ${n}`, o?.id ?? null, t]);
           // notes: on the company and on the deal; every third private (its author and owners/admins read it)
           const author = o?.id ?? owner.id;
@@ -153,9 +167,12 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     const role = await one("insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'רק שלי', 'member', $2, '{}') returning id",
       [org, JSON.stringify({ company: { view: "own", edit: "own" }, deal: { view: "own", edit: "own" }, task: { view: "own", edit: "own" } })]);
     await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, roleMember.id, role]));
-    // REC-12: a company and a deal of team T shared with a member of no team
-    const sharedCompany = await one("select id from public.companies where organization_id = $1 and team_id = $2 and owner_id = $3", [org, teamT, m1.id]);
-    const sharedDeal = await one("select id from public.deals where organization_id = $1 and team_id = $2 and owner_id = $3", [org, teamT, manager.id]);
+    // REC-12: a company and a deal of team T shared with a member of no team. BACKLOG wave 4 round, item 9: picked by the
+    // ids written above, never by "team T and owner X", which also matched the binned company (its owner's default team
+    // fills team_id): which row came first followed the heap's free space left by earlier files, so in a full run the
+    // share sometimes went to the binned company and the recipient read 0 companies (RVW-191 ז's "once 0").
+    const sharedCompany = teamTCompany.get(m1.id) as string;
+    const sharedDeal = teamTDeal.get(manager.id) as string;
     // (fixtures written as the server: the share rules themselves are test 446's)
     await asAdmin(async (q) => {
       await q("insert into public.record_shares (organization_id, company_id, user_id, level, created_by) values ($1, $2, $3, 'view', $4)", [org, sharedCompany, sharee.id, owner.id]);
@@ -301,7 +318,7 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     // the admin, whom no rule narrows, gets the default pipeline
     const def = await create(tok(admin), "deal", { name: "ברירת מחדל" });
     expect([def.status, (def.body.data as Row).pipeline_id, (def.body.data as Row).stage_id]).toEqual([201, closedPipe, closedStage]);
-    const pipedDeal = await one("select id from public.deals where organization_id = $1 and pipeline_id = $2 and owner_id = $3", [org, closedPipe, piped.id]);
+    const pipedDeal = await one("select id from public.deals where organization_id = $1 and pipeline_id = $2 and owner_id = $3 and deleted_at is null order by id limit 1", [org, closedPipe, piped.id]);
     expect((await get(tok(piped), "deal", pipedDeal)).status).toBe(200);
     expect(code(await update(tok(piped), "deal", pipedDeal, { name: "שינוי" }))).toEqual([403, "forbidden"]);
     // upsert by external_id only; status is derived, never written
@@ -334,7 +351,7 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     expect([done.status, (done.body.data as Row).status]).toEqual([200, "done"]);
     expect((done.body.data as Row).completed_at).not.toBeNull();
     // a link to a record the member does not read is refused
-    const hidden = await one("select id from public.companies where organization_id = $1 and owner_id = $2 and team_id = $3", [org, m2.id, teamU]);
+    const hidden = await one("select id from public.companies where organization_id = $1 and owner_id = $2 and team_id = $3 and deleted_at is null order by id limit 1", [org, m2.id, teamU]);
     expect((await create(key.token, "task", { title: "x", company_id: hidden })).status).toBe(403);
     expect(code(await upsert(key.token, "task", { title: "x", external_id: "t-1" }))).toEqual([405, "method_not_allowed"]);
     expect(code(await create(key.token, "task", { title: "x", completed_at: "2027-01-01T00:00:00Z" }))).toEqual([422, "unknown_field"]);
@@ -364,7 +381,7 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     }
     expect(await asAdmin((q) => count(q, "select 1 from public.notifications where user_id = $1 and type = 'mention'", [m2.id]))).toBe(0);
     // a record the member does not read: refused
-    const hidden = await one("select id from public.companies where organization_id = $1 and owner_id = $2 and team_id = $3", [org, m2.id, teamU]);
+    const hidden = await one("select id from public.companies where organization_id = $1 and owner_id = $2 and team_id = $3 and deleted_at is null order by id limit 1", [org, m2.id, teamU]);
     expect((await create(key.token, "note", { body: "x", company_id: hidden })).status).toBe(403);
     // the author changes the body; the record is fixed; another member may only pin (activities_edit_window)
     const u = await update(key.token, "note", note, { body: "עודכן", is_pinned: true });
