@@ -120,7 +120,7 @@ function callFields(c: Extract<EvalCase, { capability: "call_notes_summary" | "c
 
 // AIX-03: the case's items as NextAction rows (the fields the model never sees are filled with placeholders)
 function nextItems(c: Extract<EvalCase, { capability: "next_actions_order" }>): NextAction[] {
-  return c.input.actions.map((a, i) => ({ key: `${a.kind}:${i}`, kind: a.kind, title: a.title, reason: a.reason, context: null, href: "/", urgent: a.urgent === true }));
+  return c.input.actions.map((a, i) => ({ key: `${a.kind}:${i}`, kind: a.kind, title: "-", reason: a.reason, context: null, href: "/", urgent: a.urgent === true }));
 }
 
 // AI-07: the leads list's catalog as the app builds it for this sentence (members only when named)
