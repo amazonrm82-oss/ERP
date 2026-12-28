@@ -62,6 +62,27 @@ export const EMAIL_TRACKING_FIELD_NAMES = ["email_tracking"] as const;
 /** EML-06, owner (782) א: open and click counts of customer emails (off by default). */
 export const emailTrackingSchema = z.object({ email_tracking: checkbox });
 
+export const CAMPAIGN_CLICK_FIELD_NAMES = ["campaign_click_site", "campaign_click_links"] as const;
+
+/** One link a line (empty lines dropped, spaces trimmed); the database judges each again (CMP-03, owner (1028) א). */
+export const CAMPAIGN_CLICK_LINKS_MAX = 20;
+export const campaignClickSchema = z.object({
+  campaign_click_site: checkbox,
+  campaign_click_links: z.preprocess(
+    (value) =>
+      typeof value === "string"
+        ? value
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter((line) => line !== "")
+        : [],
+    z
+      .array(z.string().max(2048, { error: "קישור ארוך מדי." }).regex(/^https:\/\/[^\s<>"']+$/, { error: "כל קישור מתחיל ב-https://." }))
+      .max(CAMPAIGN_CLICK_LINKS_MAX, { error: `אפשר לשמור עד ${CAMPAIGN_CLICK_LINKS_MAX} קישורים.` })
+      .refine((links) => new Set(links).size === links.length, { error: "אותו קישור מופיע פעמיים." }),
+  ),
+});
+
 export const SMS_SENDER_FIELD_NAMES = ["sms_sender_name"] as const;
 
 /** SMS-01: the business's SMS sender name (empty = the platform account's default). */

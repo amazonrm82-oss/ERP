@@ -1420,6 +1420,10 @@ export type OrgMessageSettingsRow = {
   email_tracking: boolean;
   // owner (817) ב: customers' email replies are also forwarded to the rep's own mailbox (on by default; owners/admins)
   email_reply_forward: boolean;
+  // CMP-03 (1028) א: count clicks in campaign emails on links to the business's own website domain (owners/admins)
+  campaign_click_site: boolean;
+  // CMP-03 (1028) א: up to 20 exact https links whose clicks in campaign emails are counted (owners/admins)
+  campaign_click_links: string[];
   // SMS-01: the sender the customer's phone shows (app.sms_sender_name_ok); null = the platform account's default
   sms_sender_name: string | null;
   // SMS-01b (server only): the business phone verified by a code, and the platform's approval of a letter name
@@ -5876,6 +5880,8 @@ export type Database = {
           instant_reply_default?: boolean;
           email_tracking?: boolean;
           email_reply_forward?: boolean;
+          campaign_click_site?: boolean;
+          campaign_click_links?: string[];
           sms_sender_name?: string | null;
         },
         {
@@ -5891,6 +5897,8 @@ export type Database = {
           instant_reply_default?: boolean;
           email_tracking?: boolean;
           email_reply_forward?: boolean;
+          campaign_click_site?: boolean;
+          campaign_click_links?: string[];
           sms_sender_name?: string | null;
         }
       >;

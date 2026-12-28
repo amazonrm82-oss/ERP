@@ -567,6 +567,9 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "campaign:scheduled_at": "מועד השליחה כבר עבר או רחוק מדי (עד שנה). בחרו מועד אחר.",
   "campaign:too_many": "אפשר להכין עד 1,000 נמענים בכל פעם. נסו שוב.",
   "campaign:not_found": "הקמפיין לא נמצא. רעננו את העמוד.",
+  // CMP-03 (1028) א: the closed list of links whose clicks campaign emails count
+  "campaign_links:invalid": "אחד הקישורים לא תקין. בדקו שכל קישור מתחיל ב-https:// ומופיע פעם אחת בלבד.",
+  "campaign_links:max": "אפשר לשמור עד 20 קישורים. הסירו חלק מהקישורים.",
   "campaign:not_draft": "אפשר לשנות רק קמפיין שעוד לא אושר.",
   "campaign:no_segment": "בחרו סגמנט לקמפיין לפני הכנת הנמענים.",
   "campaign:too_many_recipients": "קמפיין נשלח לעד 10,000 נמענים. צמצמו את הסגמנט או חלקו אותו לכמה קמפיינים.",

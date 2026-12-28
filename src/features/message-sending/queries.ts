@@ -69,6 +69,16 @@ export const getEmailTracking = cache(async (orgId: string): Promise<boolean> =>
   return row?.email_tracking ?? false;
 });
 
+/** CMP-03, owner (1028) א: the business's closed list of links whose clicks campaign emails count (no row = none). */
+export const getCampaignClickLinks = cache(async (orgId: string): Promise<{ site: boolean; links: string[] }> => {
+  const supabase = await createClient();
+  const row = must(
+    await supabase.from("org_message_settings").select("campaign_click_site, campaign_click_links").eq("organization_id", orgId).maybeSingle(),
+    "campaign click links",
+  );
+  return { site: row?.campaign_click_site ?? false, links: row?.campaign_click_links ?? [] };
+});
+
 /** EML-04, owner (817) ב: whether customers' email replies are also forwarded to the rep's mailbox (no row = on). */
 export const getEmailReplyForward = cache(async (orgId: string): Promise<boolean> => {
   const supabase = await createClient();

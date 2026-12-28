@@ -1657,6 +1657,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_member_hourly_rates.sql",
       // PTL-02 (1027) א redefines app.portal_items() and public.portal_public() of _portal_project_status.sql last
       "_portal_balance_tickets.sql",
+      // CMP-03 (1028) א redefines app.email_tracking_mint() of _campaign_email_opens.sql, app.campaign_ab_counts() and
+      // public.campaign_report() last, and gives org_message_settings its two column grants back
+      "_campaign_click_links.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
