@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { IMPORT_TARGETS, suggestMapping } from "@/features/imports/fields";
-import { findCategory, parsePrice, parseProductRow, parseYesNo, splitCategoryPath, type CategoryRef } from "@/features/imports/product-rows";
+import type { FieldDefinition } from "@/features/custom-fields/types";
+import { importNewFieldTypes } from "@/features/imports/new-field";
+import { findCategory, importableProductFields, parsePrice, parseProductCustomCells, parseProductRow, parseYesNo, splitCategoryPath, type CategoryRef } from "@/features/imports/product-rows";
 import { PRODUCT_EXPORT_HEADER, plainShekels, productExportRows } from "@/features/products/export-table";
 
 describe("product import rows (PRD-05)", () => {
@@ -197,5 +199,55 @@ describe("product export (PRD-05)", () => {
       category: "שירותים › ייעוץ",
       unit: "שעה",
     });
+  });
+});
+
+// owner (1038) א: a products file fills the product's custom fields, read exactly as the leads import reads them
+describe("product custom fields in an import (owner (1038) א)", () => {
+  const field = (key: string, type: FieldDefinition["type"], options: string[] = []): FieldDefinition => ({
+    id: key,
+    key,
+    label: `שדה ${key}`,
+    type,
+    options,
+    isRequired: true,
+    isActive: true,
+    helpText: null,
+  });
+  const defs = [field("color", "select", ["אדום", "כחול"]), field("weight", "number"), field("made", "date"), field("tags", "multi_select", ["א", "ב"])];
+
+  it("no mapped field = no custom_fields at all", () => {
+    expect(parseProductCustomCells(["name", "sku"], defs, ["מוצר", "A"])).toBeNull();
+  });
+
+  it("reads each mapped cell by its field's type; an empty cell is null, never required", () => {
+    const mapping = ["name", "cf:color", "cf:weight", "cf:made", "cf:tags"];
+    expect(parseProductCustomCells(mapping, defs, ["מוצר", "כחול", "12.5", "2026-12-31 14:30", "א, ב"])).toEqual({
+      color: "כחול",
+      weight: 12.5,
+      made: "2026-12-31",
+      tags: ["א", "ב"],
+    });
+    expect(parseProductCustomCells(mapping, defs, ["מוצר", "", "", "", ""])).toEqual({ color: null, weight: null, made: null, tags: null });
+  });
+
+  it("a value the field does not take fails the row with the field's own message", () => {
+    const outcome = parseProductCustomCells(["name", "cf:color"], defs, ["מוצר", "ירוק"]);
+    expect(typeof outcome).toBe("string");
+    expect(typeof parseProductCustomCells(["name", "cf:weight"], defs, ["מוצר", "כבד"])).toBe("string");
+  });
+
+  it("offers only the fields a file can fill, and only the plain types for a new product field", () => {
+    const all = [...defs, field("who", "user"), field("sum", "formula"), field("no", "autonumber")];
+    expect(importableProductFields(all).map((d) => d.key)).toEqual(["color", "weight", "made", "tags"]);
+    const types = importNewFieldTypes("product");
+    for (const t of ["user", "record_link", "file", "formula", "rollup", "autonumber"]) expect(types).not.toContain(t);
+    expect(types).toContain("select");
+    expect(importNewFieldTypes("lead")).toContain("record_link");
+  });
+
+  it("a product field column is matched by the label the product export writes", () => {
+    const targets = [...IMPORT_TARGETS.product, { key: "cf:color", label: "שדה color (שדה מותאם)", synonyms: ["שדה color"] }];
+    expect(suggestMapping(["שם המוצר", "שדה color"], targets)).toEqual(["name", "cf:color"]);
   });
 });

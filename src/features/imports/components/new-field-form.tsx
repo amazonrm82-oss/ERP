@@ -10,7 +10,7 @@ import { FIELD_TYPE_LABELS, TYPES_WITH_OPTIONS, type FieldType } from "@/feature
 import { formatNumber } from "@/lib/format";
 
 import type { ImportEntityKey } from "../fields";
-import { columnOptions, IMPORT_NEW_FIELD_TYPES, MAX_COLUMN_OPTIONS, suggestFieldType } from "../new-field";
+import { columnOptions, importNewFieldTypes, MAX_COLUMN_OPTIONS, suggestFieldType } from "../new-field";
 
 type Props = {
   orgId: string;
@@ -26,6 +26,7 @@ type Props = {
 /** IMP-01: makes a custom field from one column of the file and maps the column to it. */
 export function NewFieldForm({ orgId, entity, entityLabel, header, values, onCreated, onCancel }: Props) {
   const [label, setLabel] = useState(header.slice(0, 80));
+  const types = importNewFieldTypes(entity);
   const [type, setType] = useState<FieldType>(() => suggestFieldType(values));
   // the choices of a list field are filled from the column; after that they are the user's text
   const [options, setOptions] = useState(() => columnOptions(values, "select").options.join("\n"));
@@ -63,7 +64,7 @@ export function NewFieldForm({ orgId, entity, entityLabel, header, values, onCre
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label="שם השדה" value={label} onChange={(e) => setLabel(e.target.value)} required maxLength={80} autoComplete="off" autoFocus />
         <SelectField label="סוג השדה" value={type} onChange={(e) => changeType(e.target.value as FieldType)}>
-          {IMPORT_NEW_FIELD_TYPES.map((option) => (
+          {types.map((option) => (
             <option key={option} value={option}>
               {FIELD_TYPE_LABELS[option]}
             </option>

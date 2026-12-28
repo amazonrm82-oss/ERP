@@ -384,8 +384,8 @@ export function ImportWizard({
   const entityLabel = importEntityLabel(entity, terms);
   const entities = IMPORT_ENTITIES.filter((e) => e.value !== "product" || canImportProducts);
   const isProduct = entity === "product";
-  // products and tasks: no custom fields (PRD-05, IMP-03)
-  const canAddField = canCreateFields && !isProduct && entity !== "task";
+  // tasks: no custom fields (IMP-03); products have them since owner (1038) א, made by owners and admins only
+  const canAddField = canCreateFields && entity !== "task";
   // the column a row cannot do without, and what to say until it is mapped
   const required = REQUIRED_COLUMN[entity];
   const missingRequired = required !== null && !mapping.includes(required.key);

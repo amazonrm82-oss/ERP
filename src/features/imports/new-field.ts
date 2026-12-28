@@ -1,10 +1,15 @@
 // IMP-01: a new custom field made from an imported column, while mapping.
 // Pure helpers, shared by the wizard (browser) and the unit tests.
 
-import { FIELD_TYPES, type FieldType } from "@/features/custom-fields/types";
+import { FIELD_TYPES, PRODUCT_FIELD_EXCLUDED_TYPES, type FieldType } from "@/features/custom-fields/types";
 
 // A "user" field stores a member's id, which a file never holds; it is left out here.
 export const IMPORT_NEW_FIELD_TYPES: readonly FieldType[] = FIELD_TYPES.filter((type) => type !== "user");
+
+/** The types offered for a new field of this import: a product field is of a plain type only (owner (1038) א). */
+export function importNewFieldTypes(entity: string): readonly FieldType[] {
+  return entity === "product" ? IMPORT_NEW_FIELD_TYPES.filter((type) => !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(type)) : IMPORT_NEW_FIELD_TYPES;
+}
 
 // A list field made from a column gets at most this many choices (the field settings allow 100);
 // a longer choice than the field settings allow (100 characters) is left out.

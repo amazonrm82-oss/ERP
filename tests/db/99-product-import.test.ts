@@ -141,4 +141,32 @@ describe("product import (PRD-05)", () => {
     expect((await pgError(asUser(member.id, (q) => q("select public.log_list_export($1, 'product', 'csv', 1, 'filtered', '{}')", [org]))))).toMatchObject({ code: "42501" });
     expect((await pgError(asUser(owner.id, (q) => q("select public.log_list_export($1, 'invoice', 'csv', 1, 'filtered', '{}')", [org]))))).toMatchObject({ code: "22023" });
   });
+
+  // owner (1038) א: a products file fills the product's custom fields; the import writes them in its insert, the database
+  // judges them like any person's write, and undoing the import removes the product with them
+  it("an imported product carries its custom fields, judged by the database; undo removes it", async () => {
+    await asUser(owner.id, (q) =>
+      q(
+        `insert into public.field_definitions (organization_id, object_type, key, label, field_type, options, default_value)
+         values ($1, 'product', 'imp_color', 'צבע', 'select', '["אדום","כחול"]', '"אדום"'),
+                ($1, 'product', 'imp_weight', 'משקל', 'number', '[]', null)`,
+        [org],
+      ),
+    );
+    const job = await newJob(owner.id, org);
+    const id = await insertProduct(owner.id, org, { name: "עם שדות", import_job_id: job, custom_fields: JSON.stringify({ imp_color: "כחול", imp_weight: 3 }) });
+    // an empty cell (null) stays empty, as in the leads import (no default for a key the row names)
+    const empty = await insertProduct(owner.id, org, { name: "תא ריק", import_job_id: job, custom_fields: JSON.stringify({ imp_color: null, imp_weight: null }) });
+    const read = (pid: string) =>
+      asAdmin(async (q) => (await q<{ c: Record<string, unknown> }>("select custom_fields as c from public.products where id = $1", [pid])).rows[0]?.c);
+    expect(await read(id)).toEqual({ imp_color: "כחול", imp_weight: 3 });
+    expect(await read(empty)).toEqual({ imp_weight: null });
+    // a value the field does not take, or a key the business has no field for, is refused
+    expect((await pgError(insertProduct(owner.id, org, { name: "x", import_job_id: job, custom_fields: JSON.stringify({ imp_color: "ירוק" }) }))).hint).toBe("custom_field:invalid");
+    expect((await pgError(insertProduct(owner.id, org, { name: "x", import_job_id: job, custom_fields: JSON.stringify({ nope: "1" }) }))).hint).toBe("custom_field:invalid");
+    // undo (the app deletes the job's products with the importer's session)
+    await asUser(owner.id, (q) => q("delete from public.products where organization_id = $1 and import_job_id = $2", [org, job]));
+    expect(await read(id)).toBeUndefined();
+    expect(await read(empty)).toBeUndefined();
+  });
 });
