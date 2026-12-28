@@ -9,9 +9,10 @@ export const EMAIL_TRACKING_FEATURE = "email_tracking";
 export const EMAIL_TRACKING_TEXTS = {
   title: "מעקב פתיחות באימייל",
   label: "לספור פתיחות באימיילים ללקוחות",
-  // owner (809) א: opens only; the links the business writes are never wrapped in tracking links
+  // owner (809) א: opens only; the links the business writes are never wrapped in tracking links. Owner (990) א: campaign
+  // emails are counted too (and the subject test decides by their opens)
   intro:
-    "כשהמעקב פעיל, המערכת מוסיפה לכל אימייל ללקוח מכרטיס הרשומה תמונה שקופה קטנה. כך מופיע ברשימת האימיילים שבכרטיס אם האימייל נפתח ומתי. הקישורים שכתבתם באימייל נשארים כמו שהם. נשמרים רק מספרים וזמנים: בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
+    "כשהמעקב פעיל, המערכת מוסיפה לכל אימייל ללקוח מכרטיס הרשומה, ולכל אימייל של קמפיין, תמונה שקופה קטנה. כך מופיע ברשימת האימיילים שבכרטיס אם האימייל נפתח ומתי, ובקמפיין עם בדיקת נושא הנושא שזוכה נבחר לפי הפתיחות. הקישורים שכתבתם באימייל נשארים כמו שהם. נשמרים רק מספרים וזמנים: בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
   privacy:
     "שימו לב: זה עיבוד של מידע אישי על הלקוחות שלכם (מתי הם פתחו אימייל). לפני שמפעילים, עדכנו את מדיניות הפרטיות של העסק שלכם ותארו בה את המעקב.",
   accuracy:

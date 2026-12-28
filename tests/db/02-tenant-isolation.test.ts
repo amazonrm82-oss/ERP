@@ -419,6 +419,11 @@ describe("tenant isolation", () => {
         await q<{ id: string }>("insert into public.campaigns (organization_id, name, channel, segment_id) values ($1, 'קמפיין של א', 'email', $2) returning id", [orgA, ids.segmentA])
       ).rows[0].id;
       await q("insert into public.campaign_recipients (organization_id, campaign_id, lead_id) values ($1, $2, $3)", [orgA, ids.campaignA, ids.leadA]);
+      // CMP-04: a sequence of A with A's lead enrolled (enrollments have no client write grant at all)
+      ids.sequenceA = (
+        await q<{ id: string }>("insert into public.sequences (organization_id, name, object_type) values ($1, 'רצף של א', 'lead') returning id", [orgA])
+      ).rows[0].id;
+      await q("insert into public.sequence_enrollments (organization_id, sequence_id, lead_id) values ($1, $2, $3)", [orgA, ids.sequenceA, ids.leadA]);
     });
     // WA-03: the text of a WhatsApp message from A's contact (written by the server only)
     await asAdmin(async (q) => {
@@ -833,6 +838,9 @@ describe("tenant isolation", () => {
     // CMP-01
     "campaigns",
     "campaign_recipients",
+    // CMP-04
+    "sequences",
+    "sequence_enrollments",
     // RPT-03
     "report_schedules",
     "report_schedule_recipients",
@@ -1223,6 +1231,9 @@ describe("tenant isolation", () => {
       campaigns: "name = name",
       // no client update grant at all: a permission error is the expected outcome
       campaign_recipients: "status = status",
+      sequences: "name = name",
+      // no client update grant at all: a permission error is the expected outcome
+      sequence_enrollments: "status = status",
       report_schedules: "send_at = send_at",
       // no update grant at all: a permission error is the expected outcome
       report_schedule_recipients: "user_id = user_id",
@@ -1510,6 +1521,8 @@ describe("tenant isolation", () => {
       ["insert into public.segment_members (organization_id, segment_id, contact_id) values ($1, $2, $3)", [orgA, ids.segmentA, ids.contactA]],
       ["insert into public.campaigns (organization_id, name, channel) values ($1, 'x', 'sms')", [orgA]],
       ["insert into public.campaign_recipients (organization_id, campaign_id, contact_id) values ($1, $2, $3)", [orgA, ids.campaignA, ids.contactA]],
+      ["insert into public.sequences (organization_id, name, object_type) values ($1, 'x', 'lead')", [orgA]],
+      ["insert into public.sequence_enrollments (organization_id, sequence_id, contact_id) values ($1, $2, $3)", [orgA, ids.sequenceA, ids.contactA]],
       ["insert into public.report_schedules (organization_id, report_key, period) values ($1, 'revenue', 'last_7')", [orgA]],
       ["insert into public.report_schedule_recipients (organization_id, schedule_id, user_id) values ($1, $2, $3)", [orgA, ids.reportScheduleA, a.id]],
       [`insert into public.custom_reports (organization_id, name, spec) values ($1, 'x', '{"object": "deal"}')`, [orgA]],
@@ -1729,6 +1742,8 @@ describe("tenant isolation", () => {
       ["segment_members", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["campaigns", "name = 'HACKED'", "name = 'HACKED'"],
       ["campaign_recipients", "status = 'removed'", "status = 'removed'"],
+      ["sequences", "name = 'HACKED'", "name = 'HACKED'"],
+      ["sequence_enrollments", "status = 'stopped'", "status = 'stopped'"],
       ["report_schedules", "send_at = '21:45'", "send_at = '21:45'"],
       ["report_schedule_recipients", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["custom_reports", "name = 'HACKED'", "name = 'HACKED'"],

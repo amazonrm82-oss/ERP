@@ -1,3 +1,4 @@
+import { parseEmailBlocks, type EmailBlock } from "@/features/message-templates/email-blocks";
 import { isLogoPath, isOrgLogoPath, logoPublicUrl } from "@/features/branding/logo";
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
@@ -162,8 +163,16 @@ export function parseComposedEmail(data: unknown, replyDomain: string | null = n
       ...(tracking ? { tracking } : {}),
       // FLD-04 / DSN-17: display values only; a malformed one is left out, never a failed answer
       ...composedBrand(r.logo_path, r.brand_color, supabaseUrl, orgId),
+      // CMP-05: display only; blocks that break the rule are left out, never a failed answer
+      ...composedBlocks(r.blocks),
     },
   };
+}
+
+function composedBlocks(value: unknown): { blocks?: EmailBlock[] } {
+  if (value === undefined || value === null) return {};
+  const blocks = parseEmailBlocks(value);
+  return blocks ? { blocks } : {};
 }
 
 /**

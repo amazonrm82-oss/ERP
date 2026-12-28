@@ -98,7 +98,15 @@ const REVIEWED_MD5: Record<string, string> = {
   // branch (as the SMS composer's) and the provider's stored page in `links` when the text holds {קישור לתשלום}; rechecked by a
   // diff of the bodies; test 586.
   // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 26503a92…): 021776's body plus one nps_survey branch (app.nps_survey_refusal) and the {קישור לסקר} link minted last (and listed in `links`); rechecked by a diff of the bodies; test 591.
-  "app.email_compose_core(uuid,uuid,text)": "3293fd090d8a55401176bb38e2433eda",
+  // CMP-05 (_email_blocks_ab.sql, was 3293fd09…): 021781's body plus three hunks: a campaign's 'b' message takes the campaign's
+  // subject_b (refused campaign_changed when gone), a marketing template's blocks are filled with the body's values and its
+  // button links listed (link_blocked while the outside-link switch holds the business), and the answer carries `blocks`;
+  // rechecked by a diff of the bodies; test 589.
+  // review 8 (_campaign_ab_wallet_review.sql, was 976310c2…): the button links' outside-link check moved above every link minting;
+  // rechecked by a diff of the bodies; test 589.
+  // delta review 5 (_sequence_delta_review.sql, was c8dd2448…): the button check holds only while the blocks are used (well
+  // formed and in step with the body); rechecked by a diff of the bodies; test 589.
+  "app.email_compose_core(uuid,uuid,text)": "8ddf3d4ff5a98cb9ba68dcd06469c978",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

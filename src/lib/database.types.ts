@@ -609,6 +609,15 @@ export type CampaignRow = {
   cancelled_by: string | null;
   cancelled_at: string | null;
   last_batch_at: string | null;
+  // CMP-05: the subject test (the settings are the draft's; the start and the winner are the server's)
+  subject_b: string | null;
+  ab_share: number;
+  ab_wait_hours: number;
+  ab_test_started_at: string | null;
+  ab_winner: string | null;
+  ab_decided_at: string | null;
+  ab_decided_by: string | null;
+  ab_decided_how: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -624,6 +633,9 @@ export type CampaignWrite = {
   whatsapp_fields?: string[] | null;
   scheduled_at?: string | null;
   attribution_days?: number;
+  subject_b?: string | null;
+  ab_share?: number;
+  ab_wait_hours?: number;
 };
 
 export type CampaignInsert = CampaignWrite & { organization_id: string; name: string; channel: string };
@@ -639,6 +651,57 @@ export type CampaignRecipientRow = {
   skip_reason: string | null;
   job_id: string | null;
   queued_at: string | null;
+  // CMP-05: the subject test's variant (a|b), null outside a test
+  variant: string | null;
+  created_at: string;
+};
+
+// CMP-04: a sequence of messages, tasks and waits (status and activation are the server's)
+export type SequenceRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  object_type: string;
+  steps: Json;
+  stop_on_reply: boolean;
+  stop_on_status: boolean;
+  status: string;
+  activated_at: string | null;
+  activated_by: string | null;
+  archived_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SequenceWrite = {
+  name?: string;
+  steps?: Json;
+  stop_on_reply?: boolean;
+  stop_on_status?: boolean;
+};
+
+export type SequenceInsert = SequenceWrite & { organization_id: string; name: string; object_type: string };
+
+// CMP-04: one record enrolled in a sequence (written by the server only)
+export type SequenceEnrollmentRow = {
+  id: string;
+  organization_id: string;
+  sequence_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  status: string;
+  stop_reason: string | null;
+  step_index: number;
+  next_run_at: string;
+  baseline_status_id: string | null;
+  job_ids: string[];
+  // review 4: server only; the message steps a pause refused, queued again on resume
+  resend_steps: number[];
+  enrolled_by: string | null;
+  enrolled_at: string;
+  ended_at: string | null;
   created_at: string;
 };
 
@@ -1997,6 +2060,8 @@ export type MessageTemplateRow = {
   notice_kind: string | null;
   // CAL-12 (owner (182)): server only; the default wording version the template was seeded with, null once a person edits it
   wording_version: string | null;
+  // CMP-05: a marketing email template's blocks (the body is their text), null otherwise
+  email_blocks: Json | null;
   created_at: string;
   updated_at: string;
 };
@@ -5344,6 +5409,7 @@ export type Database = {
           body: string;
           locale?: string;
           is_active?: boolean;
+          email_blocks?: Json | null;
         },
         {
           name?: string;
@@ -5353,6 +5419,7 @@ export type Database = {
           body?: string;
           locale?: string;
           is_active?: boolean;
+          email_blocks?: Json | null;
         }
       >;
       // organization and object type are fixed (column-level update grant)
@@ -6253,6 +6320,8 @@ export type Database = {
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
       campaigns: Table<CampaignRow, CampaignInsert, CampaignWrite>;
       campaign_recipients: ReadOnlyTable<CampaignRecipientRow>;
+      sequences: Table<SequenceRow, SequenceInsert, SequenceWrite>;
+      sequence_enrollments: ReadOnlyTable<SequenceEnrollmentRow>;
       // SEG-03: owners, admins and managers write; everyone in the business reads; column grants
       // LIB-01: the content library (kind is set on insert only)
       expense_categories: Table<ExpenseCategoryRow, ExpenseCategoryWrite & { organization_id: string; name: string }, ExpenseCategoryWrite>;
@@ -6810,9 +6879,15 @@ export type Database = {
       };
       campaign_estimate: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       campaign_approve: { Args: { p_org: string; p_campaign: string; p_seen_eligible: number }; Returns: Json };
+      campaign_ab_pick: { Args: { p_org: string; p_campaign: string; p_winner: string }; Returns: Json };
+      campaign_ab_status: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       campaign_cancel: { Args: { p_org: string; p_campaign: string }; Returns: Json };
       // CMP-03: the campaign report (invoker, counts only)
       campaign_report: { Args: { p_org: string; p_campaign: string }; Returns: Json };
+      // CMP-04: sequences (owners and admins)
+      sequence_set_status: { Args: { p_org: string; p_sequence: string; p_status: string }; Returns: Json };
+      sequence_enroll: { Args: { p_org: string; p_sequence: string; p_ids: string[]; p_segment?: string | null }; Returns: Json };
+      sequence_unenroll: { Args: { p_org: string; p_enrollment: string }; Returns: Json };
       calendar_feed_create: { Args: { p_org: string }; Returns: string };
       calendar_feed_revoke: { Args: { p_org: string }; Returns: undefined };
       calendar_feed_events: { Args: { p_token: string }; Returns: Json };

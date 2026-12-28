@@ -10,6 +10,8 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import type { MessageChannel, MessageType } from "@/features/messaging/providers/types";
 import type { FormState } from "@/lib/action-result";
 
+import { EMAIL_STARTERS, emailBlocksText, type EmailBlock } from "../email-blocks";
+import { EmailBlocksEditor } from "./email-blocks-editor";
 import { addMessageTemplateAction, deleteMessageTemplateAction, restoreEnglishTemplateAction, updateMessageTemplateAction } from "../actions";
 import { offersEnglishRestore } from "../customer-language";
 import type { MessageTemplate } from "../queries";
@@ -62,6 +64,8 @@ type Values = {
   isActive: boolean;
   // SGN-03 delta review D1: the stored mark of a system template (never written by the form)
   noticeKind?: string | null;
+  // CMP-05: a marketing email template's blocks
+  emailBlocks?: EmailBlock[] | null;
 };
 
 const EMPTY: Values = {
@@ -89,10 +93,15 @@ function TemplateFields({
   const [body, setBody] = useState<string>(values?.body ?? initial.body);
   const [type, setType] = useState<string>(values?.message_type ?? initial.messageType);
   const [subject, setSubject] = useState<string>(values?.subject ?? initial.subject);
+  // CMP-05: the block editor, for a marketing email template without a system mark
+  const [blocks, setBlocks] = useState<EmailBlock[] | null>(initial.emailBlocks ?? null);
+  const blocksOffered = channel === "email" && type === "marketing" && !initial.noticeKind;
+  const usingBlocks = blocksOffered && blocks !== null;
+  const shownBody = usingBlocks ? emailBlocksText(blocks) : body;
   const errors = failure?.fieldErrors;
   // SPD-04 review: the system's instant replies keep their channel and type (the database refuses a change)
   const kindFixed = isInstantReplyNoticeTemplate(initial.noticeKind);
-  const smsWarning = channel === "sms" ? smsLengthWarning(body.trim()) : null;
+  const smsWarning = channel === "sms" ? smsLengthWarning(shownBody.trim()) : null;
   const picked = MESSAGE_TYPE_OPTIONS.find((option) => option.value === type)?.value;
   const typeIsService = picked !== undefined && isServiceType(picked);
   const pickedChannel = TEMPLATE_CHANNELS.find((value) => value === channel);
@@ -104,7 +113,7 @@ function TemplateFields({
             channel: pickedChannel,
             messageType: picked,
             subject: pickedChannel === "email" ? subject.trim() : null,
-            body: body.replace(/\r\n?/g, "\n").trim(),
+            body: shownBody.replace(/\r\n?/g, "\n").trim(),
           },
           initial.noticeKind,
           own,
@@ -194,6 +203,41 @@ function TemplateFields({
           error={errors?.subject}
         />
       ) : null}
+      {blocksOffered ? (
+        <div className="space-y-2 rounded-md border border-line p-3">
+          <Checkbox
+            label="עריכה בבלוקים"
+            checked={usingBlocks}
+            onChange={(event) => setBlocks(event.target.checked ? (blocks ?? [{ type: "text", text: body.trim() || "" }]) : null)}
+            hint="כותרות, טקסט, כפתורים וקו מפריד. האימייל נראה מעוצב, והנוסח בטקסט פשוט נבנה מהבלוקים."
+          />
+          {usingBlocks ? (
+            <>
+              <SelectField
+                label="תבנית פתיחה"
+                value=""
+                onChange={(event) => {
+                  const starter = EMAIL_STARTERS.find((s) => s.key === event.target.value);
+                  if (!starter) return;
+                  setBlocks(starter.blocks.map((b) => ({ ...b })));
+                  if (subject.trim() === "") setSubject(starter.subject);
+                }}
+                hint="ממלאת את הבלוקים בנוסח לדוגמה (טיוטה). אפשר לערוך הכל."
+              >
+                <option value="">בחירה…</option>
+                {EMAIL_STARTERS.map((starter) => (
+                  <option key={starter.key} value={starter.key}>
+                    {starter.name}
+                  </option>
+                ))}
+              </SelectField>
+              <EmailBlocksEditor blocks={blocks} onChange={setBlocks} />
+              {failure?.fieldErrors?.body ? <FormError message={failure.fieldErrors.body} /> : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {usingBlocks ? null : (
       <TextareaField
         label="נוסח ההודעה"
         name="body"
@@ -206,6 +250,7 @@ function TemplateFields({
         error={errors?.body}
         hint={smsWarning ?? undefined}
       />
+      )}
       <SendProblem message={problem} live />
       <Checkbox
         label="פעילה"
@@ -312,6 +357,7 @@ function EditableRow({
             locale: template.locale,
             isActive: template.isActive,
             noticeKind: template.noticeKind,
+            emailBlocks: template.emailBlocks,
           }}
         />
         <div className="flex flex-wrap items-center gap-2">

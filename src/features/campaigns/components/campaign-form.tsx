@@ -23,6 +23,10 @@ export type CampaignFormValues = {
   scheduledAt: string; // datetime-local in the business zone, or ""
   attributionDays: number;
   whatsappFields: string[];
+  // CMP-05: the subject test
+  subjectB: string | null;
+  abShare: number;
+  abWaitHours: number;
 };
 
 type Props = {
@@ -98,7 +102,7 @@ export function CampaignForm({ orgId, campaignId, initial, segments, templates }
         error={failure?.fieldErrors?.template_id}
         hint={
           channel === "whatsapp"
-            ? "רק תבנית שיווקית ש-Meta אישרה."
+            ? "רק תבנית ש-Meta אישרה, שיווקית או עדכון (utility). גם בתבנית עדכון נשלח רק למי שנתן הסכמה לדיוור."
             : "רק תבנית שיווקית של הערוץ. השורה \"פרסומת\" וקישור ההסרה נוספים לבד."
         }
       >
@@ -126,6 +130,44 @@ export function CampaignForm({ orgId, campaignId, initial, segments, templates }
               ))}
             </SelectField>
           ))}
+        </fieldset>
+      ) : null}
+      {channel === "email" ? (
+        <fieldset className="space-y-3 rounded-md border border-line p-3">
+          <legend className="px-1 text-md font-medium text-ink">בדיקת נושא (A/B)</legend>
+          <TextField
+            label="נושא נוסף לבדיקה"
+            name="subject_b"
+            maxLength={200}
+            autoComplete="off"
+            defaultValue={failure?.values?.subject_b ?? initial?.subjectB ?? ""}
+            error={failure?.fieldErrors?.subject_b}
+            hint="ריק: בלי בדיקה. חלק מהנמענים יקבלו את נושא התבנית וחלק את הנושא הזה, והשאר יקבלו את הנושא שזכה."
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label="אחוז הנמענים בבדיקה"
+              name="ab_share"
+              type="number"
+              inputMode="numeric"
+              min={10}
+              max={50}
+              defaultValue={failure?.values?.ab_share ?? String(initial?.abShare ?? 20)}
+              error={failure?.fieldErrors?.ab_share}
+              hint="בין 10 ל-50. חצי מהם מקבלים כל נושא."
+            />
+            <TextField
+              label="שעות המתנה לפני ההחלטה"
+              name="ab_wait_hours"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={72}
+              defaultValue={failure?.values?.ab_wait_hours ?? String(initial?.abWaitHours ?? 4)}
+              error={failure?.fieldErrors?.ab_wait_hours}
+              hint="השעות נספרות מההודעה הראשונה של הבדיקה שנשלחה בפועל. הזוכה נבחר לפי פתיחות כשספירת פתיחות פועלת בעסק; אחרת בעלים או מנהל מערכת בוחרים אותו."
+            />
+          </div>
         </fieldset>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2">

@@ -4433,3 +4433,48 @@ describe("campaigns by role (CMP-01)", () => {
     }
   });
 });
+
+// CMP-04: sequences are read and drafted by owners, admins and managers; only owners and admins start, pause and archive;
+// owners, admins and managers enroll (owner (991) ב: managers only records they read); members and viewers see none of it
+// (the rest is in 588-sequences)
+describe("sequences by role (CMP-04)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("seqrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `seqrole-${role}`);
+    }
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"campaigns\": true}' where organization_id = $1", [org]),
+    );
+  });
+
+  it("owners, admins and managers draft, read and enroll; members and viewers neither; only owners and admins move", async () => {
+    const writers = ["owner", "admin", "manager"];
+    for (const [role, user] of Object.entries(people)) {
+      const insert = asUser(user.id, (q) => q("insert into public.sequences (organization_id, name, object_type) values ($1, $2, 'lead')", [org, `של ${role}`]));
+      if (writers.includes(role)) await insert;
+      else expect((await pgError(insert)).code, role).toBe("42501");
+    }
+    for (const [role, user] of Object.entries(people)) {
+      const seen = await asUser(user.id, (q) => count(q, "select 1 from public.sequences where organization_id = $1", [org]));
+      expect(seen, role).toBe(writers.includes(role) ? 3 : 0);
+      const renamed = await asUser(user.id, async (q) => (await q("update public.sequences set name = name where organization_id = $1", [org])).rowCount);
+      expect(renamed, role).toBe(writers.includes(role) ? 3 : 0);
+    }
+    const id = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.sequences where organization_id = $1 limit 1", [org])).rows[0].id);
+    for (const [role, user] of Object.entries(people)) {
+      // owners and admins pass the right and stop on the empty steps; everyone else is refused first
+      const start = await pgError(asUser(user.id, (q) => q("select public.sequence_set_status($1, $2, 'active')", [org, id])));
+      if (role === "owner" || role === "admin") expect(start.hint, role).toBe("sequence:steps");
+      else expect(start.code, role).toBe("42501");
+      const enroll = await pgError(asUser(user.id, (q) => q("select public.sequence_enroll($1, $2, '{}'::uuid[], null)", [org, id])));
+      if (writers.includes(role)) expect(enroll.hint, role).toBe("sequence:not_active");
+      else expect(enroll.code, role).toBe("42501");
+    }
+  });
+});

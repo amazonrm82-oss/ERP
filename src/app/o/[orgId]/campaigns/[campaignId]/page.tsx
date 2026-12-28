@@ -4,12 +4,13 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
+import { CampaignAbCard } from "@/features/campaigns/components/campaign-ab-card";
 import { CampaignControls, EstimateView } from "@/features/campaigns/components/campaign-controls";
 import { CampaignForm } from "@/features/campaigns/components/campaign-form";
 import { CampaignReportCard } from "@/features/campaigns/components/campaign-report";
 import { CAMPAIGN_CHANNEL_LABELS, CAMPAIGN_STATUS_LABELS, canApproveCampaigns, canReadCampaigns, canWriteCampaigns, STATUS_TONES } from "@/features/campaigns/model";
 import { campaignsPath } from "@/features/campaigns/paths";
-import { campaignTemplateOptions, getCampaign, getCampaignReport } from "@/features/campaigns/queries";
+import { campaignTemplateOptions, getCampaign, getCampaignAbStatus, getCampaignReport } from "@/features/campaigns/queries";
 import { SEGMENT_OBJECT_LABELS } from "@/features/segments/model";
 import { listSegments } from "@/features/segments/queries";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -35,6 +36,7 @@ export default async function CampaignPage({ params }: Props) {
   const draft = campaign.status === "draft";
   const [segments, templates] = draft && writer ? await Promise.all([listSegments(orgId), campaignTemplateOptions(orgId)]) : [[], []];
   const report = draft ? null : await getCampaignReport(orgId, campaignId);
+  const abStatus = !draft && campaign.subjectB ? await getCampaignAbStatus(orgId, campaignId) : null;
   const zone = context.org.timeZone;
   const scheduledLocal = campaign.scheduledAt
     ? `${zoneDate(new Date(campaign.scheduledAt), zone)}T${zoneTime(new Date(campaign.scheduledAt), zone)}`
@@ -70,6 +72,7 @@ export default async function CampaignPage({ params }: Props) {
             )}
           </CardBody>
         </Card>
+        {abStatus?.test ? <CampaignAbCard orgId={orgId} campaignId={campaignId} status={abStatus} canPick={approver} /> : null}
         {report ? <CampaignReportCard report={report} limited={!canApproveCampaigns(context.role)} /> : null}
         {draft && writer ? (
           <Card aria-labelledby="campaign-edit">
@@ -86,6 +89,9 @@ export default async function CampaignPage({ params }: Props) {
                   scheduledAt: scheduledLocal,
                   attributionDays: campaign.attributionDays,
                   whatsappFields: campaign.whatsappFields,
+                  subjectB: campaign.subjectB,
+                  abShare: campaign.abShare,
+                  abWaitHours: campaign.abWaitHours,
                 }}
                 segments={segments.map((s) => ({ value: s.id, label: `${s.name} (${SEGMENT_OBJECT_LABELS[s.objectType]})` }))}
                 templates={templates}

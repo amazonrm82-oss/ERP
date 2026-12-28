@@ -102,7 +102,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // CAL-16 owner (960) ב (_booking_deposit_cancel.sql, was 66cfa8bc…): 021697's body plus the optional booking_deposit_id (type
   // booking_deposit only and always with it, email or SMS, no other subject or person); rechecked by a diff of the bodies
   // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 1fbc7eb8…): 021776's body plus the optional nps_request_id (type nps_survey only and always with it, a contact, email or SMS, no other subject or person); rechecked by a diff of the bodies
-  "app.job_payload_ok": "e6e145cec56ea2dcdd2c06c6b386e898",
+  // CMP-04 (_message_sequences.sql, was e6e145ce…): 021781's body plus sequence_id, sequence_enrollment_id and sequence_step (all
+  // or none, marketing only, never with a campaign's ids or another subject, booking_deposit_id and nps_request_id included);
+  // CMP-05 (_email_blocks_ab.sql): that body plus subject_variant (only 'b', on a campaign's email); rechecked by a diff of the
+  // bodies against 021781's
+  "app.job_payload_ok": "42287de8c1c83ccc455aa5c81a19f02b",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

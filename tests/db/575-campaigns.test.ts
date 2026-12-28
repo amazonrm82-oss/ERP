@@ -327,11 +327,12 @@ describe("campaign sending (CMP-02)", () => {
     await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null where id = any($1::uuid[])", [[mine[1].id, mine[2].id]]));
     const third = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r);
     const held = third.find((j) => j.id === mine[2].id)!;
-    await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null where id = $1", [mine[1].id]));
+    // review 5: what the send check counted for a job comes back when the cancel refuses it
+    await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null, usage_counted = true, email_counted_on = current_date where id = $1", [mine[1].id]));
     const cancelled = await asUser(owner.id, async (q) => (await q<{ r: { jobs: number } }>("select public.campaign_cancel($1, $2) as r", [org, id])).rows[0].r);
     // the job a worker holds is left alone by the cancel
     expect(cancelled.jobs).toBe(1);
-    expect(await asAdmin(async (q) => (await q<{ e: string; s: string }>("select last_error as e, status as s from app.jobs where id = $1", [mine[1].id])).rows[0])).toEqual({ e: "refused:campaign_cancelled", s: "refused" });
+    expect(await asAdmin(async (q) => (await q<{ e: string; s: string; u: boolean; d: string | null }>("select last_error as e, status as s, usage_counted as u, email_counted_on as d from app.jobs where id = $1", [mine[1].id])).rows[0])).toEqual({ e: "refused:campaign_cancelled", s: "refused", u: false, d: null });
     const answer = await asService(async (q) => (await q<{ r: { may_send: boolean; reason: string } }>("select public.job_message_may_send($1, $2) as r", [held.id, held.lease])).rows[0].r);
     expect(answer).toMatchObject({ may_send: false, reason: "campaign_cancelled" });
   });

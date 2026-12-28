@@ -783,6 +783,30 @@ const RERUN = [
   migrationFile("_shared_inbox.sql"),
   // EML-07 review: the shared inbox definers, email_attachment_record and email_inbound last
   migrationFile("_shared_inbox_review.sql"),
+  // WA-07 (utility templates): the campaign template rule, estimate, refusal and enqueue last, then the validation
+  migrationFile("_campaign_whatsapp_utility.sql"),
+  migrationFile("_campaign_whatsapp_utility_validate.sql"),
+  // CMP-04: app.campaign_rate_wait(), app.job_payload_ok(), app.job_reference_columns(), app.jobs_unreferenced(),
+  // public.job_message_may_send(), app.sample_untouched() and app.import_record_worked() last (sequences)
+  migrationFile("_message_sequences.sql"),
+  migrationFile("_message_sequences_validate.sql"),
+  // CMP-05: the campaign run, refusal and enqueue, app.job_payload_ok() and app.email_compose_core() last, then the validation
+  migrationFile("_email_blocks_ab.sql"),
+  migrationFile("_email_blocks_ab_validate.sql"),
+  // owner (990) א redefines app.email_tracking_mint() of _email_tracking_plan.sql last (a campaign's email counts opens)
+  migrationFile("_campaign_email_opens.sql"),
+  // owner (991) ב redefines public.sequence_enroll() and public.sequence_unenroll() of _message_sequences.sql last (managers enroll)
+  migrationFile("_sequence_manager_enroll.sql"),
+  // owner (992) ב redefines app.sequence_stop_reason() of _message_sequences.sql last (a contact's deal closed won or lost)
+  migrationFile("_sequence_deal_closed_stop.sql"),
+  // the CMP-04 review redefines app.run_sequences(), app.sequence_stop_reason(), app.sequence_cancel_jobs(), app.sequence_stop(), app.sequence_job_refusal(), app.sequence_step_one(), public.sequence_set_status() and app.campaign_cancel_jobs() last
+  migrationFile("_sequence_review.sql"),
+  // then validates its constraint
+  migrationFile("_sequence_review_validate.sql"),
+  // the WA-07/CMP-05 review redefines public.whatsapp_job_compose(), app.run_campaigns(), public.campaign_ab_status() and app.email_compose_core() last
+  migrationFile("_campaign_ab_wallet_review.sql"),
+  // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
+  migrationFile("_sequence_delta_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

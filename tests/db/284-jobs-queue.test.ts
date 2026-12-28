@@ -105,7 +105,9 @@ const REVIEWED_MD5 = {
   // pause-marked job or a cap waiter); a passing campaign job counts in both rows. Every other line unchanged, rechecked by
   // its writer with a diff of the two bodies (three hunks: two declarations, the campaign block before the business's rate,
   // the campaign row's count after it).
-  job_message_may_send: "ebb7d3effb4cbc42980665deccb5630c",
+  // CMP-04 (_message_sequences.sql, was ebb7d3ef…): 021761's body plus two hunks: a sequence's message is refused by
+  // app.sequence_job_refusal beside the campaign refusal, and takes the campaign's half rate; rechecked by a diff of the bodies
+  job_message_may_send: "f552bfe04aee4f9f346bc40cc26ff2ed",
 };
 
 // MSG-03: the trigger function that writes public.messages from the worker's path (see its test below)
