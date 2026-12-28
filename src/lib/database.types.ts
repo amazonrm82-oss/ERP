@@ -7872,6 +7872,8 @@ export type Database = {
       platform_list_roadmap_items: { Args: Record<string, never>; Returns: Json };
       // TRU-05 (owner (604) ב): counts one sign-in of the caller; true when counted
       record_sign_in: { Args: Record<string, never>; Returns: boolean };
+      // owner (1043) ב: the caller seen today in a business frame (a day row, never a sign-in); false when not counted
+      record_page_day: { Args: { p_org: string }; Returns: boolean };
       // TRU-05: {<org id>: {facts, score, band, weakening, reasons}} (at most 200 ids; every platform role)
       platform_org_health: { Args: { p_orgs: string[] }; Returns: Json };
       // TRU-05: one page of businesses: {summary, offset, limit, checked, next_offset, rows} (weak or weakening ones)
