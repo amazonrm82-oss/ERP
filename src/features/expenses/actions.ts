@@ -65,6 +65,7 @@ async function parseExpense(orgId: string, formData: FormData) {
       category_id: input.category_id,
       ...supplierColumns(input),
       deal_id: input.deal_id,
+      project_id: input.project_id,
       description: input.description,
       reference: input.reference,
     },
@@ -211,6 +212,27 @@ export async function searchExpenseDealsAction(orgId: string, query: string): Pr
     .eq("organization_id", orgId)
     .is("deleted_at", null)
     .or(filter)
+    .order("name", { ascending: true })
+    .order("id")
+    .limit(SEARCH_PICKER_MAX_HITS);
+  if (error) return { error: "החיפוש נכשל. נסו שוב." };
+  return { hits: data.map((row) => ({ id: row.id, label: row.name })) };
+}
+
+/** PRJ-06: projects the person reads, by name, for an expense's optional project link. */
+export async function searchExpenseProjectsAction(orgId: string, query: string): Promise<SearchPickerResult> {
+  if (!validArg(optionalTextArg(100), query) || typeof query !== "string") return { hits: [] };
+  const term = pickerQuery(query);
+  if (term === null) return { hits: [] };
+  const clean = term.replace(/[%_\\,()"*]/g, " ").trim();
+  if (clean === "") return { hits: [] };
+  const context = await actionContext(orgId);
+  if (!context.ok) return { error: context.message };
+  const { data, error } = await context.supabase
+    .from("projects")
+    .select("id, name")
+    .eq("organization_id", orgId)
+    .ilike("name", `%${clean}%`)
     .order("name", { ascending: true })
     .order("id")
     .limit(SEARCH_PICKER_MAX_HITS);

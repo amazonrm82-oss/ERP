@@ -7,6 +7,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { getExpensesAccess } from "@/features/expenses/access";
+import { getProjectsAccess } from "@/features/projects/queries";
 import { ExpenseActions, ExpenseCategories, NewExpense, RemoveReceiptButton } from "@/features/expenses/components/expense-forms";
 import { monthTitle, parseMonth, shiftMonth } from "@/features/expenses/month";
 import { accountantMonthExportPath, expenseProfitPath, expensesPath } from "@/features/expenses/paths";
@@ -64,12 +65,14 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
   const [categories, tax] = await Promise.all([listExpenseCategories(orgId), getTaxSettings(orgId)]);
   const { expenses, complete } = await listMonthExpenses(orgId, month, categories);
   const charges = chargesVat(tax.vatStatus, tax.otherChargesVat);
+  // PRJ-06: an expense may belong to a project while the business uses projects
+  const projectsOn = (await getProjectsAccess(orgId)).on;
   const categoryOptions = categories.map((c) => ({ id: c.id, name: c.name, isActive: c.isActive }));
   const total = expenses.reduce((sum, e) => sum + e.amountAgorot, 0);
   const vat = expenses.reduce((sum, e) => sum + e.vatAgorot, 0);
   const counts: Record<string, number> = {};
   for (const expense of expenses) if (expense.categoryId) counts[expense.categoryId] = (counts[expense.categoryId] ?? 0) + 1;
-  const defaults = { spent_on: month === today.slice(0, 7) ? today : `${month}-01`, vat_mode: charges === false ? "none" : "included", supplier_kind: "name" };
+  const defaults = { spent_on: month === today.slice(0, 7) ? today : `${month}-01`, vat_mode: charges === false ? "none" : "included", supplier_kind: "name", projects_on: projectsOn ? "1" : "" };
 
   return (
     <>
@@ -152,6 +155,14 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
                           </Link>
                         </p>
                       ) : null}
+                      {expense.projectId ? (
+                        <p className="text-sm">
+                          {"פרויקט: "}
+                          <Link href={`/o/${orgId}/projects/${expense.projectId}`} className={linkClass}>
+                            {expense.projectName ?? "פרויקט"}
+                          </Link>
+                        </p>
+                      ) : null}
                       {expense.description ? <p className="text-sm text-ink-soft break-words">{expense.description}</p> : null}
                       {expense.receipts.length > 0 ? (
                         <ul className="space-y-1">
@@ -200,6 +211,9 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
                           supplier_name: expense.supplierKind === "name" ? (expense.supplierLabel ?? "") : "",
                           deal_id: expense.dealId ?? "",
                           deal_id__label: expense.dealName ?? "",
+                          project_id: expense.projectId ?? "",
+                          project_id__label: expense.projectName ?? "",
+                          projects_on: projectsOn ? "1" : "",
                           description: expense.description ?? "",
                           reference: expense.reference ?? "",
                         }}

@@ -702,6 +702,15 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "task:project": "אי אפשר לקשר את המשימה לפרויקט הזה: הוא נמחק, או שאין לכם גישה אליו.",
   "task:subtask_project": "תת-משימה שייכת לפרויקט של המשימה הראשית. כדי להעביר אותה, העבירו את המשימה הראשית.",
   "time_entry:project": "המשימה שייכת לפרויקט אחר. בחרו את הפרויקט של המשימה, או השאירו את הפרויקט ריק.",
+  // PRJ-05: billable hours into a draft order
+  "time_entry:billed": "השעות האלה כבר חויבו בהזמנה. כדי לשנות או למחוק אותן, מחקו קודם את השורה שלהן מטיוטת ההזמנה.",
+  "project_bill:entries": "חלק מהשעות כבר חויבו, אינן מסומנות לחיוב או שאין לכם גישה אליהן. רעננו את הדף ונסו שוב.",
+  "project_bill:price": "המחיר לשעה לא תקין. כתבו מחיר בשקלים, למשל 250.",
+  "project_bill:order": "בחרו טיוטת הזמנה של הלקוח של הפרויקט, או טיוטה חדשה.",
+  "project_bill:no_customer": "לפרויקט אין עסקה, איש קשר או חברה, ולכן אין למי להוציא הזמנה. קשרו אותו ללקוח בעריכת הפרויקט.",
+  "order_line:billed_hours": "השורה נוצרה משעות לחיוב. כדי לשנות, מחקו אותה וחייבו שוב.",
+  // PRJ-06: an expense on a project
+  "expense:project": "אי אפשר לקשר את ההוצאה לפרויקט הזה: הוא נמחק, או שאין לכם גישה אליו.",
   // BRN-02 (owner (545) ב): the delete action names the rule; this is the message without it
   "branch:in_rule": "אי אפשר למחוק את הסניף: כלל חלוקת לידים משתמש בו. שנו או מחקו את הכלל בהגדרות חלוקת הלידים, ואז מחקו את הסניף, או כבו את הסניף במקום זה.",
   // RVW-154 א (migration branches_forward_drops): a branch with more than 500 records is switched off, not removed

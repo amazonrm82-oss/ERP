@@ -1596,6 +1596,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_customer_price_review_validate.sql",
       // (987) ב / (988) ב: the stamp trigger, app.customer_prices_check and app.run_automation_actions last
       "_customer_price_stamp_backfill.sql",
+      // PRJ-05 redefines app.time_entries_guard() of _projects_delta.sql last, then validates its foreign key
+      "_project_billing.sql",
+      "_project_billing_validate.sql",
+      // PRJ-06 grants the expense's project column (expenses' grants are reset by _expenses.sql), then validates its key
+      "_project_budget.sql",
+      "_project_budget_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

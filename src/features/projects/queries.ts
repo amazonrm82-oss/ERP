@@ -7,6 +7,7 @@ import { must } from "@/lib/db-read";
 import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
+import { projectBudgetFrom, type ProjectBudget } from "./budget";
 import { readTemplateTasks, type Project, type ProjectStage, type ProjectTemplate } from "./model";
 
 /**
@@ -223,9 +224,11 @@ export type TimeEntry = {
   runningSince: string | null;
   description: string | null;
   billable: boolean;
+  // PRJ-05: the draft or numbered order line that billed it (server only)
+  billedOrderLineId: string | null;
 };
 
-const TIME_COLUMNS = "id, user_id, project_id, task_id, entry_date, minutes, running_since, description, billable";
+const TIME_COLUMNS = "id, user_id, project_id, task_id, entry_date, minutes, running_since, description, billable, billed_order_line_id";
 
 type TimeDbRow = {
   id: string;
@@ -237,6 +240,7 @@ type TimeDbRow = {
   running_since: string | null;
   description: string | null;
   billable: boolean;
+  billed_order_line_id: string | null;
 };
 
 function toEntry(row: TimeDbRow): TimeEntry {
@@ -250,6 +254,7 @@ function toEntry(row: TimeDbRow): TimeEntry {
     runningSince: row.running_since,
     description: row.description,
     billable: row.billable,
+    billedOrderLineId: row.billed_order_line_id,
   };
 }
 
@@ -333,4 +338,36 @@ export async function listProjectFiles(orgId: string, projectId: string): Promis
     "project files",
   );
   return rows.map((row) => ({ id: row.id, name: row.name, mimeType: row.mime_type, sizeBytes: row.size_bytes, uploadedBy: row.uploaded_by, createdAt: row.created_at }));
+}
+
+/**
+ * PRJ-05: the draft orders of the project's own customer (its deal, else its contact, else its company) that the person
+ * reads, newest first; hours may be billed into one of them instead of a new draft.
+ */
+export async function listProjectDraftOrders(orgId: string, project: Pick<Project, "dealId" | "contactId" | "companyId">): Promise<Array<{ id: string; createdAt: string }>> {
+  const supabase = await createClient();
+  let query = supabase.from("orders").select("id, created_at").eq("organization_id", orgId).eq("status", "draft");
+  if (project.dealId) query = query.eq("deal_id", project.dealId);
+  else if (project.contactId) query = query.eq("contact_id", project.contactId);
+  else if (project.companyId) query = query.eq("company_id", project.companyId);
+  else return [];
+  const rows = must(await query.order("created_at", { ascending: false }).order("id").limit(20), "project draft orders");
+  return rows.map((row) => ({ id: row.id, createdAt: row.created_at }));
+}
+
+/** PRJ-05: the order each billed line belongs to (lines the person reads), so a billed entry links to its order. */
+export async function billedLineOrders(orgId: string, lineIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(lineIds)].filter(isUuid).slice(0, 200);
+  if (ids.length === 0) return new Map();
+  const supabase = await createClient();
+  const rows = must(await supabase.from("order_lines").select("id, order_id").eq("organization_id", orgId).in("id", ids), "billed order lines");
+  return new Map(rows.map((row) => [row.id, row.order_id]));
+}
+
+/** PRJ-06: budget vs actual (public.project_budget, under the person's own rights); null when it cannot be read. */
+export async function getProjectBudget(orgId: string, projectId: string): Promise<ProjectBudget | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("project_budget", { p_org: orgId, p_project: projectId });
+  if (error) return null;
+  return projectBudgetFrom(data);
 }

@@ -121,6 +121,13 @@ describe("currency next to every amount", () => {
       ad_spend_days: async (q) => {
         await q("insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', '2026-10-01', 'c-cur', 'קמפיין', 1000)", [org]);
       },
+      // PRJ-06: a project's budget and hourly rate
+      projects: async (q) => {
+        await q(
+          "insert into public.projects (organization_id, name, budget_agorot, stage_id) select $1, 'פרויקט לבדיקת מטבע', 1000, s.id from public.project_stages s where s.organization_id = $1 order by s.position limit 1",
+          [org],
+        );
+      },
       // EXP-01
       expenses: async (q) => {
         await q("insert into public.expenses (organization_id, spent_on, amount_agorot) values ($1, '2026-12-01', 1000)", [org]);

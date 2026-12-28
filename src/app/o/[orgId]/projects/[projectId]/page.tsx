@@ -7,6 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { AddTaskForm } from "@/features/projects/components/add-task-form";
+import { BillHoursForm } from "@/features/projects/components/bill-hours-form";
+import { ProjectStatusCard } from "@/features/project-status/components/project-status-card";
+import { ProjectBudgetForm } from "@/features/projects/components/project-budget-form";
+import { actualAgorot, budgetUsedPercent, minutesToHours } from "@/features/projects/budget";
+import { getOrdersAccess } from "@/features/orders/access";
+import { orderPath } from "@/features/orders/paths";
 import { ProjectFileUploader } from "@/features/projects/components/project-file-uploader";
 import { ProjectDetailsForm } from "@/features/projects/components/project-details-form";
 import { StageSelect } from "@/features/projects/components/stage-select";
@@ -18,12 +24,15 @@ import { deleteProjectFileAction } from "@/features/projects/file-actions";
 import { boardStages, formatMinutes, isProjectOverdue, progressPercent, projectEventText } from "@/features/projects/model";
 import { projectsPath } from "@/features/projects/paths";
 import {
+  billedLineOrders,
   getProject,
+  getProjectBudget,
   getProjectsAccess,
   linkedNames,
   listProjectEvents,
   listProjectFiles,
   listProjectStages,
+  listProjectDraftOrders,
   listProjectTasks,
   listTimeEntries,
   projectProgress,
@@ -33,7 +42,7 @@ import { ALLOWED_TYPES, formatBytes, opensInBrowser } from "@/features/files/typ
 import { isAdminRole } from "@/features/settings/permissions";
 import { listMembers } from "@/features/settings/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
-import { formatDate, formatDateTime, zoneDate } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { isUuid, paths } from "@/lib/paths";
 import { PageHeader } from "@/components/ui/page-header";
 
@@ -64,6 +73,8 @@ export default async function ProjectPage({ params }: Props) {
     getProjectsAccess(orgId),
     listProjectFiles(orgId, projectId),
   ]);
+  // PRJ-06: budget vs actual (a failed read hides the card)
+  const budget = access.inPlan ? await getProjectBudget(orgId, projectId) : null;
   const [entries, running] = access.timeInPlan
     ? await Promise.all([listTimeEntries(orgId, { projectId }), runningEntry(orgId, context.user.id)])
     : [[], null];
@@ -80,6 +91,18 @@ export default async function ProjectPage({ params }: Props) {
   const finished = entries.filter((entry) => entry.minutes !== null);
   const totalMinutes = finished.reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
   const billableMinutes = finished.filter((entry) => entry.billable).reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
+  // PRJ-05: billable hours not billed yet go into a draft order of the project's customer
+  const unbilledMinutes = finished.filter((entry) => entry.billable && !entry.billedOrderLineId).reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
+  const ordersAccess = await getOrdersAccess(orgId);
+  const hasCustomer = Boolean(project.dealId || project.contactId || project.companyId);
+  const canBill = access.inPlan && access.timeInPlan && ordersAccess.on && context.canWrite && context.role !== "viewer" && hasCustomer;
+  const [drafts, billedOrders] = await Promise.all([
+    canBill && unbilledMinutes > 0 ? listProjectDraftOrders(orgId, project) : Promise.resolve([]),
+    billedLineOrders(
+      orgId,
+      finished.flatMap((entry) => (entry.billedOrderLineId ? [entry.billedOrderLineId] : [])),
+    ),
+  ]);
 
   return (
     <>
@@ -250,6 +273,77 @@ export default async function ProjectPage({ params }: Props) {
             </CardBody>
           </Card>
 
+          {budget ? (
+            <Card aria-labelledby="project-budget">
+              <CardHeader id="project-budget" title="תקציב מול ביצוע" />
+              <CardBody className="space-y-4">
+                <dl className="grid gap-3 text-md sm:grid-cols-2">
+                  <div>
+                    <dt className="text-sm text-ink-soft">שעות</dt>
+                    <dd className="space-y-1">
+                      <p>
+                        {budget.budgetHours !== null
+                          ? `${formatNumber(minutesToHours(budget.minutes))} מתוך ${formatNumber(budget.budgetHours)} שעות${budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours) !== null ? ` (${budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours)}%)` : ""}`
+                          : `${formatNumber(minutesToHours(budget.minutes))} שעות (אין תקציב שעות)`}
+                      </p>
+                      {budget.budgetHours !== null ? (
+                        <Meter
+                          value={Math.min(100, budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours) ?? 0)}
+                          max={100}
+                          kind="progress"
+                          decorative
+                          tone={(budgetUsedPercent(minutesToHours(budget.minutes), budget.budgetHours) ?? 0) > 100 ? "alert" : "bar"}
+                        />
+                      ) : null}
+                      {budget.hoursPartial ? <p className="text-sm text-ink-soft">רק השעות שאתם רואים.</p> : null}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">שווי השעות</dt>
+                    <dd>
+                      {budget.hoursWorthAgorot !== null
+                        ? formatMoney(budget.hoursWorthAgorot)
+                        : budget.hourlyRateAgorot === null
+                          ? "אין מחיר לשעה"
+                          : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">{'הוצאות (לפני מע"מ)'}</dt>
+                    <dd>{budget.costsShown ? `${formatMoney(budget.expensesAgorot ?? 0)}${budget.expenseCount ? ` (${budget.expenseCount})` : ""}` : "מוצג למי שרואה עלויות"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">{'בפועל מול תקציב (לפני מע"מ)'}</dt>
+                    <dd>
+                      {actualAgorot(budget) === null
+                        ? "—"
+                        : budget.budgetAgorot !== null
+                          ? `${formatMoney(actualAgorot(budget))} מתוך ${formatMoney(budget.budgetAgorot)} (${budgetUsedPercent(actualAgorot(budget) ?? 0, budget.budgetAgorot)}%)`
+                          : formatMoney(actualAgorot(budget))}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">{'נמכר (העסקה, לפני מע"מ)'}</dt>
+                    <dd>{budget.soldAgorot !== null ? formatMoney(budget.soldAgorot) : "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-ink-soft">נשאר מהמכירה</dt>
+                    <dd>{budget.soldAgorot !== null && actualAgorot(budget) !== null ? formatMoney(budget.soldAgorot - (actualAgorot(budget) ?? 0)) : "—"}</dd>
+                  </div>
+                </dl>
+                {editable ? (
+                  <ProjectBudgetForm
+                    orgId={orgId}
+                    projectId={project.id}
+                    budgetHours={budget.budgetHours !== null ? String(budget.budgetHours) : ""}
+                    budgetAmount={budget.budgetAgorot !== null ? String(budget.budgetAgorot / 100) : ""}
+                    hourlyRate={budget.hourlyRateAgorot !== null ? String(budget.hourlyRateAgorot / 100) : ""}
+                  />
+                ) : null}
+              </CardBody>
+            </Card>
+          ) : null}
+
           {access.timeInPlan ? (
             <Card aria-labelledby="project-time">
               <CardHeader id="project-time" title="שעות" />
@@ -271,8 +365,18 @@ export default async function ProjectPage({ params }: Props) {
                           {entry.description ? <span className="block text-sm text-ink-soft">{entry.description}</span> : null}
                         </span>
                         <span className="flex items-center gap-2">
-                          {entry.billable ? <Badge tone="accent">לחיוב</Badge> : null}
-                          {context.canWrite ? (
+                          {entry.billedOrderLineId ? (
+                            billedOrders.get(entry.billedOrderLineId) ? (
+                              <Link href={orderPath(orgId, billedOrders.get(entry.billedOrderLineId) ?? "")} className="text-sm text-accent-strong hover:underline">
+                                חויב בהזמנה
+                              </Link>
+                            ) : (
+                              <Badge tone="success">חויב</Badge>
+                            )
+                          ) : entry.billable ? (
+                            <Badge tone="accent">לחיוב</Badge>
+                          ) : null}
+                          {context.canWrite && !entry.billedOrderLineId ? (
                             <ActionButton action={deleteTimeEntryAction.bind(null, orgId, entry.id)} pendingText="מוחקים…" variant="danger-ghost" confirm="למחוק את רישום השעות?">
                               מחיקה
                             </ActionButton>
@@ -282,10 +386,21 @@ export default async function ProjectPage({ params }: Props) {
                     ))}
                   </ul>
                 ) : null}
+                {canBill && unbilledMinutes > 0 ? (
+                  <BillHoursForm
+                    orgId={orgId}
+                    projectId={project.id}
+                    minutesLabel={formatMinutes(unbilledMinutes)}
+                    defaultPrice={budget?.hourlyRateAgorot ? String(budget.hourlyRateAgorot / 100) : ""}
+                    drafts={drafts.map((draft) => ({ id: draft.id, label: `טיוטה מ-${formatDate(draft.createdAt)}` }))}
+                  />
+                ) : null}
                 {context.canWrite && context.role !== "viewer" ? <TimeEntryForm orgId={orgId} today={today} projectId={project.id} /> : null}
               </CardBody>
             </Card>
           ) : null}
+
+          {editable && access.inPlan ? <ProjectStatusCard orgId={orgId} projectId={project.id} projectName={project.name} businessName={context.org.name} /> : null}
 
           {editable ? (
             <Card aria-labelledby="project-edit">
