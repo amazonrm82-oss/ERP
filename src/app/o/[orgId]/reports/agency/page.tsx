@@ -20,8 +20,8 @@ export default async function AgencyReportsPage({ params }: Props) {
   if (context.role !== "owner" && context.role !== "admin") {
     return <p className="text-md text-ink-soft">רק בעלים או מנהל מערכת מכינים ומאשרים דוח חודשי.</p>;
   }
-  const [agency, ads] = await Promise.all([orgHasFeature(orgId, "agency_reports"), orgHasFeature(orgId, "ad_platforms")]);
-  if (!agency || !ads) {
+  // owner (1000) ב: the report's own key only; the numbers come from the business's own leads and deals
+  if (!(await orgHasFeature(orgId, "agency_reports"))) {
     return <p className="text-md text-ink-soft">דוח חודשי ללקוח אינו כלול בחבילה הנוכחית.</p>;
   }
   const rows = await listAgencyReports(orgId);
@@ -34,7 +34,7 @@ export default async function AgencyReportsPage({ params }: Props) {
         <CardBody className="space-y-3">
           <p className="text-sm">
             דוח במיתוג העסק עם המספרים של חודש אחד: כמה לידים, כמה רלוונטיים, כמה עסקאות נסגרו ובכמה כסף, ומי שרשאי לראות עלויות
-            רואה גם את ההחזר על הפרסום. הטיוטה היא תמונה שמורה של המספרים; היא יוצאת רק אחרי שבעלים או מנהל מערכת בודקים ומאשרים
+            רואה גם את ההחזר על הפרסום: הוצאות שנמשכו מחשבונות הפרסום (אם חוברו) ועלויות קמפיין שהוזנו ידנית. הטיוטה היא תמונה שמורה של המספרים; היא יוצאת רק אחרי שבעלים או מנהל מערכת בודקים ומאשרים
             אותה, ורק אז נוצר קישור. בלי שמות, טלפונים או פרטי לקוחות.
           </p>
           <AgencyReportsPanel

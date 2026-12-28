@@ -12,7 +12,7 @@ import { siteOrigin } from "@/lib/site-origin";
 import { AGENCY_REPORT_DAYS, AGENCY_REPORT_TOKEN, agencyReportPath, agencyReportsPath, publicAgencyReportPath, type AgencyReportDays } from "./public";
 
 // CHN-02: the monthly report to a client, with the user's session. The database decides who may (owners and admins of a
-// writable business with the agency_reports and ad_platforms keys) and reads the numbers under the caller's own rights.
+// writable business with the agency_reports key; owner (1000) ב) and reads the numbers under the caller's own rights.
 
 const CANNOT = "רק בעלים או מנהל מערכת יכולים להכין ולאשר דוח חודשי.";
 const writeError = (error: { code?: string; message?: string; hint?: string }) => (error.code === "42501" ? CANNOT : dbErrorMessage(error));

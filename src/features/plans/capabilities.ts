@@ -151,8 +151,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "booking_deposits", label: "מקדמה בקביעת תור, בקישור תשלום", built: false },
   { feature: "cancellation_policy", label: "מדיניות ביטול: ירידת כניסה או דמי ביטול", built: true },
   { feature: "group_classes", label: "שיעורים קבוצתיים: קיבולת, רשימת המתנה ונוכחות", built: true },
-  // CHN-02 (owner (902) ב): off in every plan until the owner assigns it; needs ad_platforms too (owner question)
-  { feature: "agency_reports", label: "דוח חודשי ללקוח: לידים, איכות, עסקאות והחזר על הפרסום, באישור לפני שיוצא", built: false },
+  // CHN-02 (owner (1014) ב: pro and up; (1000) ב: its own key only, numbers from the business's own data)
+  { feature: "agency_reports", label: "דוח חודשי ללקוח: לידים, איכות, עסקאות והחזר על הפרסום, באישור לפני שיוצא", built: true },
   // EML-07 (wave 5): built, off in every plan until the owner assigns it; not on the landing page's list
   { feature: "shared_inbox", label: "תיבת אימייל משותפת לעסק (כמו info@), עם חלוקת שיחות לצוות", built: false },
   // PRM-01

@@ -807,6 +807,10 @@ const RERUN = [
   migrationFile("_campaign_ab_wallet_review.sql"),
   // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
   migrationFile("_sequence_delta_review.sql"),
+  // CHN-02 (1000) ב / (1002) ב: app.agency_report_store() and public.agency_report_create() last; (1014) ב: the agency_reports
+  // key back in pro and business and public.plans_public() last
+  migrationFile("_agency_report_own_numbers.sql"),
+  migrationFile("_agency_reports_plan.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

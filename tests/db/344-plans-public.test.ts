@@ -129,7 +129,11 @@ afterAll(closePool);
 // 'stage_checklists', 'call_scripts', 'forecast_categories', 'customer_portal', 'booking_waitlist', 'cancellation_policy' and
 // 'group_classes' added (the keys are now held by plans); rechecked by diff: only the list changed (no new field, table,
 // argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "84c2370c990b06964639eec1dcbac382";
+// Owner (1014) ב (migration 20261006021943_agency_reports_plan.sql; 84c2370c990b06964639eec1dcbac382 before, 021851's body):
+// 'agency_reports' added to the closed landing list after 'group_classes' (the key is now held by pro and business);
+// rechecked by diff: only the list changed (no new field, table, argument or grant; the grants re-asserted: anon and
+// authenticated only).
+const REVIEWED_BODY_MD5 = "de07f3585a46564100536eaa9ddaaad2";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

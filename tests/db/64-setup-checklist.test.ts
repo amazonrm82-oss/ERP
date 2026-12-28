@@ -1636,6 +1636,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_campaign_ab_wallet_review.sql",
       // the delta review redefines app.sequence_step_one(), app.run_sequences(), public.sequence_set_status(), public.campaign_ab_status() and app.email_compose_core() last
       "_sequence_delta_review.sql",
+      // CHN-02 (1000) ב / (1002) ב redefines app.agency_report_store() and public.agency_report_create() of _agency_reports.sql
+      // last; (1014) ב puts the agency_reports key back in pro and business (_agency_reports.sql sets it false) and
+      // public.plans_public() of _wave5_plan_keys.sql last
+      "_agency_report_own_numbers.sql",
+      "_agency_reports_plan.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
