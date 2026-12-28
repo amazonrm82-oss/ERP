@@ -5,8 +5,8 @@
 -- app.booking_manage_links (app.booking_links_branch), i.e. a second, audited update of each row. Now the branch is set
 -- in the rows' own insert:
 -- * public.booking_submit (021712's body) and public.booking_manage_change (021712's body; statement_timeout 60s kept, test
---   452) set the transaction-local app.booking_branch_page to the page's id right before the lead / meeting insert and
---   clear it right after the meeting insert. Every other line is unchanged (CAL-15 reps, HEB-07, QR source, CAL-16
+--   452) set the transaction-local app.booking_branch_page to the page's id right before the lead insert and the meeting
+--   insert and clear it right after each, so it is on only around those two inserts. Every other line is unchanged (CAL-15 reps, HEB-07, QR source, CAL-16
 --   waiting list and deposit). A waiting-list request leaves the setting unset, as before (no branch from the page).
 -- * app.branch_default_fill (021406's body) reads it first, only on leads and meetings and only without a session
 --   (auth.uid() null: these functions run as the server), and only for an active branch of a page of the row's own
@@ -333,6 +333,7 @@ begin
             v_attr ->> 'referrer_url', v_attr ->> 'landing_url',
             v_attr ->> 'gclid', v_attr ->> 'fbclid', v_attr ->> 'ctwa_clid')
     returning id into v_lead;
+    perform set_config('app.booking_branch_page', '', true);
     perform set_config('app.intake', '', true);
     end if;
     v_new_lead := true;
@@ -361,12 +362,12 @@ begin
   end if;
 
   -- CAL-16: the deposit's link on the booking's contact (none made = the meeting is still booked, the rep is told)
-  -- BRN-02 (021992): the meeting takes the page's branch in its own insert (app.branch_default_fill), cleared right after
-  perform set_config('app.booking_branch_page', v_page.id::text, true);
   if v_deposit is not null then
     v_deposit_link := app.booking_deposit_link(v_page, v_contact, v_deposit, p_starts_at, v_zone, v_rep_id);
   end if;
 
+  -- BRN-02 (021992): the meeting takes the page's branch in its own insert (app.branch_default_fill), cleared right after
+  perform set_config('app.booking_branch_page', v_page.id::text, true);
   insert into public.meetings (organization_id, title, meeting_type, meeting_type_id, starts_at, ends_at,
                                location, description, owner_id, lead_id, contact_id, deposit_link_id)
   values (v_page.organization_id,

@@ -158,11 +158,46 @@ describe("branches in distribution, forms and booking pages (BRN-02)", () => {
     expect(newMeeting.branch_id).toBe(south);
     expect(await audits(newMeeting.id)).toEqual(["insert"]);
 
-    // a person's own meeting (with a session) is never given a page's branch: the owner's default as before
-    const own = await asUser(repA.id, async (q) =>
-      (await q<{ branch_id: string | null }>("insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id) values ($1, 'פגישה שלי', now() + interval '5 days', now() + interval '5 days 1 hour', $2) returning branch_id", [org, repA.id])).rows[0],
+    // a person's own meeting (with a session) is never given a page's branch, even with the setting named in their own
+    // transaction (the auth.uid() guard): a page of this business, or of another business; the owner's default wins
+    const stranger = await createUser("brr-stranger");
+    const otherOrg = await createOrg(stranger.id, "עסק זר לסניפים");
+    await setFeaturesOf(otherOrg, { branches: true });
+    const foreignPage = await asAdmin(async (q) => {
+      const b = (await q<{ id: string }>("insert into public.branches (organization_id, name) values ($1, 'זר') returning id", [otherOrg])).rows[0].id;
+      return (
+        await q<{ id: string }>(
+          "insert into public.booking_pages (organization_id, user_id, title, meeting_type_id, branch_id) select $1, $2, 'דף זר', t.id, $3 from public.meeting_types t where t.organization_id = $1 order by t.position limit 1 returning id",
+          [otherOrg, stranger.id, b],
+        )
+      ).rows[0].id;
+    });
+    for (const named of [page.id, foreignPage]) {
+      const own = await asUser(repA.id, async (q) => {
+        await q("select set_config('app.booking_branch_page', $1, true)", [named]);
+        return (
+          await q<{ branch_id: string | null }>(
+            "insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id) values ($1, 'פגישה שלי', now() + interval '5 days', now() + interval '5 days 1 hour', $2) returning branch_id",
+            [org, repA.id],
+          )
+        ).rows[0];
+      });
+      expect(own.branch_id).toBe(north);
+    }
+
+    // a waiting-list request: the lead it makes is never given the page's branch (as before 021992); the owner's default
+    await setFeatures({ branches: true, lead_distribution: true, booking_waitlist: true });
+    await asAdmin((q) => q("update public.booking_pages set waitlist_enabled = true where id = $1", [page.id]));
+    const waited = await asService(async (q) =>
+      (await q<{ r: { status: string } }>("select public.booking_submit($1, null, $2, null) as r", [page.token, JSON.stringify({ full_name: "ממתין סניף", phone: "0503334466", waitlist_on: target })])).rows[0].r,
     );
-    expect(own.branch_id).toBe(north);
+    expect(waited.status).toBe("waitlisted");
+    const waitLead = await asAdmin(async (q) =>
+      (await q<{ branch_id: string | null }>("select branch_id from public.leads where organization_id = $1 and full_name = 'ממתין סניף'", [org])).rows[0],
+    );
+    expect(waitLead.branch_id).not.toBe(south);
+    expect(waitLead.branch_id).toBe(north);
+    await setFeatures({ branches: true, lead_distribution: true });
     await asAdmin((q) => q("delete from public.member_default_branches where organization_id = $1 and user_id = $2", [org, repA.id]));
 
     // a person sets a page's branch only with an active branch
