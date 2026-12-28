@@ -88,6 +88,7 @@ const LIMITS: Record<string, Record<SoldPlan, number | null>> = {
 const ALL = byPlan(true, true, true, true);
 const BASIC_UP = byPlan(false, true, true, true);
 const PRO_UP = byPlan(false, false, true, true);
+const NONE = byPlan(false, false, false, false);
 const BUSINESS = byPlan(false, false, false, true);
 
 const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
