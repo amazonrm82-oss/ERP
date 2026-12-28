@@ -93,12 +93,18 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "file:version": "גרסה חדשה של קובץ שייכת לאותה רשומה ולאותה הערה כמו הקובץ הקודם. העלו אותה מהקובץ הקודם עצמו.",
   "file:version_taken": "מישהו כבר העלה גרסה חדשה של הקובץ הזה. רעננו את הדף והעלו מעל הגרסה האחרונה.",
   "file:pending_max": "יותר מדי קבצים עדיין בהעלאה. חכו כמה דקות ונסו שוב.",
+  // PRD-01 follow-up: a product's image (migration product_images)
+  "file:product_image_type": "תמונת מוצר היא קובץ PNG, JPEG או WebP. שמרו את התמונה באחד מהם ונסו שוב.",
   "file:document_type": "למסמך, לתשלום או להוצאה אפשר לצרף רק PDF או תמונה. שמרו את הקובץ כ-PDF או כתמונה ונסו שוב.",
   // FLD-06 part B (migration field_types_part_b)
   "file:field": "הקובץ שייך לשדה מסוג קובץ. החליפו או הסירו אותו מהשדה עצמו, ברשומה שמותר לכם לערוך.",
   "custom_field:type_locked": "אי אפשר לשנות את הסוג של שדה קישור לרשומה, שדה קובץ או שדה מחושב, ולא את סוג הרשומה שהקישור מצביע עליה. אפשר להוסיף שדה חדש.",
   // FLD-12 (migration computed_fields)
   "custom_field:computed": "שדה מחושב מתמלא לבד. אי אפשר לכתוב בו ערך.",
+  // PRD-01 follow-up: a product's custom fields (migration product_custom_fields)
+  "custom_field:product_type": "שדה של מוצר לא יכול להיות משתמש, קישור לרשומה, קובץ או שדה מחושב. בחרו סוג אחר.",
+  "custom_field:product_unique": "שדה של מוצר לא יכול להיות ייחודי. בטלו את הסימון ונסו שוב.",
+  "custom_field:product_condition": "לשדה של מוצר אין תנאי הצגה. שמרו אותו בלי תנאי.",
   "feature:computed_fields": "שדות מחושבים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "computed_fields:max": "אפשר להגדיר עד 20 שדות מחושבים לכל סוג רשומה.",
   // APR-01, APR-02, DSC-02, QUO-20 (migration approvals)

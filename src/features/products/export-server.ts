@@ -9,7 +9,11 @@ import { csvText } from "@/lib/csv";
 import { zoneDate } from "@/lib/format";
 import { readAllPages } from "@/lib/paged-read";
 import { isUuid } from "@/lib/paths";
-import { parseSort, sortValue } from "@/lib/sort";
+import { parseSort, sortValue, type Sort } from "@/lib/sort";
+import { listFieldDefinitions } from "@/features/custom-fields/queries";
+import { sortableField } from "@/features/custom-fields/types";
+import { displayCustomFields } from "@/features/custom-fields/values";
+import { CUSTOM_PREFIX } from "@/features/list-columns/columns";
 import { createClient } from "@/lib/supabase/server";
 import { prepareListFilter } from "@/features/list-filters/prepare";
 import { xlsxFile } from "@/lib/xlsx";
@@ -17,7 +21,16 @@ import { xlsxFile } from "@/lib/xlsx";
 import { productExportHeader, productExportRows } from "./export-table";
 import { listProductCategories, listProductUnits } from "./list-queries";
 import { categoryWithChildren } from "./lists";
-import { listProducts, PRODUCT_DEFAULT_SORT, PRODUCT_SORT_COLUMNS, PRODUCT_STATUS_FILTERS, type Product, type ProductSortKey, type ProductStatusFilter } from "./queries";
+import {
+  listProducts,
+  PRODUCT_DEFAULT_SORT,
+  PRODUCT_SORT_COLUMNS,
+  PRODUCT_STATUS_FILTERS,
+  type Product,
+  type ProductListSortKey,
+  type ProductSortKey,
+  type ProductStatusFilter,
+} from "./queries";
 import { PRODUCT_KINDS, type ProductKind } from "./schema";
 
 // PRD-05: the product list as CSV or Excel, with the list's search, filters and sort (the same
@@ -48,13 +61,17 @@ export async function exportProducts(request: Request, orgId: string): Promise<R
   const statusParam = params.get("status") ?? "";
   const kind = (PRODUCT_KINDS as readonly string[]).includes(kindParam) ? (kindParam as ProductKind) : null;
   const status: ProductStatusFilter = (PRODUCT_STATUS_FILTERS as readonly string[]).includes(statusParam) ? (statusParam as ProductStatusFilter) : "";
-  const sort = parseSort(params.get("sort") ?? "", Object.keys(PRODUCT_SORT_COLUMNS) as ProductSortKey[], PRODUCT_DEFAULT_SORT);
-
-  const [categories, units] = await Promise.all([listProductCategories(orgId), listProductUnits(orgId)]);
+  // PRD-01 follow-up: the product fields (their columns follow the built-in ones; they filter and sort as on the page)
+  const [categories, units, fields] = await Promise.all([listProductCategories(orgId), listProductUnits(orgId), listFieldDefinitions(orgId, "product")]);
+  const sortKeys = [
+    ...(Object.keys(PRODUCT_SORT_COLUMNS) as ProductSortKey[]),
+    ...fields.filter(sortableField).map((field) => `${CUSTOM_PREFIX}${field.key}` as const),
+  ] as ProductListSortKey[];
+  const sort = parseSort(params.get("sort") ?? "", sortKeys, PRODUCT_DEFAULT_SORT as Sort<ProductListSortKey>);
   const categoryParam = params.get("category") ?? "";
   const categoryId = isUuid(categoryParam) && categories.some((c) => c.id === categoryParam) ? categoryParam : null;
   // LST-05: the advanced filter, checked against the catalog's fields as on the page
-  const filter = await prepareListFilter(orgId, "product", params.get("f") ?? "", context.user.id, []);
+  const filter = await prepareListFilter(orgId, "product", params.get("f") ?? "", context.user.id, fields);
 
   const { rows: products, complete } = await readAllPages<Product>(
     async (from, to) =>
@@ -108,8 +125,11 @@ export async function exportProducts(request: Request, orgId: string): Promise<R
 
   // PRD-06: the cost column only for those who see costs; the rows come from product_costs under RLS
   const costs = canViewCosts(context.role, granted) ? await readProductCosts(orgId, products.map((p) => p.id)) : null;
-  const header = productExportHeader(costs !== null);
-  const body = productExportRows(products, categories, units, costs);
+  const header = [...productExportHeader(costs !== null), ...fields.map((field) => field.label)];
+  const body = productExportRows(products, categories, units, costs).map((row, index) => [
+    ...row,
+    ...displayCustomFields(fields, products[index].customFields).map((field) => field.text ?? ""),
+  ]);
   const filename = `products-${zoneDate(new Date())}.${format}`;
   if (format === "xlsx") {
     return new Response(xlsxFile("מוצרים", header, body) as unknown as BodyInit, {

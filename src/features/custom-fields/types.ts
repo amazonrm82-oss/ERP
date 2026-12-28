@@ -18,6 +18,24 @@ export const FIELD_OBJECT_LABELS: Record<FieldObject, string> = {
   deal: RECORD_TYPES.deal.plural,
 };
 
+// PRD-01 follow-up: products carry custom fields too (field_definitions.object_type 'product'). A product is not a record:
+// its fields have no conditions, record links, files, members, unique values or computed values (the database refuses them,
+// trigger field_definitions_aa_product_check), so FIELD_OBJECTS (the record types) stays as it is and the screens that
+// manage fields take a FieldOwner.
+export const FIELD_OWNERS = [...FIELD_OBJECTS, "product"] as const;
+export type FieldOwner = (typeof FIELD_OWNERS)[number];
+
+export const FIELD_OWNER_LABELS: Record<FieldOwner, string> = { ...FIELD_OBJECT_LABELS, product: "מוצרים" };
+
+export function isFieldOwner(value: unknown): value is FieldOwner {
+  return typeof value === "string" && (FIELD_OWNERS as readonly string[]).includes(value);
+}
+
+/** True for a record type (lead, contact, company, deal), false for products. */
+export function isRecordFieldObject(owner: FieldOwner): owner is FieldObject {
+  return owner !== "product";
+}
+
 // Every field type the database accepts (FLD-01 added eight to the screens; FLD-06 part A added rich_text,
 // duration and status; part B address, record_link and file). A new type also needs its decision in every place listed
 // in type-decisions.ts.
@@ -59,6 +77,15 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   rollup: "סיכום מרשומות מקושרות (מחושב)",
   autonumber: "מספור רץ (מחושב)",
 };
+
+// PRD-01 follow-up: the types a product field may not be (= field_definitions_aa_product_check; a unit test reads the
+// migration)
+export const PRODUCT_FIELD_EXCLUDED_TYPES = ["user", "record_link", "file", "formula", "rollup", "autonumber"] as const satisfies readonly FieldType[];
+
+/** The field types offered for an owner's new field. */
+export function fieldTypesFor(owner: FieldOwner): readonly FieldType[] {
+  return owner === "product" ? FIELD_TYPES.filter((type) => !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(type)) : FIELD_TYPES;
+}
 
 // FLD-06 part B: what a record_link field may point at (field_definitions.link_target, constraint
 // field_definitions_link_target_check)

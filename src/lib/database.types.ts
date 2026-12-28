@@ -2695,6 +2695,8 @@ export type FileRow = {
   expense_id: string | null;
   // PRJ-02 owner (936) ב (migration project_files): the project whose own file this is; null on every other file
   project_id: string | null;
+  // PRD-01 follow-up (migration product_images): the product whose image this is; null on every other file
+  product_id: string | null;
 };
 
 // REC-03 (migration 0104): one row per user and followed record; user_id comes from the session
@@ -4800,6 +4802,8 @@ export type ProductRow = {
   punch_validity_count: number | null;
   punch_validity_unit: string | null;
   punch_meeting_type_ids: string[] | null;
+  // PRD-01 follow-up (migration product_custom_fields): the product's custom fields (field_definitions.object_type 'product')
+  custom_fields: Json;
   created_at: string;
   updated_at: string;
 };
@@ -4849,6 +4853,8 @@ type ProductWrite = {
   punch_validity_count?: number | null;
   punch_validity_unit?: string | null;
   punch_meeting_type_ids?: string[] | null;
+  // PRD-01 follow-up: insert and update (a "$merge" object on update, migration product_custom_fields)
+  custom_fields?: Json;
 };
 
 // GOL-01: a target per person, team or organization, period and metric (migration goals).
@@ -5613,6 +5619,7 @@ export type Database = {
           library_item_id?: string | null;
           expense_id?: string | null;
           project_id?: string | null;
+          product_id?: string | null;
         },
         Record<string, never>
       >;

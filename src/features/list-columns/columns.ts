@@ -131,7 +131,7 @@ const BUILT_IN: Record<ListObject, { columns: CatalogColumn[]; defaults: string[
     ],
     defaults: ["due", "type", "related", "owner", "status"],
   },
-  // LST-09: the product catalog (PRD-01); no custom fields yet
+  // LST-09: the product catalog (PRD-01); its custom fields follow (PRD-01 follow-up)
   product: {
     columns: [
       { key: "sku", label: 'מק"ט' },

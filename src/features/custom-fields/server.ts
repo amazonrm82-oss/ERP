@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { BUILTIN_CONDITION_FIELDS, fileFieldRequired, hasConditions, missingFieldsMessage, requiredFileKeptMessage } from "./conditions";
 import { effectiveDefinitions, type StoredForConditions } from "./form-conditions";
 import { listFieldDefinitions } from "./queries";
-import { asCustomValues, inputName, type FieldObject } from "./types";
+import { asCustomValues, inputName, isRecordFieldObject, type FieldObject, type FieldOwner } from "./types";
 import { customValuesForCreate, customValuesForUpdate, missingRequiredFiles } from "./settings";
 import { parseCustomFields } from "./values";
 
@@ -69,7 +69,8 @@ export async function requiredFileRemovalProblem(orgId: string, objectType: Fiel
  */
 export async function customFieldsFromForm(
   orgId: string,
-  objectType: FieldObject,
+  // PRD-01 follow-up: a product's fields have no conditions and no files
+  objectType: FieldOwner,
   formData: FormData,
   recordId?: string,
   // FLD-09: the built-in fields ("builtin:status") this action writes from the form; a condition reads
@@ -80,14 +81,15 @@ export async function customFieldsFromForm(
   if (allDefinitions.length === 0) {
     return { ok: true, customFields: undefined };
   }
-  const definitions = hasConditions(allDefinitions, objectType)
-    ? effectiveDefinitions(objectType, allDefinitions, formData, recordId ? await storedForConditions(orgId, objectType, recordId) : null, recordId !== undefined, builtinsWritten)
-    : allDefinitions;
+  const definitions =
+    isRecordFieldObject(objectType) && hasConditions(allDefinitions, objectType)
+      ? effectiveDefinitions(objectType, allDefinitions, formData, recordId ? await storedForConditions(orgId, objectType, recordId) : null, recordId !== undefined, builtinsWritten)
+      : allDefinitions;
   const { values, errors } = parseCustomFields(definitions, formData);
   // FLD-06 part B follow-up (owner, 26 October 2026): a required file field is checked only when an existing record is saved
   // from its edit card (a new record gets its file after it is saved); the file itself is uploaded on its own
   let missingFiles: string[] = [];
-  if (recordId && definitions.some((field) => field.type === "file" && field.isRequired)) {
+  if (recordId && isRecordFieldObject(objectType) && definitions.some((field) => field.type === "file" && field.isRequired)) {
     const stored = await storedFileValues(orgId, objectType, recordId);
     if (stored) {
       const missing = missingRequiredFiles(definitions, stored);

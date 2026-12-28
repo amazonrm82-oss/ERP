@@ -3,8 +3,11 @@ import "server-only";
 import { getUserNames } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { PAGE_SIZE, textSearchFilter } from "@/lib/search";
-import { sortColumn, type Sort } from "@/lib/sort";
+import { sortColumn, type CustomSortKey, type Sort } from "@/lib/sort";
 import { createClient } from "@/lib/supabase/server";
+
+import { asCustomValues, type CustomValues } from "@/features/custom-fields/types";
+import type { Json } from "@/lib/database.types";
 
 import { PRICE_FIELDS, priceHistory, type PriceChange } from "./price-history";
 import type { Billing, ProductKind, VatKind } from "./schema";
@@ -28,10 +31,12 @@ export type Product = {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  // PRD-01 follow-up: the product's custom fields (field_definitions.object_type 'product')
+  customFields: CustomValues;
 };
 
 const COLUMNS =
-  "id, name, description, sku, barcode, category_id, unit_id, kind, vat_kind, billing, price_agorot, price_includes_vat, currency, duration_minutes, is_active, archived_at, created_at, updated_at";
+  "id, name, description, sku, barcode, category_id, unit_id, kind, vat_kind, billing, price_agorot, price_includes_vat, currency, duration_minutes, is_active, archived_at, created_at, updated_at, custom_fields";
 
 type Row = {
   id: string;
@@ -52,6 +57,7 @@ type Row = {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  custom_fields: Json;
 };
 
 function toProduct(row: Row): Product {
@@ -75,6 +81,7 @@ function toProduct(row: Row): Product {
     archivedAt: row.archived_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    customFields: asCustomValues(row.custom_fields),
   };
 }
 
@@ -92,6 +99,8 @@ export const PRODUCT_SORT_COLUMNS = {
   created: "created_at",
 } as const;
 export type ProductSortKey = keyof typeof PRODUCT_SORT_COLUMNS;
+// PRD-01 follow-up: a product list also sorts by a custom field ("cf:<key>", custom_fields->key)
+export type ProductListSortKey = ProductSortKey | CustomSortKey;
 export const PRODUCT_DEFAULT_SORT: Sort<ProductSortKey> = { key: "name", ascending: true };
 
 // "" = everything not archived (the default); archived products show only when asked for
@@ -105,7 +114,7 @@ export type ProductListOptions = {
   kind?: ProductKind | null;
   status: ProductStatusFilter;
   page: number;
-  sort?: Sort<ProductSortKey>;
+  sort?: Sort<ProductListSortKey>;
   // PRD-05: an export reads the list in larger chunks instead of a page
   chunk?: { from: number; size: number };
   // LST-05: the advanced filter as one PostgREST logic tree (prepareListFilter), or null

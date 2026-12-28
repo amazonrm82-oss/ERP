@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, booleanArg, validArg } from "@/lib/action-args";
 import { fail, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
+import { customFieldsFromForm, customFieldsPatch } from "@/features/custom-fields/server";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { pick } from "@/lib/validation";
 
@@ -62,9 +63,12 @@ export async function createProductAction(orgId: string, _prev: FormState, formD
   if (!context.ok) return context;
   const parsed = productSchema.safeParse(pick(formData, PRODUCT_FIELD_NAMES));
   if (!parsed.success) return invalid(parsed.error, formData);
+  // PRD-01 follow-up: the product's custom fields (the database checks them again)
+  const custom = await customFieldsFromForm(orgId, "product", formData);
+  if (!custom.ok) return custom;
   const { data, error } = await context.supabase
     .from("products")
-    .insert({ organization_id: orgId, ...columns(parsed.data) })
+    .insert({ organization_id: orgId, ...columns(parsed.data), ...customFieldsPatch(custom.customFields) })
     .select("id")
     .single();
   if (error) return fail(writeError(error, "לא הצלחנו ליצור את המוצר. נסו שוב."), { values: formValues(formData) });
@@ -77,9 +81,12 @@ export async function updateProductAction(orgId: string, productId: string, _pre
   if (!context.ok) return context;
   const parsed = productSchema.safeParse(pick(formData, PRODUCT_FIELD_NAMES));
   if (!parsed.success) return invalid(parsed.error, formData);
+  // PRD-01 follow-up: merged into the stored values ({"$merge": …}), so fields the form does not show keep theirs
+  const custom = await customFieldsFromForm(orgId, "product", formData, productId);
+  if (!custom.ok) return custom;
   const { data, error } = await context.supabase
     .from("products")
-    .update(columns(parsed.data))
+    .update({ ...columns(parsed.data), ...customFieldsPatch(custom.customFields) })
     .eq("organization_id", orgId)
     .eq("id", productId)
     .select("id");
@@ -100,7 +107,8 @@ export async function duplicateProductAction(orgId: string, productId: string): 
     .from("products")
     // PKG-01 (review finding 8): a punch card's copy keeps its entries, validity and meeting types
     .select(
-      "name, description, category_id, unit_id, kind, vat_kind, billing, price_agorot, price_includes_vat, currency, duration_minutes, punch_entries, punch_validity_count, punch_validity_unit, punch_meeting_type_ids",
+      // PRD-01 follow-up: and its custom fields (the database judges them again; a read-only value may be filled on insert)
+      "name, description, category_id, unit_id, kind, vat_kind, billing, price_agorot, price_includes_vat, currency, duration_minutes, punch_entries, punch_validity_count, punch_validity_unit, punch_meeting_type_ids, custom_fields",
     )
     .eq("organization_id", orgId)
     .eq("id", productId)

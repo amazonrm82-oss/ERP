@@ -11,7 +11,7 @@ import { getNumberingRuns } from "@/features/computed-fields/numbering-server";
 import type { NumberingRun } from "@/features/computed-fields/numbering";
 import { CreateFieldForm, FieldList } from "@/features/custom-fields/components/field-editor";
 import { getAiFieldValues, getFieldUsage, listFieldDefinitions } from "@/features/custom-fields/queries";
-import { FIELD_OBJECT_LABELS, FIELD_OBJECTS, type FieldObject } from "@/features/custom-fields/types";
+import { FIELD_OWNER_LABELS, FIELD_OWNERS, isFieldOwner, isRecordFieldObject, type FieldOwner } from "@/features/custom-fields/types";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { cn } from "@/lib/cn";
@@ -29,14 +29,15 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
   const { orgId } = await params;
   const { role, canWrite } = await getOrgContext(orgId);
   const requested = firstParam((await searchParams).object);
-  const objectType: FieldObject = (FIELD_OBJECTS as readonly string[]).includes(requested) ? (requested as FieldObject) : "lead";
+  // PRD-01 follow-up: products have fields too
+  const objectType: FieldOwner = isFieldOwner(requested) ? requested : "lead";
   const editable = isAdminRole(role) && canWrite;
   const [fields, hideWarnings, builtins, usage] = await Promise.all([
     listFieldDefinitions(orgId, objectType, { includeInactive: true }),
     // LEAD-06: hiding a field a lead field's value goes to asks first
     editable && (objectType === "contact" || objectType === "deal") ? hideWarningsFor(orgId, objectType) : Promise.resolve({}),
     // FLD-09: the lists a condition may depend on (statuses, sources, stages, types)
-    conditionBuiltinChoices(orgId, objectType),
+    isRecordFieldObject(objectType) ? conditionBuiltinChoices(orgId, objectType) : Promise.resolve({}),
     // FLD (owner, 9 November 2026): "מחיקה" only for a field nothing uses
     editable ? getFieldUsage(orgId, objectType) : Promise.resolve<Record<string, string[]>>({}),
   ]);
@@ -55,7 +56,7 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
         שדות נוספים שהעסק צריך, למשל תקציב, תחום עניין או מספר חשבון. הם מופיעים בטופס ובכרטיס של כל רשומה מהסוג שנבחר.
       </p>
       <nav aria-label="סוג רשומה" className="flex flex-wrap gap-2">
-        {FIELD_OBJECTS.map((object) => (
+        {FIELD_OWNERS.map((object) => (
           <Link
             key={object}
             href={`${paths.settingsFields(orgId)}?object=${object}`}
@@ -65,13 +66,13 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
               object === objectType ? "border-accent bg-accent-soft font-semibold text-accent-strong" : "border-line bg-surface hover:bg-canvas",
             )}
           >
-            {FIELD_OBJECT_LABELS[object]}
+            {FIELD_OWNER_LABELS[object]}
           </Link>
         ))}
       </nav>
 
       <Card aria-labelledby="fields-title">
-        <CardHeader id="fields-title" title={`שדות של ${FIELD_OBJECT_LABELS[objectType]}`} />
+        <CardHeader id="fields-title" title={`שדות של ${FIELD_OWNER_LABELS[objectType]}`} />
         {fields.length === 0 ? (
           <EmptyState icon={<PencilIcon />} title="עוד אין שדות" description="שדה חדש מוסיפים בטופס שלמטה." />
         ) : (

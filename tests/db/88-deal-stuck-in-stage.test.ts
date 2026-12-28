@@ -823,6 +823,11 @@ const RERUN = [
   migrationFile("_portal_project_status.sql"),
   // PRJ-05 (1019) ב / (1020) ב: public.project_bill_hours() last (employee rates)
   migrationFile("_member_hourly_rates.sql"),
+  // PRD-01 follow-up: products' custom fields and images (app.custom_field_uses, the files policies, app.files_before_insert,
+  // public.confirm_file_upload and app.reconcile_pending_files last), then the validation
+  migrationFile("_product_custom_fields.sql"),
+  migrationFile("_product_images.sql"),
+  migrationFile("_product_custom_fields_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

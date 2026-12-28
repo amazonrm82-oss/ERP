@@ -21,7 +21,7 @@ import { listFieldDefinitions } from "./queries";
 import { createFieldSchema, updateFieldSchema } from "./schema";
 import { canBeRequired, canBeUnique, canHaveDefault, fieldSettingsProblem } from "./settings";
 import { colorsForOptions } from "./status-colors";
-import { FIELD_OBJECTS, inputName, isFieldType, TYPES_WITH_OPTIONS, type FieldObject, type FieldType } from "./types";
+import { FIELD_OBJECTS, inputName, isFieldType, isRecordFieldObject, TYPES_WITH_OPTIONS, type FieldObject, type FieldOwner, type FieldType } from "./types";
 import { fieldDeleteBlockedText } from "./usage";
 import { isComputedType, parseComputedConfig, type ComputedType } from "@/features/computed-fields/config";
 import { computedFromForm } from "@/features/computed-fields/form";
@@ -52,7 +52,7 @@ function newKey(): string {
 }
 
 type NewField = {
-  object_type: FieldObject;
+  object_type: FieldOwner;
   label: string;
   field_type: FieldType;
   options: string[];
@@ -112,9 +112,10 @@ export async function createFieldAction(orgId: string, _prev: FormState, formDat
   }
   // FLD-12: a computed field's settings, checked against the fields it may read
   let computed: Json | null = null;
-  if (isComputedType(parsed.data.field_type)) {
-    const definitions = await listFieldDefinitions(orgId, parsed.data.object_type, { includeInactive: true });
-    const settings = computedFromForm(parsed.data.field_type, parsed.data.object_type, formData, definitions);
+  const owner = parsed.data.object_type;
+  if (isComputedType(parsed.data.field_type) && isRecordFieldObject(owner)) {
+    const definitions = await listFieldDefinitions(orgId, owner, { includeInactive: true });
+    const settings = computedFromForm(parsed.data.field_type, owner, formData, definitions);
     if (settings && !settings.ok) {
       return fail(settings.message, { fieldErrors: { [settings.input]: settings.message }, values: formValues(formData) });
     }
