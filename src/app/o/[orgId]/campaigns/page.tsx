@@ -22,6 +22,7 @@ import { SEGMENT_OBJECT_LABELS } from "@/features/segments/model";
 import { listSegments } from "@/features/segments/queries";
 import { sequencesPath } from "@/features/sequences/paths";
 import { orgHasFeature } from "@/features/settings/queries";
+import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate } from "@/lib/format";
 
@@ -32,17 +33,17 @@ type Props = { params: Promise<{ orgId: string }> };
 /** CMP-01: the business's campaigns. Owners, admins and managers read and draft them; owners and admins approve. */
 export default async function CampaignsPage({ params }: Props) {
   const { orgId } = await params;
-  const { role, canWrite } = await getOrgContext(orgId);
-  if (!canReadCampaigns(role)) {
+  const [{ role, canWrite }, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
+  if (!canReadCampaigns(role, granted)) {
     return (
       <>
         <PageHeader title="קמפיינים" />
-        <EmptyState icon={<MailIcon />} title="אין גישה לקמפיינים" description="קמפיינים רואים בעלי העסק, מנהלי מערכת ומנהלים." />
+        <EmptyState icon={<MailIcon />} title="אין גישה לקמפיינים" description="קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית." />
       </>
     );
   }
   const [campaigns, inPlan] = await Promise.all([listCampaigns(orgId), orgHasFeature(orgId, "campaigns")]);
-  const writer = canWriteCampaigns(role, canWrite) && inPlan;
+  const writer = canWriteCampaigns(role, canWrite, granted) && inPlan;
   const [segments, templates] = writer ? await Promise.all([listSegments(orgId), campaignTemplateOptions(orgId)]) : [[], []];
 
   return (

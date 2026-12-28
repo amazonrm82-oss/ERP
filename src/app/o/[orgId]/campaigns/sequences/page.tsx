@@ -14,6 +14,7 @@ import { SEQUENCE_STATUS_LABELS, SEQUENCE_STATUS_TONES, SEQUENCES_NOT_IN_PLAN } 
 import { sequencePath } from "@/features/sequences/paths";
 import { listSequences } from "@/features/sequences/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { formatDate } from "@/lib/format";
@@ -26,17 +27,17 @@ type Props = { params: Promise<{ orgId: string }> };
 /** CMP-04: the business's sequences. Owners, admins and managers read and draft them; owners and admins start them. */
 export default async function SequencesPage({ params }: Props) {
   const { orgId } = await params;
-  const { role, canWrite } = await getOrgContext(orgId);
-  if (!canReadCampaigns(role)) {
+  const [{ role, canWrite }, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
+  if (!canReadCampaigns(role, granted)) {
     return (
       <>
         <PageHeader title="רצפים" />
-        <EmptyState icon={<MailIcon />} title="אין גישה לרצפים" description="רצפים רואים בעלי העסק, מנהלי מערכת ומנהלים." />
+        <EmptyState icon={<MailIcon />} title="אין גישה לרצפים" description="רצפים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית." />
       </>
     );
   }
   const [sequences, inPlan, terms] = await Promise.all([listSequences(orgId), orgHasFeature(orgId, "campaigns"), getOrgTerms(orgId)]);
-  const writer = canWriteCampaigns(role, canWrite) && inPlan;
+  const writer = canWriteCampaigns(role, canWrite, granted) && inPlan;
   const templates = writer ? await campaignTemplateOptions(orgId) : [];
   const objectLabels = { lead: recordTypeNames("lead", terms).plural, contact: recordTypeNames("contact", terms).plural };
 

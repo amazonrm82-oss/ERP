@@ -14,6 +14,7 @@ import { campaignTemplateOptions, getCampaign, getCampaignAbStatus, getCampaignR
 import { SEGMENT_OBJECT_LABELS } from "@/features/segments/model";
 import { listSegments } from "@/features/segments/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDateTime, zoneDate, zoneTime } from "@/lib/format";
 import { isUuid } from "@/lib/paths";
@@ -26,12 +27,12 @@ type Props = { params: Promise<{ orgId: string; campaignId: string }> };
 export default async function CampaignPage({ params }: Props) {
   const { orgId, campaignId } = await params;
   if (!isUuid(campaignId)) notFound();
-  const context = await getOrgContext(orgId);
-  if (!canReadCampaigns(context.role)) notFound();
+  const [context, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
+  if (!canReadCampaigns(context.role, granted)) notFound();
   const campaign = await getCampaign(orgId, campaignId);
   if (!campaign) notFound();
   const inPlan = await orgHasFeature(orgId, "campaigns");
-  const writer = canWriteCampaigns(context.role, context.canWrite) && inPlan;
+  const writer = canWriteCampaigns(context.role, context.canWrite, granted) && inPlan;
   const approver = canApproveCampaigns(context.role) && context.canWrite && inPlan;
   const draft = campaign.status === "draft";
   const [segments, templates] = draft && writer ? await Promise.all([listSegments(orgId), campaignTemplateOptions(orgId)]) : [[], []];

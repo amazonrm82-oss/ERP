@@ -79,7 +79,12 @@ export const MEMBER_PERMISSIONS: readonly MemberPermissionInfo[] = [
     description: "רישום תשלומים שהתקבלו על עסקה או איש קשר, ושינוי המצב שלהם. בעלים, מנהלי מערכת ומנהלי צוות רושמים תמיד; תיקון וביטול רק לבעלים ולמנהלי מערכת.",
     built: true,
   },
-  { key: "mass_send", label: "שליחה המונית", description: "שליחת הודעה לקבוצה גדולה של לקוחות.", built: false },
+  {
+    key: "mass_send",
+    label: "שליחה המונית",
+    description: "הכנת קמפיינים ורצפי הודעות ורישום לקוחות לרצף, כמו מנהל צוות. אישור קמפיין והפעלת רצף נשארים לבעלים ולמנהלי מערכת.",
+    built: true,
+  },
 ];
 
 /** The keys whose module is built: app.member_permission_built_keys() (unit test). */

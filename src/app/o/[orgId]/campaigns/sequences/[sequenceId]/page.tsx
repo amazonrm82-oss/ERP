@@ -19,6 +19,7 @@ import {
 import { sequencesPath } from "@/features/sequences/paths";
 import { getSequence, listEnrollments } from "@/features/sequences/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { formatDateTime } from "@/lib/format";
@@ -33,12 +34,12 @@ type Props = { params: Promise<{ orgId: string; sequenceId: string }> };
 export default async function SequencePage({ params }: Props) {
   const { orgId, sequenceId } = await params;
   if (!isUuid(sequenceId)) notFound();
-  const context = await getOrgContext(orgId);
-  if (!canReadCampaigns(context.role)) notFound();
+  const [context, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
+  if (!canReadCampaigns(context.role, granted)) notFound();
   const sequence = await getSequence(orgId, sequenceId);
   if (!sequence) notFound();
   const [inPlan, terms] = await Promise.all([orgHasFeature(orgId, "campaigns"), getOrgTerms(orgId)]);
-  const writer = canWriteCampaigns(context.role, context.canWrite) && inPlan;
+  const writer = canWriteCampaigns(context.role, context.canWrite, granted) && inPlan;
   const manager = canApproveCampaigns(context.role) && context.canWrite;
   const draft = sequence.status === "draft";
   const [templates, segments, enrollments] = await Promise.all([

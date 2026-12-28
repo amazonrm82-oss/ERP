@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { MembershipRole } from "@/lib/database.types";
+import { canReceivePermissions } from "@/features/permissions/keys";
 
 // CMP-01 / MSG-08: campaigns (owner (905) א). The rules live in the database (migration campaigns); this file holds the
 // labels, the form schema and the pure helpers the screens share.
@@ -45,12 +46,15 @@ export const CAMPAIGN_RECIPIENTS_CHUNK = 1000;
 
 export const CAMPAIGNS_NOT_IN_PLAN = "קמפיינים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את החבילה ב\"הגדרות > חבילה ושימוש\".";
 
-/** Who sees and drafts campaigns: owners, admins and managers (app.campaigns_readable / _writable). */
-export function canReadCampaigns(role: MembershipRole): boolean {
-  return role === "owner" || role === "admin" || role === "manager";
+/**
+ * Who sees and drafts campaigns and sequences: owners, admins and managers, and a manager or member holding the PRM-01
+ * key `mass_send` (app.campaigns_readable / _writable). `granted` comes from getMyPermissions().
+ */
+export function canReadCampaigns(role: MembershipRole, granted: readonly string[] = []): boolean {
+  return role === "owner" || role === "admin" || role === "manager" || (canReceivePermissions(role) && granted.includes("mass_send"));
 }
-export function canWriteCampaigns(role: MembershipRole, canWrite: boolean): boolean {
-  return canWrite && canReadCampaigns(role);
+export function canWriteCampaigns(role: MembershipRole, canWrite: boolean, granted: readonly string[] = []): boolean {
+  return canWrite && canReadCampaigns(role, granted);
 }
 /** Who approves and cancels: owners and admins only. */
 export function canApproveCampaigns(role: MembershipRole): boolean {
