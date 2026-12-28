@@ -6092,6 +6092,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   authenticated definers and app tables (`agency_reports`, `agency_report_view_counts`, `partners`, `partner_referral_users`,
   `project_status_links`, `project_status_link_view_counts`, `sequence_business_turns`, `shared_inboxes`) are expected.
 
+- Wave 1-5 gaps, batch five (owner 28 December 2026, answers (1025)-(1031); migrations 021941-021946; independent reviews and delta
+  reviews; applied … md5 checked …): PRM-01 (021941): `mass_send` is built; a manager or member holding it (`app.has_grant`) is let
+  in by `app.campaigns_readable` / `app.campaigns_writable` (last redefined there) and drafts campaigns and sequences like a manager;
+  approving or cancelling a campaign and starting or pausing a sequence stay owners/admins (`is_admin`); `app.member_permission_built_keys`
+  last redefined there; a custom role cannot deny it yet (question 1032). AIX-03 (no migration): "סדר לפי AI" on My day's next-actions
+  card sends the model only item numbers, kinds, the rules' fixed reasons and an urgent flag (never a title or record value), accepts
+  only an exact permutation, saves nothing; eval capability `next_actions_order`. COL-04: the collection WhatsApp button also on My day
+  and record pages (any writer, as the tasks list). HEB-01 (021942): gender is a merge pick (`app.merge_columns`). GAP-12 (021943):
+  `debt_overdue` runs on company rules, a document for its own company, else its live contact's, else its live deal's (BAL-03's order;
+  question 1034); `app.scheduled_debt_overdue` last redefined there (test 397). MNY-01 (021944): `public.report_money_waiting` (last
+  redefined there, `jit = off`) leaves sample leads out through definer `app.sample_lead_ids` (members only; test 397). PTL-02 (1027) א
+  (021945): `public.portal_public` / `app.portal_items` (last redefined there) also answer `balance` (`app.portal_balance`, definer, no
+  grants: BAL-04's statement totals, the scope and keys of `statement_public`, keep in step; null for a contact of a company, question
+  1035) and `tickets` (plan key `tickets`, not binned, `app.portal_in_scope`, newest 50; subject, status, opened/closed days, reply
+  count and the day and channel of the newest 20 replies only; never a reply's internal note, the description, the handler or an id).
+  CMP-03 (1028) א (021946): `org_message_settings.campaign_click_links` (≤ 20 exact https links, the QR rule, hints
+  `campaign_links:invalid|max`) and `campaign_click_site` (column grants, EXPORT_COLUMNS); `app.email_tracking_mint` (last redefined
+  there) mints a click token only for a campaign email's listed link (or its own site's domain while switched on), every filter before
+  the cap of 10, never our own site's host or any subdomain of it, never while `app.qr_external_off`; `public.email_track` unchanged;
+  `public.campaign_report` and `app.campaign_ab_counts` (last redefined there) answer clicks through the definer
+  `app.campaign_tracking_counts` (counts only, the campaign's readers). Tests 605, 606, 612, 613; tests 64 and 88 end with the six files.
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
