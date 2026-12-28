@@ -254,6 +254,22 @@ and build this CRM here instead. The old code is preserved on the branch
    the customer; create needs a writable business and the key), audited `portal_link` without the token. Plan key `customer_portal`
    off everywhere and not in `plans_public`. Never framed, no-referrer, no cookies. In the eslint allow-list. The advisor's findings on
    the three staff definers and the three app tables are expected.
+   In use (TKT-05 satisfaction survey, owner 28 December 2026, answer (1031) א, this rule's secret-link pattern; migrations 021951 and
+   021952 (validates the template checks); an independent review and a delta review): page `/f/csat/<token>` and route
+   `POST /api/forms/csat/<token>` (`src/features/ticket-survey/public-server.ts`, in the eslint allow-list) call only
+   `public.ticket_survey_public()` (display name, logo, colour, built-with, the customer's language, open|answered and the privacy notice
+   contact; never an id, a ticket number, its subject or a name) and `public.ticket_survey_public_submit()` (one score 1..5 per link,
+   an optional comment of up to 500 cleaned characters kept apart in `public.ticket_survey_comments`, emptied by a privacy erasure),
+   service_role only. One not-found rule `app.ticket_survey_link_usable`; 120 per link and 60 per sender (keyed IP hash scope `csat`,
+   re-scoped per link, 1,024 buckets) in 10 minutes; OPS-02 guard first; never framed, no-referrer, no cookies. A business switch, off by
+   default (`public.ticket_survey_set`, owners/admins, key `tickets`); the first close of a ticket of a live contact (else its lead) sends
+   once, on the channel the customer used (email; web = email else SMS; phone = SMS; others none), a SERVICE message of type
+   `ticket_survey` (`app.service_message_types`, last redefined there with its reindex) from a DRAFT template marked `notice_kind
+   'ticket_survey'` (no offer, no outside link); the existing composers (last redefined in 021951; tests 352/367 pins) ask
+   `app.ticket_survey_refusal` and mint the 14-day link last (`app.ticket_survey_link_issue`, SHA-256 only). Outcomes on
+   `app.ticket_survey_requests` (one per ticket), shown on the ticket through `public.ticket_survey_status`. `app.job_payload_ok`,
+   `app.message_types`, `app.message_type_fields`, `app.message_notice_template_problem`, `app.english_notice_texts` and
+   `app.tickets_erase` were last redefined in 021951. Test 611. The advisor's findings on the new app tables and definers are expected.
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
@@ -6112,6 +6128,28 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   the cap of 10, never our own site's host or any subdomain of it, never while `app.qr_external_off`; `public.email_track` unchanged;
   `public.campaign_report` and `app.campaign_ab_counts` (last redefined there) answer clicks through the definer
   `app.campaign_tracking_counts` (counts only, the campaign's readers). Tests 605, 606, 612, 613; tests 64 and 88 end with the six files.
+- Wave 1-5 gaps, batch six (owner 28 December 2026, answers (1025) א, (1026) ב, (1031) א; wave 4 completion items 4 and 6;
+  migrations 021947-021954; independent reviews and delta reviews): WA-07 (021947, 021948 validates
+  `org_message_settings_auto_reply_shape` and `whatsapp_sends_automatic_shape`): `org_message_settings.whatsapp_auto_reply` (off by
+  default), `_text` (null = the DRAFT default, English for an English customer) and `_menu` (0..5 options, a team or an active non-viewer
+  member) through column grants, judged by definer trigger `org_message_settings_auto_reply_check` (key `whatsapp_inbox` to switch on or
+  change; the message as sent passes the WhatsApp service rule). `app.whatsapp_auto_reply_queue` (from `app.whatsapp_inbound_extras`,
+  last redefined there, test 482's pin; its own exception block) queues ONE free-text service reply a record and business day
+  (`app.whatsapp_auto_replies`) only while the business is out of hours (`app.whatsapp_out_of_hours`) and the WhatsApp path is open; a
+  send row marked `automatic = 'auto_reply'`, judged again by `public.whatsapp_job_compose` (last redefined there, test 479's pin:
+  `auto_reply_changed|_off`). A digit 1..5 answering a sent menu within 24 hours takes that option once (`app.whatsapp_auto_reply_route`):
+  a person becomes the conversation's assignee (MSG-07 rule and notice), a team goes on a record that has no team yet. TKT-02 (021949,
+  021950 validates `tickets_opened_via_check`): `forms.opens_ticket` (web forms, key `tickets`) and `app.shared_inboxes.opens_tickets`
+  (`public.shared_inbox_tickets_set`) open a ticket through `app.ticket_auto_open` from the existing intake and inbound-email paths (3 a
+  record and 200 a business in 24 hours; an unproven sender on an existing record gets a fixed text only); `tickets.lead_id` (server
+  only; read by the lead's rule; moved by conversion and merge, detached on purge with `former_lead_id`, emptied by erasure).
+  `app.emit_form_submitted`, `public.email_inbound`, `app.tickets_check`, `app.merge_tickets` and `public.shared_inboxes_list` were last
+  redefined in 021949. TKT-05 (021951, 021952): see hard rule 5, "In use (TKT-05 …)". `app.job_reference_columns` was last redefined in
+  021951 (both new tables). PRM-03 follow-up (021953): `app.convert_followers` and `app.merge_move_links` (last redefined there) carry a
+  follower only where the custom role's view scope (and, for a deal, the pipeline rule) covers the record. BRN-01/02 follow-up (021954):
+  a booking's lead and meeting take the page's branch in their own insert through the transaction-local `app.booking_branch_page`, read
+  only without a session by `app.branch_default_fill`; `public.booking_submit` and `public.booking_manage_change` (60 s kept) were last
+  redefined there; `app.booking_links_branch` is a no-op. Tests 609, 610, 611, 616; tests 64 and 88 end with the eight files.
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
