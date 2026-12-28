@@ -86,6 +86,7 @@ declare
   v_click_links text[];
   v_own text;
   v_url text;
+  v_site_host text;
 begin
   select j.id, j.organization_id, j.kind, j.status, j.lease_id, j.locked_until, j.payload into v_job
     from app.jobs j where j.id = p_job;
@@ -157,20 +158,20 @@ begin
     if v_click_site then
       select app.website_domain(o.website) into v_own from public.organizations o where o.id = v_job.organization_id;
     end if;
+    -- review: every filter before the limit, so the listed links are the ones counted however many others the email holds;
+    -- our own pages are left out by host (any port, case, path or query of our site's host), and by prefix as well
+    v_site_host := app.website_domain(v_site);
     for v_url in
       select u from (select distinct u from jsonb_array_elements_text(p_links) u) x
        where char_length(u) <= 2048 and u ~ '^https://[^[:space:]<>"'']+$'
-         and left(u, char_length(v_site) + 1) <> v_site || '/' and u <> v_site
+         and lower(left(u, char_length(v_site) + 1)) <> lower(v_site) || '/' and lower(u) <> lower(v_site)
+         and (v_site_host is null or app.website_domain(u) is distinct from v_site_host)
+         and coalesce(app.qr_target_url_ok(u), false)
+         and (u = any (v_click_links)
+              or (v_own is not null and coalesce(app.message_host_own(app.website_domain(u), v_own), false)))
        order by u
        limit 10
     loop
-      if not coalesce(app.qr_target_url_ok(v_url), false) then
-        continue;
-      end if;
-      if not (v_url = any (v_click_links)
-              or (v_own is not null and coalesce(app.message_host_own(app.website_domain(v_url), v_own), false))) then
-        continue;
-      end if;
       v_token := encode(extensions.gen_random_bytes(32), 'hex');
       insert into app.email_tracking_tokens (token_sha256, organization_id, job_id, lease_id, lead_id, contact_id, kind, target_url)
       values (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), v_job.organization_id, v_job.id, p_lease, v_lead, v_contact,

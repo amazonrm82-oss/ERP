@@ -155,6 +155,11 @@ describe("the customer portal's balance and tickets (owner (1027) א)", () => {
     const portal = await page(await portalToken({ contact: c }));
     const items = portal.tickets?.items ?? [];
     expect(items.map((i) => i.subject).sort()).toEqual(["המזגן לא עובד", "חשבונית שגויה"]);
+    // review 4: a binned ticket is never listed, and comes back when restored
+    expect(items.map((i) => i.subject)).not.toContain("בסל");
+    await run(owner, (q) => q("update public.tickets set deleted_at = null where id = $1", [binned]));
+    const restored = await page(await portalToken({ contact: c }));
+    expect(restored.tickets?.items.map((i) => i.subject)).toContain("בסל");
     for (const item of items) expect(Object.keys(item).sort()).toEqual(["closed_on", "opened_on", "replies", "replies_count", "status", "subject"]);
     const first = items.find((i) => i.subject === "המזגן לא עובד")!;
     expect(first.status).toBe("open");

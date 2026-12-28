@@ -238,6 +238,9 @@ begin
         join public.organizations o on o.id = t.organization_id
        where t.organization_id = v_org
          and t.deleted_at is null
+         -- review: narrowed first through the contact and company indexes; the portal's scope rule still decides
+         and ((p_link.contact_id is not null and t.contact_id = p_link.contact_id)
+              or (p_link.company_id is not null and t.company_id = p_link.company_id))
          and app.portal_in_scope(t.contact_id, null, t.company_id, p_link.contact_id, p_link.company_id, v_deals);
   end if;
 end;

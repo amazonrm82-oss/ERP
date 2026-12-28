@@ -184,4 +184,55 @@ describe("clicks in campaign emails (CMP-03, owner (1028) א)", () => {
     const outsider = await createUser("cl-outsider");
     expect(await asUser(outsider.id, async (q) => (await q<{ r: unknown }>("select app.campaign_tracking_counts($1, $2) as r", [org, id])).rows[0].r)).toBeNull();
   });
+
+  // review: the mint is asked directly on a claimed job's live lease with the links an email lists
+  const claimFirst = async (id: string) => {
+    const jobId = (await rows(id))[0].job_id!;
+    const claimed = await asService(async (q) => (await q<{ r: { id: string; lease: string }[] }>("select public.claim_jobs(array['message.send'], 200) as r")).rows[0].r);
+    const job = claimed.find((r) => r.id === jobId)!;
+    expect(job, "claimed").toBeDefined();
+    return job;
+  };
+  const mint = (job: { id: string; lease: string }, links: string[]) =>
+    asAdmin(async (q) => (await q<{ r: Tracking | null }>("select app.email_tracking_mint($1, $2, $3, $4::jsonb) as r", [job.id, job.lease, SITE, JSON.stringify(links)])).rows[0].r);
+  const freshJob = async () => {
+    await clearQueue();
+    return claimFirst(await campaign());
+  };
+
+  it("review 1: the listed link gets its token however many other links come before it", async () => {
+    const LAST = "https://zzz.example.net/listed";
+    await settings({ campaign_click_links: [LAST], campaign_click_site: false, email_tracking: true });
+    const others = Array.from({ length: 12 }, (_, i) => `https://aaa.example.net/${String(i).padStart(2, "0")}`);
+    const t = await mint(await freshJob(), [...others, LAST]);
+    expect(Object.keys(t?.links ?? {})).toEqual([LAST]);
+    // at most 10 an email, all of them listed
+    const listed = Array.from({ length: 12 }, (_, i) => `https://listed.example.net/${String(i).padStart(2, "0")}`);
+    await settings({ campaign_click_links: listed });
+    const many = await mint(await freshJob(), [...others, ...listed]);
+    expect(Object.keys(many?.links ?? {})).toHaveLength(10);
+    for (const url of Object.keys(many?.links ?? {})) expect(listed).toContain(url);
+  });
+
+  it("review 2 and 4: never our own pages (the unsubscribe link, another port, case or query of our host), even when listed", async () => {
+    const ownPages = ["https://mexuz.test:8443/f/x?y=1", "https://www.mexuz.test/f/abc"];
+    await settings({ campaign_click_links: [...ownPages, LISTED], campaign_click_site: false, email_tracking: true });
+    const unsub = `${SITE}/api/forms/unsub/${"a".repeat(64)}`;
+    const t = await mint(await freshJob(), [unsub, "https://MEXUZ.test/f/q", ...ownPages, LISTED]);
+    expect(Object.keys(t?.links ?? {})).toEqual([LISTED]);
+  });
+
+  it("review 4: nothing minted while the platform's outside-link switch holds the business, or without the plan key", async () => {
+    await settings({ campaign_click_links: [LISTED], email_tracking: true });
+    await asAdmin((q) =>
+      q("insert into app.qr_external_blocks (organization_id, blocked, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set blocked = true", [org]),
+    );
+    const blocked = await mint(await freshJob(), [LISTED]);
+    expect(blocked?.links).toEqual({});
+    await asAdmin((q) => q("update app.qr_external_blocks set blocked = false where organization_id = $1", [org]));
+    expect(Object.keys((await mint(await freshJob(), [LISTED]))?.links ?? {})).toEqual([LISTED]);
+    await allow(org, { email_tracking: false });
+    expect(await mint(await freshJob(), [LISTED])).toBeNull();
+    await allow(org, { email_tracking: true });
+  });
 });
