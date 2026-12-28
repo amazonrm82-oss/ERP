@@ -46,7 +46,7 @@ import { getOrgModules } from "@/features/modules/queries";
 import { MonthlySummaryCard } from "@/features/monthly-summary/components/monthly-summary-card";
 import { getMonthlySummary } from "@/features/monthly-summary/queries";
 import { withReportShape } from "@/features/reports/schemas";
-import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
+import { getOrgContext } from "@/features/shell/queries";
 import { CompleteTaskButton } from "@/features/tasks/components/complete-task-button";
 import { TaskQuickAdd } from "@/features/tasks/components/task-quick-add";
 import { formatDate, formatMoney, formatNumber, zoneTime } from "@/lib/format";
@@ -357,8 +357,8 @@ export default async function HomePage({ params, searchParams }: Props) {
                           </IntentLink>
                         ) : null}
                       </span>
-                      {/* COL-04: the collection reminder's WhatsApp button, by the tasks list's edit hint (these are the person's own tasks) */}
-                      {task.collectionDocumentId && whatsappContext && canEditRecordHint(context, user.id) ? (
+                      {/* COL-04: a collection reminder task offers the WhatsApp reminder here too (the tasks list's rule) */}
+                      {task.collectionDocumentId && whatsappContext && canWrite ? (
                         <span className="mt-2 block print:hidden">
                           <CollectionWhatsapp orgId={orgId} taskId={task.id} context={whatsappContext} paused={task.madeWhilePaused && sendingPause.paused} />
                         </span>

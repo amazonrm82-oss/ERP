@@ -431,7 +431,6 @@ export type RecordTask = {
   dueAt: string | null;
   isOverdue: boolean;
   ownerName: string | null;
-  ownerId: string | null;
   // COL-04: a collection reminder task names its document; HEB-09: made while sending to customers was paused
   collectionDocumentId: string | null;
   madeWhilePaused: boolean;
@@ -462,7 +461,6 @@ export async function listRecordTasks(orgId: string, column: keyof LinkColumns, 
     dueAt: row.due_at,
     isOverdue: row.due_at !== null && Date.parse(row.due_at) < startOfToday,
     ownerName: row.owner_id ? (owners.get(row.owner_id) ?? null) : null,
-    ownerId: row.owner_id,
     collectionDocumentId: row.collection_document_id,
     madeWhilePaused: row.collection_document_id !== null && madeWhilePaused(row.description),
   }));
