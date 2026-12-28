@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { INDEXED_BLOG_POSTS } from "@/features/blog/posts";
+import { PUBLISHED_BLOG_POSTS } from "@/features/blog/posts";
 import { PUBLIC_HELP_ARTICLES } from "@/features/help/articles";
 import { INDUSTRY_PAGE_KEYS } from "@/features/landing/industries";
 import { LEGAL_DOCUMENTS } from "@/features/legal/documents";
@@ -25,9 +25,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // API-06: the developer documentation
     { url: url(paths.developers), changeFrequency: "monthly" },
     { url: url(paths.roadmap), changeFrequency: "monthly" },
-    // WEB-07: the blog (once a post is published) and its posts (never a draft: drafts are noindex)
-    ...(INDEXED_BLOG_POSTS.length > 0 ? [{ url: url(paths.blog), changeFrequency: "weekly" as const }] : []),
-    ...INDEXED_BLOG_POSTS.map((post) => ({ url: url(paths.blogPost(post.slug)), changeFrequency: "monthly" as const })),
+    // WEB-07: the blog (once a post is published) and its published posts (owner's answer (998) ב)
+    ...(PUBLISHED_BLOG_POSTS.length > 0 ? [{ url: url(paths.blog), changeFrequency: "weekly" as const }] : []),
+    ...PUBLISHED_BLOG_POSTS.map((post) => ({ url: url(paths.blogPost(post.slug)), changeFrequency: "monthly" as const })),
     ...PUBLIC_HELP_ARTICLES.map((article) => ({ url: url(paths.helpArticle(article.slug)), changeFrequency: "monthly" as const })),
     ...LEGAL_DOCUMENTS.filter((doc) => !doc.interim).map((doc) => ({ url: url(paths.legal(doc.slug)), changeFrequency: "yearly" as const })),
   ];
