@@ -66,7 +66,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // plan key `shared_inbox` and, after the message is kept, hands the conversation to app.shared_inbox_assign; nothing else
   // EML-07 review (_shared_inbox_review.sql, 021911; was a8e26520…): 021910's body; a reply (reply+) is taken under either
   // inbound key (email_inbound or shared_inbox); nothing else
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "f3317aaae1706e98a230a4fb75c7bfbc",
+  // merge into merge/w5-n5 (was f3317aaa…): only the renumbered comment inside the body (021882 -> 021911)
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "e6ae6f25976338f61a2219eb9d0b6382",
 };
 
 /**

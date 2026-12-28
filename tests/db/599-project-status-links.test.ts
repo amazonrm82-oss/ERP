@@ -111,8 +111,8 @@ describe("a project's status link for the customer (PRJ-07)", () => {
     expect((await pgError(page("A".repeat(64)))).code).toBe("P0002");
     expect((await pgError(page("short"))).code).toBe("P0002");
     expect(await page(second)).toHaveProperty("project");
-    // no key
-    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}'::jsonb where organization_id = $1", [org]));
+    // no key (the owner's answer (967) puts projects in the plan, so the override takes it away)
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ projects: false })]));
     expect((await pgError(page(second))).code).toBe("P0002");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, FEATURES]));
     // closed public pages

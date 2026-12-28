@@ -411,5 +411,6 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.sweep_email_attachments": "ffd250c0d010164523430f8fd16a4f7f",
   // EML-07 review (_shared_inbox_review.sql, 021911; was c7586b17…): 021557's body; an attachment is kept under either inbound
   // key (email_inbound or shared_inbox); nothing else
-  "public.email_attachment_record": "1477374841f14bd2c8dfbab64be424ef",
+  // merge into merge/w5-n5 (was 14773748…): only the renumbered comment inside the body (021882 -> 021911)
+  "public.email_attachment_record": "665d579fb56701fe629f15f6257774e4",
 };

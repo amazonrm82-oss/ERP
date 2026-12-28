@@ -110,6 +110,8 @@ describe("sequences (CMP-04)", () => {
   });
 
   it("needs the plan key, drafts by owners, admins and managers, and judges the steps", async () => {
+    // the owner's answer (967) puts campaigns in basic and up, so the key is taken away first (as test 575)
+    await allow(org, { campaigns: false });
     expect((await pgError(sequence(owner, [{ kind: "email", template_id: tpl }]))).hint).toBe("feature:campaigns");
     await allow(org, { segments: true, campaigns: true });
     expect(await sequence(manager, [{ kind: "email", template_id: tpl }])).toMatch(/^[0-9a-f-]{36}$/);
