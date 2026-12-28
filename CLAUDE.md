@@ -6092,7 +6092,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   authenticated definers and app tables (`agency_reports`, `agency_report_view_counts`, `partners`, `partner_referral_users`,
   `project_status_links`, `project_status_link_view_counts`, `sequence_business_turns`, `shared_inboxes`) are expected.
 - Wave 1-5 gaps, batch five (owner 28 December 2026, answers (1025)-(1031); migrations 021941-021946; independent reviews and delta
-  reviews; applied … md5 checked …): PRM-01 (021941): `mass_send` is built; a manager or member holding it (`app.has_grant`) is let
+  reviews; applied by the lead and md5 checked (15 functions) 28 December 2026): PRM-01 (021941): `mass_send` is built; a manager or member holding it (`app.has_grant`) is let
   in by `app.campaigns_readable` / `app.campaigns_writable` (last redefined there) and drafts campaigns and sequences like a manager;
   approving or cancelling a campaign and starting or pausing a sequence stay owners/admins (`is_admin`); `app.member_permission_built_keys`
   last redefined there; a custom role cannot deny it yet (question 1032). AIX-03 (no migration): "סדר לפי AI" on My day's next-actions
