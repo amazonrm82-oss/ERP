@@ -431,6 +431,61 @@ describe("WhatsApp automatic out-of-hours reply (WA-07)", () => {
     expect(typed.body).toBe(autoReplyMessage("סגור עכשיו, נחזור בבוקר.", [{ label: "מכירות" }, { label: "צוות" }], "en"));
   });
 
+  it("owner (1039) ב: the automatic reply is not an answer; the inbox keeps the customer's message as the last one", async () => {
+    const state = (lead: string) =>
+      asAdmin(async (q) =>
+        (
+          await q<{ last_direction: string; last_message_at: Date; last_inbound_at: Date; status: string }>(
+            "select last_direction, last_message_at, last_inbound_at, status from public.conversation_states where lead_id = $1",
+            [lead],
+          )
+        ).rows[0],
+      );
+    const from = phone();
+    const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id });
+    await inbound(number, [text(from, "שלום, יש מישהו?")]);
+    const inboundState = await state(lead);
+    expect(inboundState).toMatchObject({ last_direction: "inbound", status: "open" });
+    // a person closed it at night before the reply went out: the reply neither marks it answered nor reopens it
+    await asAdmin((q) => q("update public.conversation_states set status = 'closed' where lead_id = $1", [lead]));
+    const [row] = await autoJobs(lead);
+    const job = await claim(row.job_id);
+    expect(await compose(job)).toMatchObject({ kind: "text" });
+    await finish(job, `wamid.S${next()}`);
+    // the message is kept and shows in the thread
+    expect(await asAdmin((q) => count(q, "select 1 from public.messages where job_id = $1 and direction = 'outbound' and lead_id = $2", [row.job_id, lead]))).toBe(1);
+    // the reply's text reaches the thread and the send row's copy is emptied (021947's shape check had kept both from happening)
+    expect(
+      await asAdmin(async (q) =>
+        (await q<{ body: string }>("select w.body from public.whatsapp_messages w join public.messages m on m.id = w.message_id where m.job_id = $1", [row.job_id])).rows,
+      ),
+    ).toEqual([{ body: row.body }]);
+    expect(await asAdmin((q) => count(q, "select 1 from app.whatsapp_sends where job_id = $1 and body is null and recorded_at is not null", [row.job_id]))).toBe(1);
+    const afterReply = await state(lead);
+    expect(afterReply.last_direction).toBe("inbound");
+    expect(afterReply.last_message_at.getTime()).toBe(inboundState.last_message_at.getTime());
+    expect(afterReply.last_message_at.getTime()).toBe(afterReply.last_inbound_at.getTime());
+    expect(afterReply.status).toBe("closed");
+    // the next customer message opens it again; the reply still does not count
+    await inbound(number, [text(from, "עדיין מחכה")]);
+    expect(await state(lead)).toMatchObject({ last_direction: "inbound", status: "open" });
+    // a person's reply (any outbound message that is not the automatic reply) still updates it
+    await asAdmin((q) => q("update public.conversation_states set status = 'closed' where lead_id = $1", [lead]));
+    await asAdmin((q) =>
+      q("insert into public.messages (organization_id, lead_id, channel, direction, status, occurred_at) values ($1, $2, 'whatsapp', 'outbound', 'sent', now() + interval '1 second')", [
+        org,
+        lead,
+      ]),
+    );
+    const afterPerson = await state(lead);
+    expect(afterPerson).toMatchObject({ last_direction: "outbound", status: "open" });
+    expect(afterPerson.last_message_at.getTime()).toBeGreaterThan(afterPerson.last_inbound_at.getTime());
+    // the rule the trigger asks
+    expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.messages_conversation_auto_reply($1) as r", [row.job_id])).rows[0].r)).toBe(true);
+    expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.messages_conversation_auto_reply(gen_random_uuid()) as r")).rows[0].r)).toBe(false);
+    expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.messages_conversation_auto_reply(null) as r")).rows[0].r)).toBe(false);
+  });
+
   it("the tracking table is the server's", async () => {
     for (const who of [owner, outsider]) {
       expect((await pgError(asUser(who.id, (q) => q("select 1 from app.whatsapp_auto_replies")))).code).toBe("42501");

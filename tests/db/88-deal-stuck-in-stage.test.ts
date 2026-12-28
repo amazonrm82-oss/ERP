@@ -846,6 +846,9 @@ const RERUN = [
   migrationFile("_ticket_satisfaction_survey_validate.sql"),
   migrationFile("_follower_role_scope.sql"),
   migrationFile("_booking_branch_one_write.sql"),
+  // WA-07 follow-up (1039) ב: whatsapp_sends_automatic_shape last, then its validation
+  migrationFile("_conversation_auto_reply_skip.sql"),
+  migrationFile("_conversation_auto_reply_skip_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
