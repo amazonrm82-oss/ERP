@@ -1,23 +1,30 @@
 -- Wave 4 completion round, item 17 (AUT-14).
 -- (1) A classification shows the model every option of its field, not the first 100: public.ai_step_compose (021483's body;
 --     only the classify target's options changed; test 470's pin) answers the field's options in their order while their
---     total length stays within app.ai_step_options_budget() (8,000 characters and 600 words, each option counted as the model
+--     total length stays within app.ai_step_options_budget() (8,000 characters and 600 words, words ended only by its explicit whitespace class, each option counted as the model
 --     sees it: its first 100 characters and a line break), and `options_total`. The budget keeps the options block under the
 --     worker's fixed share of the model's input (src/features/ai/automation-step.ts AI_STEP_OPTIONS_SHARE: 10,000 characters,
 --     750 words), so a field the app allows (100 options of 100 characters) always fits; only a longer list, written past the
 --     app's limit, is cut, and then the step's run log entry carries ai_options {shown, total}, kept by app.ai_step_mark, and
 --     the run page says so. An option goes out at most 500 characters long (the worker's shape).
 -- (2) A platform automation template (ADM-06) is judged by the `answered` placement rule like a business's own rule:
---     app.automation_template_problem (021666's body) answers 'conditions' when app.automation_answered_misplaced holds for
+--     app.automation_template_problem (021666's body) answers 'converted' when app.automation_answered_misplaced holds for
 --     the template's entity and conditions, or for any flow step's conditions (021488's trigger rule: an answered condition
 --     only on a lead rule, or a task rule with on: "lead").
 -- Safe to run twice.
 
 -- item 17: the options budget of a classification (TS mirror AI_STEP_OPTIONS_BUDGET in src/features/ai/automation-step.ts)
+-- 'separators' is the one whitespace class a word ends at, as the characters of a bracket expression (built with chr(), so
+-- no escape travels through the connector): tab, line feed, vertical tab, form feed, carriage return, space, U+0085, U+00A0,
+-- U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 (= AI_STEP_WORD_SEPARATORS; a unit test compares them)
 create or replace function app.ai_step_options_budget() returns jsonb
 language sql immutable
 set search_path = ''
-as $$ select jsonb_build_object('chars', 8000, 'words', 600) $$;
+as $$
+  select jsonb_build_object('chars', 8000, 'words', 600,
+    'separators', chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(133) || chr(160) || chr(5760)
+                  || chr(8192) || '-' || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288))
+$$;
 revoke all on function app.ai_step_options_budget() from public, anon, authenticated, service_role;
 
 -- item 17 (1): 021483's body; only the classify target's options changed
@@ -137,7 +144,7 @@ begin
         into v_options, v_total
         from (select e.o, e.n,
                      sum(char_length(left(e.o, 100)) + 1) over (order by e.n) as chars,
-                     sum(regexp_count(left(e.o, 100), '\S+')) over (order by e.n) as words
+                     sum(regexp_count(left(e.o, 100), '[^' || (v_budget ->> 'separators') || ']+')) over (order by e.n) as words
                 from jsonb_array_elements_text(case when jsonb_typeof(v_def.options) = 'array' then v_def.options
                                                     else '[]'::jsonb end) with ordinality e(o, n)) x;
       v_target := v_target || jsonb_build_object('options', v_options, 'options_total', v_total);

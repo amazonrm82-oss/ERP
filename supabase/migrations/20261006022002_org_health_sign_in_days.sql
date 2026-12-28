@@ -1,10 +1,12 @@
 -- Wave 4 completion round, item 15 (TRU-05): "active users" of the health score are the distinct active members with a
--- recorded sign-in day in app.sign_in_days within the last 14 business days (Asia/Jerusalem, today included), the window of
+-- recorded sign-in day in app.sign_in_days within the last 14 calendar days (Asia/Jerusalem days, today included), the window of
 -- the rule's no_active_users reason, no longer the use of a session (auth.users.last_sign_in_at, auth.sessions).
 -- * app.org_health_facts: 021433's body; only the active-users count changed.
 -- * public.platform_health_watch: 021433's body; its summary's "active in the last 14 days" counts the same way.
 -- The rule's inputs are unchanged (a count of active users), so app.org_health_rule, healthRule() and the shared fixture
 -- tests/unit/fixtures/org-health.json are unchanged. app.sign_in_days is read by its primary key (user_id, day).
+-- Accepted: app.sign_in_days has no business column (a sign-in belongs to a person), so a member who signs in to work in
+-- another business counts as active here too, as the existing sign_ins count already does.
 -- Counting starts from the days recorded since 021433 (sign-ins before that were never recorded). Safe to run twice.
 
 create or replace function app.org_health_facts(p_org uuid) returns jsonb
@@ -35,7 +37,7 @@ begin
     from public.memberships m where m.organization_id = p_org and m.status = 'active';
 
   -- item 15: active users are the distinct active members with a recorded sign-in day (app.sign_in_days) in the last 14
-  -- business days (Asia/Jerusalem, today included), the window of no_active_users; session use no longer counts
+  -- calendar days (Asia/Jerusalem days, today included), the window of no_active_users; session use no longer counts
   select count(*)::integer into v_active
     from public.memberships m
    where m.organization_id = p_org and m.status = 'active'

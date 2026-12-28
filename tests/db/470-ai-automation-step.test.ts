@@ -50,9 +50,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
   // item 17, migration _ai_step_options_templates.sql: 021483's body; rechecked: only the classify target's options changed
   // (every option within app.ai_step_options_budget(), options_total, and the run log's ai_options when cut)
-  "public.ai_step_compose": "7a9935cb17cd5a73db223fa57f3e7434",
+  // review follow-up: rechecked: the word count uses the budget's explicit whitespace class ('separators') instead of \S
+  "public.ai_step_compose": "ec87d0d874ab09b837215812f27749a4",
   // item 17: the classification's options budget (= AI_STEP_OPTIONS_BUDGET)
-  "app.ai_step_options_budget": "fd553f862f118441086632735199db05",
+  // review follow-up: rechecked: adds 'separators', the one whitespace class (chr() list) shared with AI_STEP_WORD_SEPARATORS
+  "app.ai_step_options_budget": "86cb4bce463940c2637485a00d8cea14",
   // (721) ג, migration 021485: a classification is also written as a tag (021483's body plus the marked lines)
   // (723) ג, (725) ב, migration 021486: the step's own earlier tag of the field is removed; the note names the added tag
   // (730) ב, migration 021488: rechecked: only the removal's guard changed (also when the new tag could not be written)
@@ -347,6 +349,16 @@ describe("AI step in automations (AUT-14)", () => {
     expect(cc.target).toMatchObject({ options: words.slice(0, 600), options_total: 650 });
     await record(c.job, "not_sent");
     await finish(c.job, false, true);
+    // NBSP and the other Unicode spaces of the class end a word in the composer's count, as in the worker's (aiStepWordCount)
+    const words2 = await asAdmin(async (q) =>
+      (
+        await q<{ n: number; zw: number }>(
+          `select regexp_count('א' || chr(160) || 'ב' || chr(8195) || 'ג' || chr(12288) || 'ד', '[^' || (app.ai_step_options_budget() ->> 'separators') || ']+')::int as n,
+                  regexp_count('א' || chr(8203) || 'ב', '[^' || (app.ai_step_options_budget() ->> 'separators') || ']+')::int as zw`,
+        )
+      ).rows[0],
+    );
+    expect(words2).toEqual({ n: 4, zw: 1 });
     await asAdmin((q) => q("update public.field_definitions set is_active = false where organization_id = $1 and key = 'many'", [org]));
   });
 

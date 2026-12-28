@@ -137,7 +137,29 @@ export function aiStepSystem(ready: AiStepReady): string {
   return lines.join("\n");
 }
 
-const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
+/**
+ * Item 17: the one whitespace class a word ends at, as code points (= the 'separators' of app.ai_step_options_budget(), so the
+ * composer's word budget and these counts agree on Unicode spaces; a unit test compares the two).
+ */
+export const AI_STEP_WORD_SEPARATORS: readonly number[] = [
+  9, 10, 11, 12, 13, 32, 0x85, 0xa0, 0x1680,
+  ...Array.from({ length: 0x200a - 0x2000 + 1 }, (_, i) => 0x2000 + i),
+  0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+];
+const SEPARATORS = new Set(AI_STEP_WORD_SEPARATORS);
+
+/** Item 17: words = runs of characters outside AI_STEP_WORD_SEPARATORS (the composer's regexp_count rule). */
+export function aiStepWordCount(text: string): number {
+  let words = 0;
+  let inWord = false;
+  for (const char of text) {
+    const separator = SEPARATORS.has(char.codePointAt(0) ?? 0);
+    if (!separator && !inWord) words++;
+    inWord = !separator;
+  }
+  return words;
+}
+const wordCount = aiStepWordCount;
 
 /** Delta N5: the options block's fixed share of the caps; past it the step is refused, never cut from the start. */
 export const AI_STEP_OPTIONS_SHARE = 0.25;
