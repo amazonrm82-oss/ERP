@@ -21,6 +21,8 @@ import { productPath, productsPath } from "./paths";
 
 const CANNOT_WRITE = "את תמונת המוצר מחליפים בעלים, מנהלי מערכת ומי שקיבל הרשאה לעריכת הקטלוג.";
 
+const NO_IMAGE = "למוצר כבר אין תמונה. רעננו את הדף.";
+
 const imageSchema = z.object({
   name: z.string().trim().min(1).max(200),
   size: z.number().int().min(1).max(FILE_MAX_BYTES),
@@ -132,6 +134,18 @@ export async function finishProductImageAction(orgId: string, productId: string,
 export async function removeProductImageAction(orgId: string, productId: string): Promise<ActionResult> {
   const context = await actionContext(orgId, productId);
   if (!context.ok) return context;
+  // there may simply be no image (removed meanwhile): say so, not "no permission"
+  const { count, error: readError } = await context.supabase
+    .from("files")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .eq("product_id", productId)
+    .is("unconfirmed_since", null);
+  if (readError) return fail(dbErrorMessage(readError));
+  if (!count) {
+    refresh(orgId, productId);
+    return fail(NO_IMAGE);
+  }
   const { data, error } = await context.supabase
     .from("files")
     .delete()

@@ -98,6 +98,23 @@ describe("product images (PRD-01 follow-up)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from app.orphan_files where storage_path = $1", [file.storage_path]))).toBe(1);
   });
 
+  it("an uploader who no longer edits the catalog cannot remove the image's object; a catalog editor can", async () => {
+    const demoted = await addMember(org, owner.id, "member", "pimg-demoted");
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, demoted.id, ["edit_catalog"]]));
+    const product = await addProduct(owner);
+    const file = await attach(demoted, product);
+    await putObject(demoted, file.storage_path, 1000, "image/png");
+    expect(await confirm(demoted, file.id)).toEqual({ ok: true });
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, demoted.id, []]));
+    const removeObject = (u: U) =>
+      asUser(u.id, async (q) => (await q("delete from storage.objects where bucket_id = 'record-files' and name = $1", [file.storage_path])).rowCount);
+    expect(await removeObject(demoted)).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from storage.objects where name = $1", [file.storage_path]))).toBe(1);
+    // the uploader still edits the catalog (granted again): the object goes
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, demoted.id, ["edit_catalog"]]));
+    expect(await removeObject(demoted)).toBe(1);
+  });
+
   it("never on a note, a version or a field, never with a second subject", async () => {
     const product = await addProduct(owner);
     const file = await attach(owner, product);

@@ -11,12 +11,13 @@
 --   real object), 25 MB like every file; the plan's `products` key (hint feature:products).
 -- * Rights: read follows the product (files_select: products_select, every member); adding and removing need
 --   app.can_edit_catalog (PRD-06 / PRM-01 edit_catalog) of a writable business (files_insert, files_delete, the outsider
---   guard of files_before_insert). The storage policies need no change: record_files_insert takes the uploader's own
---   waiting row; the object of a removed row goes with the orphan cleanup.
+--   guard of files_before_insert). record_files_insert needs no change (it takes the uploader's own waiting row); the
+--   object of a removed row goes with the orphan cleanup. record_files_delete (021651's) adds the product guard as LIB-01 and
+--   EXP-01 did: an uploader who no longer edits the catalog cannot remove the object of a product's image.
 -- * One image per product is kept by the app (the newest confirmed row is the image; after a new one is confirmed the
 --   app removes the older rows), as LIB-01 keeps one file per library item. Never on a public page.
 -- Redefined from their latest versions: the files_select, files_insert and files_delete policies and
--- app.files_before_insert (021742's), public.confirm_file_upload and app.reconcile_pending_files (021651's).
+-- app.files_before_insert (021742's), the storage policy record_files_delete (021651's), public.confirm_file_upload and app.reconcile_pending_files (021651's).
 -- No statement starts with drop (the constraint is replaced by alter table ... drop constraint if exists, as 021742 did);
 -- nothing is deleted; every statement is safe to run twice.
 
@@ -181,6 +182,22 @@ alter policy files_delete on public.files
                            end
              end);
 
+
+-- 021651's record_files_delete on storage.objects, plus: a product image's object only by whoever edits the catalog
+alter policy record_files_delete on storage.objects
+  using (bucket_id = 'record-files'
+         and exists (select 1 from public.files f
+                      where f.storage_path = objects.name and app.can_write(f.organization_id)
+                        and (f.uploaded_by = (select auth.uid()) or app.is_admin(f.organization_id))
+                        and ((f.accounting_document_id is null and f.payment_id is null and f.quote_id is null and f.order_id is null
+                              and f.signature_document_id is null)
+                             or (f.unconfirmed_since is not null and f.uploaded_by = (select auth.uid()))
+                             or ((f.quote_id is not null or f.order_id is not null) and f.unconfirmed_since is not null
+                                 and app.is_admin(f.organization_id)))
+                        and (f.custom_field_key is null or not app.field_file_in_use(f.organization_id, f.id))
+                        and (f.library_item_id is null or app.library_writable(f.organization_id))
+                        and (f.expense_id is null or app.expense_writable(f.organization_id))
+                        and (f.product_id is null or app.can_edit_catalog(f.organization_id))));
 
 -- 021742's app.files_before_insert: the outsider guard adds a product's image (catalog editors, a writable business),
 -- which needs the key and an image type
