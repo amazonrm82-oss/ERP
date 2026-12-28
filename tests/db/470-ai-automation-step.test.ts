@@ -14,7 +14,7 @@ type Composed = {
   mode?: string;
   action?: string;
   entity_type?: string;
-  target?: { kind: string; label?: string; field_type?: string; options?: string[] };
+  target?: { kind: string; label?: string; field_type?: string; options?: string[]; options_total?: number };
   instructions?: string | null;
   record?: { fields: Array<[string, string]>; entries: Array<{ at: string; type: string; text: string }> };
 };
@@ -48,7 +48,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.audit_log_ai_step": "1531d858f9c0272c47cdfe2d8cf51391",
   "app.automation_ai_step": "59a7aca09449816d646e4b129ef2fce4",
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
-  "public.ai_step_compose": "e5eb85976f9df7012cb74db91b7d3509",
+  // item 17, migration _ai_step_options_templates.sql: 021483's body; rechecked: only the classify target's options changed
+  // (every option within app.ai_step_options_budget(), options_total, and the run log's ai_options when cut)
+  "public.ai_step_compose": "7a9935cb17cd5a73db223fa57f3e7434",
+  // item 17: the classification's options budget (= AI_STEP_OPTIONS_BUDGET)
+  "app.ai_step_options_budget": "fd553f862f118441086632735199db05",
   // (721) ג, migration 021485: a classification is also written as a tag (021483's body plus the marked lines)
   // (723) ג, (725) ב, migration 021486: the step's own earlier tag of the field is removed; the note names the added tag
   // (730) ב, migration 021488: rechecked: only the removal's guard changed (also when the new tag could not be written)
@@ -275,7 +279,7 @@ describe("AI step in automations (AUT-14)", () => {
   it("classify writes only a current option, as the rule's change, with the audit entry marked", async () => {
     const { lead, auto, job } = await queued([{ type: "ai_step", mode: "classify", target: "cf:mood" }]);
     const c = await compose(job);
-    expect(c.target).toEqual({ kind: "field", label: "שדה mood", field_type: "select", options: ["חם", "קר"] });
+    expect(c.target).toEqual({ kind: "field", label: "שדה mood", field_type: "select", options: ["חם", "קר"], options_total: 2 });
     expect(c.action).toBe("automation_classify");
     expect(await record(job, "ok", "פושר")).toEqual({ status: "refused", code: "not_an_option" });
     await finish(job);
@@ -301,6 +305,49 @@ describe("AI step in automations (AUT-14)", () => {
     await finish(second.job);
     expect(lead).not.toBe(second.lead);
     expect(auto).not.toBe(second.auto);
+  });
+
+  // item 17: every option of the field goes to the model, not the first 100; past the composer's budget (8,000 characters
+  // counting a line break per option, 600 words) the list is cut and the run log says how many were shown
+  it("item 17: a classification shows every option within the budget; a cut list is said on the run log", async () => {
+    const setOptions = (options: string[]) =>
+      asAdmin((q) =>
+        q(
+          `insert into public.field_definitions (organization_id, object_type, key, label, field_type, options) values ($1, 'lead', 'many', 'רבות', 'select', $2)
+           on conflict (organization_id, object_type, key) do update set options = excluded.options`,
+          [org, JSON.stringify(options)],
+        ),
+      );
+    const short = Array.from({ length: 150 }, (_, i) => `אפשרות ${i + 1}`);
+    await setOptions(short);
+    const a = await queued([{ type: "ai_step", mode: "classify", target: "cf:many" }]);
+    const ca = await compose(a.job);
+    expect(ca.target).toMatchObject({ options: short, options_total: 150 });
+    expect((await runOf(a.auto, a.lead)).steps[0]).not.toHaveProperty("ai_options");
+    expect(await record(a.job, "ok", "אפשרות 140")).toEqual({ status: "done" });
+    await finish(a.job);
+
+    // 250 options of 40 characters (a classify step's longest, 021486): 195 fit 8,000 characters (41 each with the line break)
+    const long = Array.from({ length: 250 }, (_, i) => `${String(i + 1).padStart(3, "0")}${"ב".repeat(37)}`);
+    await setOptions(long);
+    const b = await queued([{ type: "ai_step", mode: "classify", target: "cf:many" }]);
+    const cb = await compose(b.job);
+    expect(cb.target).toMatchObject({ options: long.slice(0, 195), options_total: 250 });
+    expect((await runOf(b.auto, b.lead)).steps[0]).toMatchObject({ ai: "queued", ai_options: { shown: 195, total: 250 } });
+    expect(await record(b.job, "ok", long[3])).toEqual({ status: "done" });
+    // the state's mark keeps the note
+    expect((await runOf(b.auto, b.lead)).steps[0]).toMatchObject({ ai: "done", ai_options: { shown: 195, total: 250 } });
+    await finish(b.job);
+
+    // the word budget: 650 options of one word each pass 600 words before 8,000 characters
+    const words = Array.from({ length: 650 }, (_, i) => `ת${i}`);
+    await setOptions(words);
+    const c = await queued([{ type: "ai_step", mode: "classify", target: "cf:many" }]);
+    const cc = await compose(c.job);
+    expect(cc.target).toMatchObject({ options: words.slice(0, 600), options_total: 650 });
+    await record(c.job, "not_sent");
+    await finish(c.job, false, true);
+    await asAdmin((q) => q("update public.field_definitions set is_active = false where organization_id = $1 and key = 'many'", [org]));
   });
 
   it("summarize into a text field replaces it, marked", async () => {

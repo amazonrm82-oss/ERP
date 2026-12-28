@@ -30,6 +30,15 @@ export const AI_STEP_INSTRUCTIONS_MAX = AI_TONE_NOTE_MAX;
 /** The fixed first line of a note the step writes (and the start of a field value it summarizes into). */
 export const AI_STEP_MARK = "נוצר ב-AI";
 
+/**
+ * Item 17: the options a classification shows the model are every option of the field, each cut to 100 characters, while
+ * their total stays within the composer's budget (= app.ai_step_options_budget(): 8,000 characters counting a line break per
+ * option, 600 words). The budget keeps the block under AI_STEP_OPTIONS_SHARE of the caps; when the composer leaves options
+ * out, the run log says how many were shown (ai_options).
+ */
+export const AI_STEP_OPTION_CHARS = 100;
+export const AI_STEP_OPTIONS_BUDGET = { chars: 8_000, words: 600 } as const;
+
 // what the composer answers (a refusal, or the step and the record's own facts)
 const composedSchema = z.union([
   z.object({ refused: z.string().regex(/^[a-z_]{1,40}$/) }),
@@ -44,7 +53,9 @@ const composedSchema = z.union([
         kind: z.literal("field"),
         label: z.string().max(200),
         field_type: z.string().max(40),
-        options: z.array(z.string().max(500)).max(200).optional(),
+        // item 17: every option of the field within the composer's budget (app.ai_step_options_budget), and how many it has
+        options: z.array(z.string().max(500)).max(AI_STEP_OPTIONS_BUDGET.chars).optional(),
+        options_total: z.number().int().min(0).optional(),
       }),
     ]),
     instructions: z.string().max(AI_STEP_INSTRUCTIONS_MAX).nullable().optional(),
@@ -128,9 +139,6 @@ export function aiStepSystem(ready: AiStepReady): string {
 
 const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
 
-/** Delta N5: the options a classification shows the model: at most 100, each cut to 100 characters. */
-export const AI_STEP_OPTIONS_MAX = 100;
-export const AI_STEP_OPTION_CHARS = 100;
 /** Delta N5: the options block's fixed share of the caps; past it the step is refused, never cut from the start. */
 export const AI_STEP_OPTIONS_SHARE = 0.25;
 /** Delta N5: the least room the record block must have; below it the step is refused (input_too_large). */
@@ -155,8 +163,9 @@ export function aiStepInput(ready: AiStepReady): AiStepInput {
   if (guidance) others.push(`<business_voice>\n${guidance}\n</business_voice>`);
   if (ready.mode === "classify" && ready.target.kind === "field") {
     const all = ready.target.options ?? [];
-    const options = all.slice(0, AI_STEP_OPTIONS_MAX).map((option) => oneLine(option, AI_STEP_OPTION_CHARS));
-    if (all.length > AI_STEP_OPTIONS_MAX || options.some((option, i) => option !== all[i])) trimmed = true;
+    const options = all.map((option) => oneLine(option, AI_STEP_OPTION_CHARS));
+    const total = ready.target.options_total ?? all.length;
+    if (total > all.length || options.some((option, i) => option !== all[i])) trimmed = true;
     const block = `<options>\n${options.join("\n")}\n</options>`;
     if (wordCount(block) > AI_MAX_INPUT_WORDS * AI_STEP_OPTIONS_SHARE || block.length > AI_MAX_INPUT_CHARS * AI_STEP_OPTIONS_SHARE) {
       return { tooLarge: true };

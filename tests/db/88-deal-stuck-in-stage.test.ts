@@ -827,6 +827,8 @@ const RERUN = [
   migrationFile("_accountant_member_rule.sql"),
   // item 15 (TRU-05): app.org_health_facts and public.platform_health_watch last
   migrationFile("_org_health_sign_in_days.sql"),
+  // item 17 (AUT-14): public.ai_step_compose and app.automation_template_problem last
+  migrationFile("_ai_step_options_templates.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -244,6 +244,32 @@ describe("ADM-06: managed templates and rollout flags", () => {
       "problem:rule",
     );
     expect(await auto2(RULE, { ...DB_RULE, name: "שם אחר" })).toBe("problem:converted");
+    // item 17 (2): the answered placement rule of a business's own rule (021488): only on a lead rule, or a task rule with
+    // on: "lead"; at the top, in an "or" group and in a flow step's conditions
+    const answered = { kind: "answered", value: true };
+    const notify = { type: "notify", to: "owner", title: "x {{name}}" };
+    expect(await auto2(RULE, { ...DB_RULE, entity_type: "deal", conditions: [answered] })).toBe("problem:converted");
+    expect(await auto2(RULE, { ...DB_RULE, entity_type: "contact", conditions: [{ any: [answered, { field: "email", op: "not_empty" }] }] })).toBe(
+      "problem:converted",
+    );
+    expect(await auto2(RULE, { ...DB_RULE, entity_type: "task", conditions: [answered] })).toBe("problem:converted");
+    expect(
+      await auto2(RULE, { ...DB_RULE, entity_type: "deal", actions: [{ type: "branch_if", conditions: [answered] }, notify, { type: "branch_end" }] }),
+    ).toBe("problem:converted");
+    expect(
+      await auto2(RULE, { ...DB_RULE, entity_type: "contact", actions: [{ type: "wait", amount: 1, unit: "hours", conditions: [answered] }, { type: "wait_end" }, notify] }),
+    ).toBe("problem:converted");
+    // where it can hold the rule passes (a lead rule; a task rule with on: "lead"; a lead rule's flow step)
+    const judged = (db: unknown) =>
+      asAdmin(async (q) =>
+        (await q<{ p: string | null }>("select app.automation_template_problem('כותרת', 'תיאור', null, $1::jsonb, $2::jsonb) as p", [JSON.stringify(RULE), JSON.stringify(db)]))
+          .rows[0].p,
+      );
+    expect(await judged(DB_RULE)).toBeNull();
+    expect(await judged({ ...DB_RULE, conditions: [answered] })).toBeNull();
+    expect(await judged({ ...DB_RULE, entity_type: "task", conditions: [{ ...answered, on: "lead" }] })).toBeNull();
+    expect(await judged({ ...DB_RULE, actions: [{ type: "branch_if", conditions: [answered] }, notify, { type: "branch_end" }] })).toBeNull();
+    expect(await judged({ ...DB_RULE, entity_type: "deal", conditions: [answered] })).toBe("converted");
     expect((await pgError(saveAuto(support.id, RULE, DB_RULE))).code).toBe("42501");
   });
 
