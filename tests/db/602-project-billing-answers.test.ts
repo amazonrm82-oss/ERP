@@ -199,7 +199,7 @@ describe("project billing and portal answers (1009, 1010, 1012)", () => {
     expect(JSON.stringify(p)).not.toContain("פנימי בלבד");
     expect(JSON.stringify(p)).not.toContain(project);
     // the other sections are unchanged in shape
-    expect(Object.keys(p).sort()).toEqual(["accepted_quotes", "brand", "built_with", "business", "currency", "customer", "documents", "orders", "payment_links", "projects", "quotes"]);
+    expect(Object.keys(p).sort()).toEqual(["accepted_quotes", "balance", "brand", "built_with", "business", "currency", "customer", "documents", "orders", "payment_links", "projects", "quotes", "tickets"]);
     // turning the link off takes it out
     await asUser(owner.id, (q) => q("select public.project_status_link_revoke($1, $2)", [org, project]));
     expect((await page()).projects).toEqual({ items: [], more: 0 });
