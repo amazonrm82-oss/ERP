@@ -1424,6 +1424,11 @@ export type OrgMessageSettingsRow = {
   campaign_click_site: boolean;
   // CMP-03 (1028) א: up to 20 exact https links whose clicks in campaign emails are counted (owners/admins)
   campaign_click_links: string[];
+  // WA-07 (1025) א: the automatic WhatsApp reply outside working hours (off by default; owners/admins), its text (null = the
+  // DRAFT default) and its routing menu (0..5 options, {label, team_id | user_id})
+  whatsapp_auto_reply: boolean;
+  whatsapp_auto_reply_text: string | null;
+  whatsapp_auto_reply_menu: Json;
   // SMS-01: the sender the customer's phone shows (app.sms_sender_name_ok); null = the platform account's default
   sms_sender_name: string | null;
   // SMS-01b (server only): the business phone verified by a code, and the platform's approval of a letter name
@@ -5882,6 +5887,9 @@ export type Database = {
           email_reply_forward?: boolean;
           campaign_click_site?: boolean;
           campaign_click_links?: string[];
+          whatsapp_auto_reply?: boolean;
+          whatsapp_auto_reply_text?: string | null;
+          whatsapp_auto_reply_menu?: Json;
           sms_sender_name?: string | null;
         },
         {
@@ -5899,6 +5907,9 @@ export type Database = {
           email_reply_forward?: boolean;
           campaign_click_site?: boolean;
           campaign_click_links?: string[];
+          whatsapp_auto_reply?: boolean;
+          whatsapp_auto_reply_text?: string | null;
+          whatsapp_auto_reply_menu?: Json;
           sms_sender_name?: string | null;
         }
       >;

@@ -5,9 +5,11 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { currentSecretKey } from "@/features/integrations/keys-server";
 import { isAdminRole } from "@/features/settings/permissions";
-import { orgHasFeature } from "@/features/settings/queries";
+import { listMembers, listTeams, orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
+import { getAutoReplySettings } from "@/features/whatsapp/auto-reply-queries";
 import { deleteNumberAction, setNumberStatusAction } from "@/features/whatsapp/cloud/actions";
+import { AutoReplyCard } from "@/features/whatsapp/components/auto-reply-card";
 import { ConnectNumberForm, ReplaceNumberTokenForm } from "@/features/whatsapp/cloud/components/connect-number-form";
 import { listWhatsAppConnections, type WhatsAppConnection } from "@/features/whatsapp/cloud/queries";
 import { whatsappCloudProvider } from "@/features/whatsapp/cloud/select";
@@ -47,11 +49,14 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
       </Card>
     );
   }
-  const [inPlan, connections, wallet, templates] = await Promise.all([
+  const [inPlan, connections, wallet, templates, autoReply, teams, members] = await Promise.all([
     orgHasFeature(orgId, "whatsapp_inbox"),
     listWhatsAppConnections(orgId),
     getWhatsAppWallet(orgId),
     listCloudTemplates(orgId),
+    getAutoReplySettings(orgId),
+    listTeams(orgId),
+    listMembers(orgId),
   ]);
   const ready = whatsappCloudProvider() !== null && currentSecretKey() !== null;
   const editable = canWrite && inPlan;
@@ -149,6 +154,21 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
 
       {/* WA-04 (owner (762) א): message templates; status is set by the server only */}
       {inPlan ? <CloudTemplatesCard orgId={orgId} templates={templates} editable={editable && isAdminRole(role)} /> : null}
+
+      {/* WA-07 (owner (1025) א): the automatic reply outside working hours and its routing menu */}
+      {inPlan || autoReply.enabled ? (
+        <AutoReplyCard
+          orgId={orgId}
+          enabled={autoReply.enabled}
+          text={autoReply.text}
+          menu={autoReply.menu}
+          teams={teams.map((team) => ({ id: team.id, name: team.name }))}
+          members={members
+            .filter((member) => member.status === "active" && member.role !== "viewer")
+            .map((member) => ({ id: member.userId, name: member.name }))}
+          editable={canWrite}
+        />
+      ) : null}
 
       {/* WA-06 (owner (751) א): the prepaid wallet that pays for messages the business sends; loaded on the plan screen */}
       {wallet && showWhatsAppWallet(wallet) ? <WhatsAppWalletCard wallet={wallet} id="whatsapp-wallet-cloud-title" planHref={inPlan ? paths.settingsPlan(orgId) : null} /> : null}

@@ -36,7 +36,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // review 6 of WA-07 (_campaign_ab_wallet_review.sql, was 03f23c70…): a campaign's or a sequence's send row is charged only while the
   // wallet stays at 0 or above (app.whatsapp_marketing_floor_room), else it waits for the balance; one hunk, rechecked by a
   // diff of the bodies; test 587.
-  "whatsapp_job_compose(uuid,uuid)": "ba2c3a4c6feb6910d13b716b62470d57",
+  // WA-07 (1025) א (_whatsapp_auto_reply.sql, was ba2c3a4c…): 021923's body plus one block in the free-text path: an automatic
+  // send row must be 'auto_reply' (else unsupported), its tracking row must still name this job (auto_reply_changed) and the
+  // business's switch must be on (auto_reply_off); test 609; NEEDS a fresh review
+  "whatsapp_job_compose(uuid,uuid)": "7d522150c49a116aea78e5a44333664b",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",

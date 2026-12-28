@@ -1668,6 +1668,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CMP-03 (1028) א redefines app.email_tracking_mint() of _campaign_email_opens.sql, app.campaign_ab_counts() and
       // public.campaign_report() last, and gives org_message_settings its two column grants back
       "_campaign_click_links.sql",
+      // WA-07 (1025) א redefines app.whatsapp_inbound_extras() and public.whatsapp_job_compose() last, and validates the send
+      // rows' shape after it
+      "_whatsapp_auto_reply.sql",
+      "_whatsapp_auto_reply_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

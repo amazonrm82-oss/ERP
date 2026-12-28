@@ -457,7 +457,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // answer raises hint rate_limited and any other failure a warning and hint whatsapp:optout_failed (both retried; the
   // second logged by public.whatsapp_inbound), 'invalid' writes one platform_log line, and Meta's "Stop promotions" button
   // counts; the media and location steps are unchanged
-  "app.whatsapp_inbound_extras": "bf35b727bf862050be7c397377cc0845",
+  // WA-07 (1025) א (_whatsapp_auto_reply.sql, was bf35b727…): 021506's steps inside a block whose early returns leave it, then
+  // the menu choice and the automatic reply in their own exception block (never an opt-out reply); test 609; NEEDS a fresh review
+  "app.whatsapp_inbound_extras": "4760e325224ac68f0910655ef6f3932e",
   "app.whatsapp_media_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
   // review (4) (_whatsapp_media_review.sql): a stored file follows its message to another lead or contact, also from the
   // kept lead of a merge into a converted lead (delta review)

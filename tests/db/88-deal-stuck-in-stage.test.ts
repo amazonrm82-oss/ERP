@@ -835,6 +835,9 @@ const RERUN = [
   migrationFile("_portal_balance_tickets.sql"),
   // CMP-03 (1028) א: app.email_tracking_mint(), app.campaign_ab_counts() and public.campaign_report() last
   migrationFile("_campaign_click_links.sql"),
+  // WA-07 (1025) א: app.whatsapp_inbound_extras() and public.whatsapp_job_compose() last
+  migrationFile("_whatsapp_auto_reply.sql"),
+  migrationFile("_whatsapp_auto_reply_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

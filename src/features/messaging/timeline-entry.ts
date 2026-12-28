@@ -144,6 +144,9 @@ export const REFUSED: Record<string, string> = {
   window_other_number: "לא נשלחה: מספר הטלפון ברשומה השתנה אחרי ההודעה האחרונה של הלקוח, ואפשר לשלוח רק תבנית מאושרת.",
   window_other_connection: "לא נשלחה: הלקוח כתב למספר אחר של העסק, שכבר לא מחובר, ואפשר לשלוח רק תבנית מאושרת.",
   marketing_envelope: "לא נשלחה: בתבנית השיווקית חסרים המילה \"פרסומת\" או שורת ההסרה.",
+  // WA-07 (1025) א: the automatic out-of-hours reply
+  auto_reply_off: "לא נשלחה: התשובה האוטומטית מחוץ לשעות העבודה כובתה.",
+  auto_reply_changed: "לא נשלחה: התשובה האוטומטית השתנתה.",
   // SUB-08, owner (789) ב: the card-update notice after a failed automatic charge (app.recurring_card_update_refusal)
   charge_changed: "לא נשלחה: החיוב השתנה.",
   cycle_settled: "לא נשלחה: המחזור כבר שולם או נגבה.",
