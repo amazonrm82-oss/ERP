@@ -188,6 +188,45 @@ and build this CRM here instead. The old code is preserved on the branch
    review): the customer portal (PTL-02..PTL-04) is ONE secret-link page under this rule's approved pattern (service_role definer only,
    rate limits, never framed, no-referrer, no cookies), gathering that customer's quotes, documents, signature documents and payment
    links; no sign-in, no portal users, no one-time codes (PTL-01/05 not in wave 5).
+   In use (PRJ-07 project status page, owner 27 December 2026, answers (906) ב, (1012) ב, (1013) א, this rule's secret-link pattern;
+   migrations 021905, 021906 and 021934, applied by the courier and md5 checked 28 December 2026; an independent review and delta reviews):
+   page `/f/project/<token>` (`src/features/project-status/public-server.ts`, in the eslint allow-list) calls only
+   `public.project_status_public()` (service_role: display name, logo, colour, built-with, the project's name, stage, progress, the
+   customer note `projects.customer_status_note` and dates; never an id, a person, a cost or the internal description). One not-found
+   rule `app.project_status_link_usable`; 120 per link and 60 per sender (keyed IP hash scope `project`, re-scoped per link, 1,024
+   buckets) in 10 minutes; OPS-02 guard first; never framed, no-referrer, no cookies. Links in `app.project_status_links` (no grants,
+   SHA-256 only) through `project_status_link_create|_revoke|_status` (definer; whoever may edit the project, (1013) א), audited without
+   the token; a privacy erasure turns them off (`audit_log_project_status_links_erase`). (1012) ב: the customer portal lists, read-only
+   and with no ref, the customer's projects that have a live status link, with only this page's fields (`app.portal_items`,
+   `public.portal_public` last redefined in 021934; section `projects`, null without the `projects` key).
+   In use (CHN-02 agency monthly report, owner (902) ב, (1000) ב, (1001) א, (1002) ב, (1003) א, (1014) ב, this rule's secret-link pattern;
+   migrations 021907, 021927 and 021929, applied by the courier and md5 checked 28 December 2026; an independent review and delta
+   reviews): page `/f/agency/<token>` (`src/features/agency-reports/public-server.ts`, in the eslint allow-list) calls only
+   `public.agency_report_public()` (service_role, a stored snapshot). A draft is made by an owner or admin of a writable business with
+   plan key `agency_reports` (pro and business; never `ad_platforms`) through `public.agency_report_create` (invoker) over
+   `app.agency_report_numbers` (invoker, `jit = off`, owners/admins else `{allowed:false}`; ADS-04's lead rules over the business's own
+   leads and won deals; cost = pulled `ad_spend_days` plus hand `campaign_costs` of the months whose first day is in the period, before
+   VAT as `report_campaign_roi`, a campaign cost on its campaign, a source-only cost in the totals only, never per platform or ad; costs
+   only with `app.can_view_costs`, also when the key `campaign_costs` is gone, (1022) א) and `app.agency_report_store` (definer; pinned
+   in test 595); approved by any owner or admin before a link exists; link 30/90/365 days, SHA-256 only; 120 views per report and 60 per
+   sender (scope `agency`); never framed. `public.plans_public` (test 344's pin) was last redefined in 021929.
+   In use (ECM-03 site chat, owner 28 December 2026, answers (995) א with conditions, (1015) א, (1016) א, (1017) א, (1018) ב; migrations
+   021931 and 021932 (validates `messages_channel`, `conversation_states_channels`), applied by the courier and md5 checked 28 December
+   2026; an independent review and a delta review): the site widget's form dressed as a chat (`site_widgets.chat_mode`, owners/admins,
+   off by default, plan key `site_widget`; `/f/widget/<token>` draws `public-widget-chat.tsx`; a form, not live chat: no visitor id, no
+   cookies, nothing polls). No new service-key function or file: the route `POST /api/forms/widget/<token>` still calls only
+   `public.site_widget_submit()` (last redefined in 021931, its 60 s timeout in the definition), which judges the widget's STORED mode:
+   in chat mode a message and a way back (a phone that normalizes to E.164 or a plain email, `app.site_chat_return_ok`; else 22023
+   `site_chat:incomplete`), on the plain form a name (22023 `site_widget:name`); spam skips both. Then `intake_submit`'s path unchanged
+   (new lead or repeat inquiry, its limits, the widget's keyed sender scope, honeypot as spam, the CAP-12 flood check), and for an
+   accepted non-spam send `app.site_chat_record` (definer, no grants; never fails the send): one inbound `public.messages` row of channel
+   `site` (status received, no provider) on the record intake answered (a converted lead's contact), at most 20 a record an hour under a
+   per-record lock; only a NEW record keeps the visitor's text in `public.site_chat_messages` (read like `email_messages`, no client
+   writes, not audited; control, bidi and invisible characters stripped by `app.site_chat_text` over `app.site_chat_invisible_class`,
+   built from chr(); follows its message on conversion or merge, trigger `messages_site_chat_follow`); a repeat inquiry from an unproven
+   sender keeps only the message row (`template_code 'site_chat.repeat'`), shown as a fixed line, its text staying in intake's inquiry
+   entry ((1018) ב, as (996) א). The conversation opens or reopens in /inbox; staff answer through the existing card sends.
+   `public.site_widget_public` (last redefined in 021931) answers `chat`. Tests 600, 155.
    In use (PTL-02..PTL-04, owner 26 December 2026, answer (904) ב, this rule's secret-link pattern; migrations 021708 and 021709
    (validates `quote_link_tokens_made_by_known`, `document_link_tokens_made_by_known`), applied by the courier (021708 in two
    statement-boundary parts) and md5 checked (66 functions with BAL-05 and CAL-16/PKG-04/PKG-05) 27 December 2026; an independent
@@ -6022,6 +6061,36 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.nps_survey_send` (invoker) over `app.nps_survey_enqueue` (30 a person an hour, one open request per contact); type `nps_survey`
   is MARKETING (consent, caps, hours, envelope); the composers ask `app.nps_survey_refusal` and mint the link last; only the token's SHA-256
   in `app.nps_requests` (30 days). A score 0..6 tells the contact's owner, else owners/admins (`system`). Never framed, no-referrer, no cookies.
+
+- Wave 5, batch four (migrations 021901-021935, applied by the courier (021910, 021914, 021916, 021923, 021924 in statement-boundary
+  parts) and md5 checked (112 functions, policies, constraints, grants) 28 December 2026; independent reviews and delta reviews per lane;
+  nothing pasted by hand). PRJ-05 hours to a draft order ((1008) א), released when that order is cancelled ((1009) ב, trigger
+  `orders_release_billed_hours`), one line per employee and rate ((1010) ב) named by first name only ((1020) ב, `app.signup_first_name`,
+  else "עובד/ת"); `public.member_hourly_rates` (an employee's hourly SALE price from `effective_from`; every verb only `app.is_admin`;
+  audited; key `projects` to add or change; (1019) ב), the rate of the day the hours were logged; the price order is the employee's rate,
+  else the typed price, else `projects.hourly_rate_agorot`, else refused (`project_bill:no_rate`); (1024) ג the line's unit price shows
+  the rate to whoever reads the order (accepted: a sale price). `public.project_bill_hours` was last redefined in 021935 over
+  `app.project_bill_groups`. PRJ-06 budget vs. actual ((1011) א, `public.project_budget`). CHN-04 partners: `app.partners`,
+  `/go/signup?ref=` and the partner link `/?ref=<code>` ((1006) ב) carried by the landing page into sign-up metadata, honoured by
+  `public.create_organization` (last redefined in 021909; `app.partner_referral_users`: a person is referable once; the visitor's own
+  claim, never proof for a commission); extra trial days per partner ((1004) א); `/admin/partners` shows name, status, plan and trial end
+  ((1007) א); a linked partner (`app.partners.user_id`, set by the platform owner through `public.platform_partner_set_user`, logged
+  without the email) sees `/app/partner` through `public.partner_home()` ((1005) ב) and the account-menu link while `public.is_partner()`
+  ((1023) ב). EML-07 shared inbox: up to 3 `inbox-<hex>` addresses a business (`app.shared_inboxes`), round robin or a team, an unproven
+  sender only a repeat inquiry ((996) א); each inbox's own lead source "אימייל: <label>" (kind `shared_inbox`, `app.shared_inbox_lead_source`,
+  honoured through `app.intake_qr_source` for a form of kind `email` only, (997) ב); plan key `shared_inbox` basic and up ((999) א);
+  `public.email_inbound` was last redefined in 021925 (test 497's pin). WEB-07 blog: a post is public only with frontmatter
+  `published: true`, which only the owner sets ((998) ב; `OWNER_PUBLISHED` in `tests/unit/blog.test.ts`). WA-07 / CMP-04 / CMP-05:
+  campaign WhatsApp templates (utility allowed, (989) א), message sequences (`public.sequences`, `sequence_enrollments`, pg_cron
+  `crm-sequences`, businesses in turns, 50 a business, a manager enrolls records they see (991) ב, a deal closed won or lost stops it
+  (992) ב; pause refuses waiting jobs and keeps their steps in `resend_steps`, resume sends each once, completed enrollments included),
+  email content blocks and an A/B subject test decided by opens while EML-06's switch is on ((990) א), counted from the first message
+  sent, never automatically when none was sent; a campaign or sequence WhatsApp is charged only while the wallet stays at 0 or above
+  (`app.whatsapp_marketing_floor_room`); cancels give back counts (`app.merge_message_give_back`). `public.whatsapp_job_compose`,
+  `app.email_compose_core`, `app.job_payload_ok`, `public.job_message_may_send`, `app.sample_untouched` and `app.import_record_worked`
+  were last redefined in 021912-021924 (tests 284, 367, 479 pins). Tests 587-589, 594-604. The advisor's findings on the new
+  authenticated definers and app tables (`agency_reports`, `agency_report_view_counts`, `partners`, `partner_referral_users`,
+  `project_status_links`, `project_status_link_view_counts`, `sequence_business_turns`, `shared_inboxes`) are expected.
 
 ### Checklist for every new table (the tests enforce most of it)
 
