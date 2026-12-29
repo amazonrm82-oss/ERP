@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { NPS_GROUP_LABELS, NPS_MIN_RESPONSES } from "@/features/nps/nps";
 import { getNpsDueContacts, getNpsReport } from "@/features/nps/queries";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -63,29 +64,26 @@ export default async function NpsReportPage({ params }: Props) {
         </CardBody>
       </Card>
       {report.byMonth.length > 0 ? (
-        <Card aria-labelledby="nps-months-title">
-          <CardHeader id="nps-months-title" title="לפי חודש" />
-          <CardBody className="overflow-x-auto">
-            <table className="w-full text-md">
-              <thead>
-                <tr className="text-start text-sm text-ink-soft">
-                  <th scope="col" className="py-1 text-start font-medium">חודש</th>
-                  <th scope="col" className="py-1 text-start font-medium">תשובות</th>
-                  <th scope="col" className="py-1 text-start font-medium">NPS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.byMonth.map((m) => (
-                  <tr key={m.month} className="border-t border-line">
-                    <td className="py-1" dir="ltr">{m.month}</td>
-                    <td className="py-1">{m.total}</td>
-                    <td className="py-1">{npsText(m.nps)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardBody>
-        </Card>
+        <Table caption="לפי חודש">
+          <thead>
+            <tr>
+              <Th>חודש</Th>
+              <Th>תשובות</Th>
+              <Th>NPS</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.byMonth.map((m) => (
+              <Tr key={m.month}>
+                <Td>
+                  <bdi dir="ltr">{m.month}</bdi>
+                </Td>
+                <Td>{m.total}</Td>
+                <Td>{npsText(m.nps)}</Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
       ) : null}
       <Card aria-labelledby="nps-due-title">
         <CardHeader id="nps-due-title" title="לקוחות שהגיע זמנם לסקר" />
