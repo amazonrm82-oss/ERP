@@ -47,7 +47,7 @@ export default async function SiteWidgetPage({ params }: Props) {
   const editable = inPlan && canWrite;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="sw-title">
         <CardHeader id="sw-title" title="כפתור באתר" />
         <CardBody className="space-y-4">

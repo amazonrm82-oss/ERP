@@ -53,7 +53,7 @@ export default async function ProjectSettingsPage({ params }: Props) {
   const pipelineName = new Map(pipelines.map((pipeline) => [pipeline.id, pipeline.name]));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="projects-module">
         <CardHeader id="projects-module" title="מודול הפרויקטים" />
         <CardBody className="space-y-3 text-md">

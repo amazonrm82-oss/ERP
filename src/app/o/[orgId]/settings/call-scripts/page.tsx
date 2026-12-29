@@ -34,7 +34,7 @@ export default async function CallScriptsPage({ params }: Props) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="call-scripts-title">
         <CardHeader id="call-scripts-title" title="תסריטי שיחה" />
         <CardBody className="space-y-2 pb-0 text-md text-ink-soft">

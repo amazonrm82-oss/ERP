@@ -25,7 +25,7 @@ export default async function ProductListsPage({ params }: Props) {
   const tree = categoryTree(categories);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="product-categories-title">
         <CardHeader id="product-categories-title" title="קטגוריות מוצרים" />
         <CardBody className="space-y-2 pb-0 text-md text-ink-soft">

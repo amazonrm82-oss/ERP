@@ -48,7 +48,7 @@ export default async function CommissionSettingsPage({ params }: Props) {
   const targetLabel = new Map(targets.map((t) => [t.value, t.label]));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="cms-title">
         <CardHeader id="cms-title" title="עמלות" />
         <CardBody className="space-y-2 text-md text-ink-soft">

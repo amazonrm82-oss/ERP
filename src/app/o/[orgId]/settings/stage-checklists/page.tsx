@@ -30,7 +30,7 @@ export default async function StageChecklistsPage({ params }: Props) {
   const [pipelines, items] = await Promise.all([listPlaybookPipelines(orgId), listChecklistItems(orgId)]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="stage-checklists-title">
         <CardHeader id="stage-checklists-title" title="רשימות תיוג לשלבים" />
         <CardBody className="space-y-2 text-md text-ink-soft">
