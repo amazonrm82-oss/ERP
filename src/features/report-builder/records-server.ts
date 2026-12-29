@@ -12,7 +12,7 @@ import { formatDateTime } from "@/lib/format";
 import { readAllPagesByIds } from "@/lib/paged-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { RB_OBJECTS, type RbObject } from "./catalog";
+import { RB_FIELDS, RB_OBJECTS, type RbObject } from "./catalog";
 import { RECORDS_SHEET_MAX, withGroupColumns, type RecordGroup, type RecordItem, type RecordsTable } from "./export-file";
 import { specErrorMessage, type RbFieldView } from "./queries";
 import type { DashboardFilters, RbSpec } from "./spec";
@@ -29,15 +29,37 @@ const recordsAnswer = z.union([
     object: z.enum(RB_OBJECTS),
     groups: z.array(z.object({ key: z.string(), kind: z.string(), bucket: z.string().nullable().optional() })),
     items: z
-      .array(z.object({ id: z.string().uuid(), k1: key, l1: key, k2: key, l2: key }))
+      .array(
+        z.object({
+          id: z.string().uuid(),
+          k1: key,
+          l1: key,
+          k2: key,
+          l2: key,
+          // the timeline's own fields (its list has no export to read cells from)
+          activity: z
+            .object({ type: z.string(), author: z.string().uuid().nullable(), at: z.string(), record: z.string() })
+            .optional(),
+        }),
+      )
       .max(RECORDS_SHEET_MAX),
     more: z.boolean(),
   }),
 ]);
 
+export type ActivityCells = { type: string; author: string | null; at: string; record: string };
+
 export type RecordIds =
   | { allowed: false }
-  | { allowed: true; object: RbObject; groups: RecordGroup[]; items: RecordItem[]; ids: string[]; more: boolean };
+  | {
+      allowed: true;
+      object: RbObject;
+      groups: RecordGroup[];
+      items: RecordItem[];
+      ids: string[];
+      more: boolean;
+      activities?: Map<string, ActivityCells>;
+    };
 
 export async function customReportRecordIds(
   orgId: string,
@@ -64,6 +86,9 @@ export async function customReportRecordIds(
       items: value.items.map((i) => ({ id: i.id, k1: i.k1 ?? null, l1: i.l1 ?? null, k2: i.k2 ?? null, l2: i.l2 ?? null })),
       ids: value.items.map((i) => i.id),
       more: value.more,
+      ...(value.object === "activity"
+        ? { activities: new Map(value.items.flatMap((i) => (i.activity ? [[i.id, i.activity] as const] : []))) }
+        : {}),
     },
   };
 }
@@ -105,18 +130,47 @@ async function meetingRecords(orgId: string, ids: string[]): Promise<RecordsTabl
   };
 }
 
+const ACTIVITY_HEADER = ["סוג הפעילות", "נרשמה על ידי", "תאריך", "סוג רשומה"];
+// the builder's timeline keys these columns already show
+const ACTIVITY_KEYS = ["type", "author", "created", "record"];
+
+/** A report's timeline entries from the answer's own fields (never the body), in the order of the items. */
+async function activityRecords(answer: { items: RecordItem[] }, cells: Map<string, ActivityCells>): Promise<RecordsTable & { rowIds: string[] }> {
+  const rows = answer.items.flatMap((item) => {
+    const cell = cells.get(item.id);
+    return cell ? [{ id: item.id, ...cell }] : [];
+  });
+  const authors = await getUserNames(rows.map((row) => row.author));
+  const label = (field: string, value: string) => RB_FIELDS.activity.find((f) => f.key === field)?.options?.find((o) => o.value === value)?.label ?? value;
+  return {
+    header: ACTIVITY_HEADER,
+    rowIds: rows.map((row) => row.id),
+    body: rows.map((row) => [
+      label("type", row.type),
+      row.author ? (authors.get(row.author) ?? "") : "",
+      formatDateTime(row.at),
+      label("record", row.record),
+    ]),
+  };
+}
+
 /**
  * The records sheet of a report: the object's default list columns (the list export's cells), or the meetings table, and
  * (owner (859) א) the report's group fields as further columns when they are not among them, with the run's own labels.
  */
 export async function customReportRecordsTable(
   orgId: string,
-  answer: { object: RbObject; groups: RecordGroup[]; items: RecordItem[] },
+  answer: { object: RbObject; groups: RecordGroup[]; items: RecordItem[]; activities?: Map<string, ActivityCells> },
   fields: RbFieldView[],
 ): Promise<RecordsTable> {
   const ids = answer.items.map((item) => item.id);
   if (ids.length > RECORDS_SHEET_MAX) throw new Error("customReportRecordsTable: too many ids");
-  const base = answer.object === "meeting" ? await meetingRecords(orgId, ids) : await exportRecordsByIds(orgId, answer.object, ids);
-  const shownKeys = answer.object === "meeting" ? MEETING_KEYS : defaultListColumnKeys(answer.object);
+  const object = answer.object;
+  if (object === "activity") {
+    const base = await activityRecords(answer, answer.activities ?? new Map());
+    return withGroupColumns(base, answer, fields, ACTIVITY_KEYS);
+  }
+  const base = object === "meeting" ? await meetingRecords(orgId, ids) : await exportRecordsByIds(orgId, object, ids);
+  const shownKeys = object === "meeting" ? MEETING_KEYS : defaultListColumnKeys(object);
   return withGroupColumns(base, answer, fields, shownKeys);
 }

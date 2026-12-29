@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -106,7 +106,14 @@ describe("the dashboard's order", () => {
 
 describe("the catalog and the migration", () => {
   it("every built-in key of the screen is in the migration's catalog", () => {
-    const sql = readFileSync(path.resolve(__dirname, "../../supabase/migrations/20261006021411_report_builder.sql"), "utf8");
+    // the latest migration that defines the catalog (021411, then the timeline object's)
+    const dir = path.resolve(__dirname, "../../supabase/migrations");
+    const latest = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .filter((f) => readFileSync(path.join(dir, f), "utf8").includes("create or replace function app.report_builder_builtin("))
+      .at(-1) as string;
+    const sql = readFileSync(path.join(dir, latest), "utf8");
     for (const object of RB_OBJECTS) {
       for (const field of RB_FIELDS[object]) expect(sql, `${object}.${field.key}`).toContain(`('${object}', '${field.key}',`);
     }

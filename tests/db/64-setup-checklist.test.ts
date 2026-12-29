@@ -1686,6 +1686,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BRN-01/02 follow-up redefines app.branch_default_fill() / app.booking_links_branch() of _branch_routing_booking.sql
       // and public.booking_submit() / public.booking_manage_change() of _booking_waitlist_deposits.sql last (one write)
       "_booking_branch_one_write.sql",
+      // RPT-04 completion redefines app.report_builder_builtin() / _object() / _compile() of _report_builder.sql and
+      // public.custom_report_records() of _report_builder_export_records.sql last (the timeline object)
+      "_report_builder_activities.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

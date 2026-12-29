@@ -12,5 +12,6 @@ export function objectLabels(terms: OrgTerms): Record<RbObject, string> {
     deal: recordTypeNames("deal", terms).plural,
     task: recordTypeNames("task", terms).plural,
     meeting: "פגישות",
+    activity: "פעילות בציר הזמן",
   };
 }
