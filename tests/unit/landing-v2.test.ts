@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { CONTACT_BUSINESS_TYPES, CONTACT_CONSENT_VERSION, CONTACT_HONEYPOT_FIELD, CONTACT_STARTED_FIELD, contactBusinessTypeField, contactFormHosts, contactFormToken, contactMessage } from "@/features/landing/contact";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
-import { ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
+import { nextRotIndex, ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
 import { FAQ, moreChips, SMS_PACKS_SOON_LINE, smsPacksAnswer } from "@/features/landing/components/sections";
 import { SMS_PACKS } from "@/features/sms-balance/packs";
 import { comparisonRows, FRONT_LINES, HIGHLIGHTED_PLAN_KEY, shortCapabilityLabel, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
@@ -143,10 +143,13 @@ describe("LND-20 v2 page", () => {
     expect(hero).toContain("בלי כרטיס אשראי");
   });
 
-  it("the word swap makes one pass within 5 seconds; nothing loops without the pause control", () => {
+  it("the word swap loops back to the first word and stops with the page's pause control", () => {
     expect(ROT_WORDS).toEqual(["לידים", "לקוחות", "עסקאות", "כסף"]);
-    expect(ROT_SWAP_MS * (ROT_WORDS.length - 1)).toBeLessThan(5000);
-    expect(read("src/features/landing/components/rot-word.tsx")).not.toContain("setInterval");
+    expect(ROT_WORDS.map((_, i) => ROT_WORDS[nextRotIndex(i)])).toEqual(["לקוחות", "עסקאות", "כסף", "לידים"]);
+    expect(ROT_SWAP_MS).toBeGreaterThanOrEqual(1000);
+    const rot = read("src/features/landing/components/rot-word.tsx");
+    expect(rot).toContain("LANDING_MOTION_EVENT");
+    expect(rot).toContain("prefers-reduced-motion: reduce");
     const pause = read("src/features/landing/components/pause-button.tsx");
     expect(pause).toContain("pauseAnimations");
     expect(pause).toContain("aria-pressed={paused}");

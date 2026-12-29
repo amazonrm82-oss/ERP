@@ -11,7 +11,7 @@ function setSvgs(paused: boolean) {
 
 /**
  * WCAG 2.2.2: the page's moving parts (the hero's background and product loop, the marquee, the flow's dots, the CTA's
- * gradient) run longer than five seconds, so one button pauses and resumes all of them. Under prefers-reduced-motion
+ * gradient, the hero's swapping word) run longer than five seconds, so one button pauses and resumes all of them. Under prefers-reduced-motion
  * nothing moves (CSS, the canvas draws one still frame, the SVG animations are paused here), and the button is not shown.
  */
 export function PauseButton() {
