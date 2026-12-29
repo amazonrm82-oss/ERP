@@ -1686,6 +1686,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BRN-01/02 follow-up redefines app.branch_default_fill() / app.booking_links_branch() of _branch_routing_booking.sql
       // and public.booking_submit() / public.booking_manage_change() of _booking_waitlist_deposits.sql last (one write)
       "_booking_branch_one_write.sql",
+      // Wave 4 completion item 10: app.whatsapp_meeting_fallback_one() / app.run_meeting_customer_upkeep() and the
+      // meeting row's fallback columns (validated after), then app.sweep_whatsapp_media() of _whatsapp_media.sql last
+      "_whatsapp_meeting_fallback.sql",
+      "_whatsapp_meeting_fallback_validate.sql",
+      "_whatsapp_media_late_uploads.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

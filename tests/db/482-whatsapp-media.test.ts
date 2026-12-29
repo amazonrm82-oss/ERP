@@ -421,6 +421,66 @@ describe("WhatsApp inbound media (WA-05)", () => {
     expect(names.b).toBe("WhatsApp מסמך 2026-12-15 12-00.pdf");
   });
 
+  it("item 10 (c): an upload that lands after the cleanup handled its path goes to the cleanup again; a stored file never", async () => {
+    const id = msgId();
+    await inbound(number, [image(phone(), id, "image/jpeg")]);
+    const row = await textRow(id);
+    const media = await mediaRow(row.id);
+    // the first lease mints a path; a second lease mints another and sends the first to the cleanup
+    const l1 = await lease(media.job_id);
+    const first = String((await claim(media.job_id, l1)).path);
+    const l2 = await lease(media.job_id);
+    const second = String((await claim(media.job_id, l2)).path);
+    expect(second).not.toBe(first);
+    expect(await orphanQueued(first)).toBe(1);
+    const kept = await asAdmin(async (q) =>
+      (await q<{ path: string }>("select path from app.whatsapp_media_paths where media_row_id = $1 order by path", [media.id])).rows.map((r) => r.path),
+    );
+    expect(kept).toEqual([first, second].sort());
+    // the nightly cleanup handled the first path before its cut upload landed
+    await asService((q) => q("select public.finish_orphan_files($1)", [[first]]));
+    await upload(first, 900, "image/jpeg");
+    // the second lease stores its file
+    await upload(second, 1000, "image/jpeg");
+    expect(await record(media.job_id, l2, "uploaded", 1000, "image/jpeg")).toEqual({ status: "stored" });
+    // not looked at within 26 hours of minting
+    await asAdmin((q) => q("select app.sweep_whatsapp_media()"));
+    expect(await orphanQueued(first)).toBe(0);
+    await asAdmin((q) => q("update app.whatsapp_media_paths set minted_at = now() - interval '27 hours' where media_row_id = $1", [media.id]));
+    await asAdmin((q) => q("select app.sweep_whatsapp_media()"));
+    expect(await orphanQueued(first)).toBe(1);
+    // the stored file's path is never queued; each path is looked at once
+    expect(await orphanQueued(second)).toBe(0);
+    const marks = await asAdmin(async (q) =>
+      (await q<Answer>("select path, requeued, rechecked_at is not null as looked from app.whatsapp_media_paths where media_row_id = $1", [media.id])).rows,
+    );
+    expect(marks).toEqual(
+      expect.arrayContaining([
+        { path: first, requeued: true, looked: true },
+        { path: second, requeued: false, looked: true },
+      ]),
+    );
+    await asService((q) => q("select public.finish_orphan_files($1)", [[first]]));
+    await asAdmin((q) => q("select app.sweep_whatsapp_media()"));
+    expect(await orphanQueued(first)).toBe(0);
+  });
+
+  it("item 10 (c): a pending row's current path is never looked at, however old", async () => {
+    const id = msgId();
+    await inbound(number, [image(phone(), id, "image/jpeg")]);
+    const media = await mediaRow((await textRow(id)).id);
+    const l = await lease(media.job_id);
+    const path = String((await claim(media.job_id, l)).path);
+    await upload(path, 700, "image/jpeg");
+    await asAdmin((q) => q("update app.whatsapp_media_paths set minted_at = now() - interval '27 hours' where path = $1", [path]));
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.whatsapp_media_recheck_paths(500) as n")).rows[0].n)).toBe(0);
+    expect(await orphanQueued(path)).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from app.whatsapp_media_paths where path = $1 and rechecked_at is null", [path]))).toBe(1);
+    // its recording ends the row: the path goes to the cleanup at once (021502), and later the recheck finds no file for it
+    expect(await record(media.job_id, l, "not_stored", null, null, "provider")).toMatchObject({ status: "not_stored" });
+    expect(await orphanQueued(path)).toBe(1);
+  });
+
   it("only the server role calls the worker's functions; their bodies are the reviewed ones", async () => {
     const rows = await asAdmin(
       async (q) =>
@@ -436,6 +496,7 @@ describe("WhatsApp inbound media (WA-05)", () => {
                  or (n.nspname = 'app' and p.proname in ('whatsapp_inbound_extras', 'whatsapp_media_end', 'whatsapp_media_job', 'whatsapp_media_refusal',
                                                           'whatsapp_media_mime', 'whatsapp_media_file_name', 'whatsapp_media_types', 'whatsapp_media_daily_limit',
                                                           'whatsapp_media_max_bytes', 'sweep_whatsapp_media',
+                                                          'whatsapp_media_paths_keep', 'whatsapp_media_recheck_paths',
                                                           'whatsapp_media_row_gone', 'whatsapp_media_file_follow'))
               order by 1`,
           )
@@ -451,7 +512,12 @@ describe("WhatsApp inbound media (WA-05)", () => {
 });
 
 const REVIEWED_MD5: Record<string, string> = {
-  "app.sweep_whatsapp_media": "0eca4d4b3cd27e484d67b10856351dbb",
+  // wave 4 completion item 10 (c) (_whatsapp_media_late_uploads.sql, was 0eca4d4b…): 021502's body, then
+  // app.whatsapp_media_recheck_paths in its own block (a released path whose cut upload landed after the cleanup goes to the
+  // cleanup again); NEEDS a fresh review
+  "app.sweep_whatsapp_media": "5bef7b4c1166ee97b99f731d42c44f82",
+  "app.whatsapp_media_paths_keep": "6506cdf94e67b451ab3c0719471303a4",
+  "app.whatsapp_media_recheck_paths": "2972f17b806ae9eea070e5b666b7b6f4",
   // owner (772) ב (_whatsapp_optout.sql, was b6b45d54…), then the lead's review (_whatsapp_media_review.sql, was fd83412e…):
   // 021502's body with the opt-out of a text, button or list reply judged BEFORE the media step's catch-all; a rate-limited
   // answer raises hint rate_limited and any other failure a warning and hint whatsapp:optout_failed (both retried; the
