@@ -859,6 +859,8 @@ const RERUN = [
   migrationFile("_org_health_sign_in_days.sql"),
   // item 17 (AUT-14): public.ai_step_compose and app.automation_template_problem last
   migrationFile("_ai_step_options_templates.sql"),
+  // weekly review of 29 December 2026: RVW-256/257/260, RVW-261, RVW-259 and RVW-264 (ד) last
+  migrationFile("_review_1229_customer_moves.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
