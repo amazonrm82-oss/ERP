@@ -10,8 +10,8 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/$", "/features$", "/about$", "/status$", "/industries/", "/help", "/legal"],
-      disallow: ["/o/", "/app", "/admin", "/api/", "/f/", "/login", "/signup", "/forgot-password", "/reset-password", "/onboarding", "/invite", "/agreement", "/auth", "/go/"],
+      allow: ["/$", "/features$", "/about$", "/status$", "/industries/", "/help", "/legal", "/developers", "/blog"],
+      disallow: ["/o/", "/app", "/admin", "/api/", "/f/", "/login", "/signup", "/forgot-password", "/reset-password", "/onboarding", "/invite", "/agreement", "/auth", "/go/", "/accountant"],
     },
     sitemap: site ? new URL("/sitemap.xml", site).toString() : undefined,
   };

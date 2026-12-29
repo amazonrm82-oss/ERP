@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { SkipLink } from "@/components/skip-link";
 import { ChatIcon, PhoneIcon } from "@/components/ui/icons";
+import { PUBLISHED_BLOG_POSTS } from "@/features/blog/posts";
 import { LEGAL_DOCUMENTS } from "@/features/legal/documents";
 import { SMS_PACKS } from "@/features/sms-balance/packs";
 import { formatNumber } from "@/lib/format";
@@ -430,9 +431,12 @@ export function LandingFooter() {
             <li>
               <Link href={paths.help}>מרכז עזרה</Link>
             </li>
-            <li>
-              <Link href={paths.blog}>בלוג ומדריכים</Link>
-            </li>
+            {/* WEB-07: only once a post is published (an empty index is noindex and says "בדרך") */}
+            {PUBLISHED_BLOG_POSTS.length > 0 ? (
+              <li>
+                <Link href={paths.blog}>בלוג ומדריכים</Link>
+              </li>
+            ) : null}
             <li>
               <Link href={paths.roadmap}>מפת דרכים</Link>
             </li>
