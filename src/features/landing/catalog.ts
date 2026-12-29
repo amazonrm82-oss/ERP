@@ -58,6 +58,11 @@ export const FEATURES: Feature[] = [
   { key: "punch_cards", status: "live", icon: TagIcon, title: "כרטיסיות", text: "כרטיסייה נפתחת עם התשלום, וכל פגישה שהתקיימה מורידה כניסה." },
   { key: "presence", status: "live", icon: UsersIcon, title: "כרטיס ביקור וקוד QR", text: "כרטיס ביקור דיגיטלי לכל נציג וקודי QR, וכל פנייה נכנסת כליד." },
   { key: "goals", status: "live", icon: ChartIcon, title: "יעדים", text: "יעד לעסק, לצוות או לנציג, והתקדמות מול היעד בכל חודש." },
+  { key: "calendar", status: "live", icon: CalendarIcon, title: "יומן ופגישות", text: "יומן לכל נציג ולצוות, סוגי פגישה ותזכורות, וחיבור ליומן שבטלפון." },
+  { key: "projects", status: "live", icon: BoardIcon, title: "פרויקטים ורישום שעות", text: "לוח פרויקטים, משימות מתבנית, מעקב התקדמות ושעון עצר לרישום שעות." },
+  { key: "tickets", status: "live", icon: InboxIcon, title: "פניות שירות", text: "פנייה עם קטגוריה, עדיפות ויעד זמן לפי שעות העבודה, והסלמה כשהיא מתעכבת." },
+  { key: "custom_reports", status: "live", icon: ChartIcon, title: "בונה דוחות ודשבורדים", text: "דוח משלכם מהנתונים של העסק, ודשבורד מדוחות שמורים עם שיתוף לפי תפקיד." },
+  { key: "api", status: "live", icon: BoltIcon, title: "API למפתחים", text: "API ו-webhooks יוצאים לחיבור מערכות אחרות, עם תיעוד פתוח." },
 ];
 
 export const LIVE_FEATURES = FEATURES.filter((feature) => feature.status === "live");
