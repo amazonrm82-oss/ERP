@@ -47,41 +47,43 @@ const STATUS_TONES: Record<PaymentStatus, BadgeTone> = {
  * becomes the current one and the earlier ones stay as versions.
  */
 export async function RecordPaymentsCard({ orgId, subject }: Props) {
-  const access = await getPaymentsAccess(orgId);
+  // 1080 א: the access checks and the reads that need only the subject start together (reads only; when the plan lacks
+  // payments their answers are not used)
+  const [access, { payments, names }, context, allocation] = await Promise.all([
+    getPaymentsAccess(orgId),
+    listRecordPayments(orgId, subject),
+    getOrgContext(orgId),
+    // PAY-02
+    getAllocationAccess(orgId),
+  ]);
   if (!access.inPlan) return null;
-  const [{ payments, names }, context] = await Promise.all([listRecordPayments(orgId, subject), getOrgContext(orgId)]);
   if (payments.length === 0 && !access.canRecord) return null;
-  // PAY-01 follow-up: each payment's file (a receipt, a confirmation), with its versions
-  const { files, names: uploaders } = await listHolderFiles(
-    orgId,
-    "payment",
-    payments.map((p) => p.id),
-  );
-  // PAY-02: what each payment allocated to documents, and its credit
-  const allocation = await getAllocationAccess(orgId);
   const ids = payments.map((p) => p.id);
-  const [money, allocations, credit] = allocation.inPlan
-    ? await Promise.all([getMoneyState(orgId, [], ids), listAllocations(orgId, { payments: ids }), getSubjectCredit(orgId, subject)])
-    : [null, [], NO_CREDIT];
+  const [{ files, names: uploaders }, [money, allocations, credit], advanceTargets, advanceNumbers, refundCreditDocuments, providerRefundable] =
+    await Promise.all([
+      // PAY-01 follow-up: each payment's file (a receipt, a confirmation), with its versions
+      listHolderFiles(orgId, "payment", ids),
+      // PAY-02: what each payment allocated to documents, and its credit
+      allocation.inPlan
+        ? Promise.all([getMoneyState(orgId, [], ids), listAllocations(orgId, { payments: ids }), getSubjectCredit(orgId, subject)])
+        : Promise.resolve([null, [], NO_CREDIT] as [null, Awaited<ReturnType<typeof listAllocations>>, typeof NO_CREDIT]),
+      // PAY-03: what a new payment may be an advance for, and the numbers the advances name
+      access.canRecord ? listAdvanceTargets(orgId, subject) : Promise.resolve([]),
+      advanceLinkNumbers(
+        orgId,
+        payments.flatMap((p) => (p.advance ? [p.advance] : [])),
+      ),
+      // PAY-08: the recorded credit invoices a refund may name (owners and admins refund)
+      access.canCorrect ? listRefundCreditDocuments(orgId, subject) : Promise.resolve([]),
+      // LNK-07: the payments a payment link was paid with, refunded through the provider (owners and admins)
+      access.canCorrect ? listProviderRefundable(orgId, ids) : Promise.resolve(new Map<string, ProviderRefundState>()),
+    ]);
   // PAY-03: the customer's credit (this record's, and its company's contacts and deals')
   const creditText = creditLine(credit);
-  // PAY-03: what a new payment may be an advance for, and the numbers the advances name
-  const [advanceTargets, advanceNumbers] = await Promise.all([
-    access.canRecord ? listAdvanceTargets(orgId, subject) : Promise.resolve([]),
-    advanceLinkNumbers(
-      orgId,
-      payments.flatMap((p) => (p.advance ? [p.advance] : [])),
-    ),
-  ]);
-  // PAY-08: the recorded credit invoices a refund may name (owners and admins refund)
-  const creditDocuments = access.canCorrect
-    ? (await listRefundCreditDocuments(orgId, subject)).map((doc) => ({
-        id: doc.id,
-        label: `חשבונית זיכוי${doc.number ? ` ${doc.number}` : ""} מ-${formatDate(`${doc.docDate}T12:00:00Z`)}`,
-      }))
-    : [];
-  // LNK-07: the payments a payment link was paid with, refunded through the provider (owners and admins)
-  const providerRefundable = access.canCorrect ? await listProviderRefundable(orgId, ids) : new Map<string, ProviderRefundState>();
+  const creditDocuments = refundCreditDocuments.map((doc) => ({
+    id: doc.id,
+    label: `חשבונית זיכוי${doc.number ? ` ${doc.number}` : ""} מ-${formatDate(`${doc.docDate}T12:00:00Z`)}`,
+  }));
   const today = zoneDate(new Date(), context.org.timeZone);
   const titleId = `payments-${subject.id}`;
   const total = receivedTotal(payments);

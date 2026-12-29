@@ -102,7 +102,26 @@ export default async function LeadPage({ params, searchParams }: Props) {
     notFound();
   }
 
-  const [lead, lookups, fieldDefs, reasons, follow, cardLayout, terms] = await Promise.all([
+  // 1080 א: every read that needs only the business, the person and the lead's id starts here together; the reads that
+  // need the lead's row start right after it (below). Nothing here writes.
+  const relationTypesRead = listRelationTypes(orgId);
+  const [
+    lead,
+    lookups,
+    fieldDefs,
+    reasons,
+    follow,
+    cardLayout,
+    terms,
+    tags,
+    productsEnabled,
+    hasQuotes,
+    branchPicker,
+    aiDraftOn,
+    hebrewDates,
+    relationTypes,
+    referrals,
+  ] = await Promise.all([
     getLead(orgId, leadId),
     getLeadLookups(orgId),
     listFieldDefinitions(orgId, "lead"),
@@ -112,6 +131,20 @@ export default async function LeadPage({ params, searchParams }: Props) {
     getCardLayout(orgId, "lead"),
     // FLD-10: the business's words for leads, contacts and deals
     getOrgTerms(orgId),
+    listTags(orgId),
+    // LEAD-04: whether the plan has the product catalog
+    requestedProductEnabled(orgId),
+    // QUO-01
+    orgHasFeature(orgId, "quotes"),
+    // BRN-01
+    getBranchPicker(orgId),
+    // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
+    aiDraftDefaults(orgId),
+    // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
+    orgHasFeature(orgId, "hebrew_dates"),
+    // CON-06: the business's relation types, and the contacts this lead referred
+    relationTypesRead,
+    relationTypesRead.then((types) => listLeadReferrals(orgId, leadId, types)),
   ]);
   if (!lead) {
     // SPD-01 (owner (186)-(188), (212) ב): an open lead nobody owns, offered to this person to take although the business's
@@ -123,32 +156,22 @@ export default async function LeadPage({ params, searchParams }: Props) {
     return <TakeOnlyLead orgId={orgId} lead={unowned} statuses={lookups.statuses} sources={lookups.sources} terms={terms} canWrite={canWrite} />;
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
-  const fields = await withFieldRefs(orgId, fieldDefs, [lead.custom_fields]);
-  // LEAD-04: the requested product, and whether the plan has the product catalog
-  const [tags, owners, productsEnabled, requestedProduct, hasQuotes, branchPicker, aiDraftOn] = await Promise.all([
-    listTags(orgId),
+  // LEAD-04: the requested product
+  // PRV-05: a view of the lead (logged only in sensitive information mode); once, after the lead was found, as before
+  const [fields, owners, requestedProduct, , computed] = await Promise.all([
+    withFieldRefs(orgId, fieldDefs, [lead.custom_fields]),
     getUserNames([lead.owner_id]),
-    requestedProductEnabled(orgId),
     getRequestedProduct(orgId, lead.requested_product_id),
-    // QUO-01
-    orgHasFeature(orgId, "quotes"),
-    // BRN-01
-    getBranchPicker(orgId),
-    // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
-    aiDraftDefaults(orgId),
-    // PRV-05: a view of the lead (logged only in sensitive information mode)
     logRecordView(orgId, "lead", leadId),
+    // FLD-12: the computed fields' values, added to the details card's custom values
+    computedValues(orgId, "lead", [lead.id]),
   ]);
-  // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
-  const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
 
   const name = leadDisplayName({ fullName: lead.full_name, email: lead.email, phone: lead.phone });
   const status = lookups.statuses.find((option) => option.id === lead.status_id);
   const isConverted = lead.converted_at !== null;
   // CON-06: the contacts this lead referred; added while the lead is not converted (then they live on its contact)
   const canRefer = canWrite && canEditRecordHint(context, lead.owner_id) && !isConverted;
-  const relationTypes = await listRelationTypes(orgId);
-  const referrals = await listLeadReferrals(orgId, lead.id, relationTypes);
   const referralType = relationTypes.find((type) => type.key === REFERRAL_TYPE_KEY && type.isActive) ?? null;
 
   return (
@@ -167,7 +190,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
             <Suspense fallback={null}>
               <ShareButton orgId={orgId} kind="lead" recordId={lead.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
             </Suspense>
-            {context.canWrite ? <ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /> : null}
+            {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /></Suspense> : null}
             {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
                 Suspense so the page renders first */}
             {context.canWrite ? (
@@ -248,10 +271,16 @@ export default async function LeadPage({ params, searchParams }: Props) {
         <div className="order-2 space-y-5 lg:order-1">
           <Timeline orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={canWrite} filter={tl} chatImport={canEditRecordHint(context, lead.owner_id)} />
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}
-          <RecordFiles orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+          <Suspense fallback={null}>
+            <RecordFiles orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+          </Suspense>
           <div className="space-y-5 print:hidden empty:hidden">
-            <DuplicatesCard orgId={orgId} type="lead" id={lead.id} canMerge={context.canDelete} />
-            <RecordHistory orgId={orgId} entityType="leads" entityId={lead.id} />
+            <Suspense fallback={null}>
+              <DuplicatesCard orgId={orgId} type="lead" id={lead.id} canMerge={context.canDelete} />
+            </Suspense>
+            <Suspense fallback={null}>
+              <RecordHistory orgId={orgId} entityType="leads" entityId={lead.id} />
+            </Suspense>
           </div>
         </div>
 
@@ -261,8 +290,12 @@ export default async function LeadPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
           </Suspense>
-          <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
-          <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          <Suspense fallback={null}>
+            <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          </Suspense>
           {isConverted ? (
             <Card aria-labelledby="converted-title">
               <CardHeader id="converted-title" title={`${terms.lead.theSingular} ${byGender(terms.lead, "הומר", "הומרה")}`} />
@@ -319,13 +352,17 @@ export default async function LeadPage({ params, searchParams }: Props) {
           {/* DQL-01: a converted lead lives on as its contact and deal */}
           {!isConverted ? (
             <div className="print:hidden empty:hidden">
-              <CompletenessCard orgId={orgId} type="lead" id={lead.id} editBase={canWrite && canEditRecordHint(context, lead.owner_id) ? paths.lead(orgId, lead.id) : null} />
+              <Suspense fallback={null}>
+                <CompletenessCard orgId={orgId} type="lead" id={lead.id} editBase={canWrite && canEditRecordHint(context, lead.owner_id) ? paths.lead(orgId, lead.id) : null} />
+              </Suspense>
             </div>
           ) : null}
 
           {/* LEAD-05: shown only while the business has an active score rule */}
           <div className="empty:hidden">
-            <LeadScoreCard orgId={orgId} leadId={lead.id} />
+            <Suspense fallback={null}>
+              <LeadScoreCard orgId={orgId} leadId={lead.id} />
+            </Suspense>
           </div>
 
           <LeadDetailsCard
@@ -349,7 +386,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
               lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
-              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...(await computedValues(orgId, "lead", [lead.id]))[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...computed[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
               attribution: attributionRows(lead),
               campaign: lead.campaign,
               budgetAgorot: lead.budget_agorot,
@@ -394,21 +431,29 @@ export default async function LeadPage({ params, searchParams }: Props) {
           />
 
           {/* SGN-02: documents sent from this lead for signature, and the signed PDFs */}
-          <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
+          <Suspense fallback={null}>
+            <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
+          </Suspense>
           {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
-          <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          <Suspense fallback={null}>
+            <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          </Suspense>
           {/* BIZ-05 */}
-          <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          <Suspense fallback={null}>
+            <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          </Suspense>
 
           <div className="print:hidden">
-            <RecordConsents
-              orgId={orgId}
-              subject={{ kind: "lead", id: lead.id }}
-              canEdit={canEditRecordHint(context, lead.owner_id)}
-              hasPhone={Boolean(lead.phone_e164)}
-              hasEmail={Boolean(lead.email?.trim())}
-              canLift={isAdminRole(context.role)}
-            />
+            <Suspense fallback={null}>
+              <RecordConsents
+                orgId={orgId}
+                subject={{ kind: "lead", id: lead.id }}
+                canEdit={canEditRecordHint(context, lead.owner_id)}
+                hasPhone={Boolean(lead.phone_e164)}
+                hasEmail={Boolean(lead.email?.trim())}
+                canLift={isAdminRole(context.role)}
+              />
+            </Suspense>
           </div>
 
         </div>
