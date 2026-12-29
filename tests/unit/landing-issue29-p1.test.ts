@@ -91,4 +91,10 @@ describe("issue 29, priority 1", () => {
   it("(1070) א: no kits line until its wording is approved", () => {
     expect(read(`${LANDING}/industry-page.tsx`)).not.toContain("ערכה היא קיצור דרך");
   });
+
+  it("(1073) א: the landing's primary blue is #2a5be0 (landing tokens only; white on it is checked in design-tokens.test.ts)", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--mx-ln-accent: #2a5be0;");
+    expect(read("tests/unit/design-tokens.test.ts")).toContain('["ln-on-accent", "ln-accent"]');
+  });
 });
