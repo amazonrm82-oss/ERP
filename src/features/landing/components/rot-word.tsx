@@ -3,26 +3,54 @@
 import { useEffect, useState } from "react";
 
 import styles from "./landing.module.css";
+import { LANDING_MOTION_EVENT, type LandingMotionDetail } from "./motion";
 
 /** The words that take turns in "כל ה___ של העסק" (the prototype's order). */
 export const ROT_WORDS = ["לידים", "לקוחות", "עסקאות", "כסף"] as const;
-/** One pass that stops on the last word: 3 x 1.4 s, under the 5 seconds of WCAG 2.2.2. */
+/** One word every 1.4 s, round and round (owner, 29 December 2026: after "כסף" it starts again from "לידים"). */
 export const ROT_SWAP_MS = 1400;
 
-/** The swapping word. The server and prefers-reduced-motion show the first word; screen readers get every word once. */
+/** The next word's place: after the last word comes the first again. */
+export function nextRotIndex(index: number): number {
+  return (index + 1) % ROT_WORDS.length;
+}
+
+/**
+ * The swapping word. It loops for as long as the page is open, so (WCAG 2.2.2) it stops with the page's one pause
+ * button (`PauseButton`, through LANDING_MOTION_EVENT) and resumes with it. The server and prefers-reduced-motion
+ * show the first word; screen readers get every word once.
+ */
 export function RotWord() {
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [reduced, setReduced] = useState(true);
+
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timers = ROT_WORDS.slice(1).map((_, i) => window.setTimeout(() => setIndex(i + 1), ROT_SWAP_MS * (i + 1)));
-    return () => timers.forEach((t) => window.clearTimeout(t));
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => setReduced(query.matches);
+    apply();
+    query.addEventListener("change", apply);
+    const onMotion = (event: Event) => setPaused((event as CustomEvent<LandingMotionDetail>).detail.paused);
+    window.addEventListener(LANDING_MOTION_EVENT, onMotion);
+    return () => {
+      query.removeEventListener("change", apply);
+      window.removeEventListener(LANDING_MOTION_EVENT, onMotion);
+    };
   }, []);
+
+  useEffect(() => {
+    if (reduced || paused) return;
+    const timer = window.setInterval(() => setIndex(nextRotIndex), ROT_SWAP_MS);
+    return () => window.clearInterval(timer);
+  }, [reduced, paused]);
+
+  const shown = reduced ? 0 : index;
   return (
     <>
       <span className="sr-only">{ROT_WORDS.join(", ")}</span>
       <span aria-hidden="true" className={styles.rot}>
         {ROT_WORDS.map((word, i) => (
-          <span key={word} data-on={String(i === index)}>
+          <span key={word} data-on={String(i === shown)}>
             {word}
           </span>
         ))}
