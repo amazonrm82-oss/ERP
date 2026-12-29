@@ -16,6 +16,7 @@ import { EmptyState, FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, SelectField, Switch, TextareaField, TextField } from "@/components/ui/field";
 import * as Icons from "@/components/ui/icons";
 import { BellIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
 import { Popover } from "@/components/ui/popover";
 import { SearchPicker, type SearchPickerResult } from "@/components/ui/search-picker";
 import { ReorderButtons } from "@/components/ui/reorder-buttons";
@@ -317,6 +318,25 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
         </div>
         <HolidayMarks holidays={holidaysOn("2026-04-22")} className="max-w-xs" />
         <HolidayLegend />
+      </Section>
+
+      <Section title="כותרת עמוד">
+        <Card>
+          <CardBody>
+            <PageHeader title="הזמנות" description="ההזמנות של העסק, מהטיוטה ועד המסירה." actions={<Button size="sm">הזמנה חדשה</Button>} />
+            <PageHeader
+              title="מעקב אחרי ליד חדש"
+              back={{ href: "#", label: "כל האוטומציות" }}
+              badges={<Badge tone="success">פעילה</Badge>}
+              meta={
+                <>
+                  <Badge tone="warning">בתוקף עד מחר</Badge>
+                  <span>נוצרה על ידי דנה כהן</span>
+                </>
+              }
+            />
+          </CardBody>
+        </Card>
       </Section>
 
       <Section title="כרטיס, טבלה וכרטיסי רשימה">

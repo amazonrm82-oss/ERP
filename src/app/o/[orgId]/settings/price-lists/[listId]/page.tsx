@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { BackIcon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
 import { ApprovalCard } from "@/features/approvals/components/quote-approval-card";
 import { DeletePriceList } from "@/features/price-lists/components/delete-price-list";
 import { PriceListForm } from "@/features/price-lists/components/price-list-form";
@@ -57,20 +56,17 @@ export default async function PriceListPage({ params }: Props) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <Link href={priceListsPath(orgId)} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
-          <BackIcon className="size-4" />
-          כל המחירונים
-        </Link>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h1 className="min-w-0 text-2xl font-semibold leading-tight break-words">{list.name}</h1>
-          {editable ? <DeletePriceList orgId={orgId} listId={list.id} name={list.name} /> : null}
-        </div>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-md text-ink-soft">
-          <PriceListStatusBadge list={list} today={today} />
-          <span>{validityText(list)}</span>
-        </p>
-      </div>
+      <PageHeader
+        title={list.name}
+        back={{ href: priceListsPath(orgId), label: "כל המחירונים" }}
+        actions={editable ? <DeletePriceList orgId={orgId} listId={list.id} name={list.name} /> : null}
+        meta={
+          <>
+            <PriceListStatusBadge list={list} today={today} />
+            <span>{validityText(list)}</span>
+          </>
+        }
+      />
 
       {/* owner (575) ב: a discounted list is approved once, for the list */}
       <ApprovalCard orgId={orgId} type="price_list" id={list.id} />

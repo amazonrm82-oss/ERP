@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { BackIcon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { deleteIntakeAction } from "@/features/intake/actions";
 import { FormQr } from "@/features/intake/components/form-qr";
@@ -105,17 +105,16 @@ export default async function IntakeItemPage({ params }: Props) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <Link href={paths.settingsIntake(orgId)} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
-          <BackIcon className="size-4" />
-          כל הטפסים והחיבורים
-        </Link>
-        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold leading-tight break-words">
-          {intake.name}
-          <Badge>{intake.kind === "form" ? "טופס" : "Webhook"}</Badge>
-          {intake.isActive ? null : <Badge tone="warning">כבוי</Badge>}
-        </h1>
-      </div>
+      <PageHeader
+        title={intake.name}
+        back={{ href: paths.settingsIntake(orgId), label: "כל הטפסים והחיבורים" }}
+        badges={
+          <>
+            <Badge>{intake.kind === "form" ? "טופס" : "Webhook"}</Badge>
+            {intake.isActive ? null : <Badge tone="warning">כבוי</Badge>}
+          </>
+        }
+      />
 
       {intake.kind === "form" ? (
         <Card aria-labelledby="share-title">
