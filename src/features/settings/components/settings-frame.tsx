@@ -32,7 +32,7 @@ export function SettingsFrame({ orgId, access, children }: Props) {
     <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8 print:block">
       <nav aria-label="הגדרות" className="hidden lg:block print:hidden">
         {/* the list is longer than a screen: it scrolls inside itself, so the last groups stay reachable while it sticks */}
-        <div className="sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col gap-4 overflow-y-auto pb-4">
+        <div className="sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col gap-4 overflow-y-auto p-1 pb-4">
           {groups.map((group) => (
             <div key={group.label}>
               <p className="mb-1 px-3 text-caption font-medium text-ink-soft">{group.label}</p>
