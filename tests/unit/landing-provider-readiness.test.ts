@@ -50,12 +50,36 @@ describe("landing: capabilities waiting for a provider (owner (339) ב)", () => 
     }
   });
 
-  it("marks the four capabilities while nothing is configured, and only booleans leave the server", () => {
+  it("marks the capabilities that wait while nothing is configured, and only booleans leave the server", () => {
     const waiting = waitingForProvider(providerReadiness({}));
-    expect(waiting.sort()).toEqual(["email_inbound", "meeting_reminders", "meta_leads", "review_requests", "sms"]);
+    expect(waiting.sort()).toEqual(
+      [
+        "campaigns",
+        "daily_digest",
+        "email_inbound",
+        "email_tracking",
+        "instant_reply",
+        "meeting_reminders",
+        "meta_leads",
+        "nps_surveys",
+        "quote_reminders",
+        "recurring_auto_charge",
+        "review_requests",
+        "shared_inbox",
+        "sms",
+      ].sort(),
+    );
     for (const feature of waiting) expect(PLAN_CAPABILITIES.some((c) => c.feature === feature && c.built)).toBe(true);
-    expect(waitingForProvider({ sms: true, email: false, meta: true })).toEqual([]);
+    // the automatic card charge has no real clearing adapter (only the fake), whatever the env says
+    expect(providerReadiness({ RECURRING_CHARGE_PROVIDER: "fake", PAYMENT_LINKS_PROVIDER: "fake" }).cardCharge).toBe(false);
+    expect(waitingForProvider({ sms: true, email: true, meta: true })).toEqual([]);
+    expect(waitingForProvider({ sms: true, email: false, meta: true })).toEqual(["daily_digest", "instant_reply", "email_tracking"]);
     expect(waitingForProvider({ sms: false, email: true, meta: true })).toEqual(["sms"]);
+    expect(waitingForProvider({ sms: true, email: true, meta: true, inboundEmail: false, cardCharge: false })).toEqual([
+      "email_inbound",
+      "shared_inbox",
+      "recurring_auto_charge",
+    ]);
     const page = readFileSync(path.join(process.cwd(), "src/app/page.tsx"), "utf8");
     expect(page).toContain("waitingForProvider(providerReadiness())");
     expect(page).not.toMatch(/process\.env/);
