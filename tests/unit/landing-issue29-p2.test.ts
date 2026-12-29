@@ -60,4 +60,11 @@ describe("issue 29, priorities 2 and 3", () => {
     expect(pricingFootnote(false)).toBe(`בכל החבילות: ${parts.core.join(", ")}. ${parts.privacyLine}`);
     expect(read(`${LANDING}/pricing-section.tsx`)).toContain("<PricingFootnote showsSoon={pricingShowsSoon(cards, rows)} />");
   });
+
+  it("2.2: on a phone the recommended plan is shown first (CSS order, the markup keeps the plans' order)", () => {
+    const sheet = css();
+    const phone = sheet.slice(sheet.indexOf("@media (max-width: 560px) {\n  .plans {"));
+    expect(phone.slice(1)).toMatch(/^[^@]*\.plans > \.rec \{\s*order: -1;/);
+    expect(read(`${LANDING}/price-cards.tsx`)).toContain("plan.highlighted ? styles.rec");
+  });
 });

@@ -1364,6 +1364,10 @@
   .plan {
     min-height: 470px;
   }
+  /* issue 29 (2.2): on a phone the recommended plan comes first */
+  .plans > .rec {
+    order: -1;
+  }
 }
 .notify {
   display: grid;
