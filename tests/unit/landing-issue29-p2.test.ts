@@ -67,4 +67,11 @@ describe("issue 29, priorities 2 and 3", () => {
     expect(phone.slice(1)).toMatch(/^[^@]*\.plans > \.rec \{\s*order: -1;/);
     expect(read(`${LANDING}/price-cards.tsx`)).toContain("plan.highlighted ? styles.rec");
   });
+
+  it("2.4: on a phone no text in the hero's product picture is under 12px", () => {
+    const sheet = css();
+    const at = sheet.indexOf("/* issue 29 (2.4)");
+    expect(sheet.lastIndexOf("@media (max-width: 700px) {", at)).toBeGreaterThan(sheet.indexOf("/* product mock */"));
+    expect(sheet.slice(at, sheet.indexOf("}", at))).toMatch(/\.st,\s*\.toastT \{\s*font-size: 0\.75rem;/);
+  });
 });

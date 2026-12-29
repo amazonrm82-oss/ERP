@@ -709,6 +709,11 @@
   .timer {
     top: 10px;
   }
+  /* issue 29 (2.4): no text in the product picture under 12px on a phone */
+  .st,
+  .toastT {
+    font-size: 0.75rem;
+  }
 }
 
 /* marquee */
