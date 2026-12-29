@@ -18,7 +18,20 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 export const metadata: Metadata = { title: "אישורים" };
 
 // what each request is about (owner (572) ב)
-const SUBJECT_LABELS: Record<SubjectType, string> = { quote: "הצעת מחיר", order: "הזמנה", deal: "הנחה לפני סגירה", price_list: "מחירון" };
+const SUBJECT_LABELS: Record<SubjectType, string> = {
+  quote: "הצעת מחיר",
+  order: "הזמנה",
+  deal: "הנחה לפני סגירה",
+  price_list: "מחירון",
+  // APR-01 credits (owner (570))
+  credit: "זיכוי",
+};
+
+/** The amounts line: a credit's total with VAT, else the discount and the net before VAT. */
+function amountsText(item: { subjectType: SubjectType; discountBp: number | null; amountAgorot: number | null }): string {
+  if (item.subjectType === "credit") return `סכום הזיכוי, כולל מע"מ: ${formatMoney(item.amountAgorot ?? 0)}`;
+  return `הנחה כוללת: ${percentText(item.discountBp ?? 0)} · סכום לפני מע"מ, כולל שורות רשות: ${formatMoney(item.amountAgorot ?? 0)}`;
+}
 
 type Props = { params: Promise<{ orgId: string }> };
 
@@ -34,7 +47,7 @@ export default async function ApprovalsPage({ params }: Props) {
 
   return (
     <>
-      <PageHeader title="אישורים" description="הנחות בהצעות מחיר, בהזמנות ולפני סגירה כזכייה שמחכות לאישור שלכם, והבקשות ששלחתם." />
+      <PageHeader title="אישורים" description="הנחות בהצעות מחיר, בהזמנות ולפני סגירה כזכייה, וזיכויים, שמחכים לאישור שלכם, והבקשות ששלחתם." />
       <div className="space-y-4">
         <Card aria-labelledby="approvals-waiting">
           <CardHeader id="approvals-waiting" title="מחכות לאישור שלי" />
@@ -46,14 +59,12 @@ export default async function ApprovalsPage({ params }: Props) {
                 <li key={item.id} className="space-y-3 px-4 py-3 sm:px-5">
                   <div className="space-y-1">
                     <p className="break-words text-md font-medium text-ink">
-                      {item.title !== null ? <TextLink href={subjectPath(orgId, { type: item.subjectType, id: item.subjectId })}>{SUBJECT_LABELS[item.subjectType]}: {item.title}</TextLink> : `${SUBJECT_LABELS[item.subjectType]} שאין לכם גישה אליה`}
+                      {item.title !== null ? <TextLink href={subjectPath(orgId, { type: item.subjectType, id: item.subjectId, creditTarget: item.creditTarget })}>{SUBJECT_LABELS[item.subjectType]}: {item.title}</TextLink> : `${SUBJECT_LABELS[item.subjectType]} שאין לכם גישה אליה`}
                     </p>
                     <p className="text-sm text-ink-soft">
                       {item.requesterName ?? "משתמש"} · {formatDateTime(item.createdAt)}
                     </p>
-                    <p className="text-sm text-ink">
-                      הנחה כוללת: {percentText(item.discountBp ?? 0)} · סכום לפני מע&quot;מ, כולל שורות רשות: {formatMoney(item.amountAgorot ?? 0)}
-                    </p>
+                    <p className="text-sm text-ink">{amountsText(item)}</p>
                     <ul className="space-y-0.5 text-sm text-ink-soft">
                       {item.steps.map((step) => (
                         <li key={step.ruleId} className="break-words">
@@ -68,9 +79,20 @@ export default async function ApprovalsPage({ params }: Props) {
                       </p>
                     ) : null}
                     {item.note ? <p className="break-words text-sm text-ink">הערה: {item.note}</p> : null}
-                    {item.changed ? <p className="text-sm text-ink">ההצעה השתנתה אחרי הבקשה. תשובה עליה תבטל את הבקשה, ומי שביקש יצטרך לבקש שוב.</p> : null}
+                    {item.changed ? (
+                      <p className="text-sm text-ink">
+                        {item.subjectType === "credit"
+                          ? "המסמך שביקשו לזכות בוטל אחרי הבקשה. תשובה עליה תבטל את הבקשה."
+                          : "ההצעה השתנתה אחרי הבקשה. תשובה עליה תבטל את הבקשה, ומי שביקש יצטרך לבקש שוב."}
+                      </p>
+                    ) : null}
                   </div>
-                  <DecideApprovalForm orgId={orgId} requestId={item.id} subject={{ type: item.subjectType, id: item.subjectId }} />
+                  <DecideApprovalForm
+                    orgId={orgId}
+                    requestId={item.id}
+                    // APR-01 credits: a credit request has no page of its own to refresh
+                    subject={item.subjectType === "credit" ? null : { type: item.subjectType, id: item.subjectId }}
+                  />
                 </li>
               ))}
             </ol>
@@ -89,14 +111,14 @@ export default async function ApprovalsPage({ params }: Props) {
                 <li key={item.id} className="space-y-1 px-4 py-3 sm:px-5">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="break-words text-md font-medium text-ink">
-                      {item.title !== null ? <TextLink href={subjectPath(orgId, { type: item.subjectType, id: item.subjectId })}>{SUBJECT_LABELS[item.subjectType]}: {item.title}</TextLink> : `${SUBJECT_LABELS[item.subjectType]} שאין לכם גישה אליה`}
+                      {item.title !== null ? <TextLink href={subjectPath(orgId, { type: item.subjectType, id: item.subjectId, creditTarget: item.creditTarget })}>{SUBJECT_LABELS[item.subjectType]}: {item.title}</TextLink> : `${SUBJECT_LABELS[item.subjectType]} שאין לכם גישה אליה`}
                     </p>
                     <Badge tone={item.status === "approved" ? "success" : item.status === "pending" ? "warning" : "neutral"}>
                       {REQUEST_STATUS_LABELS[item.status] ?? item.status}
                     </Badge>
                   </div>
                   <p className="text-sm text-ink-soft">
-                    {formatDateTime(item.createdAt)} · הנחה כוללת: {percentText(item.discountBp ?? 0)} · סכום לפני מע&quot;מ, כולל שורות רשות: {formatMoney(item.amountAgorot ?? 0)}
+                    {formatDateTime(item.createdAt)} · {amountsText(item)}
                   </p>
                   {item.decisionNote ? <p className="break-words text-sm text-ink">{item.status === "declined" ? "סיבת הדחייה" : "הערת המאשר"}: {item.decisionNote}</p> : null}
                 </li>

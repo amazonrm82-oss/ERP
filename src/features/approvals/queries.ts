@@ -16,7 +16,7 @@ import {
   type QuoteApprovalState,
   type RequesterRole,
 } from "./model";
-import type { SubjectType } from "./paths";
+import type { CreditTarget, SubjectType } from "./paths";
 
 const is = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === "string" && (list as readonly string[]).includes(value);
 
@@ -88,6 +88,30 @@ export async function getApprovalInbox(orgId: string): Promise<{ waiting: InboxI
   if (listIds.length > 0) {
     const rows = must(await supabase.from("price_lists").select("id, name").eq("organization_id", orgId).in("id", listIds), "approval price list titles") ?? [];
     for (const row of rows) titles.set(`price_list:${row.id}`, row.name);
+  }
+  // APR-01 credits: the record a credit request names (its original document, else the customer), under the caller's RLS
+  const creditIds = (target: CreditTarget) => [
+    ...new Set(all.filter((item) => item.subjectType === "credit" && item.creditTarget === target).map((item) => item.subjectId)),
+  ];
+  const creditDocs = creditIds("document");
+  if (creditDocs.length > 0) {
+    const rows = must(await supabase.from("accounting_documents").select("id, number").eq("organization_id", orgId).in("id", creditDocs), "approval credit documents") ?? [];
+    for (const row of rows) titles.set(`credit:${row.id}`, `לחשבונית ${row.number}`);
+  }
+  const creditDeals = creditIds("deal");
+  if (creditDeals.length > 0) {
+    const rows = must(await supabase.from("deals").select("id, name").eq("organization_id", orgId).in("id", creditDeals), "approval credit deals") ?? [];
+    for (const row of rows) titles.set(`credit:${row.id}`, row.name);
+  }
+  const creditContacts = creditIds("contact");
+  if (creditContacts.length > 0) {
+    const rows = must(await supabase.from("contacts").select("id, first_name, last_name").eq("organization_id", orgId).in("id", creditContacts), "approval credit contacts") ?? [];
+    for (const row of rows) titles.set(`credit:${row.id}`, [row.first_name, row.last_name].filter(Boolean).join(" "));
+  }
+  const creditCompanies = creditIds("company");
+  if (creditCompanies.length > 0) {
+    const rows = must(await supabase.from("companies").select("id, name").eq("organization_id", orgId).in("id", creditCompanies), "approval credit companies") ?? [];
+    for (const row of rows) titles.set(`credit:${row.id}`, row.name);
   }
   const titleOf = (item: { subjectType: SubjectType; subjectId: string }) => titles.get(`${item.subjectType}:${item.subjectId}`) ?? null;
   // ANS-644: the customer a customer-change request asks for, named under the caller's own RLS

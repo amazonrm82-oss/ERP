@@ -846,6 +846,9 @@ const RERUN = [
   migrationFile("_ticket_satisfaction_survey_validate.sql"),
   migrationFile("_follower_role_scope.sql"),
   migrationFile("_booking_branch_one_write.sql"),
+  // APR-01 credits: the approval functions and the approval_requests_select policy last, then the validation
+  migrationFile("_credit_approvals.sql"),
+  migrationFile("_credit_approvals_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

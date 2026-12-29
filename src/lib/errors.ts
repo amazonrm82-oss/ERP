@@ -121,6 +121,11 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "approval:deal_closed": "אי אפשר לבקש אישור לעסקה שהופסדה או שנמצאת בסל המחזור.",
   // owner (575) ב: who sets a customer's price list
   "approval:own_change": "אי אפשר לאשר מחירון ששיניתם מאז האישור האחרון שלו: מאשר אחר או בעלי העסק יכולים לאשר אותו. פנו אליהם.",
+  // APR-01 credits (owner (570); migration credit_approvals)
+  "approval:credit_required": "הזיכוי הזה צריך אישור לפי כללי האישור של העסק. בקשו אישור, ואחרי האישור הפיקו את הזיכוי שוב באותו סכום.",
+  "approval:credit_amount": "סכום הזיכוי צריך להיות גדול מאפס. בדקו את הסכום ונסו שוב.",
+  "approval:credit_original": "אפשר לבקש אישור לזיכוי רק של חשבונית מס או חשבונית מס קבלה פעילה.",
+  "approval:credit_customer": "בחרו את הלקוח שמקבל את הזיכוי.",
   // owner (593) ב (migration contact_company_price_list)
   "contact:company_price_list": "לחברה הזו יש מחירון, ולכן רק בעלים, מנהלי מערכת או מי שרשאי לערוך את הקטלוג יכולים לשנות את השיוך אליה. פנו אליהם.",
   // owner (594) ג (migration lead_company_price_list); lead:convert_company_price_list below is retired (021424)

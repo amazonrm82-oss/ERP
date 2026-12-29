@@ -52,9 +52,11 @@ export async function addApprovalRuleAction(orgId: string, _prev: FormState, for
   if (!is(APPROVAL_KINDS, kind)) fieldErrors.kind = "בחרו מתי נדרש אישור.";
   if (!is(APPROVER_KINDS, approverKind)) fieldErrors.approver_kind = "בחרו מי מאשר.";
   if (roles.length === 0) fieldErrors.requester_roles = "סמנו לפחות תפקיד אחד.";
-  const threshold = typeof thresholdRaw === "string" ? (kind === "quote_amount" ? parseShekels(thresholdRaw) : parsePercent(thresholdRaw)) : null;
+  // APR-01 credits: a credit rule's threshold is an amount too (with VAT; 0 = every credit)
+  const byAmount = kind === "quote_amount" || kind === "credit_amount";
+  const threshold = typeof thresholdRaw === "string" ? (byAmount ? parseShekels(thresholdRaw) : parsePercent(thresholdRaw)) : null;
   if (threshold === null) {
-    fieldErrors.threshold = kind === "quote_amount" ? "כתבו סכום בשקלים, למשל 5000." : "כתבו אחוז בין 0 ל-99.99, למשל 10.";
+    fieldErrors.threshold = byAmount ? "כתבו סכום בשקלים, למשל 5000." : "כתבו אחוז בין 0 ל-99.99, למשל 10.";
   }
   const role = approverKind === "role" ? (is(APPROVER_ROLES, approverRole) ? approverRole : null) : null;
   if (approverKind === "role" && role === null) fieldErrors.approver_role = "בחרו תפקיד.";
@@ -69,7 +71,7 @@ export async function addApprovalRuleAction(orgId: string, _prev: FormState, for
     organization_id: orgId,
     kind: ruleKind,
     threshold_bp: ruleKind === "quote_discount" ? threshold : null,
-    threshold_agorot: ruleKind === "quote_amount" ? threshold : null,
+    threshold_agorot: ruleKind === "quote_amount" || ruleKind === "credit_amount" ? threshold : null,
     requester_roles: roles,
     approver_kind: approverKind as ApproverKind,
     approver_role: role as ApproverRole | null,

@@ -1,6 +1,7 @@
 "use server";
 
 import { branchFromForm } from "@/features/branches/model";
+import { askCreditApproval, isCreditApprovalRefusal } from "@/features/approvals/credit-server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -105,7 +106,11 @@ export async function recordDocumentAction(orgId: string, subject: Subject, _pre
       vat_exempt: line.vatExempt,
     })),
   });
-  if (error) return fail(writeError(error), { values: formValues(formData) });
+  if (error) {
+    // APR-01 credits: a credit a rule binds asks for its approval (the person saves again after it)
+    if (isCreditApprovalRefusal(error)) return fail(await askCreditApproval(context.supabase, orgId, error), { values: formValues(formData) });
+    return fail(writeError(error), { values: formValues(formData) });
+  }
   const created = { id: createdId };
   // PAY-03: "לקזז מיתרת הזכות" allocates the customer's credit to the new tax invoice or proforma, with the user's session
   // (the allocation rules and RLS decide). The document stays recorded whatever happens here.

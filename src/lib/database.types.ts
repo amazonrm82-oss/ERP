@@ -2190,7 +2190,7 @@ export type BranchRow = {
   updated_at: string;
 };
 
-// APR-01 / DSC-02: an approval rule (migration approvals). kind quote_discount (threshold_bp) | quote_amount
+// APR-01 / DSC-02: an approval rule (migration approvals). kind quote_discount (threshold_bp) | quote_amount | credit_amount (credit_approvals)
 // (threshold_agorot); requester_roles ⊆ admin|manager|member; approver_kind team_manager | role (approver_role) | user.
 export type ApprovalRuleRow = {
   id: string;
@@ -2236,6 +2236,14 @@ export type ApprovalRequestRow = {
   customer_change: Json | null;
   // review H1: the customer a deal request was judged for, {contact_id, company_id} (server only)
   deal_customer: Json | null;
+  // APR-01 credits (migration credit_approvals): a credit request's original document, else its customer; and its spending
+  credit_document_id: string | null;
+  credit_deal_id: string | null;
+  credit_contact_id: string | null;
+  credit_company_id: string | null;
+  used_at: string | null;
+  used_document_id: string | null;
+  used_issue_request_id: string | null;
 };
 
 // PRJ-01: a stage of projects (the board's columns; migration projects). kind open | done; color a palette key or null.
@@ -7359,6 +7367,23 @@ export type Database = {
       // APR (owner (572) ב): an order's or a deal's approval state, and asking for it
       approval_state: { Args: { p_org: string; p_type: string; p_id: string }; Returns: Json };
       approval_request: { Args: { p_org: string; p_type: string; p_id: string; p_note?: string | null }; Returns: Json };
+      // APR-01 credits (migration credit_approvals): asking for a credit's approval (invoker) and the credit form's state
+      approval_request_credit: {
+        Args: {
+          p_org: string;
+          p_document?: string | null;
+          p_deal?: string | null;
+          p_contact?: string | null;
+          p_company?: string | null;
+          p_amount?: number | null;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      approval_credit_state: {
+        Args: { p_org: string; p_document?: string | null; p_deal?: string | null; p_contact?: string | null; p_company?: string | null; p_amount?: number | null };
+        Returns: Json;
+      };
       // ANS-644: a won deal's customer change asks for an approval (migration deal_customer_approval)
       approval_request_deal_customer: {
         Args: { p_org: string; p_deal: string; p_contact: string | null; p_company: string | null; p_note?: string | null };

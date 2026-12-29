@@ -12,7 +12,8 @@ import { getSubjectApprovalState } from "../queries";
 import { DecideApprovalForm, RequestApprovalForm } from "./approval-forms";
 
 // what each subject's card says (owner (572) ב, (574) א)
-const TEXTS: Record<SubjectType, { title: string; blocked: string; approved: string; amount: string }> = {
+// (APR-01 credits have no card: a credit is asked for from its own save)
+const TEXTS: Record<Exclude<SubjectType, "credit">, { title: string; blocked: string; approved: string; amount: string }> = {
   quote: {
     title: "אישור לפני שליחה",
     blocked: "אי אפשר לסמן את ההצעה כנשלחה לפני שהיא מאושרת:",
@@ -57,7 +58,7 @@ function StepList({ steps, names, done }: { steps: ApprovalStep[]; names: Map<st
  * latest request and its answer, and the buttons of whoever may ask, withdraw or decide. Nothing when the subject has
  * nothing to do with approvals for this person.
  */
-export async function ApprovalCard({ orgId, type, id }: { orgId: string; type: SubjectType; id: string }) {
+export async function ApprovalCard({ orgId, type, id }: { orgId: string; type: Exclude<SubjectType, "credit">; id: string }) {
   const state = await getSubjectApprovalState(orgId, type, id);
   if (!state) return null;
   const texts = TEXTS[type];
