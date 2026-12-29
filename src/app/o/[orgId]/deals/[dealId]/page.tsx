@@ -289,7 +289,7 @@ export default async function DealPage({ params, searchParams }: Props) {
             ) : recurringAccess.canManage && deal.status === "won" && hasRecurringLines ? (
               <BillingFromDealButton orgId={orgId} dealId={deal.id} texts={billingFromDealTexts(terms)} />
             ) : null}
-            {context.canWrite ? <ManualAutomationsButton orgId={orgId} entity="deal" recordId={deal.id} /> : null}
+            {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="deal" recordId={deal.id} /></Suspense> : null}
             {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
                 Suspense so the page renders first */}
             {context.canWrite ? (
@@ -380,7 +380,9 @@ export default async function DealPage({ params, searchParams }: Props) {
           {/* APR / DSC-02 (owner (572) ב, (574) א): a discount above the person's ceiling waits for an approval before the
               deal is won (nothing when no rule applies and nothing was asked) */}
           <div className="empty:hidden">
-            <ApprovalCard orgId={orgId} type="deal" id={deal.id} />
+            <Suspense fallback={null}>
+              <ApprovalCard orgId={orgId} type="deal" id={deal.id} />
+            </Suspense>
           </div>
           <DealLinesCard
             orgId={orgId}
@@ -401,37 +403,59 @@ export default async function DealPage({ params, searchParams }: Props) {
             canEditCosts={canEditCosts}
           />
           {/* QUO-01: the deal's quotes, and a new one for whoever may edit the deal */}
-          <RecordQuotesCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={hasQuotes && canEdit} />
+          <Suspense fallback={null}>
+            <RecordQuotesCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={hasQuotes && canEdit} />
+          </Suspense>
           {/* ORD-01: the deal's orders while the orders module is on */}
           {/* SGN-02: documents sent from this deal for signature, and the signed PDFs */}
-          <RecordSignaturesCard orgId={orgId} kind="deal" recordId={deal.id} canEdit={canEdit} />
+          <Suspense fallback={null}>
+            <RecordSignaturesCard orgId={orgId} kind="deal" recordId={deal.id} canEdit={canEdit} />
+          </Suspense>
           {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
-          <LibraryLinksCard orgId={orgId} record={{ kind: "deal", id: deal.id }} recipient={{ name: null, phoneE164: null, email: null }} canEditRecord={canEdit} />
-          <RecordOrdersCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit} dealWon={deal.status === "won"} />
+          <Suspense fallback={null}>
+            <LibraryLinksCard orgId={orgId} record={{ kind: "deal", id: deal.id }} recipient={{ name: null, phoneE164: null, email: null }} canEditRecord={canEdit} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <RecordOrdersCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit} dealWon={deal.status === "won"} />
+          </Suspense>
           {/* PRJ-01: the deal's projects while the projects module is on */}
-          <DealProjectsCard orgId={orgId} dealId={deal.id} dealWon={deal.status === "won"} canCreate={canEdit} />
+          <Suspense fallback={null}>
+            <DealProjectsCard orgId={orgId} dealId={deal.id} dealWon={deal.status === "won"} canCreate={canEdit} />
+          </Suspense>
           {/* DOC-01: documents issued outside the system and recorded here */}
-          <RecordDocumentsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} />
+          <Suspense fallback={null}>
+            <RecordDocumentsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} />
+          </Suspense>
           {/* PAY-01: payments received and recorded here */}
-          <RecordPaymentsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} />
+          <Suspense fallback={null}>
+            <RecordPaymentsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} />
+          </Suspense>
           {/* EXP-02: revenue less product costs less the deal's expenses, for whoever sees costs (renders nothing otherwise) */}
           <Suspense fallback={null}>
             <DealProfitCard orgId={orgId} dealId={deal.id} />
           </Suspense>
           {/* CMS-03: the commission split (only with the commissions key); owner (931) ב: owners and admins split it */}
-          <CommissionSplitsCard
-            orgId={orgId}
-            dealId={deal.id}
-            ownerId={deal.owner_id}
-            mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin")}
-            teamId={deal.team_id}
-            viewer={{ userId: context.user.id, role: context.role }}
-          />
-          <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
+          <Suspense fallback={null}>
+            <CommissionSplitsCard
+              orgId={orgId}
+              dealId={deal.id}
+              ownerId={deal.owner_id}
+              mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin")}
+              teamId={deal.team_id}
+              viewer={{ userId: context.user.id, role: context.role }}
+            />
+          </Suspense>
+          <Suspense fallback={null}>
+            <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
+          </Suspense>
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}
-          <RecordFiles orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+          <Suspense fallback={null}>
+            <RecordFiles orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+          </Suspense>
           <div className="space-y-5 print:hidden empty:hidden">
-            <RecordHistory orgId={orgId} entityType="deals" entityId={deal.id} />
+            <Suspense fallback={null}>
+              <RecordHistory orgId={orgId} entityType="deals" entityId={deal.id} />
+            </Suspense>
           </div>
         </div>
 
@@ -461,8 +485,12 @@ export default async function DealPage({ params, searchParams }: Props) {
               }}
             />
           </Suspense>
-          <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
-          <RecordMeetings orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          <Suspense fallback={null}>
+            <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <RecordMeetings orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          </Suspense>
           <Card aria-labelledby="deal-stage-title">
             <CardHeader id="deal-stage-title" title="שלב" />
             <CardBody>
@@ -519,7 +547,7 @@ export default async function DealPage({ params, searchParams }: Props) {
           ) : null}
           {/* DQL-01: what is still missing matters while the deal is open */}
           <div className="print:hidden empty:hidden">
-            {deal.status === "open" ? <CompletenessCard orgId={orgId} type="deal" id={deal.id} editBase={canEdit ? paths.deal(orgId, deal.id) : null} /> : null}
+            {deal.status === "open" ? <Suspense fallback={null}><CompletenessCard orgId={orgId} type="deal" id={deal.id} editBase={canEdit ? paths.deal(orgId, deal.id) : null} /></Suspense> : null}
           </div>
           <DealDetailsCard
             layout={cardLayout}
