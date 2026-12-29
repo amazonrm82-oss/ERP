@@ -524,7 +524,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // second logged by public.whatsapp_inbound), 'invalid' writes one platform_log line, and Meta's "Stop promotions" button
   // counts; the media and location steps are unchanged
   // WA-07 (1025) א (_whatsapp_auto_reply.sql, was bf35b727…): 021506's steps inside a block whose early returns leave it, then
-  // the menu choice and the automatic reply in their own exception block (never an opt-out reply); test 609; NEEDS a fresh review
+  // the menu choice and the automatic reply in their own exception block (never an opt-out reply); test 609; reviewed 29 December 2026 (batch six's independent review and delta reviews)
   "app.whatsapp_inbound_extras": "4760e325224ac68f0910655ef6f3932e",
   "app.whatsapp_media_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
   // review (4) (_whatsapp_media_review.sql): a stored file follows its message to another lead or contact, also from the

@@ -136,6 +136,13 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     // the ticket's page tells staff what happened; an outsider gets nothing
     expect(await status(owner, t)).toMatchObject({ state: "queued", channel: "email" });
     expect(await status(outsider, t)).toBeNull();
+    // RVW-261: the door itself answers nothing to a member who does not read the ticket (a direct call, past the wrapper)
+    const door = (u: U) => asUser(u.id, async (q) => (await q<{ r: R | null }>("select app.ticket_survey_status_of($1, $2) as r", [org, t])).rows[0].r);
+    expect(await door(member)).toMatchObject({ state: "queued" });
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    expect(await door(member)).toBeNull();
+    expect(await door(owner)).toMatchObject({ state: "queued" });
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     // a person never makes a template of the type
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'ticket_survey', 'שלום {קישור לסקר}')", [org])))).code).toBe("23514");
   });
@@ -322,6 +329,59 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     }
     // nobody calls the notice but the submit
     expect((await pgError(asUser(owner.id, (q) => q("select app.ticket_survey_low_score_notice($1, $2, 1)", [org, low.ticket])))).code).toBe("42501");
+  });
+
+  it("owner (1065) ב: the survey line goes to whoever reads the ticket by its select policies, a share or deputy reader of its customer too, never wider", async () => {
+    await setFeatures(org, { record_sharing: true });
+    const handler = await addMember(org, owner.id, "member", "csat-share");
+    const deputy = await addMember(org, owner.id, "member", "csat-deputy");
+    const away = await addMember(org, owner.id, "member", "csat-away");
+    const bystander = await addMember(org, owner.id, "member", "csat-bystander");
+    // a customer of the member on leave, with that member's open task on it
+    const customer = await asUser(away.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id, email) values ($1, 'מיכל', $2, 'michal1065@example.test') returning id", [org, away.id])).rows[0].id,
+    );
+    await asUser(away.id, (q) => q("insert into public.tasks (organization_id, title, contact_id, owner_id) values ($1, 'לחזור', $2, $3)", [org, customer, away.id]));
+    // a closed ticket of that customer, one made by each reader and owned by the business owner (tickets_select lets its
+    // creator read it; the customer limit then needs the customer, since the reader is not the ticket's owner)
+    const ticketOf = async (u: U) => {
+      const t = await ticket(customer);
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.tickets set created_by = $2, owner_id = $3 where id = $1", [t, u.id, owner.id]);
+      });
+      await close(t);
+      return t;
+    };
+    const shared = await ticketOf(handler);
+    const deputed = await ticketOf(deputy);
+    const door = (u: U, t: string) => asUser(u.id, async (q) => (await q<{ r: R | null }>("select app.ticket_survey_status_of($1, $2) as r", [org, t])).rows[0].r);
+    const reads = (u: U, t: string) => asUser(u.id, (q) => count(q, "select 1 from public.tickets where id = $1", [t]));
+    /** The door answers exactly when the ticket's select policies let the caller read it. */
+    const same = async (u: U, t: string, expected: boolean) => {
+      expect(await reads(u, t), `${u.email} reads`).toBe(expected ? 1 : 0);
+      if (expected) expect(await door(u, t), u.email).not.toBeNull();
+      else expect(await door(u, t), u.email).toBeNull();
+    };
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      // the ticket is theirs but the customer is not: neither the ticket nor its line
+      await same(handler, shared, false);
+      await same(deputy, deputed, false);
+      // a REC-12 share of the customer: the ticket and its line
+      await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, contact_id, user_id, level) values ($1, $2, $3, 'view')", [org, customer, handler.id]));
+      await same(handler, shared, true);
+      // an HEB-08 deputy of the member on leave: the ticket and its line
+      await asAdmin((q) =>
+        q("insert into public.member_leaves (organization_id, user_id, starts_on, ends_on, kind, deputy_id) values ($1, $2, current_date - 1, current_date + 1, 'vacation', $3)", [org, away.id, deputy.id]),
+      );
+      await same(deputy, deputed, true);
+      // a member who reads neither the ticket nor the customer: nothing; the share holder does not reach another's ticket
+      await same(bystander, shared, false);
+      await same(handler, deputed, false);
+    } finally {
+      await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
   });
 
   it("an English customer gets only the English template (HEB-07); the other business is untouched; no client calls the server's parts", async () => {

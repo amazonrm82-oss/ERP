@@ -1,5 +1,5 @@
 {
-  "_comment": "Owner (969) ב: a campaign recipient is judged again against its dynamic segment's saved filter. The same records and filters run through filterToPostgrest (tests/unit/segment-filter-sql.test.ts, which evaluates the PostgREST logic) and through app.segment_filter_holds (tests/db/586-campaign-segment-judge.test.ts). Symbols ($me, $status_new, ...) stand for ids each test makes. 'all' = every record of the object.",
+  "_comment": "Owner (969) ב: a campaign recipient is judged again against its dynamic segment's saved filter. The same records and filters run through filterToPostgrest (tests/unit/segment-filter-sql.test.ts, which evaluates the PostgREST logic) and through app.segment_filter_holds (tests/db/590-campaign-segment-rate.test.ts). Symbols ($me, $status_new, ...) stand for ids each test makes. 'all' = every record of the object.",
   "now": "2026-12-27T10:00:00Z",
   "timeZone": "Asia/Jerusalem",
   "fields": [

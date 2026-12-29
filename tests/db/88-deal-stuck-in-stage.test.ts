@@ -872,6 +872,11 @@ const RERUN = [
   // APR-01 credits: the approval functions and the approval_requests_select policy last, then the validation
   migrationFile("_credit_approvals.sql"),
   migrationFile("_credit_approvals_validate.sql"),
+  // weekly review of 29 December 2026: RVW-256/257/260, RVW-261, RVW-259 and RVW-264 (ד) last
+  migrationFile("_review_1229_customer_moves.sql"),
+  migrationFile("_review_1229_definer_reads.sql"),
+  migrationFile("_review_1229_retention.sql"),
+  migrationFile("_review_1229_policy_initplan.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
