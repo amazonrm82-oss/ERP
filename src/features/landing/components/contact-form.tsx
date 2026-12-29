@@ -89,7 +89,7 @@ export function ContactForm({ siteKey, privacyHref }: { siteKey: string | null; 
       </label>
       <label className={styles.consent}>
         <input type="checkbox" name="consent" required {...fieldError("consent")} />
-       <span>{CONTACT_CONSENT_TEXT}</span>
+        <span>{CONTACT_CONSENT_TEXT}</span>
       </label>
       <div className={styles.hp} aria-hidden="true">
         <label>

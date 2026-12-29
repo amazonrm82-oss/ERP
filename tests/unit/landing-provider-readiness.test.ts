@@ -124,10 +124,10 @@ describe("landing: capabilities waiting for a provider (owner (339) ב)", () => 
 
   it("1052: the sources sentence and the flow node say \"בקרוב\" only for platforms that are not ready", () => {
     const none = { meta: false, google: false, tiktok: false };
-    expect(leadSourcesSentence(none)).toBe("טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, דף קביעת תור, ובקרוב פייסבוק ואינסטגרם, Google ו-TikTok.");
+    expect(leadSourcesSentence(none)).toBe("טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, ובקרוב פייסבוק ואינסטגרם, Google ו-TikTok.");
     expect(adSourceNode(none)).toEqual({ sub: "טופסי לידים, בקרוב", phoneSub: "בקרוב" });
     const mixed = { meta: true, google: false, tiktok: true };
-    expect(leadSourcesSentence(mixed)).toBe("טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, דף קביעת תור, טופסי לידים מפייסבוק ואינסטגרם, טופסי לידים מ-TikTok, ובקרוב Google.");
+    expect(leadSourcesSentence(mixed)).toBe("טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, טופסי לידים מפייסבוק ואינסטגרם, טופסי לידים מ-TikTok, ובקרוב Google.");
     expect(adSourceNode(mixed).sub).toBe("בקרוב: Google");
     const all = { meta: true, google: true, tiktok: true };
     expect(leadSourcesSentence(all)).not.toContain("בקרוב");
