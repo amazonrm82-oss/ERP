@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 
 import { IntentLink } from "@/components/ui/intent-link";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, FormError, FormNotice } from "@/components/ui/feedback";
@@ -79,14 +80,18 @@ export function NextActionsCard({ orgId, next, aiOffered = false }: { orgId: str
                     <IntentLink href={action.href} className="block break-words font-medium underline-offset-4 hover:underline">
                       <bdi>{action.title}</bdi>
                     </IntentLink>
-                    <span className="block text-sm text-ink-soft">
-                      <span className={action.urgent ? "font-medium text-danger" : undefined}>{action.reason}</span>
-                      {action.context ? (
-                        <>
-                          {" · "}
-                          <bdi className="break-words">{action.context}</bdi>
-                        </>
-                      ) : null}
+                    {/* issue #30: no red rows; a task from an earlier day gets the small "באיחור" tag, the reason stays grey */}
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
+                      {action.overdue ? <Badge tone="danger">באיחור</Badge> : null}
+                      <span>
+                        <span className={action.urgent ? "font-medium text-urgent-reason" : undefined}>{action.reason}</span>
+                        {action.context ? (
+                          <>
+                            {" · "}
+                            <bdi className="break-words">{action.context}</bdi>
+                          </>
+                        ) : null}
+                      </span>
                     </span>
                   </span>
                 </li>

@@ -179,7 +179,8 @@ export default async function HomePage({ params, searchParams }: Props) {
       <div className="print:hidden">
         {setupStep ? <SetupResumeCard orgId={orgId} step={setupStep} /> : null}
         {checklist && !checklist.hidden ? <SetupChecklistCard orgId={orgId} checklist={checklist} /> : null}
-        <DeviceWarning orgId={orgId} />
+        {/* issue #30: one thin line, the same text and link */}
+        <DeviceWarning orgId={orgId} line />
       </div>
       {cleanupCount > 0 ? (
         <Card aria-labelledby="weekly-cleanup-title" className="mb-5 print:hidden">
@@ -231,18 +232,23 @@ export default async function HomePage({ params, searchParams }: Props) {
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         {closings ? (
-          <Card aria-labelledby="my-goals-title">
-            <CardHeader id="my-goals-title" title="הסגירות שלי" />
-            <CardBody>
+          // issue #30: the highlighted card (night blue in the light theme, an ordinary card in dark), the number large,
+          // as tall as the card beside it
+          <section aria-labelledby="my-goals-title" className="flex flex-col self-stretch rounded-lg border border-feature-line bg-feature text-on-feature print:border-line print:bg-surface print:text-ink">
+            <h2 id="my-goals-title" className="px-4 pt-4 text-section font-section sm:px-5 sm:pt-5">
+              הסגירות שלי
+            </h2>
+            <CardBody className="flex flex-1 flex-col justify-center">
               {closings.ok ? (
-                <p>
-                  הסגירות שלך החודש: <span className="font-semibold tabular-nums">{formatMoney(closings.value)}</span>
+                <p className="text-on-feature-soft print:text-ink">
+                  הסגירות שלך החודש:{" "}
+                  <span className="mt-1 block text-4xl font-bold leading-tight text-on-feature tabular-nums print:text-ink">{formatMoney(closings.value)}</span>
                 </p>
               ) : (
                 <FormError message={closings.message} />
               )}
             </CardBody>
-          </Card>
+          </section>
         ) : (
           <Card aria-labelledby="my-goals-title">
             <CardHeader

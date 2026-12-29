@@ -164,6 +164,10 @@
   --color-on-feature: var(--mx-white);
   --color-on-feature-soft: var(--mx-side-200);
 
+  /* issue #30: an urgent reason in My day's "מה הלאה": the normal grey in the light theme (no red rows), the danger red it always
+     had in dark mode */
+  --color-urgent-reason: var(--mx-grey-600);
+
   /* issue #30: type and shape roles the signed-in frame retunes in the light theme only (.mx-app below);
      elsewhere (customer pages, admin, dark mode) they keep today's values */
   --font-weight-title: 600;
@@ -233,6 +237,7 @@
   --color-feature-line: var(--mx-night-700);
   --color-on-feature: var(--mx-night-50);
   --color-on-feature-soft: var(--mx-night-200);
+  --color-urgent-reason: var(--mx-red-300);
 }
 
 /* Issue #30 (owner's redesign, answer (1078) ב: the light theme only): inside the signed-in business frame

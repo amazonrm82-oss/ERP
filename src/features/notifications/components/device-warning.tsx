@@ -44,6 +44,8 @@ type Props = {
   orgId: string;
   // the notifications page holds the on/off switch itself, so it needs no link there
   linkToSwitch?: boolean;
+  // issue #30: My day shows the same text, link and close button as one thin line
+  line?: boolean;
 };
 
 type DeviceCheck = { state: DeviceState; dismissed: string | null };
@@ -74,7 +76,7 @@ function useDeviceCheck(): DeviceCheck | null {
  * GAP-01: "this device will not get notifications", with how to fix it.
  * Nothing renders on the server or until the browser has been checked.
  */
-export function DeviceWarning({ orgId, linkToSwitch = true }: Props) {
+export function DeviceWarning({ orgId, linkToSwitch = true, line = false }: Props) {
   const check = useDeviceCheck();
   // closed here for this cause (a different cause shows the bar again)
   const [closedFor, setClosedFor] = useState<DeviceState | null>(null);
@@ -86,6 +88,42 @@ export function DeviceWarning({ orgId, linkToSwitch = true }: Props) {
     return null;
   }
   const fixKey = state as keyof typeof DEVICE_FIX;
+  const close = () => {
+    rememberDismissed(state);
+    setClosedFor(state);
+  };
+
+  if (line) {
+    return (
+      <div role="note" aria-labelledby="device-warning-title" className="mb-4 flex items-center gap-2 rounded-md border border-warning/40 bg-warning-soft ps-3 text-sm text-warning">
+        <BellIcon aria-hidden="true" className="size-4 shrink-0" />
+        <p className="min-w-0 flex-1 py-1.5">
+          <span id="device-warning-title" className="font-semibold">
+            {DEVICE_WARNING_TITLE}
+          </span>
+          {". "}
+          {DEVICE_FIX[fixKey]}
+          {linkToSwitch && state === "off" ? (
+            <>
+              {" "}
+              <Link href={paths.notifications(orgId)} className="font-medium underline underline-offset-4">
+                לדף ההתראות
+              </Link>
+            </>
+          ) : null}
+        </p>
+        <button
+          type="button"
+          aria-label="סגירת ההודעה במכשיר הזה"
+          title="סגירת ההודעה במכשיר הזה"
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-warning hover:bg-surface"
+          onClick={close}
+        >
+          <CloseIcon aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div role="note" aria-labelledby="device-warning-title" className="mb-5 flex items-start gap-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-warning">
@@ -108,10 +146,7 @@ export function DeviceWarning({ orgId, linkToSwitch = true }: Props) {
         aria-label="סגירת ההודעה במכשיר הזה"
         title="סגירת ההודעה במכשיר הזה"
         className="-me-2 -mt-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-warning hover:bg-surface"
-        onClick={() => {
-          rememberDismissed(state);
-          setClosedFor(state);
-        }}
+        onClick={close}
       >
         <CloseIcon aria-hidden="true" className="size-5" />
       </button>

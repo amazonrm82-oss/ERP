@@ -62,8 +62,10 @@ export type NextAction = {
   /** the record it belongs to, as "ליד: דנה כהן" (null when the title says it) */
   context: string | null;
   href: string;
-  /** late or under way: shown in the danger tone */
+  /** late or under way: shown with emphasis */
   urgent: boolean;
+  /** issue #30: a task due on an earlier day (the tasks card's own "באיחור"), shown as a small "באיחור" tag */
+  overdue?: boolean;
 };
 
 export type NextActionTask = {
@@ -207,6 +209,7 @@ export function nextActions(input: NextActionInput): NextActions {
         context: relatedContext(task.related, terms),
         href: task.related ? recordPage(task.related.kind, orgId, task.related.id) : paths.tasks(orgId),
         urgent: passed,
+        overdue: dueDay < today,
       },
       due,
     );

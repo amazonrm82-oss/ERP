@@ -132,6 +132,10 @@ describe("AIX-03: what next, in My day", () => {
     expect(by["meeting_soon:m1"]).toMatchObject({ reason: "פגישה שמתקיימת עכשיו", urgent: true, href: `/o/${ORG}/calendar?view=day` });
     expect(by["call_due:c1"]).toMatchObject({ reason: "שיחה שהובטחה, באיחור מ-17.10", context: "ליד: דנה", href: `/o/${ORG}/leads/l9` });
     expect(by["call_due:c2"]).toMatchObject({ reason: "שיחה שהובטחה ל-11:30, השעה עברה", href: `/o/${ORG}/tasks` });
+    // issue #30: only a task from an earlier day carries the "באיחור" tag; a time that passed today does not
+    expect(by["call_due:c1"].overdue).toBe(true);
+    expect(by["call_due:c2"].overdue).toBe(false);
+    expect(by["meeting_soon:m1"].overdue).toBeUndefined();
     expect(by["call_today:c3"]).toMatchObject({ reason: "שיחה שהובטחה להיום ב-17:00", urgent: false });
     expect(by["task_today:t1"]).toMatchObject({ reason: "משימה להיום ב-17:00", context: "עסקה: חידוש", href: `/o/${ORG}/deals/d9` });
     expect(by["lead_waiting:l1"]).toMatchObject({ title: "יוסי", reason: "ליד שמחכה למענה כבר 3 שעות", href: `/o/${ORG}/leads/l1` });
