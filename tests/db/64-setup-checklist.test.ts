@@ -1714,6 +1714,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_meeting_fallback.sql",
       "_whatsapp_meeting_fallback_validate.sql",
       "_whatsapp_media_late_uploads.sql",
+      // RPT-04 completion redefines app.report_builder_builtin() / _object() / _compile() of _report_builder.sql and
+      // public.custom_report_records() of _report_builder_export_records.sql last (the timeline object)
+      "_report_builder_activities.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

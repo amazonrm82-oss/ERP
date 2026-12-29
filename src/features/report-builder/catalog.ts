@@ -2,8 +2,9 @@
 // (migration 20261006021411_report_builder.sql); test 425 compares the keys, kinds and flags. The database builds every
 // query from its own copy; this one gives the screen its labels and choices.
 
-// the timeline (activities) waits: its read rule is too slow per entry at size (review H1)
-export const RB_OBJECTS = ["lead", "contact", "company", "deal", "task", "meeting"] as const;
+// the timeline (activity) is read through its own row source in the database: one range of its creation date, the subject rule
+// asked once per statement (its per-entry read rule was too slow at size, review H1)
+export const RB_OBJECTS = ["lead", "contact", "company", "deal", "task", "meeting", "activity"] as const;
 export type RbObject = (typeof RB_OBJECTS)[number];
 
 export type RbKind = "text" | "select" | "user" | "tag" | "number" | "checkbox" | "date" | "day";
@@ -28,6 +29,7 @@ export const RB_OBJECT_INFO: Record<RbObject, { dateKey: string; hasTeam: boolea
   deal: { dateKey: "created", hasTeam: true, hasCustom: true, maxDays: null },
   task: { dateKey: "created", hasTeam: true, hasCustom: false, maxDays: 366 },
   meeting: { dateKey: "starts", hasTeam: false, hasCustom: false, maxDays: 366 },
+  activity: { dateKey: "created", hasTeam: false, hasCustom: false, maxDays: 366 },
 };
 
 const DEAL_STATUS = [
@@ -51,6 +53,32 @@ const MEETING_STATUS = [
   { value: "held", label: "התקיימה" },
   { value: "no_show", label: "לא הגיע" },
   { value: "cancelled", label: "בוטלה" },
+] as const;
+
+// the timeline's entry types (activities.type; a code the list does not know shows as is)
+const ACTIVITY_TYPE = [
+  { value: "note", label: "הערה" },
+  { value: "call", label: "שיחה" },
+  { value: "meeting", label: "פגישה" },
+  { value: "email", label: "אימייל" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "sms", label: "SMS" },
+  { value: "share_note", label: "הערת שיתוף" },
+  { value: "ai_summary", label: "סיכום AI" },
+  { value: "import_note", label: "הערה מייבוא" },
+  { value: "automation_note", label: "הערת אוטומציה" },
+  { value: "inquiry", label: "פנייה" },
+  { value: "system", label: "שינוי במערכת" },
+  { value: "status_change", label: "שינוי סטטוס" },
+  { value: "stage_change", label: "שינוי שלב" },
+  { value: "conversion", label: "המרה" },
+] as const;
+// the record kind an entry is on (a lead, else a deal, else a contact, else a company)
+const ACTIVITY_RECORD = [
+  { value: "lead", label: "ליד" },
+  { value: "contact", label: "איש קשר" },
+  { value: "company", label: "חברה" },
+  { value: "deal", label: "עסקה" },
 ] as const;
 
 const owner = (label = "אחראי"): RbField => ({ key: "owner", label, kind: "user", group: true });
@@ -129,6 +157,12 @@ export const RB_FIELDS: Record<RbObject, RbField[]> = {
     owner("מארגן"),
     { key: "meeting_type", label: "סוג פגישה", kind: "select", group: true },
     { key: "starts", label: "מועד הפגישה", kind: "date", group: true },
+    created,
+  ],
+  activity: [
+    { key: "type", label: "סוג הפעילות", kind: "select", plain: true, options: ACTIVITY_TYPE, group: true },
+    { key: "author", label: "נרשמה על ידי", kind: "user", group: true },
+    { key: "record", label: "סוג רשומה", kind: "select", plain: true, options: ACTIVITY_RECORD, group: true },
     created,
   ],
 };

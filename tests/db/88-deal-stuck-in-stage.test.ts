@@ -867,6 +867,8 @@ const RERUN = [
   migrationFile("_whatsapp_meeting_fallback.sql"),
   migrationFile("_whatsapp_meeting_fallback_validate.sql"),
   migrationFile("_whatsapp_media_late_uploads.sql"),
+  // RPT-04 completion: the report builder's catalog, compile and records last (the timeline object)
+  migrationFile("_report_builder_activities.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
