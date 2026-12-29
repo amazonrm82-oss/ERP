@@ -1,6 +1,7 @@
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { asAdmin, asService, asUser, closePool, createOrg, createUser, type Query } from "./helpers";
+import { asAdmin, asService, asUser, closePool, createOrg, createUser, TEST_DB_URL, type Query } from "./helpers";
 
 type U = { id: string; email: string };
 type Answer = Record<string, unknown>;
@@ -225,6 +226,59 @@ describe("a meeting WhatsApp waiting on the wallet falls back to SMS or email (i
     for (const w of [mail, wa]) {
       expect(await jobsOf(w.meeting)).toHaveLength(1);
       expect((await row(w.meeting)).whatsapp_fallback).toBe("blocked");
+    }
+  });
+
+  it("review: a cap_wait left from an earlier wallet wait is not a wait now (last_error must still say so)", async () => {
+    const w = await waiting("שקד");
+    await asAdmin((q) => q("update app.jobs set last_error = 'waiting:sending_hours' where id = $1", [w.job]));
+    await run();
+    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.whatsapp_meeting_fallback_one($1) as r", [w.job])).r)).toBe("not_due");
+    expect(await jobsOf(w.meeting)).toHaveLength(1);
+    expect((await row(w.meeting)).whatsapp_fallback).toBeNull();
+    await asAdmin((q) => q("update app.jobs set last_error = 'waiting:whatsapp_balance' where id = $1", [w.job]));
+    await run();
+    expect((await jobsOf(w.meeting)).map((j) => j.payload.channel)).toEqual(["whatsapp", "email"]);
+  });
+
+  it("a job that ended refused whatsapp_balance_expired falls back once; the ended job is left as it is", async () => {
+    const w = await waiting("ים");
+    await asAdmin((q) =>
+      q(
+        "update app.jobs set status = 'refused', last_error = 'refused:whatsapp_balance_expired', finished_at = now(), lease_id = null, locked_until = null where id = $1",
+        [w.job],
+      ),
+    );
+    await run();
+    const jobs = await jobsOf(w.meeting);
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0]).toMatchObject({ id: w.job, status: "refused", last_error: "refused:whatsapp_balance_expired" });
+    expect(jobs[1].payload).toMatchObject({ channel: "email", meeting_id: w.meeting, event_at: jobs[0].payload.event_at });
+    expect(await row(w.meeting)).toEqual({ outcome: "queued", job_id: jobs[1].id, whatsapp_fallback: "fell_back" });
+  });
+
+  it("review: a held lock (a person deleting the meeting, or the job's row) is skipped at once and the job is tried again later", async () => {
+    for (const lock of ["delete from public.meetings where id = $1", "select 1 from app.jobs where id = $2 for update"]) {
+      const w = await waiting("לי");
+      const holder = new Client({ connectionString: TEST_DB_URL });
+      await holder.connect();
+      try {
+        await holder.query("begin");
+        await holder.query(lock.includes("$2") ? lock.replace("$2", "$1") : lock, [lock.includes("$2") ? w.job : w.meeting]);
+        const started = Date.now();
+        await asAdmin(async (q) => {
+          await q("set local lock_timeout = '20s'");
+          await q("select app.run_whatsapp_meeting_fallbacks($1)", [[org]]);
+        });
+        expect(Date.now() - started, lock).toBeLessThan(10000);
+        expect(await jobsOf(w.meeting), lock).toHaveLength(1);
+        expect((await row(w.meeting)).whatsapp_fallback, lock).toBeNull();
+      } finally {
+        await holder.query("rollback");
+        await holder.end();
+      }
+      await run();
+      expect((await jobsOf(w.meeting)).map((j) => j.payload.channel), lock).toEqual(["whatsapp", "email"]);
     }
   });
 

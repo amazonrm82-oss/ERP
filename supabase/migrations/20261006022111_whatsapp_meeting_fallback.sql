@@ -6,7 +6,8 @@
 -- minutes (app.jobs.cap_wait = 'whatsapp_balance', whatsapp_sends.balance_wait_since) until its event_at passes, and the
 -- customer got nothing. PKG-03's owner answer (775) ב is mirrored here (app.run_punch_card_whatsapp_fallbacks):
 --
--- * A meeting WhatsApp job is judged once its wait is real: it waited at least one retry (balance_wait_since 15 minutes ago
+-- * A meeting WhatsApp job is judged once its wait is real (the composer's own current wait: cap_wait 'whatsapp_balance' AND
+--   last_error 'waiting:whatsapp_balance'): it waited at least one retry (balance_wait_since 15 minutes ago
 --   or more) or its next try would be at or after its event_at; or it ended refused `whatsapp_balance_expired` (24 hours of
 --   waiting, app.punch_card_whatsapp_refusal). Only a WALLET wait: a consent, block or any other refusal never falls back.
 -- * Never when a charge was taken on any lease (whatsapp_sends.charged_at, even if given back later): that lease's message may
@@ -60,8 +61,8 @@ as $$
 $$;
 revoke all on function app.whatsapp_meeting_event_at(jsonb) from public, anon, authenticated, service_role;
 
--- one meeting WhatsApp job, judged once (the job row taken nowait, then the meeting row; a lock conflict raises 55P03 and
--- the caller tries again later)
+-- one meeting WhatsApp job, judged once (the job row, the meeting row for key share and the meeting's message row, all
+-- nowait; a lock conflict raises 55P03 and the caller tries again later)
 create or replace function app.whatsapp_meeting_fallback_one(p_job uuid) returns text
 language plpgsql volatile security definer
 set search_path = ''
@@ -85,19 +86,37 @@ declare
   v_new uuid;
   v_outcome text;
 begin
+  -- lock order (review): the job row, the meeting row, then the meeting's message row, every one nowait, so the run never
+  -- waits on (or deadlocks with) a worker's claim or a person's change or delete of the meeting; a 55P03 is skipped by the
+  -- caller and tried again on a later run
+  select * into v_job from app.jobs j where j.id = p_job for update nowait;
+  if v_job.id is null or v_job.kind <> 'message.send' then
+    return 'not_meeting';
+  end if;
+  -- the send row is read only under the job's lock (charged_at and balance_wait_since are written under it)
   select * into v_send from app.whatsapp_sends s where s.job_id = p_job;
   if v_send.job_id is null or v_send.automatic is distinct from 'meeting' then
     return 'not_meeting';
   end if;
-  select * into v_job from app.jobs j where j.id = p_job for update nowait;
   select * into v_row from app.meeting_customer_messages r
-   where r.job_id = p_job and r.organization_id = v_job.organization_id
-   for update;
-  if v_row.meeting_id is null or v_row.outcome <> 'queued' or v_row.whatsapp_fallback is not null then
+   where r.job_id = p_job and r.organization_id = v_job.organization_id;
+  if v_row.meeting_id is null then
+    return 'judged';
+  end if;
+  perform 1 from public.meetings m
+   where m.organization_id = v_job.organization_id and m.id = v_row.meeting_id
+   for key share nowait;
+  select * into v_row from app.meeting_customer_messages r
+   where r.meeting_id = v_row.meeting_id and r.kind = v_row.kind and r.starts_at = v_row.starts_at
+   for update nowait;
+  if v_row.meeting_id is null or v_row.job_id is distinct from p_job or v_row.outcome <> 'queued'
+     or v_row.whatsapp_fallback is not null then
     return 'judged';
   end if;
   v_event := app.whatsapp_meeting_event_at(v_job.payload);
-  v_waiting := v_job.status in ('queued', 'failed') and v_job.cap_wait = 'whatsapp_balance' and v_job.lease_id is null;
+  -- review: only the composer's own current wallet wait counts (a cap_wait left from an earlier wait does not)
+  v_waiting := v_job.status in ('queued', 'failed') and v_job.cap_wait = 'whatsapp_balance'
+               and v_job.last_error = 'waiting:whatsapp_balance' and v_job.lease_id is null;
   v_refusal := app.punch_card_whatsapp_refusal(v_job.status, v_job.last_error, v_job.provider, v_job.provider_error_code);
   if not v_waiting and v_refusal is distinct from 'whatsapp_balance_expired' then
     -- not a wallet wait (sent, running, or another refusal: a consent or block refusal is never bypassed)
@@ -121,13 +140,13 @@ begin
       exit judge;
     end if;
     -- CAL-12's sender again: the meeting still planned at the same start for the same customer, the business, the key
+    -- (the meeting row is already held for key share above)
     select true into v_still
       from public.meetings m
      where m.organization_id = v_job.organization_id and m.id = v_row.meeting_id
        and m.status = 'planned' and not m.is_block and m.starts_at = v_row.starts_at
        and ((v_send.contact_id is not null and m.contact_id = v_send.contact_id)
-            or (v_send.lead_id is not null and m.lead_id = v_send.lead_id))
-     for key share;
+            or (v_send.lead_id is not null and m.lead_id = v_send.lead_id));
     if not coalesce(v_still, false) or not coalesce(app.org_writable(v_job.organization_id), false)
        or not coalesce(app.org_has_feature(v_job.organization_id, 'meeting_reminders'), false) then
       v_outcome := 'not_needed';
@@ -215,7 +234,8 @@ begin
        and s.created_at > now() - interval '2 days'
        and r.outcome = 'queued' and r.whatsapp_fallback is null
        and (p_orgs is null or j.organization_id = any (p_orgs))
-       and ((j.status in ('queued', 'failed') and j.cap_wait = 'whatsapp_balance' and j.lease_id is null
+       and ((j.status in ('queued', 'failed') and j.cap_wait = 'whatsapp_balance'
+             and j.last_error = 'waiting:whatsapp_balance' and j.lease_id is null
              and (s.balance_wait_since <= now() - interval '15 minutes'
                   or j.next_run_at >= app.whatsapp_meeting_event_at(j.payload)))
             or (j.status in ('refused', 'dead')
