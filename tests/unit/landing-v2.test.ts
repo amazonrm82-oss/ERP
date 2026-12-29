@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { CONTACT_BUSINESS_TYPES, CONTACT_CONSENT_VERSION, CONTACT_HONEYPOT_FIELD, CONTACT_STARTED_FIELD, contactBusinessTypeField, contactFormHosts, contactFormToken, contactMessage } from "@/features/landing/contact";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
 import { ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
+import { FAQ, smsPacksAnswer } from "@/features/landing/components/sections";
+import { SMS_PACKS } from "@/features/sms-balance/packs";
 import { comparisonRows, HIGHLIGHTED_PLAN_KEY, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
 import { honeypotFilled, WAITLIST_CONSENT_VERSION } from "@/features/landing/waitlist";
 import { PLAN_CAPABILITIES } from "@/features/plans/capabilities";
@@ -82,6 +84,13 @@ describe("LND-20 v2 price cards", () => {
     expect(pricingShowsSoon(planCards(PLANS), comparisonRows(PLANS))).toBe(PLAN_CAPABILITIES.some((c) => !c.built && c.core !== true));
     expect(pricingShowsSoon(planCards(PLANS, new Set(["sms"])), comparisonRows(PLANS, new Set(["sms"])))).toBe(true);
     expect(SOON_LINE).toBe('"בקרוב" = נפתח בשבועות הקרובים, בלי תוספת מחיר.');
+  });
+
+  it("the FAQ's SMS answer names the prepaid packs (SMS-06), never a monthly quota", () => {
+    const sms = FAQ.find((item) => item.q.includes("SMS"));
+    expect(sms?.a).toBe(smsPacksAnswer());
+    for (const pack of SMS_PACKS) expect(sms?.a).toContain(`${Math.round(pack.priceAgorot / 100)} ₪`);
+    expect(sms?.a).not.toMatch(/מכסה חודשית|אגורות להודעה/);
   });
 });
 

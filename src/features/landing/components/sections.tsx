@@ -5,6 +5,8 @@ import Link from "next/link";
 import { SkipLink } from "@/components/skip-link";
 import { ChatIcon, PhoneIcon } from "@/components/ui/icons";
 import { LEGAL_DOCUMENTS } from "@/features/legal/documents";
+import { SMS_PACKS } from "@/features/sms-balance/packs";
+import { formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { SUPPORT } from "@/lib/support";
 import { SUPPORT_PHONE } from "@/lib/support-phone";
@@ -357,13 +359,19 @@ export function Quote() {
   );
 }
 
+/** SMS-06 (owner, 18 November 2026): SMS is bought in prepaid packs in every plan, never a monthly quota; prices from SMS_PACKS. */
+export function smsPacksAnswer(): string {
+  const packs = SMS_PACKS.map((pack) => `${formatNumber(pack.segments)} הודעות ב-${formatNumber(Math.round(pack.priceAgorot / 100))} ₪`);
+  return `קונים חבילת הודעות מראש, בכל חבילת מנוי: ${packs.slice(0, -1).join(", ")} או ${packs[packs.length - 1]}, לפני מע"מ. הודעה ארוכה נספרת כשתיים או יותר.`;
+}
+
 export const FAQ = [
   { q: "כמה זמן לוקח להתחיל?", a: "נרשמים, נותנים שם לעסק ומוסיפים ליד תוך דקות. ייבוא הלקוחות מאקסל לוקח כרבע שעה, ואפשר לבטל ייבוא." },
   { q: "הנתונים שלי בטוחים?", a: "המידע שלכם שמור במסד נתונים באיחוד האירופי (אירלנד), עם הפרדה מלאה בין עסקים, אימות דו-שלבי ויומן של כל שינוי. אפשר לייצא הכול בכל רגע." },
   { q: "אפשר לייבא ממערכת אחרת?", a: "כן. Excel או CSV, עם מיפוי עמודות, זיהוי כפולים, ויצירת סטטוסים ומקורות שחסרים תוך כדי." },
   { q: "אפשר לבטל בכל עת?", a: "כן, בלי התחייבות. הביטול נכנס לתוקף בסוף התקופה ששולמה, והנתונים זמינים לייצוא לפני הסגירה." },
   { q: "יש WhatsApp?", a: "חיוג ו-WhatsApp בלחיצה מכל ליד ואיש קשר כבר היום, עם תבניות הודעה. הודעות אוטומטיות ב-WhatsApp בדרך." },
-  { q: "כמה עולה SMS?", a: "לכל חבילה יש מכסה חודשית כלולה. מעבר לה: 20 אגורות להודעה, מארנק שטוענים מראש." },
+  { q: "כמה עולה SMS?", a: smsPacksAnswer() },
 ];
 
 export function Faq() {
