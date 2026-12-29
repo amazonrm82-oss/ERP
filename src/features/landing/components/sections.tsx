@@ -13,7 +13,7 @@ import { SUPPORT } from "@/lib/support";
 import { SUPPORT_PHONE } from "@/lib/support-phone";
 import logoDark from "@/assets/mexuz-logo-dark.png";
 
-import { leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
+import { adSourcesSoon, leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
 import { INDUSTRY_PAGE_LINKS } from "../industries";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { HeroCanvas } from "./hero-canvas";
@@ -125,6 +125,9 @@ function ProductMock() {
   );
 }
 
+/** Owner (1067) א: what a visitor who asked for less motion reads instead of the swapping word. */
+export const HERO_STILL_LEAD = "כל הלידים, הלקוחות, העסקאות והכסף של העסק במקום אחד. בעברית, בטלפון ובמחשב.";
+
 export function Hero({ signupHref = paths.signup }: { signupHref?: string } = {}) {
   return (
     <section aria-labelledby="hero-title" className={styles.hero}>
@@ -142,7 +145,10 @@ export function Hero({ signupHref = paths.signup }: { signupHref?: string } = {}
           תוך <span className={styles.mark}>דקה</span> מישהו מתקשר.
         </h1>
         <p className={`${styles.heroLead} text-ln-lead`}>
-          כל ה<RotWord /> של העסק, במקום אחד. בעברית, בטלפון ובמחשב.
+          <span className={styles.leadMoving}>
+            כל ה<RotWord /> של העסק, במקום אחד. בעברית, בטלפון ובמחשב.
+          </span>
+          <span className={styles.leadStill}>{HERO_STILL_LEAD}</span>
         </p>
         <div className={styles.ctas}>
           <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
@@ -202,6 +208,12 @@ export function Steps({ ads }: { ads: AdSourcesReady }) {
               </div>
               <h3 className="mt-1.5 text-ln-h3">{step.title}</h3>
               <p>{step.text}</p>
+              {/* issue 29 (1.4): the sources step leads to the contact form while a lead-ad platform is "בקרוב" */}
+              {i === 1 && adSourcesSoon(ads).length > 0 ? (
+                <a href="#contact" className={styles.adsSoonLink}>
+                  עדכנו אותי כשזה עולה
+                </a>
+              ) : null}
             </li>
           ))}
         </ol>

@@ -242,6 +242,8 @@ export function IndustryLinks({ pages }: { pages: ReadonlyArray<{ key: string; l
             </li>
           ))}
         </ul>
+        {/* owner (1070) א: the ticker names who the system fits; a kit is a shortcut, not a condition */}
+        <p className={styles.indNote}>ערכות נוספות בדרך. הענפים שבפס למעלה הם העסקים שהמערכת מתאימה להם, וערכה היא קיצור דרך, לא תנאי.</p>
       </div>
     </section>
   );

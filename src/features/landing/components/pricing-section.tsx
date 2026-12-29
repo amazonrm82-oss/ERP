@@ -2,7 +2,7 @@ import type { PublicPlan } from "@/features/plans/public-plans";
 import { paths } from "@/lib/paths";
 
 import { SIGNUP_CLICK_PATH } from "../measure";
-import { comparisonRows, planCards, pricingFootnote, pricingShowsSoon, type ComparisonCell } from "../pricing";
+import { comparisonRows, planCards, pricingFootnoteParts, pricingShowsSoon, type ComparisonCell } from "../pricing";
 import styles from "./landing.module.css";
 import { PriceCards } from "./price-cards";
 
@@ -24,6 +24,25 @@ function Cell({ cell }: { cell: ComparisonCell }) {
   return <>{cell.text}</>;
 }
 
+/** Issue 29 (2.5): one short line about "בקרוב" and a list of what every plan holds (the facts of `pricingFootnote`). */
+function PricingFootnote({ showsSoon }: { showsSoon: boolean }) {
+  const parts = pricingFootnoteParts(showsSoon);
+  return (
+    <div className={styles.footnote}>
+      {parts.soonLine ? <p>{parts.soonLine}</p> : null}
+      <p className={styles.footnoteTitle} id="pricing-all-plans">
+        בכל החבילות:
+      </p>
+      <ul aria-labelledby="pricing-all-plans">
+        {parts.core.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      <p>{parts.privacyLine}</p>
+    </div>
+  );
+}
+
 /**
  * LND-13 / LND-20 v2 (6): the price list, from the plans table (public.plans_public, cached an hour). Available and coming-soon
  * plans only; a coming-soon plan is marked and offers "תודיעו לי כשנפתח". When the plans cannot be read, the section says so
@@ -39,7 +58,7 @@ export function PricingSection({ plans, waiting, signupHref = paths.signup }: { 
       <div className={`${styles.wrap} ${styles.center}`}>
         <span className={styles.eyebrow}>מחירון</span>
         <h2 id="prices-title" className="mt-3 text-ln-h2">
-          מחיר אחד לחודש. בלי הפתעות.
+          מחיר ברור לחודש. בלי הפתעות.
         </h2>
         {shown.length === 0 ? (
           <>
@@ -89,7 +108,7 @@ export function PricingSection({ plans, waiting, signupHref = paths.signup }: { 
                 </table>
               </div>
             </details>
-            <p className={styles.hint}>{pricingFootnote(pricingShowsSoon(cards, rows))}</p>
+            <PricingFootnote showsSoon={pricingShowsSoon(cards, rows)} />
           </>
         )}
       </div>

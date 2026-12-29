@@ -181,6 +181,44 @@ export function pricingFootnote(showsSoon = true): string {
   return `${showsSoon ? `${SOON_LINE} ` : ""}בכל החבילות: ${core.join(", ")}. חוק הפרטיות לא תלוי בחבילה.`;
 }
 
+/** Issue 29 (2.5): the footnote in parts, so the page shows a short "בקרוב" line and a list instead of one long paragraph.
+ * Same facts as `pricingFootnote`. */
+export function pricingFootnoteParts(showsSoon = true): { soonLine: string | null; core: string[]; privacyLine: string } {
+  return {
+    soonLine: showsSoon ? SOON_LINE : null,
+    core: landingCoreCapabilities().map((c) => c.label),
+    privacyLine: "חוק הפרטיות לא תלוי בחבילה.",
+  };
+}
+
+/** A plan whose two prices are 0 starts active without a trial (create_organization, WEB-02 (402) ב); every other available
+ * plan starts a trial. */
+export function planIsFree(plan: Pick<PlanCardData, "monthlyAgorot" | "annualAgorot">): boolean {
+  return plan.monthlyAgorot === 0 && plan.annualAgorot === 0;
+}
+
+/** Issue 29 (1.6): the card's sign-up button. */
+export function planSignupLabel(plan: Pick<PlanCardData, "monthlyAgorot" | "annualAgorot">): string {
+  return planIsFree(plan) ? "הרשמה" : "התחילו ניסיון חינם";
+}
+
+/**
+ * Owner (1071) א: the saving of annual billing, computed from the plans' own prices (never typed): per available plan,
+ * (monthly - annual month price) / monthly, rounded down to a whole percent. One plan's figure, or the largest as "עד" when the
+ * plans differ; null when no plan saves a whole percent.
+ */
+export function annualSavingLabel(cards: readonly Pick<PlanCardData, "soon" | "monthlyAgorot" | "annualAgorot">[]): string | null {
+  const savings = cards
+    .filter((c) => !c.soon && c.monthlyAgorot > 0 && c.annualAgorot >= 0 && c.annualAgorot < c.monthlyAgorot)
+    .map((c) => Math.floor(((c.monthlyAgorot - c.annualAgorot) * 100) / c.monthlyAgorot))
+    .filter((pct) => pct > 0);
+  if (savings.length === 0) return null;
+  const top = Math.max(...savings);
+  const paid = cards.filter((c) => !c.soon && c.monthlyAgorot > 0);
+  const same = savings.length === paid.length && savings.every((pct) => pct === top);
+  return same ? `חיסכון של ${top}%` : `חיסכון של עד ${top}%`;
+}
+
 /** Whether any card or row of the price list carries "בקרוב". */
 export function pricingShowsSoon(cards: readonly PlanCardData[], rows: readonly ComparisonRow[]): boolean {
   return rows.some((row) => row.soon) || cards.some((card) => [...card.highlights, ...card.full].some((line) => line.soon));

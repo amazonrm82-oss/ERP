@@ -25,9 +25,16 @@ export function hebrewList(items: readonly string[]): string {
 /** The steps' sentence about lead sources: what works now, then "ובקרוב" for the platforms whose provider is not ready. */
 export function leadSourcesSentence(ready: AdSourcesReady): string {
   const sources = adSources(ready);
-  const now = ["טופס לאתר", "קוד QR", "כרטיס ביקור דיגיטלי", ...sources.filter((s) => s.ready).map((s) => `טופסי לידים מ${s.key === "meta" ? "" : "-"}${s.name}`)];
+  const now = ["טופס לאתר", "קוד QR", "כרטיס ביקור דיגיטלי", "דף קביעת תור", ...sources.filter((s) => s.ready).map((s) => `טופסי לידים מ${s.key === "meta" ? "" : "-"}${s.name}`)];
   const soon = sources.filter((s) => !s.ready).map((s) => s.name);
   return soon.length === 0 ? `${hebrewList(now)}.` : `${now.join(", ")}, ובקרוב ${hebrewList(soon)}.`;
+}
+
+/** The names of the platforms whose provider is not ready yet ("בקרוב"), in the page's order. */
+export function adSourcesSoon(ready: AdSourcesReady): string[] {
+  return adSources(ready)
+    .filter((s) => !s.ready)
+    .map((s) => s.name);
 }
 
 /** The flow diagram's node: a sub line on the computer, a second line on the phone ("" = none). */
