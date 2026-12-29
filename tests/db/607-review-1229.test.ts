@@ -143,4 +143,41 @@ describe("conversion and merge move what waits for the person (RVW-256, RVW-257,
     expect(await holdOf(w.hold)).toEqual(onContact);
     expect(await requestOf(w.request)).toEqual(onContact);
   });
+  it("RVW-259: the three schema-app tables lose rows that ended more than 13 months ago; newer rows stay", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד ותיק" });
+    const ids = await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      const r = async (sql: string, params: unknown[]) => (await q<{ id: string }>(sql, params)).rows[0].id;
+      return {
+        oldReply: await r("insert into app.whatsapp_auto_replies (organization_id, lead_id, day, job_id) values ($1, $2, (now() - interval '14 months')::date, gen_random_uuid()) returning id", [org, lead]),
+        newReply: await r("insert into app.whatsapp_auto_replies (organization_id, lead_id, day, job_id) values ($1, $2, current_date, gen_random_uuid()) returning id", [org, lead]),
+        oldDraft: await r(
+          `insert into app.agency_reports (organization_id, month, period_from, period_to, snapshot, created_at)
+           values ($1, date_trunc('month', now() - interval '15 months')::date, date_trunc('month', now() - interval '15 months')::date,
+                   date_trunc('month', now() - interval '15 months')::date, '{}', now() - interval '14 months') returning id`,
+          [org],
+        ),
+        newApproved: await r(
+          `insert into app.agency_reports (organization_id, month, period_from, period_to, snapshot, status, created_at, approved_at, expires_at, token_hash)
+           values ($1, date_trunc('month', now() - interval '15 months')::date, date_trunc('month', now() - interval '15 months')::date,
+                   date_trunc('month', now() - interval '15 months')::date, '{}', 'approved', now() - interval '15 months',
+                   now() - interval '15 months', now() - interval '11 months', md5(gen_random_uuid()::text)) returning id`,
+          [org],
+        ),
+        oldSurvey: await r("insert into app.nps_requests (organization_id, contact_id, channel, created_at, expires_at) values ($1, gen_random_uuid(), 'email', now() - interval '15 months', now() - interval '14 months') returning id", [org]),
+        newSurvey: await r("insert into app.nps_requests (organization_id, contact_id, channel) values ($1, gen_random_uuid(), 'email') returning id", [org]),
+      };
+    });
+    await asAdmin((q) => q("select app.run_old_rows_purge()"));
+    const left = await asAdmin(async (q) =>
+      (
+        await q<{ id: string }>(
+          `select id from app.whatsapp_auto_replies where id = any($1::uuid[]) union all select id from app.agency_reports where id = any($1::uuid[])
+           union all select id from app.nps_requests where id = any($1::uuid[])`,
+          [Object.values(ids)],
+        )
+      ).rows.map((r) => r.id).sort(),
+    );
+    expect(left).toEqual([ids.newReply, ids.newApproved, ids.newSurvey].sort());
+  });
 });

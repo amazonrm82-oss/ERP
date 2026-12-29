@@ -862,6 +862,7 @@ const RERUN = [
   // weekly review of 29 December 2026: RVW-256/257/260, RVW-261, RVW-259 and RVW-264 (ד) last
   migrationFile("_review_1229_customer_moves.sql"),
   migrationFile("_review_1229_definer_reads.sql"),
+  migrationFile("_review_1229_retention.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

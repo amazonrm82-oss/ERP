@@ -1705,6 +1705,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-259 (app.run_old_rows_purge) and RVW-264 (ד) (nps_responses_delete, referral_links_update) last
       "_review_1229_customer_moves.sql",
       "_review_1229_definer_reads.sql",
+      "_review_1229_retention.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
