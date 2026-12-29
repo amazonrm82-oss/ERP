@@ -40,4 +40,13 @@ describe("issue 29, priorities 2 and 3", () => {
       expect(src, file).toMatch(/<div className=\{styles\.hp\} aria-hidden="true">\s*<label>\s*אל תמלאו <input name=\{\w+\} tabIndex=\{-1\} autoComplete="off" \/>/);
     }
   });
+
+  it("2.8: H3 at 700 and less space around the founder's quote and the questions", () => {
+    const sheet = css();
+    expect(sheet).toMatch(/\.page h3 \{\s*font-weight: 700;/);
+    expect(sheet.indexOf(".secTight {")).toBeGreaterThan(sheet.indexOf(".sec {"));
+    const sections = read(`${LANDING}/sections.tsx`);
+    expect(sections).toContain('aria-label="מהמייסד" className={`${styles.sec} ${styles.secTight} ${styles.alt}`}');
+    expect(sections).toContain('aria-labelledby="faq-title" className={`${styles.sec} ${styles.secTight}`}');
+  });
 });

@@ -375,7 +375,7 @@ export const FOUNDER_QUOTE = {
 
 export function Quote() {
   return (
-    <section aria-label="מהמייסד" className={`${styles.sec} ${styles.alt}`}>
+    <section aria-label="מהמייסד" className={`${styles.sec} ${styles.secTight} ${styles.alt}`}>
       <div className={styles.wrap}>
         <figure className={styles.quote}>
           <blockquote className="text-ln-quote">&quot;{FOUNDER_QUOTE.text}&quot;</blockquote>
@@ -413,7 +413,7 @@ export const FAQ = [
  * bought yet. */
 export function Faq({ smsPacksOpen = true }: { smsPacksOpen?: boolean } = {}) {
   return (
-    <section aria-labelledby="faq-title" className={styles.sec}>
+    <section aria-labelledby="faq-title" className={`${styles.sec} ${styles.secTight}`}>
       <div className={`${styles.wrap} ${styles.center}`}>
         <span className={styles.eyebrow}>שאלות נפוצות</span>
         <h2 id="faq-title" className="mt-3 text-ln-h2">
