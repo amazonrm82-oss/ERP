@@ -10,7 +10,7 @@ import { filterFields, filterToPostgrest } from "@/features/list-filters/server"
 // Owner (969) ב: a campaign recipient is judged again at send time against its dynamic segment's saved filter, by the SQL
 // port app.segment_filter_holds (migration _campaign_segment_judge.sql). This test runs the shared fixture through the
 // list's own filterToPostgrest and evaluates the PostgREST logic it builds on each record (three-valued, as SQL), so the
-// fixture's expectations are the list's; test 586 runs the same fixture through the SQL function.
+// fixture's expectations are the list's; test 590 runs the same fixture through the SQL function.
 
 type Fixture = {
   now: string;

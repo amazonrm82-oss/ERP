@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { createElement } from "react";
@@ -43,6 +43,13 @@ const CUSTOMER_PAGES = [
   "src/app/f/ads/[token]/page.tsx",
   // CHN-02
   "src/app/f/agency/[token]/page.tsx",
+  // PTL-02, RET-03, TKT-05, PRJ-07 (RVW-263 ד)
+  "src/app/f/portal/[token]/page.tsx",
+  "src/app/f/nps/[token]/page.tsx",
+  "src/app/f/csat/[token]/page.tsx",
+  "src/app/f/project/[token]/page.tsx",
+  // SGN-02
+  "src/app/f/sign/[token]/page.tsx",
 ];
 
 // pages whose own header is the family header (quote, order and statement documents draw their own letterhead)
@@ -61,6 +68,12 @@ const HEADER_PAGES = [
   "src/app/f/doc/[token]/page.tsx",
   "src/app/f/ads/[token]/page.tsx",
   "src/app/f/agency/[token]/page.tsx",
+  // PTL-02, RET-03, TKT-05, PRJ-07 (RVW-263 ד)
+  "src/app/f/portal/[token]/page.tsx",
+  "src/app/f/nps/[token]/page.tsx",
+  "src/app/f/csat/[token]/page.tsx",
+  "src/app/f/project/[token]/page.tsx",
+  "src/app/f/sign/[token]/page.tsx",
   // the status pages of a closed quote or a cancelled order
   "src/app/f/quote/[token]/page.tsx",
   "src/app/f/order/[token]/page.tsx",
@@ -85,7 +98,24 @@ const CUSTOMER_PDFS: Array<{ server: string; builder: string }> = [
 // that each builder puts the business's colour and logo into the document is pinned by behaviour, in quote-design,
 // quote-signed-pdf, order-pdf and statement-pdf ("DSN-17: ... one of the customer family")
 
+// Mexuz's own stop pages (the digest and the plan waitlist): no business sends them, so they carry no business's colour
+const NOT_BUSINESS_PAGES = ["src/app/f/digest-stop/[token]/page.tsx", "src/app/f/waitlist-stop/[token]/page.tsx"];
+
 describe("DSN-17: the customer pages are one family", () => {
+  it("every page under /f is in the family list or named as not a business's page (RVW-263 ד)", () => {
+    const pages: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) walk(rel);
+        else if (entry.name === "page.tsx") pages.push(rel);
+      }
+    };
+    walk("src/app/f");
+    expect(pages.length).toBeGreaterThan(20);
+    for (const page of pages) expect([...CUSTOMER_PAGES, ...NOT_BUSINESS_PAGES], page).toContain(page);
+  });
+
   it.each(CUSTOMER_PAGES)("%s is in the business's colour and ends with the family footer", (file) => {
     const source = read(file);
     // every BrandScope gets the business's colour from the page's answer, never a fixed null

@@ -4564,3 +4564,77 @@ describe("employee hourly rates by role (PRJ-05)", () => {
     expect(await asUser(people.admin.id, async (q) => (await q("delete from public.member_hourly_rates where organization_id = $1", [org])).rowCount)).toBe(2);
   });
 });
+
+// RVW-263 (א): four wave-5 tables a client only reads. Each follows its parent's read rule (a comment its response, a survey
+// response its ticket, an enrollment its person under the campaigns rule); no role writes any of them.
+describe("survey answers, comments and sequence enrollments by role (RET-03, TKT-05, CMP-04)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+  const tables = ["nps_response_comments", "ticket_survey_responses", "ticket_survey_comments", "sequence_enrollments"] as const;
+  let ids: Record<string, string>;
+
+  beforeAll(async () => {
+    const owner = await createUser("r1229role-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `r1229role-${role}`);
+    }
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"campaigns\": true, \"tickets\": true, \"nps_surveys\": true}' where organization_id = $1", [org]),
+    );
+    // the rows as the server writes them (no client writes these tables), on a contact and a ticket of the owner
+    ids = await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      const one = async (sql: string, params: unknown[]) => (await q<{ id: string }>(sql, params)).rows[0].id;
+      const contact = await one("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'רות', $2) returning id", [org, owner.id]);
+      const ticket = await one("insert into public.tickets (organization_id, number, subject, contact_id, owner_id, created_by) values ($1, 1, 'פנייה', $2, $3, $3) returning id", [org, contact, owner.id]);
+      const nps = await one("insert into public.nps_responses (organization_id, contact_id, score, responded_on) values ($1, $2, 9, current_date) returning id", [org, contact]);
+      const survey = await one("insert into public.ticket_survey_responses (organization_id, ticket_id, score) values ($1, $2, 5) returning id", [org, ticket]);
+      const sequence = await one("insert into public.sequences (organization_id, name, object_type) values ($1, 'רצף', 'contact') returning id", [org]);
+      return {
+        nps_response_comments: await one("insert into public.nps_response_comments (organization_id, response_id, comment) values ($1, $2, 'מצוין') returning id", [org, nps]),
+        ticket_survey_responses: survey,
+        ticket_survey_comments: await one("insert into public.ticket_survey_comments (organization_id, response_id, comment) values ($1, $2, 'תודה') returning id", [org, survey]),
+        sequence_enrollments: await one("insert into public.sequence_enrollments (organization_id, sequence_id, contact_id) values ($1, $2, $3) returning id", [org, sequence, contact]),
+        response: nps,
+        sequence,
+        contact,
+      };
+    });
+  });
+
+  it("with 'org' visibility every member reads the survey rows, owners, admins and managers the enrollments; with 'own' only owners and admins; nobody writes", async () => {
+    const seen = (role: string, table: string) => asUser(people[role].id, (q) => count(q, `select 1 from public.${table} where id = $1`, [ids[table]]));
+    const campaignReaders = ["owner", "admin", "manager"];
+    for (const role of Object.keys(people)) {
+      for (const table of tables) {
+        const expected = table === "sequence_enrollments" ? (campaignReaders.includes(role) ? 1 : 0) : 1;
+        expect(await seen(role, table), `${role} ${table}`).toBe(expected);
+      }
+    }
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    for (const role of Object.keys(people)) {
+      for (const table of tables) {
+        expect(await seen(role, table), `${role} ${table} (own)`).toBe(role === "owner" || role === "admin" ? 1 : 0);
+      }
+    }
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    for (const [role, user] of Object.entries(people)) {
+      for (const table of tables) {
+        const write = (sql: string) => pgError(asUser(user.id, (q) => q(sql, [ids[table]])));
+        expect((await write(`update public.${table} set organization_id = organization_id where id = $1`)).code, `${role} ${table} update`).toBe("42501");
+        expect((await write(`delete from public.${table} where id = $1`)).code, `${role} ${table} delete`).toBe("42501");
+      }
+      const inserts: [string, string, unknown[]][] = [
+        ["nps_response_comments", "insert into public.nps_response_comments (organization_id, response_id, comment) values ($1, $2, 'x')", [org, ids.response]],
+        ["ticket_survey_responses", "insert into public.ticket_survey_responses (organization_id, ticket_id, score) values ($1, gen_random_uuid(), 1)", [org]],
+        ["ticket_survey_comments", "insert into public.ticket_survey_comments (organization_id, response_id) values ($1, $2)", [org, ids.ticket_survey_responses]],
+        ["sequence_enrollments", "insert into public.sequence_enrollments (organization_id, sequence_id, contact_id) values ($1, $2, $3)", [org, ids.sequence, ids.contact]],
+      ];
+      for (const [table, sql, params] of inserts) {
+        expect((await pgError(asUser(user.id, (q) => q(sql, params)))).code, `${role} ${table} insert`).toBe("42501");
+      }
+    }
+  });
+});
