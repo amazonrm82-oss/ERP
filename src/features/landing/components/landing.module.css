@@ -1130,6 +1130,10 @@
   margin-inline-start: auto;
   font-weight: 700;
   color: var(--color-ln-link);
+  /* issue 29 (3.3): a 44px target, the text's size unchanged */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 /* pricing */
@@ -1496,6 +1500,10 @@
   color: var(--color-ln-link);
   text-decoration: underline;
   text-underline-offset: 3px;
+  /* issue 29 (3.3): a 44px target (padding only, the line's height unchanged) */
+  display: inline-block;
+  padding-block: 13px;
+  margin-block: -13px;
 }
 .formMsg {
   font-size: 0.9375rem;
@@ -1578,6 +1586,13 @@
 .footer a {
   text-decoration: none;
   color: var(--color-ln-muted);
+}
+/* issue 29 (3.3): the WhatsApp link and the footer's links are 44px targets, the text's size unchanged */
+.footer a,
+.footer li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .footer a:hover {
   color: var(--color-ln-fg);

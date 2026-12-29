@@ -26,4 +26,18 @@ describe("issue 29, priorities 2 and 3", () => {
     expect(pause).toContain("LANDING_MOTION_EVENT");
     expect(pause).toContain("pauseAnimations");
   });
+
+  it("3.3: the small links are 44px targets without changing the text's size", () => {
+    const sheet = css();
+    expect(rule(sheet, ".more a")).toContain("min-height: 44px");
+    expect(sheet).toMatch(/\.footer a,\n\.footer li a \{[^}]*min-height: 44px/);
+    expect(rule(sheet, ".tiny a")).toMatch(/padding-block: 13px;\s*margin-block: -13px;/);
+  });
+
+  it("3.4: the honeypots stay out of screen readers and the keyboard", () => {
+    for (const file of ["contact-form.tsx", "price-cards.tsx"]) {
+      const src = read(`${LANDING}/${file}`);
+      expect(src, file).toMatch(/<div className=\{styles\.hp\} aria-hidden="true">\s*<label>\s*אל תמלאו <input name=\{\w+\} tabIndex=\{-1\} autoComplete="off" \/>/);
+    }
+  });
 });
