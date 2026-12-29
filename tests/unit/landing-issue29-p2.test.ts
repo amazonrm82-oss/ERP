@@ -74,4 +74,9 @@ describe("issue 29, priorities 2 and 3", () => {
     expect(sheet.lastIndexOf("@media (max-width: 700px) {", at)).toBeGreaterThan(sheet.indexOf("/* product mock */"));
     expect(sheet.slice(at, sheet.indexOf("}", at))).toMatch(/\.st,\s*\.toastT \{\s*font-size: 0\.75rem;/);
   });
+
+  it("2.6: the contact form's Turnstile is dark on the always-dark landing page; other forms keep the page's theme", () => {
+    expect(read(`${LANDING}/contact-form.tsx`)).toContain('action={TURNSTILE_ACTIONS.contact} theme="dark"');
+    expect(read("src/features/auth/components/turnstile-widget.tsx")).toContain('theme: theme ?? turnstileTheme(document.documentElement.getAttribute("data-theme"))');
+  });
 });
