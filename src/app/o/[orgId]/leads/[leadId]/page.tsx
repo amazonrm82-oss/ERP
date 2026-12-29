@@ -190,7 +190,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
             <Suspense fallback={null}>
               <ShareButton orgId={orgId} kind="lead" recordId={lead.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
             </Suspense>
-            {context.canWrite ? <ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /> : null}
+            {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /></Suspense> : null}
             {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
                 Suspense so the page renders first */}
             {context.canWrite ? (
@@ -271,10 +271,16 @@ export default async function LeadPage({ params, searchParams }: Props) {
         <div className="order-2 space-y-5 lg:order-1">
           <Timeline orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={canWrite} filter={tl} chatImport={canEditRecordHint(context, lead.owner_id)} />
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}
-          <RecordFiles orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+          <Suspense fallback={null}>
+            <RecordFiles orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+          </Suspense>
           <div className="space-y-5 print:hidden empty:hidden">
-            <DuplicatesCard orgId={orgId} type="lead" id={lead.id} canMerge={context.canDelete} />
-            <RecordHistory orgId={orgId} entityType="leads" entityId={lead.id} />
+            <Suspense fallback={null}>
+              <DuplicatesCard orgId={orgId} type="lead" id={lead.id} canMerge={context.canDelete} />
+            </Suspense>
+            <Suspense fallback={null}>
+              <RecordHistory orgId={orgId} entityType="leads" entityId={lead.id} />
+            </Suspense>
           </div>
         </div>
 
@@ -284,8 +290,12 @@ export default async function LeadPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
           </Suspense>
-          <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
-          <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          <Suspense fallback={null}>
+            <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          </Suspense>
           {isConverted ? (
             <Card aria-labelledby="converted-title">
               <CardHeader id="converted-title" title={`${terms.lead.theSingular} ${byGender(terms.lead, "הומר", "הומרה")}`} />
@@ -342,13 +352,17 @@ export default async function LeadPage({ params, searchParams }: Props) {
           {/* DQL-01: a converted lead lives on as its contact and deal */}
           {!isConverted ? (
             <div className="print:hidden empty:hidden">
-              <CompletenessCard orgId={orgId} type="lead" id={lead.id} editBase={canWrite && canEditRecordHint(context, lead.owner_id) ? paths.lead(orgId, lead.id) : null} />
+              <Suspense fallback={null}>
+                <CompletenessCard orgId={orgId} type="lead" id={lead.id} editBase={canWrite && canEditRecordHint(context, lead.owner_id) ? paths.lead(orgId, lead.id) : null} />
+              </Suspense>
             </div>
           ) : null}
 
           {/* LEAD-05: shown only while the business has an active score rule */}
           <div className="empty:hidden">
-            <LeadScoreCard orgId={orgId} leadId={lead.id} />
+            <Suspense fallback={null}>
+              <LeadScoreCard orgId={orgId} leadId={lead.id} />
+            </Suspense>
           </div>
 
           <LeadDetailsCard
@@ -417,21 +431,29 @@ export default async function LeadPage({ params, searchParams }: Props) {
           />
 
           {/* SGN-02: documents sent from this lead for signature, and the signed PDFs */}
-          <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
+          <Suspense fallback={null}>
+            <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
+          </Suspense>
           {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
-          <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          <Suspense fallback={null}>
+            <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          </Suspense>
           {/* BIZ-05 */}
-          <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          <Suspense fallback={null}>
+            <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+          </Suspense>
 
           <div className="print:hidden">
-            <RecordConsents
-              orgId={orgId}
-              subject={{ kind: "lead", id: lead.id }}
-              canEdit={canEditRecordHint(context, lead.owner_id)}
-              hasPhone={Boolean(lead.phone_e164)}
-              hasEmail={Boolean(lead.email?.trim())}
-              canLift={isAdminRole(context.role)}
-            />
+            <Suspense fallback={null}>
+              <RecordConsents
+                orgId={orgId}
+                subject={{ kind: "lead", id: lead.id }}
+                canEdit={canEditRecordHint(context, lead.owner_id)}
+                hasPhone={Boolean(lead.phone_e164)}
+                hasEmail={Boolean(lead.email?.trim())}
+                canLift={isAdminRole(context.role)}
+              />
+            </Suspense>
           </div>
 
         </div>
