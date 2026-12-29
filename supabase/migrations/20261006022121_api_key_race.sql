@@ -7,8 +7,10 @@
 --     FOR KEY SHARE only when the row is inserted, after the removal had already taken the key's row.
 --     * app.api_key_check (021450's body; now volatile, since it locks) takes, for a write only, the member's row and then
 --       the key's row FOR KEY SHARE (the order the cascade takes them) and judges the key again on the locked row: a
---       removal under way finishes first and the call answers 401; one that starts later waits for the call to end
---       (bounded by the call's own timeouts). The idempotency row and the event then always name a live key.
+--       removal under way finishes first and the call answers 401; one that starts later (and a key revoke) waits for
+--       the call to end, bounded by the call's own timeouts. The two lock waits run under lock_timeout 3 s (the previous
+--       value put back); a lock wait or a deadlock answers app.api_call's retryable 503 (Retry-After 5). The idempotency
+--       row and the event then always name a live key.
 --     * app.webhook_fanout (021456's body) reads the key's row FOR KEY SHARE; a key whose row is gone is no key (the event
 --       is then the member's, source 'user', no key id), so the event's insert can never fail on the foreign key.
 --     * app.webhook_fanout_event (021456's body) takes the event's key FOR KEY SHARE NOWAIT before a delivery names it: a
@@ -34,6 +36,8 @@ declare
   v_key    public.api_keys;
   v_member public.memberships;
   v_org    public.organizations;
+  v_lock   text;
+  v_found  boolean;
   v_unauth jsonb := app.api_error(401, 'unauthorized', 'A valid API key is required.', null,
                                   jsonb_build_object('WWW-Authenticate', 'Bearer'));
 begin
@@ -51,12 +55,25 @@ begin
   -- the membership's cascade takes them), so the key cannot vanish under the write: a removal of the membership already
   -- under way finishes first and the key then answers 401 here; one that starts later waits for the call (a few seconds
   -- at most), and the write's webhook event keeps a key id that is still there, never a foreign-key error
+  -- (review) the two lock waits are bounded like the work's (lock_timeout 3 s, the previous value put back) and a lock wait
+  -- or a deadlock answers app.api_call's retryable 503, never a raw error
   if p_write then
-    perform 1 from public.memberships m where m.organization_id = v_key.organization_id and m.user_id = v_key.user_id
-      for key share;
-    select k.* into v_key from public.api_keys k where k.organization_id = v_key.organization_id and k.id = v_key.id
-      for key share;
-    if not found or v_key.revoked_at is not null or (v_key.expires_at is not null and v_key.expires_at <= now()) then
+    v_lock := current_setting('lock_timeout', true);
+    perform set_config('lock_timeout', '3000', true);
+    begin
+      perform 1 from public.memberships m where m.organization_id = v_key.organization_id and m.user_id = v_key.user_id
+        for key share;
+      select k.* into v_key from public.api_keys k where k.organization_id = v_key.organization_id and k.id = v_key.id
+        for key share;
+      v_found := found;
+    exception
+      when lock_not_available or deadlock_detected then
+        perform set_config('lock_timeout', coalesce(v_lock, '0'), true);
+        return jsonb_build_object('ok', false, 'answer',
+          app.api_error(503, 'timeout', 'The request took too long. Try again.', null, jsonb_build_object('Retry-After', '5')));
+    end;
+    perform set_config('lock_timeout', coalesce(v_lock, '0'), true);
+    if not v_found or v_key.revoked_at is not null or (v_key.expires_at is not null and v_key.expires_at <= now()) then
       return jsonb_build_object('ok', false, 'answer', v_unauth);
     end if;
   end if;

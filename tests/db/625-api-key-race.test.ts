@@ -34,8 +34,8 @@ describe("API-04 follow-ups: a key or a destination removed during a write or a 
   let org: string;
   let hook: string;
 
-  const makeMember = async (label: string) => {
-    const m = await addMember(org, owner.id, "member", label);
+  const makeMember = async (label: string, role: "member" | "admin" = "member") => {
+    const m = await addMember(org, owner.id, role, label);
     const token = `mxz_live_${randomBytes(32).toString("base64url")}`;
     const key = await asAdmin(async (q) => {
       const id = (await q<{ id: string }>(
@@ -47,6 +47,11 @@ describe("API-04 follow-ups: a key or a destination removed during a write or a 
     });
     return { m, token, key };
   };
+  const updateLead = (q: Query, token: string, id: string, name: string) =>
+    q<{ r: Answer }>("select public.api_update($1, 'lead', $2, $3, null) as r", [sha(token), id, JSON.stringify({ full_name: name })]).then((r) => r.rows[0].r);
+  const ownersLead = (name: string) => asAdmin(async (q) => (await q<{ id: string }>(
+    "insert into public.leads (organization_id, status_id, full_name, owner_id) select $1, s.id, $3, $2 from public.lead_statuses s where s.organization_id = $1 order by s.position limit 1 returning id",
+    [org, owner.id, name])).rows[0].id);
   const createLead = (q: Query, token: string, name: string) =>
     q<{ r: Answer }>("select public.api_create($1, 'lead', $2, null) as r", [sha(token), JSON.stringify({ full_name: name })]).then((r) => r.rows[0].r);
   // a member who owns records cannot leave (their records' foreign keys): the lead the write made goes to the owner first
@@ -80,31 +85,49 @@ describe("API-04 follow-ups: a key or a destination removed during a write or a 
     expect(await asAdmin(async (q) => (await q("select 1 from public.leads where organization_id = $1 and full_name = 'ליד במרוץ'", [org])).rowCount)).toBe(0);
   });
 
-  it("(a) a removal of the membership that starts during a write waits for it; the event keeps the key until the removal clears it", async () => {
-    const { m, token, key } = await makeMember("race-a2");
+  it("(a) a removal of the membership (or a key revoke) that starts during a write waits for it", async () => {
+    // an admin's key updates a lead the owner holds and no destination takes lead.updated: nothing of the write names the
+    // admin's membership or the key, so before the key lock the removal went through under the open write
+    const { m, token, key } = await makeMember("race-a2", "admin");
+    const leadId = await ownersLead("ליד של הבעלים");
     const answer = await asService(async (q) => {
-      const r = await createLead(q, token, "ליד לפני ההסרה");
-      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const r = await updateLead(q, token, leadId, "ליד שעודכן");
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
       // the write is still open: a removal cannot take the key's row (it waits) until the write commits
       const err = await pgError(asAdmin(async (a) => {
         await a("set local lock_timeout = '300ms'");
         await removeMembership(a, m.id);
       }));
       expect(err.code).toBe("55P03");
+      // and a revoke of the key (it takes the key's row FOR UPDATE) waits too
+      const revoke = await pgError(asAdmin(async (a) => {
+        await a("set local lock_timeout = '300ms'");
+        await a("select 1 from public.api_keys where id = $1 for update", [key]);
+      }));
+      expect(revoke.code).toBe("55P03");
       return r;
     });
-    expect(answer.status).toBe(201);
-    const leadId = (answer.body.data as { id: string }).id;
-    expect(await asAdmin(async (q) => (await q<{ source: string; api_key_id: string | null }>(
-      "select source, api_key_id from app.webhook_events where organization_id = $1 and record_id = $2 and event_type = 'lead.created'", [org, leadId])).rows)).toEqual([{ source: "api", api_key_id: key }]);
-    await handOver(leadId);
+    expect(answer.status).toBe(200);
+    // once the write committed, the removal goes through and the key goes with it
     await asAdmin((a) => removeMembership(a, m.id));
-    expect(await asAdmin(async (q) => (await q<{ source: string; api_key_id: string | null }>(
-      "select source, api_key_id from app.webhook_events where organization_id = $1 and record_id = $2", [org, leadId])).rows)).toEqual([{ source: "api", api_key_id: null }]);
-    // the drain still sends it, with no key id
-    await asAdmin((q) => q("select app.webhook_drain()"));
-    expect(await asAdmin(async (q) => (await q<{ source: string; api_key_id: string | null }>(
-      "select source, api_key_id from public.webhook_deliveries where organization_id = $1 and record_id = $2", [org, leadId])).rows)).toEqual([{ source: "api", api_key_id: null }]);
+    expect(await asAdmin(async (q) => (await q("select 1 from public.api_keys where id = $1", [key])).rowCount)).toBe(0);
+  });
+
+  it("(review) a write whose member's row is held answers the retryable 503 within the 3 s lock bound", async () => {
+    const { m, token } = await makeMember("race-a4", "admin");
+    const leadId = await ownersLead("ליד בהמתנה");
+    const { answer, ms } = await asAdmin(async (a) => {
+      // a change that takes the member's row (as a removal would) stays open while the write runs
+      await a("select 1 from public.memberships where organization_id = $1 and user_id = $2 for update", [org, m.id]);
+      const t0 = Date.now();
+      const answer = await asService((q) => updateLead(q, token, leadId, "לא יעודכן"));
+      return { answer, ms: Date.now() - t0 };
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(503);
+    expect(answer.body.error?.code).toBe("timeout");
+    expect(ms).toBeGreaterThanOrEqual(2500);
+    expect(ms).toBeLessThan(3500);
+    expect(await asAdmin(async (q) => (await q<{ full_name: string }>("select full_name from public.leads where id = $1", [leadId])).rows[0].full_name)).toBe("ליד בהמתנה");
   });
 
   it("(a) the drain meeting a key removal under way is a lock conflict at once, never a foreign-key error or a deadlock", async () => {
@@ -136,7 +159,7 @@ describe("API-04 follow-ups: a key or a destination removed during a write or a 
     // the next drain sends the event, with no key id
     await asAdmin((q) => q("select app.webhook_drain()"));
     expect(await asAdmin(async (q) => (await q<{ api_key_id: string | null }>(
-      "select api_key_id from public.webhook_deliveries where organization_id = $1 and record_id = $2", [org, leadId])).rows)).toEqual([{ api_key_id: null }]);
+      "select api_key_id from public.webhook_deliveries where organization_id = $1 and record_id = $2 and event_type = 'lead.created'", [org, leadId])).rows)).toEqual([{ api_key_id: null }]);
   });
 
   it("(b) a person's removal of a destination under way makes the drain skip the business at once; the event waits for the next run", async () => {
@@ -163,7 +186,7 @@ describe("API-04 follow-ups: a key or a destination removed during a write or a 
     // the removal rolled back: the next run sends both events to both destinations
     await asAdmin((q) => q("select app.webhook_drain()"));
     const rows = await asAdmin(async (q) => (await q<{ webhook_id: string; record_id: string }>(
-      "select webhook_id, record_id from public.webhook_deliveries where organization_id = $1 and record_id = any($2::uuid[]) order by webhook_id, record_id", [org, [lead, lead2]])).rows);
+      "select webhook_id, record_id from public.webhook_deliveries where organization_id = $1 and record_id = any($2::uuid[]) and event_type = 'lead.created' order by webhook_id, record_id", [org, [lead, lead2]])).rows);
     expect(rows.filter((x) => x.record_id === lead2).map((x) => x.webhook_id).sort()).toEqual([hook, second].sort());
     expect(rows.some((x) => x.record_id === lead && x.webhook_id === hook)).toBe(true);
   });
