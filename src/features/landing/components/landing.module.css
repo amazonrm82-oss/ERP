@@ -1014,6 +1014,8 @@
 .plan {
   position: relative;
   min-height: 500px;
+  display: flex;
+  flex-direction: column;
   transform-style: preserve-3d;
   transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -1033,6 +1035,13 @@
   flex-direction: column;
   gap: 10px;
   box-shadow: var(--ln-shadow);
+}
+/* the front stays in the flow, so a card grows with its lines (or the notify form) and its buttons never cross its edge;
+   the back covers the same box */
+.front {
+  position: relative;
+  inset: auto;
+  flex: 1;
 }
 .back {
   transform: rotateY(180deg);
