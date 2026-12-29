@@ -4,12 +4,16 @@ import Link from "next/link";
 
 import { SkipLink } from "@/components/skip-link";
 import { ChatIcon, PhoneIcon } from "@/components/ui/icons";
+import { PUBLISHED_BLOG_POSTS } from "@/features/blog/posts";
 import { LEGAL_DOCUMENTS } from "@/features/legal/documents";
+import { SMS_PACKS } from "@/features/sms-balance/packs";
+import { formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { SUPPORT } from "@/lib/support";
 import { SUPPORT_PHONE } from "@/lib/support-phone";
 import logoDark from "@/assets/mexuz-logo-dark.png";
 
+import { leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
 import { INDUSTRY_PAGE_LINKS } from "../industries";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { HeroCanvas } from "./hero-canvas";
@@ -45,6 +49,11 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
         <Link href={paths.landing} aria-label="Mexuz, לדף הבית" className="rounded-md">
           <Image src={logoDark} alt="" priority className={styles.logo} sizes="160px" />
         </Link>
+        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they take their own row */}
+        <nav aria-label="ניווט באתר" className={styles.navLinks}>
+          <Link href={paths.features}>יכולות</Link>
+          <Link href={paths.pricing}>מחירון</Link>
+        </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
           <Link href={paths.login} className={`${styles.btn} ${styles.ghost}`}>
             כניסה
@@ -167,13 +176,17 @@ export function Marquee() {
   );
 }
 
-const STEPS = [
-  { title: "נרשמים ומזמינים את הצוות", text: "שם לעסק, הזמנה במייל לעובדים, וייבוא הלקוחות מאקסל אם יש." },
-  { title: "מחברים את מקורות הלידים", text: "טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, ובקרוב פייסבוק ואינסטגרם." },
-  { title: "הצוות עובד מהטלפון", text: 'התראה על כל ליד, "לקחתי" בלחיצה, חיוג ו-WhatsApp מהרשימה, ו"היום שלי" לכל אחד.' },
-];
+/** 1052: the sources sentence follows the lead-ad platforms' readiness (booleans from the server). */
+function steps(ads: AdSourcesReady) {
+  return [
+    { title: "נרשמים ומזמינים את הצוות", text: "שם לעסק, הזמנה במייל לעובדים, וייבוא הלקוחות מאקסל אם יש." },
+    { title: "מחברים את מקורות הלידים", text: leadSourcesSentence(ads) },
+    { title: "הצוות עובד מהטלפון", text: 'התראה על כל ליד, "לקחתי" בלחיצה, חיוג ו-WhatsApp מהרשימה, ו"היום שלי" לכל אחד.' },
+  ];
+}
 
-export function Steps() {
+export function Steps({ ads }: { ads: AdSourcesReady }) {
+  const STEPS = steps(ads);
   return (
     <section aria-labelledby="steps-title" className={styles.sec}>
       <div className={styles.wrap}>
@@ -198,8 +211,15 @@ export function Steps() {
 }
 
 const MORE = ["הצעות מחיר", "הזמנות", "תשלומים וגבייה", "דף קביעת תור", "מסמכים לחתימה", "כרטיסיות", "כרטיס ביקור וקוד QR", "אוטומציות", "דוחות", "ייבוא מאקסל", "צוותים והרשאות", "אימות דו-שלבי"];
+/** 1056 ב (owner): capabilities a plan holds and a customer uses today; NPS only while a customer message can go out. */
+const MORE_NOW = ["אזור אישי ללקוח", "שיעורים קבוצתיים", "רשימת המתנה לתורים", "חבר מביא חבר"];
+const MORE_SENDING = ["סקר המלצה (NPS)"];
 
-export function ProductBlocks() {
+export function moreChips(sending: boolean): string[] {
+  return [...MORE, ...MORE_NOW, ...(sending ? MORE_SENDING : [])];
+}
+
+export function ProductBlocks({ sending }: { sending: boolean }) {
   return (
     <section aria-labelledby="blocks-title" className={`${styles.sec} ${styles.alt}`}>
       <div className={styles.wrap}>
@@ -326,7 +346,7 @@ export function ProductBlocks() {
         </div>
 
         <div className={styles.more}>
-          {MORE.map((item) => (
+          {moreChips(sending).map((item) => (
             <span key={item}>{item}</span>
           ))}
           <Link href={paths.features}>כל היכולות ←</Link>
@@ -357,16 +377,30 @@ export function Quote() {
   );
 }
 
+export const SMS_PACKS_SOON_LINE = "רכישת חבילות נפתחת בקרוב.";
+
+/** SMS-06 (owner, 18 November 2026): SMS is bought in prepaid packs in every plan, never a monthly quota; prices from SMS_PACKS.
+ * `packsOpen`: whether a real billing provider exists to buy them (owner (339) ב; a boolean from the server, never an env). */
+export function smsPacksAnswer(packsOpen = true): string {
+  const packs = SMS_PACKS.map((pack) => `${formatNumber(pack.segments)} הודעות ב-${formatNumber(Math.round(pack.priceAgorot / 100))} ₪`);
+  const answer = `קונים חבילת הודעות מראש, בכל חבילת מנוי: ${packs.slice(0, -1).join(", ")} או ${packs[packs.length - 1]}, לפני מע"מ. הודעה ארוכה נספרת כשתיים או יותר.`;
+  return packsOpen ? answer : `${answer} ${SMS_PACKS_SOON_LINE}`;
+}
+
+const SMS_QUESTION = "כמה עולה SMS?";
+
 export const FAQ = [
   { q: "כמה זמן לוקח להתחיל?", a: "נרשמים, נותנים שם לעסק ומוסיפים ליד תוך דקות. ייבוא הלקוחות מאקסל לוקח כרבע שעה, ואפשר לבטל ייבוא." },
   { q: "הנתונים שלי בטוחים?", a: "המידע שלכם שמור במסד נתונים באיחוד האירופי (אירלנד), עם הפרדה מלאה בין עסקים, אימות דו-שלבי ויומן של כל שינוי. אפשר לייצא הכול בכל רגע." },
   { q: "אפשר לייבא ממערכת אחרת?", a: "כן. Excel או CSV, עם מיפוי עמודות, זיהוי כפולים, ויצירת סטטוסים ומקורות שחסרים תוך כדי." },
   { q: "אפשר לבטל בכל עת?", a: "כן, בלי התחייבות. הביטול נכנס לתוקף בסוף התקופה ששולמה, והנתונים זמינים לייצוא לפני הסגירה." },
   { q: "יש WhatsApp?", a: "חיוג ו-WhatsApp בלחיצה מכל ליד ואיש קשר כבר היום, עם תבניות הודעה. הודעות אוטומטיות ב-WhatsApp בדרך." },
-  { q: "כמה עולה SMS?", a: "לכל חבילה יש מכסה חודשית כלולה. מעבר לה: 20 אגורות להודעה, מארנק שטוענים מראש." },
+  { q: SMS_QUESTION, a: smsPacksAnswer() },
 ];
 
-export function Faq() {
+/** `smsPacksOpen`: from the server's provider readiness (provider-readiness.ts), so the SMS answer says while packs cannot be
+ * bought yet. */
+export function Faq({ smsPacksOpen = true }: { smsPacksOpen?: boolean } = {}) {
   return (
     <section aria-labelledby="faq-title" className={styles.sec}>
       <div className={`${styles.wrap} ${styles.center}`}>
@@ -378,7 +412,7 @@ export function Faq() {
           {FAQ.map((item) => (
             <details key={item.q}>
               <summary>{item.q}</summary>
-              <p>{item.a}</p>
+              <p>{item.q === SMS_QUESTION ? smsPacksAnswer(smsPacksOpen) : item.a}</p>
             </details>
           ))}
         </div>
@@ -422,9 +456,12 @@ export function LandingFooter() {
             <li>
               <Link href={paths.help}>מרכז עזרה</Link>
             </li>
-            <li>
-              <Link href={paths.blog}>בלוג ומדריכים</Link>
-            </li>
+            {/* WEB-07: only once a post is published (an empty index is noindex and says "בדרך") */}
+            {PUBLISHED_BLOG_POSTS.length > 0 ? (
+              <li>
+                <Link href={paths.blog}>בלוג ומדריכים</Link>
+              </li>
+            ) : null}
             <li>
               <Link href={paths.roadmap}>מפת דרכים</Link>
             </li>

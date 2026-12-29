@@ -34,6 +34,17 @@ export const SOON_LINE = '"בקרוב" = נפתח בשבועות הקרובים,
 
 export type PlanLine = { label: string; soon: boolean; intro?: boolean };
 
+/** 1055 (owner): the front of a card shows at most 4 short lines; a capability's label is cut at its first ":", ", " or "("
+ * (the full label stays on the back, which lists everything). */
+export const FRONT_LINES = 4;
+export function shortCapabilityLabel(label: string): string {
+  // a comma only with a space after it, so "250,000" stays whole
+  const cut = label.search(/[:(]|,\s/);
+  const short = (cut > 0 ? label.slice(0, cut) : label).trim();
+  return short.length >= 3 ? short : label;
+}
+const shortLine = (line: PlanLine): PlanLine => (line.intro ? line : { ...line, label: shortCapabilityLabel(line.label) });
+
 export type PlanCardData = {
   key: string;
   name: string;
@@ -73,7 +84,7 @@ export function planCards(plans: readonly PublicPlan[], waiting: ReadonlySet<str
     let highlights: PlanLine[];
     let full: PlanLine[];
     if (!prev) {
-      highlights = [...quota.slice(0, 1), ...caps].slice(0, 4);
+      highlights = [...quota.slice(0, 1), ...caps].slice(0, FRONT_LINES).map(shortLine);
       full = [...quota, ...caps];
     } else {
       const prevQuota = new Set(planQuotaLines(prev.limits));
@@ -81,7 +92,7 @@ export function planCards(plans: readonly PublicPlan[], waiting: ReadonlySet<str
       const newQuota = quota.filter((q) => !prevQuota.has(q.label));
       const added = caps.filter((c) => !prevCaps.has(c.label));
       const intro = { label: `כל מה שב${prev.name}`, soon: false };
-      highlights = [...newQuota.slice(0, 1), ...added, ...newQuota.slice(1), intro].slice(0, 4);
+      highlights = [...newQuota.slice(0, 1), ...added, ...newQuota.slice(1), intro].slice(0, FRONT_LINES).map(shortLine);
       full = [{ label: `כל מה שב${prev.name}, ועוד:`, soon: false, intro: true }, ...quota, ...added];
     }
     const soon = plan.availability === "coming_soon";

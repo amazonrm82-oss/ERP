@@ -27,6 +27,8 @@ export type Feature = {
   text: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   status: FeatureStatus;
+  /** 1056 ב: works only by sending a customer message, so it is listed only while a sending provider is ready */
+  needsSending?: true;
 };
 
 /**
@@ -58,6 +60,22 @@ export const FEATURES: Feature[] = [
   { key: "punch_cards", status: "live", icon: TagIcon, title: "כרטיסיות", text: "כרטיסייה נפתחת עם התשלום, וכל פגישה שהתקיימה מורידה כניסה." },
   { key: "presence", status: "live", icon: UsersIcon, title: "כרטיס ביקור וקוד QR", text: "כרטיס ביקור דיגיטלי לכל נציג וקודי QR, וכל פנייה נכנסת כליד." },
   { key: "goals", status: "live", icon: ChartIcon, title: "יעדים", text: "יעד לעסק, לצוות או לנציג, והתקדמות מול היעד בכל חודש." },
+  { key: "calendar", status: "live", icon: CalendarIcon, title: "יומן ופגישות", text: "יומן לכל נציג ולצוות, סוגי פגישה ותזכורות, וחיבור ליומן שבטלפון." },
+  { key: "projects", status: "live", icon: BoardIcon, title: "פרויקטים ורישום שעות", text: "לוח פרויקטים, משימות מתבנית, מעקב התקדמות ושעון עצר לרישום שעות." },
+  { key: "tickets", status: "live", icon: InboxIcon, title: "פניות שירות", text: "פנייה עם קטגוריה, עדיפות ויעד זמן לפי שעות העבודה, והסלמה כשהיא מתעכבת." },
+  { key: "custom_reports", status: "live", icon: ChartIcon, title: "בונה דוחות ודשבורדים", text: "דוח משלכם מהנתונים של העסק, ודשבורד מדוחות שמורים עם שיתוף לפי תפקיד." },
+  { key: "api", status: "live", icon: BoltIcon, title: "API למפתחים", text: "API ו-webhooks יוצאים לחיבור מערכות אחרות, עם תיעוד פתוח." },
+  // 1056 ב (owner): capabilities a customer can use today and that a plan holds (PLAN_VALUES)
+  { key: "customer_portal", status: "live", icon: UsersIcon, title: "אזור אישי ללקוח", text: "קישור אישי אחד שבו הלקוח רואה את הצעות המחיר והמסמכים שלו ופותח כל אחד מהם." },
+  { key: "group_classes", status: "live", icon: CalendarIcon, title: "שיעורים קבוצתיים", text: "שיעור עם מספר מקומות, רשימת משתתפים, רשימת המתנה שמתקדמת לבד ורישום נוכחות." },
+  { key: "booking_waitlist", status: "live", icon: CalendarIcon, title: "רשימת המתנה לתורים", text: "כשאין שעה שמתאימה, הלקוח נרשם בדף קביעת התור לרשימת המתנה ליום שבחר." },
+  { key: "referral_links", status: "live", icon: TagIcon, title: "חבר מביא חבר", text: "קישור הפניה אישי ללקוח, וכל ליד שמגיע ממנו מסומן ומקושר אליו." },
+  { key: "nps_surveys", status: "live", icon: ChartIcon, title: "סקר המלצה (NPS)", text: "סקר קצר ללקוח, ציון 0 עד 10 בכרטיס הלקוח, דוח, והתראה כשלקוח לא מרוצה.", needsSending: true },
 ];
 
 export const LIVE_FEATURES = FEATURES.filter((feature) => feature.status === "live");
+
+/** 1056 ב: what /features lists, by whether a customer message can go out (provider-readiness.ts `sendingReady`). */
+export function shownFeatures(sending: boolean): Feature[] {
+  return LIVE_FEATURES.filter((feature) => sending || feature.needsSending !== true);
+}

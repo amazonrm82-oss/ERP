@@ -133,6 +133,45 @@
   padding: 0 18px;
   font-size: 0.9375rem;
 }
+.navLinks {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-inline-start: auto;
+}
+.navLinks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--color-ln-fg);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.navLinks a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 560px) {
+  .navInner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+    column-gap: 8px;
+  }
+  .navLinks {
+    order: 3;
+    grid-column: 1 / -1;
+    justify-content: center;
+    margin-inline-start: 0;
+    border-top: 1px solid var(--color-ln-line);
+  }
+  /* the bar is a row taller here: an anchor (#pricing, #contact) still lands below it */
+  .page [id] {
+    scroll-margin-top: 3rem;
+  }
+}
 
 /* hero */
 .hero {
@@ -690,6 +729,79 @@
     display: block;
   }
 }
+/* 1053: the phone picture's labels are page text in the body small size (13px), never scaled down with the SVG */
+.fpTop,
+.fpBottom {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+.fpTop {
+  grid-template-columns: repeat(5, 1fr);
+}
+.fpBottom {
+  grid-template-columns: repeat(4, 1fr);
+}
+.fpTop li,
+.fpBottom li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 4px 1px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.fpTop li {
+  background: var(--color-ln-bg2);
+  border: 1px solid var(--color-ln-line);
+  color: var(--color-ln-fg);
+}
+.fpTop small {
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--color-ln-fg);
+}
+.fpBottom li {
+  background: var(--color-ln-accent-soft);
+  border: 1px solid var(--color-ln-accent);
+  border-radius: 999px;
+  color: var(--color-ln-fg);
+}
+.fpMid {
+  position: relative;
+}
+.fpHub {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: var(--color-ln-tag);
+  font-size: var(--text-caption);
+}
+.fpHub b {
+  color: var(--color-ln-white);
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+.fpOk {
+  margin: 10px 0 0;
+  text-align: center;
+  color: var(--color-ln-ok);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
 /* the page is right to left, so an SVG text's "start" is its right edge: the labels sit against x */
 .flowbox text {
   direction: rtl;
@@ -706,11 +818,6 @@
 .srcs {
   fill: var(--color-ln-muted);
   font-size: 11px;
-}
-.srcm {
-  fill: var(--color-ln-fg);
-  font-size: 9px;
-  font-weight: 700;
 }
 .hub {
   fill: var(--color-ln-navy);
@@ -759,11 +866,6 @@
 .whot {
   fill: var(--color-ln-fg);
   font-size: 14px;
-  font-weight: 700;
-}
-.whom {
-  fill: var(--color-ln-fg);
-  font-size: 11px;
   font-weight: 700;
 }
 .whos {
@@ -1014,6 +1116,8 @@
 .plan {
   position: relative;
   min-height: 500px;
+  display: flex;
+  flex-direction: column;
   transform-style: preserve-3d;
   transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -1033,6 +1137,13 @@
   flex-direction: column;
   gap: 10px;
   box-shadow: var(--ln-shadow);
+}
+/* the front stays in the flow, so a card grows with its lines (or the notify form) and its buttons never cross its edge;
+   the back covers the same box */
+.front {
+  position: relative;
+  inset: auto;
+  flex: 1;
 }
 .back {
   transform: rotateY(180deg);
@@ -1429,6 +1540,28 @@
 .footer li + li::before {
   content: "·";
   margin-inline: 8px;
+}
+/* 1054 (owner): on a phone the links are a two-column list, without the dots */
+@media (max-width: 560px) {
+  .footerInner {
+    flex-direction: column;
+  }
+  .footer nav {
+    width: 100%;
+  }
+  .footer ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+  }
+  .footer li + li::before {
+    content: none;
+  }
+  .footer li a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 /* the features page */

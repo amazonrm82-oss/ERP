@@ -16,7 +16,7 @@ import { INDUSTRY_PAGE_LINKS } from "@/features/landing/industries";
 import { landingSource, notAVisit, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { readPublicPlans } from "@/features/landing/price-list-server";
-import { providerReadiness, waitingForProvider } from "@/features/landing/provider-readiness";
+import { providerReadiness, sendingReady, waitingForProvider } from "@/features/landing/provider-readiness";
 import { jsonLdText, landingJsonLd } from "@/features/seo/json-ld";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
 import { cspNonce } from "@/features/theme/theme";
@@ -54,7 +54,10 @@ export default async function LandingPage({ searchParams }: Props) {
   const signupHref = signupClickHref(source, partner);
   const plans = await readPublicPlans();
   // owner (339) ב: read from the provider configuration on the server; only feature keys go on
-  const waiting = waitingForProvider(providerReadiness());
+  const readiness = providerReadiness();
+  const waiting = waitingForProvider(readiness);
+  // 1052: each lead-ad platform's "בקרוב" from the same check (booleans only)
+  const ads = { meta: readiness.meta, google: readiness.google === true, tiktok: readiness.tiktok === true };
   return (
     <>
     {/* WEB-03: structured data (name, address, logo, what the product is; no price or rating); a data block, never run */}
@@ -69,14 +72,14 @@ export default async function LandingPage({ searchParams }: Props) {
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <Hero signupHref={signupHref} />
         <Marquee />
-        <FlowSection />
-        <Steps />
-        <ProductBlocks />
+        <FlowSection ads={ads} />
+        <Steps ads={ads} />
+        <ProductBlocks sending={sendingReady(readiness)} />
         {/* VRT-02: the industry pages */}
         <IndustryLinks pages={INDUSTRY_PAGE_LINKS} />
         <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />
         <Quote />
-        <Faq />
+        <Faq smsPacksOpen={readiness.billing !== false} />
         {/* RVW-99: the widget only while the server checks it (both keys set) */}
         <ContactSection whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
         <Cta signupHref={signupHref} />

@@ -1,3 +1,4 @@
+import { adSourceNode, type AdSourcesReady } from "../ad-sources";
 import styles from "./landing.module.css";
 
 // LND-20 v2 (4) "מאיפה שלא יגיע": the prototype's diagram, five sources into Mexuz and out to four people. Names and places
@@ -5,13 +6,19 @@ import styles from "./landing.module.css";
 // (pause-button.tsx, landing.module.css). One picture for screen readers (role img with a label).
 const LABEL = "פניות מכל המקורות נכנסות ל-Mexuz ומחולקות לצוות";
 
-const SOURCES = [
-  { y: 50, title: "פייסבוק ואינסטגרם", sub: "Lead Ads, בקרוב", dur: 2.2, begin: 0, short: "פייסבוק ואינסטגרם" },
-  { y: 130, title: "טופס באתר", sub: "וכפתור צף", dur: 2.55, begin: 0.5, short: "טופס באתר" },
-  { y: 210, title: "קוד QR", sub: "שלט, פלייר, רכב", dur: 2.9, begin: 1, short: "קוד QR" },
-  { y: 290, title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", dur: 3.25, begin: 1.5, short: "כרטיס ביקור" },
-  { y: 370, title: "דף קביעת תור", sub: "הלקוח בוחר שעה", dur: 3.6, begin: 2, short: "דף קביעת תור" },
-];
+// `phone` is the one-word label of the phone's picture; `shortSub` is a second line under it. The first node's lines come from the lead-ad
+// platforms' readiness (1052): "בקרוב" only while their provider is not ready.
+type Source = { y: number; title: string; sub: string; dur: number; begin: number; phone: string; shortSub?: string };
+function sources(ads: AdSourcesReady): Source[] {
+  const node = adSourceNode(ads);
+  return [
+    { y: 50, title: "פייסבוק, Google, TikTok", sub: node.sub, dur: 2.2, begin: 0, phone: "פרסום", shortSub: node.phoneSub || undefined },
+    { y: 130, title: "טופס באתר", sub: "וכפתור צף", dur: 2.55, begin: 0.5, phone: "אתר" },
+    { y: 210, title: "קוד QR", sub: "שלט, פלייר, רכב", dur: 2.9, begin: 1, phone: "QR" },
+    { y: 290, title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", dur: 3.25, begin: 1.5, phone: "כרטיס" },
+    { y: 370, title: "דף קביעת תור", sub: "הלקוח בוחר שעה", dur: 3.6, begin: 2, phone: "תורים" },
+  ];
+}
 const PEOPLE = [
   { y: 70, name: "רונית", role: 'מכירות · ראשל"צ', dur: 2.0, begin: 1.0 },
   { y: 165, name: "יוסי", role: "מכירות · ירושלים", dur: 2.4, begin: 1.6 },
@@ -40,7 +47,8 @@ function Pulse({ cx, cy, r, from, to }: { cx: number; cy: number; r: number; fro
   );
 }
 
-function Desktop() {
+function Desktop({ ads }: { ads: AdSourcesReady }) {
+  const SOURCES = sources(ads);
   return (
     <svg data-landing-svg className={styles.flowDesk} viewBox="0 0 960 420" role="img" aria-label={LABEL}>
       {SOURCES.map((s) => (
@@ -83,46 +91,51 @@ function Desktop() {
   );
 }
 
-function Phone() {
-  const xs = [40, 110, 180, 250, 320];
-  const ps = [55, 138, 222, 305];
+/** 1053 (owner): on a phone the labels are page text in the body small size (never below 12px) with fewer words; the SVG
+ * only draws the wires and the hub. Five source columns and four people columns line up with the wires' ends. */
+function Phone({ ads }: { ads: AdSourcesReady }) {
+  const SOURCES = sources(ads);
+  const xs = [36, 108, 180, 252, 324];
+  const ps = [45, 135, 225, 315];
   return (
-    <svg data-landing-svg className={styles.flowPhone} viewBox="0 0 360 560" role="img" aria-label={LABEL}>
-      {SOURCES.map((s, i) => (
-        <g key={s.title}>
-          <Wire d={`M${xs[i]} 82 C ${xs[i]} 180, 180 140, 180 220`} dur={2 + i * 0.3} begin={i * 0.4} r={4} />
-          <rect className={styles.src} x={xs[i] - 32} y={38} width={64} height={44} rx={10} />
-          <text className={styles.srcm} x={xs[i]} y={64} textAnchor="middle">
-            {s.short}
-          </text>
-        </g>
-      ))}
-      {PEOPLE.map((p, i) => (
-        <g key={p.name}>
-          <Wire d={`M180 340 C 180 430, ${ps[i]} 370, ${ps[i]} 454`} dur={2 + i * 0.4} begin={1 + i * 0.5} r={4} />
-          <rect className={styles.who} x={ps[i] - 36} y={454} width={72} height={52} rx={26} />
-          <circle className={styles.whoDot} cx={ps[i]} cy={474} r={10} />
-          <text className={styles.whom} x={ps[i]} y={498} textAnchor="middle">
-            {p.name}
-          </text>
-        </g>
-      ))}
-      <circle className={styles.hub} cx={180} cy={280} r={60} />
-      <Pulse cx={180} cy={280} r={70} from={66} to={82} />
-      <text className={styles.hubt} x={180} y={282} textAnchor="middle">
-        Mexuz
-      </text>
-      <text className={styles.hubs} x={180} y={302} textAnchor="middle">
-        חלוקה · שעון · התראה
-      </text>
-      <text className={styles.ok} x={180} y={545} textAnchor="middle">
-        ✓ כל ליד אצל מישהו תוך דקה
-      </text>
-    </svg>
+    <div className={styles.flowPhone} role="img" aria-label={LABEL}>
+      <div aria-hidden="true">
+        <ul className={styles.fpTop}>
+          {SOURCES.map((s) => (
+            <li key={s.title}>
+              <span>{s.phone}</span>
+              {s.shortSub ? <small>{s.shortSub}</small> : null}
+            </li>
+          ))}
+        </ul>
+        <div className={styles.fpMid}>
+          <svg data-landing-svg viewBox="0 0 360 240">
+            {xs.map((x, i) => (
+              <Wire key={x} d={`M${x} 0 C ${x} 70, 180 50, 180 120`} dur={2 + i * 0.3} begin={i * 0.4} r={4} />
+            ))}
+            {ps.map((x, i) => (
+              <Wire key={x} d={`M180 120 C 180 190, ${x} 170, ${x} 240`} dur={2 + i * 0.4} begin={1 + i * 0.5} r={4} />
+            ))}
+            <circle className={styles.hub} cx={180} cy={120} r={62} />
+            <Pulse cx={180} cy={120} r={72} from={68} to={84} />
+          </svg>
+          <div className={styles.fpHub}>
+            <b>Mexuz</b>
+            <span>חלוקה והתראה</span>
+          </div>
+        </div>
+        <ul className={styles.fpBottom}>
+          {PEOPLE.map((p) => (
+            <li key={p.name}>{p.name}</li>
+          ))}
+        </ul>
+        <p className={styles.fpOk}>✓ כל ליד אצל מישהו תוך דקה</p>
+      </div>
+    </div>
   );
 }
 
-export function FlowSection() {
+export function FlowSection({ ads }: { ads: AdSourcesReady }) {
   return (
     <section aria-labelledby="flow-title" className={styles.flow}>
       <div className={styles.wrap}>
@@ -133,8 +146,8 @@ export function FlowSection() {
           </h2>
         </div>
         <div className={styles.flowbox}>
-          <Desktop />
-          <Phone />
+          <Desktop ads={ads} />
+          <Phone ads={ads} />
         </div>
       </div>
     </section>

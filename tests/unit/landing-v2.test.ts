@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { CONTACT_BUSINESS_TYPES, CONTACT_CONSENT_VERSION, CONTACT_HONEYPOT_FIELD, CONTACT_STARTED_FIELD, contactBusinessTypeField, contactFormHosts, contactFormToken, contactMessage } from "@/features/landing/contact";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
 import { ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
-import { comparisonRows, HIGHLIGHTED_PLAN_KEY, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
+import { FAQ, moreChips, SMS_PACKS_SOON_LINE, smsPacksAnswer } from "@/features/landing/components/sections";
+import { SMS_PACKS } from "@/features/sms-balance/packs";
+import { comparisonRows, FRONT_LINES, HIGHLIGHTED_PLAN_KEY, shortCapabilityLabel, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
 import { honeypotFilled, WAITLIST_CONSENT_VERSION } from "@/features/landing/waitlist";
 import { PLAN_CAPABILITIES } from "@/features/plans/capabilities";
 import type { PublicPlan } from "@/features/plans/public-plans";
@@ -73,6 +75,23 @@ describe("LND-20 v2 price cards", () => {
     expect(cards[1].full[0]).toMatchObject({ label: "כל מה שבאישית, ועוד:", intro: true });
   });
 
+  it("1055: the front shows at most 4 short lines, and the back still holds every full label", () => {
+    expect(shortCapabilityLabel("סניפים: סניף על לידים, עסקאות")).toBe("סניפים");
+    expect(shortCapabilityLabel("קטלוג מוצרים, מחירונים, מוצר מבוקש בליד")).toBe("קטלוג מוצרים");
+    expect(shortCapabilityLabel("תיבת WhatsApp (ההודעות מהארנק)")).toBe("תיבת WhatsApp");
+    expect(shortCapabilityLabel("הצעות מחיר וחתימה")).toBe("הצעות מחיר וחתימה");
+    expect(shortCapabilityLabel("עד 250,000 רשומות")).toBe("עד 250,000 רשומות");
+    for (const card of planCards(PLANS)) {
+      expect(card.highlights.length).toBeLessThanOrEqual(FRONT_LINES);
+      for (const line of card.highlights) {
+        if (line.intro || line.label.startsWith("כל מה שב")) continue;
+        expect(line.label, line.label).not.toMatch(/[:(]|,\s/);
+        const full = card.full.find((f) => shortCapabilityLabel(f.label) === line.label);
+        expect(full, line.label).toBeDefined();
+      }
+    }
+  });
+
   it("the comparison table has a cell per plan, the SMS row says prepaid packs (SMS-06), and the footnote keeps the owner's lines", () => {
     const rows = comparisonRows(PLANS);
     for (const row of rows) expect(row.cells).toHaveLength(PLANS.length);
@@ -83,13 +102,38 @@ describe("LND-20 v2 price cards", () => {
     expect(pricingShowsSoon(planCards(PLANS, new Set(["sms"])), comparisonRows(PLANS, new Set(["sms"])))).toBe(true);
     expect(SOON_LINE).toBe('"בקרוב" = נפתח בשבועות הקרובים, בלי תוספת מחיר.');
   });
+
+  it("1056 ב: the extra chips name NPS only while a customer message can go out, never as soon", () => {
+    expect(moreChips(true)).toContain("סקר המלצה (NPS)");
+    expect(moreChips(false)).not.toContain("סקר המלצה (NPS)");
+    for (const chip of ["אזור אישי ללקוח", "שיעורים קבוצתיים", "רשימת המתנה לתורים", "חבר מביא חבר"]) expect(moreChips(false)).toContain(chip);
+    expect(moreChips(false).join(" ")).not.toContain("בקרוב");
+  });
+
+  it("1051: the top bar links the capabilities and the price list beside sign-in", () => {
+    const src = read("src/features/landing/components/sections.tsx");
+    const nav = src.slice(src.indexOf("export function LandingNav"), src.indexOf("function ProductMock"));
+    expect(nav).toContain("<Link href={paths.features}>יכולות</Link>");
+    expect(nav).toContain("<Link href={paths.pricing}>מחירון</Link>");
+    expect(nav.indexOf("navLinks")).toBeLessThan(nav.indexOf("navActions"));
+  });
+
+  it("the FAQ's SMS answer names the prepaid packs (SMS-06), never a monthly quota", () => {
+    const sms = FAQ.find((item) => item.q.includes("SMS"));
+    expect(sms?.a).toBe(smsPacksAnswer());
+    for (const pack of SMS_PACKS) expect(sms?.a).toContain(`${Math.round(pack.priceAgorot / 100)} ₪`);
+    expect(sms?.a).not.toMatch(/מכסה חודשית|אגורות להודעה/);
+    // owner (339) ב: while no real billing provider exists, packs cannot be bought yet, and the answer says so
+    expect(smsPacksAnswer(true)).not.toContain(SMS_PACKS_SOON_LINE);
+    expect(smsPacksAnswer(false)).toBe(`${smsPacksAnswer(true)} ${SMS_PACKS_SOON_LINE}`);
+  });
 });
 
 describe("LND-20 v2 page", () => {
   it("follows the prototype's order, with no invented numbers strip", () => {
     const page = read("src/app/page.tsx");
     // LND-14: the sign-up buttons carry the counting link
-    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection />", "<Steps />", "<ProductBlocks />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq />", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter />"];
+    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<ProductBlocks sending={sendingReady(readiness)} />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter />"];
     const at = order.map((part) => page.indexOf(part));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -175,7 +219,7 @@ describe("LND-20 v2 page", () => {
 
   it("links to /features, a public static page in the sitemap", () => {
     expect(read("src/features/landing/components/sections.tsx")).toContain("paths.features");
-    expect(read("src/app/features/page.tsx")).toContain("LIVE_FEATURES");
+    expect(read("src/app/features/page.tsx")).toContain("shownFeatures(sendingReady(providerReadiness()))");
     expect(read("src/app/sitemap.ts")).toContain("paths.features");
     expect(read("src/lib/supabase/proxy.ts")).toMatch(/PUBLIC_EXACT = \[[^\]]*"\/features"/);
   });

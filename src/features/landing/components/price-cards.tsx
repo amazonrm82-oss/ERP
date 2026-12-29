@@ -117,7 +117,7 @@ function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; s
     <li aria-labelledby={titleId} className={`${styles.plan} ${plan.highlighted ? styles.rec : ""}`} data-flipped={String(flipped)}>
       {plan.highlighted && !plan.soon ? <span className={styles.badge}>מומלצת</span> : null}
       {plan.soon ? <span className={`${styles.badge} ${styles.badgeSoon}`}>בקרוב</span> : null}
-      <div className={`${styles.face}`} inert={flipped ? true : undefined}>
+      <div className={`${styles.face} ${styles.front}`} inert={flipped ? true : undefined}>
         <h3 id={titleId} className={styles.planName}>
           {plan.name}
         </h3>
