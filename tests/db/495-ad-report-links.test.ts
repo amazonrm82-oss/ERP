@@ -127,6 +127,19 @@ describe("the shared lead quality report (ADS-06)", () => {
       expect(by[name], name).toMatchObject({ anon: false, authenticated: false, service: false });
     }
     expect((await pgError(asAnon((q) => q("select public.ad_report_public($1, null)", ["x".repeat(64)])))).code).toBe("42501");
+    // ADS-06 (accepted, kept as is): app.ad_report_link_days() stays with no grants, and only the retired 021542 store
+    // still calls it; a live function that reads it again must use app.ad_report_link_days_ok instead
+    expect(by["app.ad_report_link_days"]).toMatchObject({ anon: false, authenticated: false, service: false });
+    const callers = await asAdmin(async (q) =>
+      (
+        await q<{ name: string }>(
+          `select n.nspname || '.' || p.proname as name
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname in ('public', 'app') and p.prosrc like '%ad_report_link_days()%' order by 1`,
+        )
+      ).rows.map((r) => r.name),
+    );
+    expect(callers).toEqual(["app.ad_report_link_store_021542_retired"]);
   });
 
   it("an owner or admin makes a link; the page shows the stored numbers only, nothing else and nothing of another business", async () => {
