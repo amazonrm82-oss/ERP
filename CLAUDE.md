@@ -610,7 +610,7 @@ and build this CRM here instead. The old code is preserved on the branch
   the old signatures are retired as `*_021542_retired`. Links more than 30 days past expiry or revoke are removed by the pasted
   `app.ad_report_links_purge_rows` (021543) through `app.run_ad_report_links_purge` (pg_cron `crm-ad-report-links-purge` 02:54 UTC, a
   no-op until pasted). Accepted (review): the staff card judges cost rights by role and PRM-01 only, not a PRM-03 deny (the store judges
-  again); `app.ad_report_link_days()` has no caller now.
+  again); `app.ad_report_link_days()` is kept with no grants and is called only by the retired `app.ad_report_link_store_021542_retired`; test 495 fails if a live function calls it again or it gains a grant.
   Since 021546 (owner (804) ב "per platform only, not per ad", (805) ב; an independent review; applied by the courier and md5 checked 20
   December 2026) `public.report_ad_performance` (last redefined there, still invoker, `jit = off`; pinned in test 495) also answers
   cost, cost per lead, cost per relevant lead, cost per won deal and ROI per platform (meta/google, from `ad_spend_days`; `other`
@@ -5022,8 +5022,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.automation_conditions_untimed` (immutable, no grants): top-level hours and weekday items are dropped, and an "or" group
   holding one is dropped whole (it holds through that item; lead's reading, review agreed); an until-wait's own condition is
   judged in full. Sending windows still apply in the queue. `app.automation_resume_wait` was last redefined in 021432; tests 64 and
-  88 end with `_automation_wait_disqualified_untimed.sql`. Follow-up: test 439 lacks a cross-business status case and an
-  until-wait "otherwise" case.
+  88 end with `_automation_wait_disqualified_untimed.sql`. Test 439 covers another business's disqualified status (never counted) and an until-wait's "otherwise" section after a disqualification.
 - Approvals (APR-01, APR-02, DSC-02, QUO-20, migrations 021421-021423, applied by the courier and md5 checked 1 December 2026; owner
   answers (560)-(575), (593) ב; plan key `approvals`, pro and up; independent reviews): `public.approval_rules` (owners/admins, column
   grants, `app.approval_rules_guard`) and `public.approval_requests` (server-written; select by `app.approval_request_approver`) for quotes,
@@ -6153,6 +6152,38 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   only without a session by `app.branch_default_fill`; `public.booking_submit` and `public.booking_manage_change` (60 s kept) were last
   redefined there; `app.booking_links_branch` is a no-op. Tests 609, 610, 611, 616; tests 64 and 88 end with the eight files. The advisor's
   findings on `public.shared_inbox_tickets_set` and `app.whatsapp_auto_replies` are expected.
+- Wave 1-5 gaps, batch seven (owner 28 December 2026, answers (1032) א, (1039) ב, (1042) ב, (1043) ב; wave 4 completion items 12, 15,
+  17; migrations 021955-021963; independent reviews and delta reviews): WA-07 follow-up (1039) ב (021955, 021956 validates
+  `whatsapp_sends_automatic_shape`): the automatic out-of-hours reply is not an answer. `app.messages_conversation_state` (last
+  redefined in 021955, 021595's body plus one check) touches and reopens nothing for an outbound WhatsApp message whose job is a WA-07
+  reply (`app.messages_conversation_auto_reply`, definer, no grants: the send row marked `auto_reply`, or `app.whatsapp_auto_replies`
+  naming the job), so the customer's message stays the conversation's last one; the reply still shows in the thread. The auto_reply
+  branch of `whatsapp_sends_automatic_shape` (last re-added in 021955) requires `body is not null or recorded_at is not null`
+  (021947's `body is not null` had made `messages_whatsapp_outbound_text` fail, so the reply's text never reached `whatsapp_messages`).
+  TKT-05 follow-up (1042) ב (021957): a survey score of 1-2 sends one `system` notice "סקר שביעות רצון: התקבל ציון נמוך" (ticket number
+  and score only, never the comment, subject or name; links to the ticket) to the ticket's owner while an active non-viewer who reads
+  it, else to the active owners and admins (`app.ticket_survey_low_score_notice`, definer, no grants, as 984 ג), once per ticket, from
+  `public.ticket_survey_public_submit` (last redefined in 021957; own exception block, 40P01/40001/55P03 re-raised; 60 s kept).
+  PRM-03 (1032) א (021958): a custom role may deny the PRM-01 key `mass_send`: `app.custom_role_denied_ok` (last redefined there; the
+  check only widens) lists it, and `app.campaigns_readable` / `app.campaigns_writable` (last redefined there, 021941's bodies plus `and
+  not app.role_denies(p_org, 'mass_send')`) take campaigns and sequences away from a manager by role or a member with the grant whose
+  custom role denies it; an admin-based role still cannot deny it (hint `custom_role:admin_denied`, lead's choice); `deniableKeys`
+  offers it as "שליחה המונית" and the campaign screens mirror the denial through `getMyDeniedPermissions` (the caller's own membership
+  and custom role, read with their session). CHN-03 (021959): `public.accountant_file` also refuses a ticket of a person who is now an
+  active member of the business, and `public.accountant_home` lists no business, and offers no invitation, to an active member of it
+  (both last redefined there; test 554's pin). TRU-05 (021960, (1043) ב 021962 and 021963 validates `sign_in_days_sign_ins_range`):
+  "active users" of the health score are the distinct active members with a row in `app.sign_in_days` within the last 14 Jerusalem
+  days (`app.org_health_facts`, `public.platform_health_watch`, last redefined in 021960; the rule and its fixture unchanged); a row
+  with `sign_ins = 0` means "seen that day, no sign-in recorded", written by `public.record_page_day(org)` (definer, authenticated only,
+  the caller only, on conflict do nothing; false without an active membership by `app.membership_role`, in a support session, for a
+  `crm_background` or `crm_api_key` claim, or for a session that owes the second step), called by the business frame's `RecordPageDay`
+  (`src/features/account/`, never in a support session, at most once a day per device and person: localStorage `mx-page-day:<user>`
+  kept only after a successful call; a failure is one `account.page_day_record_failed` line); sign-in figures still sum `sign_ins`;
+  same 13-month purge. AUT-14 (021961): `public.ai_step_compose` (test 470's pin) answers a classification's options in order within
+  `app.ai_step_options_budget()` (8,000 characters and 600 words, an option counted as its first 100 characters and a line break) and
+  `options_total`; a cut list is logged on the run (`ai_options {shown, total}`, kept by `app.ai_step_mark`); `app.automation_template_problem`
+  judges a platform template by the `answered` placement rule (`app.automation_answered_misplaced`). Tests 609, 611, 617, 618, 554, 440,
+  443, 470; tests 64 and 88 end with the nine files. The advisor's finding on `record_page_day` is expected.
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
