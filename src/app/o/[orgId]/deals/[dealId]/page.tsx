@@ -122,38 +122,114 @@ export default async function DealPage({ params, searchParams }: Props) {
   if (!isUuid(dealId)) {
     notFound();
   }
+  // 1080 א: every read that needs only the business, the person and the deal's id starts here together; the reads
+  // that need the deal's row start right after it (below). Nothing here writes.
   // CON-03 follow-up: the business's list of roles names each linked contact's role
-  const contactRoles = await listDealContactRoles(orgId);
-  const [deal, fieldDefs, tags, follow, dealContacts, lossReasons, cardLayout, terms] = await Promise.all([
+  const contactRolesRead = listDealContactRoles(orgId);
+  const [
+    deal,
+    fieldDefs,
+    tags,
+    follow,
+    contactRoles,
+    dealContacts,
+    lossReasons,
+    cardLayout,
+    terms,
+    modules,
+    ordersAccess,
+    issueOffered,
+    granted,
+    recurringAccess,
+    pipelines,
+    lines,
+    hasProducts,
+    hasDiscounts,
+    hasQuotes,
+    branchPicker,
+  ] = await Promise.all([
     getDeal(orgId, dealId),
     listFieldDefinitions(orgId, "deal"),
     listTags(orgId),
     getFollowState(orgId, { kind: "deal", id: dealId }, context.user.id),
-    listDealContacts(orgId, dealId, contactRoles),
+    contactRolesRead,
+    contactRolesRead.then((roles) => listDealContacts(orgId, dealId, roles)),
     listLossReasons(orgId),
     // FLD-08: the business's card layout (null = the default)
     getCardLayout(orgId, "deal"),
     // FLD-10: the business's words for deals and contacts
     getOrgTerms(orgId),
+    // LEAD-08: with companies switched off the deal's company field is left out (null)
+    getOrgModules(orgId),
+    // DEAL-04 wave 2: the close window also offers the deal's order while the orders module is on
+    getOrdersAccess(orgId),
+    // DEAL-04 / DOC-07: and the deal's issue page while the person may issue
+    context.canWrite ? issueDocumentOffered(orgId) : Promise.resolve(false),
+    getMyPermissions(orgId),
+    // SUB-03: a won deal with recurring lines gives a recurring billing in one click (whoever records payments, pro and up)
+    getRecurringAccess(orgId),
+    // DEAL-11: the pipelines for a new deal (writers only)
+    context.canWrite ? listPipelines(orgId) : Promise.resolve(null),
+    listDealLines(orgId, dealId),
+    orgHasFeature(orgId, "products"),
+    orgHasFeature(orgId, "discounts"),
+    // QUO-01
+    orgHasFeature(orgId, "quotes"),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
   if (!deal) {
     notFound();
   }
+  const canEdit = canEditRecordHint(context, deal.owner_id);
+  // PRD-06: the cost kept on each line, and its product's cost in the catalog today, only for those who see costs; RLS
+  // applies the same rule. A line's cost can be changed only on an open deal (the database locks a closed one).
+  const seesCosts = canViewCosts(context.role, granted);
+  const lineProductIds = lines.flatMap((line) => (line.productId ? [line.productId] : []));
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
-  // PRV-05: a view of the deal (logged only in sensitive information mode)
-  const [fields, aiDraftOn] = await Promise.all([
+  // PRV-05: a view of the deal (logged only in sensitive information mode); once, after the deal was found, as before
+  const [
+    fields,
+    aiDraftOn,
+    ,
+    editorLists,
+    links,
+    linesPricing,
+    lineCostReads,
+    attentionRows,
+    dealBillingId,
+    amountQuote,
+    computed,
+  ] = await Promise.all([
     withFieldRefs(orgId, fieldDefs, [deal.custom_fields]),
     // AI-04 (705) א: the WhatsApp window to the deal's contact offers an AI draft while AI is on (never to a viewer)
     // review L6: a failed read of the switch offers no draft and never breaks the page
     deal.contactWhatsapp ? aiDraftDefaults(orgId) : Promise.resolve(null),
     logRecordView(orgId, "deal", deal.id),
+    canEdit
+      ? Promise.all([modules.companies ? listCompanyOptions(orgId) : [], listMembers(orgId), getCalendarSettings(orgId)])
+      : null,
+    // DEAL-11: the deal this one continues and its follow-ups
+    getDealLinks(orgId, deal.id, deal.previous_deal_id),
+    // DLI-01, PL-03: the day, the VAT and the customer's price list the lines are priced by
+    getDealPricing(orgId, { contactId: deal.contact_id, companyId: deal.company_id }, lines, context.org.timeZone),
+    seesCosts && lines.length > 0
+      ? Promise.all([
+          readDealLineCosts(
+            orgId,
+            lines.map((line) => line.id),
+          ),
+          lineProductIds.length > 0 ? readProductCosts(orgId, lineProductIds) : Promise.resolve(new Map<string, number>()),
+        ])
+      : null,
+    deal.status === "open" ? getDealAttention(orgId, [deal.id]) : null,
+    recurringAccess.inPlan && deal.status === "won" ? getDealBillingId(orgId, deal.id) : null,
+    // QUO-13: the amount is an accepted quote's total (deals.amount_quote_id): its number, as the caller reads it
+    deal.amount_quote_id ? getQuoteNumberDisplay(orgId, deal.amount_quote_id) : undefined,
+    // FLD-12: the computed fields' values, added to the details card's custom values
+    computedValues(orgId, "deal", [deal.id]),
   ]);
-  const canEdit = canEditRecordHint(context, deal.owner_id);
-  // LEAD-08: with companies switched off the deal's company field is left out (null)
-  const modules = await getOrgModules(orgId);
-  const [companyOptions, members, calendar] = canEdit
-    ? await Promise.all([modules.companies ? listCompanyOptions(orgId) : [], listMembers(orgId), getCalendarSettings(orgId)])
-    : [[], [], DEFAULT_CALENDAR_SETTINGS];
+  const [companyOptions, members, calendar] = editorLists ?? [[], [], DEFAULT_CALENDAR_SETTINGS];
   const companies = modules.companies ? companyOptions : null;
   // DEAL-04: the close window of a move into a won stage; the onboarding task goes to an active member who writes
   const closeWindow = {
@@ -163,40 +239,10 @@ export default async function DealPage({ params, searchParams }: Props) {
       calendar,
       context.user.id,
     ),
-    // DEAL-04 wave 2: the close window also offers the deal's order while the orders module is on
-    orders: (await getOrdersAccess(orgId)).on,
-    // DEAL-04 / DOC-07: and the deal's issue page while the person may issue
-    issueDocument: context.canWrite && (await issueDocumentOffered(orgId)),
+    orders: ordersAccess.on,
+    issueDocument: context.canWrite && issueOffered,
   };
-  // DEAL-11: the deal this one continues and its follow-ups; the pipelines for a new deal (writers only)
-  const [links, pipelines, lines, hasProducts, hasDiscounts, hasQuotes, branchPicker] = await Promise.all([
-    getDealLinks(orgId, deal.id, deal.previous_deal_id),
-    context.canWrite ? listPipelines(orgId) : Promise.resolve(null),
-    listDealLines(orgId, deal.id),
-    orgHasFeature(orgId, "products"),
-    orgHasFeature(orgId, "discounts"),
-    // QUO-01
-    orgHasFeature(orgId, "quotes"),
-    // BRN-01
-    getBranchPicker(orgId),
-  ]);
-  // DLI-01, PL-03: the day, the VAT and the customer's price list the lines are priced by
-  const linesPricing = await getDealPricing(orgId, { contactId: deal.contact_id, companyId: deal.company_id }, lines, context.org.timeZone);
-  const granted = await getMyPermissions(orgId);
-  // PRD-06: the cost kept on each line, and its product's cost in the catalog today, only for those who see costs; RLS
-  // applies the same rule. A line's cost can be changed only on an open deal (the database locks a closed one).
-  const seesCosts = canViewCosts(context.role, granted);
-  const lineProductIds = lines.flatMap((line) => (line.productId ? [line.productId] : []));
-  const [keptCosts, catalogCosts] =
-    seesCosts && lines.length > 0
-      ? await Promise.all([
-          readDealLineCosts(
-            orgId,
-            lines.map((line) => line.id),
-          ),
-          lineProductIds.length > 0 ? readProductCosts(orgId, lineProductIds) : Promise.resolve(new Map<string, number>()),
-        ])
-      : [null, null];
+  const [keptCosts, catalogCosts] = lineCostReads ?? [null, null];
   const lineCosts =
     keptCosts && catalogCosts
       ? Object.fromEntries(
@@ -209,12 +255,9 @@ export default async function DealPage({ params, searchParams }: Props) {
   const canEditCosts = seesCosts && canEdit && context.canWrite && hasProducts && deal.status === "open";
   // DEAL-11: right after a copy, the custom fields it could not carry
   const copyNotice = skippedNotice(copyFields, fields);
-  const attention = deal.status === "open" ? (await getDealAttention(orgId, [deal.id]))[deal.id] : undefined;
+  const attention = attentionRows ? attentionRows[deal.id] : undefined;
   const today = zoneDate(new Date(), context.org.timeZone);
-  // SUB-03: a won deal with recurring lines gives a recurring billing in one click (whoever records payments, pro and up)
-  const recurringAccess = await getRecurringAccess(orgId);
   const hasRecurringLines = lines.some((line) => line.billing !== null && line.billing !== "one_time");
-  const dealBillingId = recurringAccess.inPlan && deal.status === "won" ? await getDealBillingId(orgId, deal.id) : null;
   const stage = deal.stages.find((option) => option.id === deal.stage_id);
   const status = DEAL_STATUS[deal.status];
   const amount = deal.amount_agorot;
@@ -222,8 +265,6 @@ export default async function DealPage({ params, searchParams }: Props) {
   const lossReason = lossReasons.find((reason) => reason.id === deal.lost_reason_id) ?? null;
   const lossOptions = activeLossReasons(lossReasons);
 
-  // QUO-13: the amount is an accepted quote's total (deals.amount_quote_id): its number, as the caller reads it
-  const amountQuote = deal.amount_quote_id ? await getQuoteNumberDisplay(orgId, deal.amount_quote_id) : undefined;
   return (
     <>
       {/* GAP-11: the card on paper (business name, printed at; the screen tools are left out) */}
@@ -524,7 +565,7 @@ export default async function DealPage({ params, searchParams }: Props) {
               ownerName: deal.ownerName,
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(deal.created_at), deal.original_created_on ? formatDate(deal.original_created_on) : null),
-              custom: { definitions: fields, values: { ...asCustomValues(deal.custom_fields), ...(await computedValues(orgId, "deal", [deal.id]))[deal.id] }, builtins: { "builtin:stage": deal.stage_id, "builtin:pipeline": deal.pipeline_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(deal.custom_fields), ...computed[deal.id] }, builtins: { "builtin:stage": deal.stage_id, "builtin:pipeline": deal.pipeline_id } },
             }}
             terms={terms}
           />
