@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { asAdmin, asService, asUser, closePool, createOrg, createUser, defaultPipeline, insertLead, type Query } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, defaultPipeline, insertLead, type Query } from "./helpers";
 
 /**
  * HEB-07, wave 4 completion item 16 (migration _customer_locale_send_time.sql):
@@ -362,6 +362,20 @@ describe("HEB-07: a remake with no kept language follows the document's customer
     const english = await newQuote("en");
     await storeFully(english.id, "he");
     expect(await kept(english.id)).toBe("he");
+  });
+
+  it("a member who cannot read the document gets nothing (the wrapper reads it under the caller's RLS first)", async () => {
+    const hidden = await newQuote("en");
+    await storeFully(hidden.id, null);
+    const member = await addMember(org, owner.id, "member", "lst-pdf-member");
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      const got = await asUser(member.id, async (q) => (await one<{ l: string | null }>(q, "select public.pdf_kept_locale($1, $2) as l", [org, hidden.id])).l);
+      expect(got).toBeNull();
+      expect(await kept(hidden.id)).toBe("en");
+    } finally {
+      await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
   });
 
   it("an unknown file of a customer gone: the language the link kept", async () => {

@@ -11,8 +11,17 @@
 -- (public.payment_links.hosted_url) or a provider's card-update page (app.recurring_charge_setups.hosted_url) is never wrapped,
 -- even when listed. The review link of a review request keeps its own rule (review M1). The redirect is the existing route
 -- through public.email_track (unchanged), only to the stored target.
+-- The exclusion is an exact string match of the stored page (accepted: the same page written another way, e.g. another case or
+-- a trailing slash, is not recognized; such a link is wrapped only when the business listed it). It reads the two tables through
+-- the partial indexes payment_links_hosted_url_md5_idx / recurring_charge_setups_hosted_url_md5_idx (organization_id,
+-- md5(hosted_url)) where hosted_url is not null, so no email scans a business's links.
 -- app.email_tracking_mint: 021946's body plus the card condition and the two exclusions. No other function changes.
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
+
+create index if not exists payment_links_hosted_url_md5_idx on public.payment_links (organization_id, md5(hosted_url))
+  where hosted_url is not null;
+create index if not exists recurring_charge_setups_hosted_url_md5_idx on app.recurring_charge_setups (organization_id, md5(hosted_url))
+  where hosted_url is not null;
 
 create or replace function app.email_tracking_mint(p_job uuid, p_lease uuid, p_site text, p_links jsonb) returns jsonb
 language plpgsql volatile security definer
@@ -119,10 +128,13 @@ begin
               and coalesce(right(app.website_domain(u), char_length(v_site_host) + 1) <> '.' || v_site_host, true)))
          and coalesce(app.qr_target_url_ok(u), false)
          and not (v_links ? u)
+         -- delta review: through the partial md5 indexes below, never a scan of the business's links
          and not exists (select 1 from public.payment_links pl
-                          where pl.organization_id = v_job.organization_id and pl.hosted_url = u)
+                          where pl.organization_id = v_job.organization_id and pl.hosted_url is not null
+                            and md5(pl.hosted_url) = md5(u) and pl.hosted_url = u)
          and not exists (select 1 from app.recurring_charge_setups rs
-                          where rs.organization_id = v_job.organization_id and rs.hosted_url = u)
+                          where rs.organization_id = v_job.organization_id and rs.hosted_url is not null
+                            and md5(rs.hosted_url) = md5(u) and rs.hosted_url = u)
          and (u = any (v_click_links)
               or (v_own is not null and coalesce(app.message_host_own(app.website_domain(u), v_own), false)))
        order by u

@@ -122,6 +122,40 @@ describe("clicks in card emails by the campaign rule (EML-06, owner (1058) ב)",
     }
   });
 
+  it("another business's payment page at the same address never unwraps this business's listed link", async () => {
+    const shared = "https://shared.example.net/page";
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      const c = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'אחר') returning id", [orgB])).rows[0].id;
+      await q(
+        "insert into public.payment_links (organization_id, contact_id, amount_agorot, expires_on, expires_at, provider, hosted_url) values ($1, $2, 100, current_date + 1, now() + interval '1 day', 'fake', $3)",
+        [orgB, c, shared],
+      );
+      await q("insert into app.recurring_charge_setups (organization_id, billing_id, provider, hosted_url) values ($1, gen_random_uuid(), 'fake', $2)", [orgB, shared]);
+    });
+    await settings(org, { campaign_click_links: [LISTED, shared] });
+    try {
+      expect(Object.keys((await mint(await cardJob(), [shared]))?.links ?? {})).toEqual([shared]);
+    } finally {
+      await settings(org, { campaign_click_links: [LISTED] });
+    }
+  });
+
+  it("the exclusion reads through the partial md5 indexes", async () => {
+    const plan = await asAdmin(async (q) => {
+      await q("set local enable_seqscan = off");
+      return (
+        await q<{ "QUERY PLAN": string }>(
+          "explain select 1 from public.payment_links pl where pl.organization_id = $1 and pl.hosted_url is not null and md5(pl.hosted_url) = md5($2::text) and pl.hosted_url = $2::text",
+          [org, LISTED],
+        )
+      ).rows
+        .map((r) => r["QUERY PLAN"])
+        .join("\n");
+    });
+    expect(plan).toContain("payment_links_hosted_url_md5_idx");
+  });
+
   it("nothing with the tracking switch off, without the plan key, or while the outside-link switch holds the business", async () => {
     await settings(org, { email_tracking: false });
     expect(await mint(await cardJob(), [LISTED])).toBeNull();
