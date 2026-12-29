@@ -1706,6 +1706,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_review_1229_customer_moves.sql",
       "_review_1229_definer_reads.sql",
       "_review_1229_retention.sql",
+      "_review_1229_policy_initplan.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
