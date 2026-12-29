@@ -81,8 +81,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // refusal right before sending, the survey link minted last); rechecked by a diff of the bodies
   // HEB-07 wave 4 completion item 16 (_customer_locale_send_time.sql, was 2d9c1d7d…): that body plus one block above the
   // sendable check: a template with a system mark that is no longer in the customer's language is replaced by the
-  // equivalent marked template of that language (app.message_template_for_locale); rechecked by a diff of the bodies; test 618
-  "app.sms_compose_core(uuid,uuid,text)": "2f281009bfddcb7e2326c6992ecee009",
+  // equivalent marked template of that language with exactly its link fields, only while the queued one is sendable (app.message_template_for_locale); rechecked by a diff of the bodies; test 618
+  "app.sms_compose_core(uuid,uuid,text)": "adc0711ab0b7ffdcb22bcae3980abc27",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

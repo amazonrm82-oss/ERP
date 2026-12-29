@@ -1,55 +1,73 @@
 -- =============================================================================
--- HEB-07, wave 4 completion item 16: the customer's language at send time, and a remade PDF without a kept language
+-- HEB-07, wave 4 completion item 16: the customer's language at send time, and a remade PDF of an unknown language
 -- =============================================================================
 -- (a) Until now the language of a message the system sends itself was decided when the job was queued (accepted in 021465):
 --     a customer who changed preferred_locale between the queue and the send still got the template of the old language.
 --     The email and SMS composers (021951's bodies plus one block each) now ask app.message_template_for_locale right after
 --     reading the job's template: when that template carries a system mark (message_templates.notice_kind, which a person
---     never sets and a card's, campaign's or rule's own template never has; the person paths refuse such templates) and is
---     not in the customer's CURRENT language (app.template_locale_ok against app.customer_locale, the envelope's rule), the
---     business's equivalent marked template is used instead: same notice_kind, channel and message_type, active, sendable now
---     (app.message_template_sendable), holding every {קישור…} field the queued one holds (so the type's refusal rule, which
---     asks for its link field, judges it the same way); the exact language first, then the oldest. When there is none, the
---     queued template is kept, as before (lead's choice, owner question: the strict rule (678) ב would rather send nothing
---     to a customer who now prefers English and has no English template; a message already queued in Hebrew is sent).
---     The job's payload is not changed; the refusal functions judge the template actually sent (same mark and type). An
---     SMS is charged on the composed text, so the balance follows the template sent.
+--     never sets and a card's, campaign's or rule's own template never has; the person paths refuse such templates), is itself
+--     still active and sendable (an inactive or unsendable one keeps today's refusal), and is not in the customer's CURRENT
+--     language (app.template_locale_ok against app.customer_locale, the envelope's rule), the business's equivalent marked
+--     template is used instead: same notice_kind, channel and message_type, active, sendable now
+--     (app.message_template_sendable), and holding EXACTLY the {קישור…} fields the queued one holds, judged apart in the subject
+--     and in the body (the link minters and refusal rules read the queued template id or the body: a replacement with a link
+--     field more or less would be refused or leave a field unfilled); the exact language first, then the oldest. Owner
+--     (1057) א (29 December 2026): when there is none, the queued template is kept and sent (the strict rule (678) ב stays for
+--     the moment of queueing). The job's payload is not changed; the refusal functions judge the template actually sent
+--     (same mark and type). An SMS is charged on the composed text, so the balance follows the template sent. Accepted:
+--     public.messages.template_code and the refusal notices name the queued template; WhatsApp Cloud templates keep the
+--     language chosen at queue time (follow-up).
 -- (b) A remake of a stored PDF is made in the language its file was made in (owner (690) ב, app.pdf_locales_kept). A file
---     made before 021471, or one whose customer writer could not agree on the language (files.pdf_locale null), kept no
---     language, and its remake came out in Hebrew. app.pdf_kept_locale_of (021471's body plus the fallback) now answers,
---     when nothing was kept, the document's customer's language by the customer pages' rule (app.customer_locale_kept: the
---     live contact, else the deal's contact, else the lead; for a purged customer the language its link kept), so a remake
---     follows the customer as its first file would have.
+--     made before 021471 was rendered in Hebrew and stays Hebrew. A confirmed PDF made since 021471 whose writer could not
+--     agree on the language (files.pdf_locale null: no header, or the customer writer's render disagreed with the database)
+--     has a truly unknown language; app.pdf_kept_locale_of (021471's body plus the fallback) now answers, when nothing was kept
+--     and the document's latest confirmed PDF of that kind has pdf_locale null and was created on or after
+--     app.pdf_locale_known_from() (2026-12-11 00:00 UTC, the day after 021471's hosted apply of 10 December 2026: a file made on
+--     the 10th is read as old, the safe side), the document's customer's language by the customer pages' rule
+--     (app.customer_locale_kept: the live contact, else the deal's contact, else the lead; for a purged customer the language its
+--     link kept). The file row is the robust test: the kept table holds no row for a null language, and a file removed since
+--     leaves nothing to judge (then Hebrew, as before).
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
 -- The equivalent marked template in a language (definer, no grants; called only by the composers)
 -- ----------------------------------------------------------------------------
+-- The distinct link fields of a text, sorted (an empty array for none)
+create or replace function app.message_link_fields(p_text text, p_re text) returns text[]
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce(array_agg(distinct m[1] order by m[1]), '{}'::text[])
+    from regexp_matches(coalesce(p_text, ''), '(' || p_re || ')', 'g') m
+$$;
+revoke all on function app.message_link_fields(text, text) from public, anon, authenticated, service_role;
+
 create or replace function app.message_template_for_locale(p_org uuid, p_template public.message_templates, p_locale text)
 returns public.message_templates
 language plpgsql
-volatile
+stable
 security definer
 set search_path = ''
 as $$
 declare
   v_alt public.message_templates;
-  v_links text[];
+  v_re constant text := '[{]קישור[^{}]*[}]';
 begin
   if p_template.id is null or p_template.notice_kind is null or p_template.organization_id is distinct from p_org
-     or app.template_locale_ok(p_template.locale, p_locale) then
+     or app.template_locale_ok(p_template.locale, p_locale)
+     -- review L1: an inactive or unsendable queued template keeps today's refusal
+     or not p_template.is_active or app.message_template_sendable(p_org, p_template.id) is not null then
     return p_template;
   end if;
-  select coalesce(array_agg(distinct m[1]), '{}'::text[]) into v_links
-    from regexp_matches(coalesce(p_template.subject, '') || ' ' || coalesce(p_template.body, ''), '([{]קישור[^{}]*[}])', 'g') m;
   select t.* into v_alt
     from public.message_templates t
    where t.organization_id = p_org and t.id <> p_template.id
      and t.notice_kind = p_template.notice_kind and t.channel = p_template.channel
      and t.message_type = p_template.message_type and t.is_active
      and app.template_locale_ok(t.locale, p_locale)
-     and not exists (select 1 from unnest(v_links) l
-                      where strpos(coalesce(t.subject, '') || ' ' || coalesce(t.body, ''), l) = 0)
+     -- review M1: exactly the same link fields, in the subject and in the body apart
+     and app.message_link_fields(t.subject, v_re) = app.message_link_fields(p_template.subject, v_re)
+     and app.message_link_fields(t.body, v_re) = app.message_link_fields(p_template.body, v_re)
      and app.message_template_sendable(p_org, t.id) is null
    order by (t.locale is not distinct from p_locale) desc, t.created_at, t.id
    limit 1;
@@ -258,9 +276,9 @@ begin
   -- HEB-07 (wave 4 completion, item 16): the customer's language is judged again right before sending. A template the
   -- system chose itself (a notice_kind mark; a person's or a rule's own template never carries one, so it is never swapped)
   -- that is no longer in the customer's language is replaced by the business's equivalent marked template in that language
-  -- (app.message_template_for_locale: same mark, channel and type, active, sendable, holding every link field the queued one
-  -- holds); when there is none the queued template is kept (its values follow its own language, (689) א; the marketing
-  -- envelope below follows the customer, (684) ב)
+  -- (app.message_template_for_locale: same mark, channel and type, active, sendable, exactly the queued one's link fields in
+  -- subject and body; only while the queued one is itself sendable); when there is none the queued template is kept (owner
+  -- (1057) א; its values follow its own language, (689) א; the marketing envelope below follows the customer, (684) ב)
   if v_template.notice_kind is not null then
     v_template := app.message_template_for_locale(v_org.id, v_template, app.customer_locale(v_org.id, v_contact, v_lead));
   end if;
@@ -1095,9 +1113,9 @@ begin
   -- HEB-07 (wave 4 completion, item 16): the customer's language is judged again right before sending. A template the
   -- system chose itself (a notice_kind mark; a person's or a rule's own template never carries one, so it is never swapped)
   -- that is no longer in the customer's language is replaced by the business's equivalent marked template in that language
-  -- (app.message_template_for_locale: same mark, channel and type, active, sendable, holding every link field the queued one
-  -- holds); when there is none the queued template is kept (its values follow its own language, (689) א; the marketing
-  -- envelope below follows the customer, (684) ב)
+  -- (app.message_template_for_locale: same mark, channel and type, active, sendable, exactly the queued one's link fields in
+  -- subject and body; only while the queued one is itself sendable); when there is none the queued template is kept (owner
+  -- (1057) א; its values follow its own language, (689) א; the marketing envelope below follows the customer, (684) ב)
   if v_template.notice_kind is not null then
     v_template := app.message_template_for_locale(v_org.id, v_template, app.customer_locale(v_org.id, v_contact, v_lead));
   end if;
@@ -1479,8 +1497,18 @@ $function$;
 revoke all on function app.sms_compose_core(uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- (b) The language a remake is made in: the kept one, else the document's customer's (021471's body plus the fallback)
+-- (b) The language a remake is made in: the kept one; a truly unknown one (a file made since 021471 with no agreed
+-- language) the document's customer's; else Hebrew (021471's body plus the fallback)
 -- ----------------------------------------------------------------------------
+-- From when a confirmed PDF row without a language means "the writer could not agree" rather than "made before 021471"
+create or replace function app.pdf_locale_known_from() returns timestamptz
+language sql immutable
+set search_path = ''
+as $$
+  select timestamptz '2026-12-11 00:00:00+00'
+$$;
+revoke all on function app.pdf_locale_known_from() from public, anon, authenticated, service_role;
+
 create or replace function app.pdf_kept_locale_of(p_org uuid, p_quote uuid, p_order uuid, p_signature_document uuid)
 returns text
 language sql stable security definer
@@ -1494,21 +1522,39 @@ as $$
                              or (p_signature_document is not null and k.signature_document_id = p_signature_document))
                       order by k.kept_at desc
                       limit 1),
-                    -- wave 4 completion item 16: no language was kept (a file made before 021471, or one whose customer
-                    -- writer could not agree on it): the document's customer's language, as its first file would be made
-                    -- (the customer pages' rule; a purged customer's language as its link kept it)
+                    -- wave 4 completion item 16: nothing kept, and the document's latest confirmed PDF of that kind was made
+                    -- since 021471 without an agreed language: the document's customer's language (the customer pages' rule;
+                    -- a purged customer's language as its link kept it). A file made before 021471 stays Hebrew ((690) ב).
                     case
-                      when p_quote is not null then
+                      when p_quote is not null and (
+                             select f.pdf_locale is null and f.created_at >= app.pdf_locale_known_from()
+                               from public.files f
+                              where f.organization_id = p_org and f.quote_id = p_quote and f.quote_signed is null
+                                and f.unconfirmed_since is null and f.mime_type = 'application/pdf'
+                              order by f.created_at desc, f.id desc
+                              limit 1) then
                         (select app.customer_locale_kept(q.organization_id, q.contact_id, null, q.deal_id, l.customer_locale)
                            from public.quotes q
                            left join app.quote_links l on l.organization_id = q.organization_id and l.quote_id = q.id
                           where q.organization_id = p_org and q.id = p_quote)
-                      when p_order is not null then
+                      when p_order is not null and (
+                             select f.pdf_locale is null and f.created_at >= app.pdf_locale_known_from()
+                               from public.files f
+                              where f.organization_id = p_org and f.order_id = p_order
+                                and f.unconfirmed_since is null and f.mime_type = 'application/pdf'
+                              order by f.created_at desc, f.id desc
+                              limit 1) then
                         (select app.customer_locale_kept(o.organization_id, o.contact_id, null, o.deal_id, l.customer_locale)
                            from public.orders o
                            left join app.order_links l on l.organization_id = o.organization_id and l.order_id = o.id
                           where o.organization_id = p_org and o.id = p_order)
-                      when p_signature_document is not null then
+                      when p_signature_document is not null and (
+                             select f.pdf_locale is null and f.created_at >= app.pdf_locale_known_from()
+                               from public.files f
+                              where f.organization_id = p_org and f.signature_document_id = p_signature_document
+                                and f.unconfirmed_since is null and f.mime_type = 'application/pdf'
+                              order by f.created_at desc, f.id desc
+                              limit 1) then
                         (select app.customer_locale_kept(d.organization_id, d.contact_id, d.lead_id, d.deal_id, l.customer_locale)
                            from public.signature_documents d
                            left join app.signature_links l on l.organization_id = d.organization_id and l.document_id = d.id

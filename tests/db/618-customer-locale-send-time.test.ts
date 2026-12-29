@@ -228,6 +228,56 @@ describe("HEB-07: the customer's language at send time", () => {
   });
 });
 
+describe("HEB-07 review M1 and L1: the equivalent's link fields and the queued template's state", () => {
+  let owner: U;
+  let org: string;
+  const pick = (templateId: string, locale: string) =>
+    asAdmin(
+      async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "select (app.message_template_for_locale($1, t, $3)).id as id from public.message_templates t where t.id = $2",
+            [org, templateId, locale],
+          )
+        ).id,
+    );
+  beforeAll(async () => {
+    owner = await createUser("lst-m1-owner");
+    org = await createOrg(owner.id, "עסק קישורים");
+  });
+
+  it("a replacement with a link field the queued one lacks, or in another place, is never taken", async () => {
+    // queued without {קישור}, the English one with it: kept (public.meeting_reminder_link would refuse a link field the queued
+    // template never held)
+    const noLink = await template(org, { type: "meeting_reminder", notice: "meeting_day", body: "תזכורת: {תאריך} ב-{שעה}." });
+    const withLink = await template(org, { type: "meeting_reminder", notice: "meeting_day", body: "Reminder: {תאריך} at {שעה}. {קישור}", locale: "en" });
+    expect(await pick(noLink, "en")).toBe(noLink);
+    // queued with the link in the body, the English one with it in the subject only: kept
+    const inBody = await template(org, { type: "meeting_reminder", notice: "meeting_hour", subject: "תזכורת", body: "בעוד שעה. {קישור}" });
+    await template(org, { type: "meeting_reminder", notice: "meeting_hour", subject: "Soon {קישור}", body: "In an hour.", locale: "en" });
+    expect(await pick(inBody, "en")).toBe(inBody);
+    // the same field in the same place: taken
+    const same = await template(org, { type: "meeting_reminder", notice: "meeting_hour", subject: "Soon", body: "In an hour. {קישור}", locale: "en" });
+    expect(await pick(inBody, "en")).toBe(same);
+    expect(withLink).toBeDefined();
+  });
+
+  it("an inactive queued template is never swapped (today's refusal stays)", async () => {
+    const he = await template(org, { type: "meeting_reminder", notice: "meeting_confirm", body: "נקבעה פגישה: {תאריך} {קישור}" });
+    const en = await template(org, { type: "meeting_reminder", notice: "meeting_confirm", body: "Meeting set: {תאריך} {קישור}", locale: "en" });
+    expect(await pick(he, "en")).toBe(en);
+    await asAdmin((q) => q("update public.message_templates set is_active = false where id = $1", [he]));
+    expect(await pick(he, "en")).toBe(he);
+    // and the helper is stable, for no role
+    const vol = await asAdmin(
+      async (q) =>
+        (await one<{ v: string }>(q, "select provolatile as v from pg_proc where oid = 'app.message_template_for_locale(uuid, public.message_templates, text)'::regprocedure")).v,
+    );
+    expect(vol).toBe("s");
+  });
+});
+
 describe("HEB-07: a remake with no kept language follows the document's customer", () => {
   let owner: U;
   let org: string;
@@ -270,17 +320,54 @@ describe("HEB-07: a remake with no kept language follows the document's customer
   const kept = (quoteId: string) =>
     asUser(owner.id, async (q) => (await one<{ l: string | null }>(q, "select public.pdf_kept_locale($1, $2) as l", [org, quoteId])).l);
 
-  it("no kept language: the customer's language; a kept one wins; a customer gone: the language the link kept", async () => {
-    const english = await newQuote("en");
-    expect(await kept(english.id)).toBe("en");
+  type Store = { status: string; path?: string; file_id?: string };
+  const sha = (c: string) => c.repeat(64);
+  // the staff writer stores the PDF as sent; no header = no agreed language (files.pdf_locale null), as a customer writer
+  // whose render disagreed
+  const call = (quoteId: string, locale: string | null, path: string | null = null) =>
+    asService(async (q) => {
+      if (locale !== null) await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-pdf-locale": locale })]);
+      return (await one<{ r: Store }>(q, "select public.quote_pdf_store($1, $2, $3, 20000, $4, 'quote.pdf', $5) as r", [org, quoteId, owner.id, sha("a"), path])).r;
+    });
+  const storeFully = async (quoteId: string, locale: string | null) => {
+    const first = await call(quoteId, locale);
+    expect(first.status).toBe("upload");
+    await asAdmin(async (q) => {
+      await q("insert into storage.objects (bucket_id, name) values ('record-files', $1) on conflict do nothing", [first.path]);
+      await q("update storage.objects set metadata = jsonb_build_object('size', 20000::bigint, 'mimetype', 'application/pdf') where bucket_id = 'record-files' and name = $1", [
+        first.path,
+      ]);
+    });
+    const second = await call(quoteId, locale, first.path!);
+    expect(second.status).toBe("stored");
+    return second.file_id!;
+  };
+
+  it("an unknown language (a file made since 021471 with none agreed): the customer's; a file made before stays Hebrew", async () => {
+    // no file at all, or nothing to judge: Hebrew, as before
+    const nothing = await newQuote("en");
+    expect(await kept(nothing.id)).toBe("he");
+    // a new file whose writer agreed no language: the customer's (English)
+    const unknown = await newQuote("en");
+    const file = await storeFully(unknown.id, null);
+    expect(await kept(unknown.id)).toBe("en");
+    // the same file made before 021471 (rendered in Hebrew then): Hebrew ((690) ב)
+    await asAdmin((q) => q("update public.files set created_at = timestamptz '2026-12-01 10:00:00+00' where id = $1", [file]));
+    expect(await kept(unknown.id)).toBe("he");
+    // a Hebrew customer's unknown file is Hebrew
     const hebrew = await newQuote(null);
+    await storeFully(hebrew.id, null);
     expect(await kept(hebrew.id)).toBe("he");
     // a kept language wins over the customer's current one
-    await asAdmin((q) => q("insert into app.pdf_locales_kept (organization_id, quote_id, pdf_locale) values ($1, $2, 'he')", [org, english.id]));
+    const english = await newQuote("en");
+    await storeFully(english.id, "he");
     expect(await kept(english.id)).toBe("he");
-    // the customer's link kept English; the deal then lost its contact: the link's language
+  });
+
+  it("an unknown file of a customer gone: the language the link kept", async () => {
     const linked = await newQuote("en");
     await asUser(owner.id, (q) => q("select public.quote_link_create($1, $2)", [org, linked.id]));
+    await storeFully(linked.id, null);
     await asAdmin((q) => q("update public.deals set contact_id = null where id = $1", [linked.deal]));
     expect(await kept(linked.id)).toBe("en");
   });
