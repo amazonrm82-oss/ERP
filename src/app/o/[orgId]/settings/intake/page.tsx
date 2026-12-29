@@ -23,9 +23,9 @@ export default async function IntakeSettingsPage({ params }: Props) {
   const { role, canWrite } = await getOrgContext(orgId);
   if (!isAdminRole(role)) {
     return (
-      <div className="rounded-lg border border-line bg-surface">
+      <Card>
         <EmptyState kind="locked" title="אין גישה" description="טפסים וחיבורים מנוהלים על ידי הבעלים ומנהלי המערכת." />
-      </div>
+      </Card>
     );
   }
   const [intakes, kept, instantReplyOn, instantReplyDefault] = await Promise.all([

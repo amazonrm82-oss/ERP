@@ -32,9 +32,9 @@ export default async function TrashPage({ params }: Props) {
 
   if (!canDelete) {
     return (
-      <div className="rounded-lg border border-line bg-surface">
+      <Card>
         <EmptyState kind="locked" title="אין גישה לסל המחזור" description="סל המחזור פתוח לבעלים, למנהלי מערכת ולמנהלי צוות." />
-      </div>
+      </Card>
     );
   }
 

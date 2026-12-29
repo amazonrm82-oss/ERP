@@ -28,9 +28,9 @@ export default async function AutomationsPage({ params }: Props) {
   // PRM-01: a member with the automations permission manages them too
   if (!canManageAutomations(role, await getMyPermissions(orgId))) {
     return (
-      <div className="rounded-lg border border-line bg-surface">
+      <Card>
         <EmptyState kind="locked" title="אין גישה" description="אוטומציות מנוהלות על ידי הבעלים, מנהלי המערכת ומי שקיבל הרשאה לכך." />
-      </div>
+      </Card>
     );
   }
   // ADM-06: the ready-made rules as the platform keeps them
