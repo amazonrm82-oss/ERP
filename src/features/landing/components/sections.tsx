@@ -49,18 +49,34 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
         <Link href={paths.landing} aria-label="Mexuz, לדף הבית" className="rounded-md">
           <Image src={logoDark} alt="" priority className={styles.logo} sizes="160px" />
         </Link>
-        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they take their own row */}
+        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they are in the menu (issue 29, 2.1) */}
         <nav aria-label="ניווט באתר" className={styles.navLinks}>
           <Link href={paths.features}>יכולות</Link>
           <Link href={paths.pricing}>מחירון</Link>
         </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
-          <Link href={paths.login} className={`${styles.btn} ${styles.ghost}`}>
+          <Link href={paths.login} className={`${styles.btn} ${styles.ghost} ${styles.navLogin}`}>
             כניסה
           </Link>
           <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
             הרשמה
           </SignupLink>
+          {/* issue 29 (2.1): below 560px the bar is one row; the capabilities, the price list and sign-in move into this menu
+              ("עוד", the app's own word for the same thing) */}
+          <details className={styles.navMenu}>
+            <summary className={`${styles.btn} ${styles.ghost}`}>עוד</summary>
+            <ul>
+              <li>
+                <Link href={paths.features}>יכולות</Link>
+              </li>
+              <li>
+                <Link href={paths.pricing}>מחירון</Link>
+              </li>
+              <li>
+                <Link href={paths.login}>כניסה</Link>
+              </li>
+            </ul>
+          </details>
         </nav>
       </div>
     </header>
