@@ -10,10 +10,15 @@
 --   pipeline's own), else its contact by the contacts rule (the same, without a pipeline), else (a quote with no parent)
 --   owners, admins and managers by role, as quotes_select. app.quote_alternatives_floor_of (no grants; app.digest_counts runs
 --   it without a session) is unchanged.
--- * app.ticket_survey_status_of (021951's body): the ticket by tickets_select (app.can_read_record on the ticket, or its
---   creator) and app.ticket_recipient_may_read for the caller (the customer limits of tickets_customer_limit_select and
---   tickets_detached_limit_select, by the person's own rules). The latter does not count a share or a deputy's reading of the
---   customer, so such a reader gets no survey line (the safe side; the ticket page still shows the ticket).
+-- * app.ticket_survey_status_of (021951's body): only for a ticket the caller reads by the tickets select policies exactly
+--   (owner's answer (1065) ב: whoever reads a ticket sees its survey line, a REC-12 share or HEB-08 deputy reader of its
+--   customer too, never wider): tickets_select (app.can_read_record on the ticket, or its creator while a member) AND
+--   tickets_customer_limit_select (no customer, an admin, the ticket's owner, or every linked contact, company and lead
+--   readable by its own select policies, through app.caller_reads_person) AND tickets_detached_limit_select (a detached
+--   ticket only for its owner, admins, and owners/admins/managers by role).
+-- * app.caller_reads_person(org, type, id) (definer, no grants; for definer callers only): the caller reads that lead, contact
+--   or company by its select policies: <type>_select (app.can_read_record, the HEB-08 deputy rule) or <type>_shared_select (a
+--   live REC-12 share), and the RESTRICTIVE <type>_role_limit_select (app.my_record_scope_ok 'view'). Keep in step with them.
 -- Grants restated as they were. No statement starts with drop, no row is deleted, no escaped code point; safe to run twice.
 
 create or replace function app.quote_alternatives_floor(p_org uuid, p_quote uuid) returns jsonb
@@ -62,6 +67,35 @@ $$;
 revoke all on function app.quote_alternatives_floor(uuid, uuid) from public, anon, service_role;
 grant execute on function app.quote_alternatives_floor(uuid, uuid) to authenticated;
 
+-- the caller reads this lead, contact or company by its select policies (keep in step with <type>_select,
+-- <type>_shared_select and <type>_role_limit_select)
+create or replace function app.caller_reads_person(p_org uuid, p_type text, p_id uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_row record;
+begin
+  if p_type = 'contact' then
+    select c.id, c.owner_id, c.team_id, c.created_by into v_row from public.contacts c where c.organization_id = p_org and c.id = p_id;
+  elsif p_type = 'company' then
+    select c.id, c.owner_id, c.team_id, c.created_by into v_row from public.companies c where c.organization_id = p_org and c.id = p_id;
+  elsif p_type = 'lead' then
+    select l.id, l.owner_id, l.team_id, l.created_by into v_row from public.leads l where l.organization_id = p_org and l.id = p_id;
+  else
+    return false;
+  end if;
+  if v_row.id is null then
+    return false;
+  end if;
+  return (app.can_read_record(p_org, v_row.owner_id, v_row.team_id)
+          or (p_org, p_id) in (select r.organization_id, r.id from app.deputy_readable(p_type) r)
+          or (app.my_shares_any() and (p_org, p_id) in (select s.organization_id, s.id from app.my_shares(p_type, 'view') s)))
+     and app.my_record_scope_ok(p_org, p_type, 'view', v_row.owner_id, v_row.team_id, v_row.created_by, null);
+end;
+$$;
+revoke all on function app.caller_reads_person(uuid, text, uuid) from public, anon, authenticated, service_role;
+
 create or replace function app.ticket_survey_status_of(p_org uuid, p_ticket uuid) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
@@ -73,11 +107,23 @@ begin
   if not app.is_member(p_org) then
     return null;
   end if;
-  -- RVW-261: only for a ticket the caller reads (tickets_select and the customer limits, by the person's own rules)
-  if not exists (select 1 from public.tickets t
-                  where t.organization_id = p_org and t.id = p_ticket
-                    and (app.can_read_record(p_org, t.owner_id, t.team_id) or t.created_by = auth.uid()))
-     or not app.ticket_recipient_may_read(p_org, p_ticket, auth.uid()) then
+  -- RVW-261 / owner (1065) ב: only for a ticket the caller reads by the tickets select policies (all three)
+  if not exists (
+    select 1 from public.tickets t
+     where t.organization_id = p_org and t.id = p_ticket
+       -- tickets_select
+       and (app.can_read_record(p_org, t.owner_id, t.team_id) or (t.created_by = auth.uid() and app.is_member(p_org)))
+       -- tickets_customer_limit_select
+       and ((t.contact_id is null and t.company_id is null and t.lead_id is null)
+            or app.is_admin(p_org) or t.owner_id = auth.uid()
+            or ((t.contact_id is null or app.caller_reads_person(p_org, 'contact', t.contact_id))
+                and (t.company_id is null or app.caller_reads_person(p_org, 'company', t.company_id))
+                and (t.lead_id is null or app.caller_reads_person(p_org, 'lead', t.lead_id))))
+       -- tickets_detached_limit_select
+       and (not (t.contact_id is null and t.company_id is null and t.lead_id is null
+                 and (t.former_contact_id is not null or t.former_company_id is not null or t.former_lead_id is not null))
+            or t.owner_id = auth.uid() or app.is_admin(p_org)
+            or coalesce(app.role_in(p_org) in ('owner', 'admin', 'manager'), false))) then
     return null;
   end if;
   select * into v_request from app.ticket_survey_requests r where r.organization_id = p_org and r.ticket_id = p_ticket;
