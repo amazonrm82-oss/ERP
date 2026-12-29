@@ -729,6 +729,79 @@
     display: block;
   }
 }
+/* 1053: the phone picture's labels are page text in the body small size (13px), never scaled down with the SVG */
+.fpTop,
+.fpBottom {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+.fpTop {
+  grid-template-columns: repeat(5, 1fr);
+}
+.fpBottom {
+  grid-template-columns: repeat(4, 1fr);
+}
+.fpTop li,
+.fpBottom li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 4px 1px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.fpTop li {
+  background: var(--color-ln-bg2);
+  border: 1px solid var(--color-ln-line);
+  color: var(--color-ln-fg);
+}
+.fpTop small {
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--color-ln-fg);
+}
+.fpBottom li {
+  background: var(--color-ln-accent-soft);
+  border: 1px solid var(--color-ln-accent);
+  border-radius: 999px;
+  color: var(--color-ln-fg);
+}
+.fpMid {
+  position: relative;
+}
+.fpHub {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: var(--color-ln-tag);
+  font-size: var(--text-caption);
+}
+.fpHub b {
+  color: var(--color-ln-white);
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+.fpOk {
+  margin: 10px 0 0;
+  text-align: center;
+  color: var(--color-ln-ok);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
 /* the page is right to left, so an SVG text's "start" is its right edge: the labels sit against x */
 .flowbox text {
   direction: rtl;
@@ -745,11 +818,6 @@
 .srcs {
   fill: var(--color-ln-muted);
   font-size: 11px;
-}
-.srcm {
-  fill: var(--color-ln-fg);
-  font-size: 9px;
-  font-weight: 700;
 }
 .hub {
   fill: var(--color-ln-navy);
@@ -798,11 +866,6 @@
 .whot {
   fill: var(--color-ln-fg);
   font-size: 14px;
-  font-weight: 700;
-}
-.whom {
-  fill: var(--color-ln-fg);
-  font-size: 11px;
   font-weight: 700;
 }
 .whos {
