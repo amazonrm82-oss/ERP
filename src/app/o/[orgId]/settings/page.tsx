@@ -51,9 +51,10 @@ export default async function SettingsPage({ params }: Props) {
           </Link>
         </p>
       ) : null}
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* columns, not a grid: the groups differ in length, so each one follows the one above it without a gap */}
+      <div className="gap-6 lg:columns-2">
         {groups.map((group) => (
-          <section key={group.label} aria-labelledby={`group-${group.label}`}>
+          <section key={group.label} aria-labelledby={`group-${group.label}`} className="mb-6 break-inside-avoid">
             <h2 id={`group-${group.label}`} className="mb-2 text-lead font-semibold">
               {group.label}
             </h2>
@@ -76,7 +77,7 @@ export default async function SettingsPage({ params }: Props) {
           </section>
         ))}
       </div>
-      <p className="mt-6 text-sm text-ink-soft">
+      <p className="text-sm text-ink-soft">
         <Link href={paths.settingsAccount(orgId)} className="text-accent underline underline-offset-4">
           החשבון שלי
         </Link>
