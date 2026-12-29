@@ -72,7 +72,9 @@
 -- never join a quote, order or deal (before, an unreadable quote's "every rule applies" would have taken it).
 --
 -- Review of 3077dfa5: a credit request is withdrawn only by its requester, owners and admins (app.approval_subject's
--- `editable` = app.is_admin); app.approval_credit_open re-checks that the caller reads the original or each named customer;
+-- `editable` = app.is_admin); app.approval_credit_open re-checks that the caller reads the original or each named customer
+-- (app.credit_record_readable: visibility, deputies and shares, narrowed by PRM-03/PRM-04; an approximation of the select
+-- policies only in the corners its comment names);
 -- a provider credit request that ends `failed`, or that an owner or admin released, gives its approval back
 -- (app.invoice_issue_requests_credit_release); app.approval_requests_erase (021422's body plus the marked lines) empties
 -- the notes of credit requests of an erased customer.
@@ -193,10 +195,12 @@ revoke all on function app.credit_approval_fingerprint(bigint, uuid, uuid, uuid,
 --   floor = the total split at the business's own document VAT rate today (app.org_document_vat_rate in the business zone,
 --           half up); the total when the business charges no VAT or its status is unknown (fail closed);
 --   a typed net (DOC-02) counts only above the floor (greatest);
---   an original's own split counts only when the original was written by the server (provider_document_id set), and only
---           above the floor: no VAT on it = the total; else its vat_rate_bp, half up (app.invoice_credit_open's split);
---           else its net/total ratio, half up.
--- A person-recorded original (its rate, net or VAT typed by a person) never counts. The provider path judges the net the
+--   an original that says it has no VAT (vat_agorot 0 or rate 0, whoever recorded it) makes the total the amount (it only
+--           raises it, the safe side);
+--   another original's own split counts only when the original was written by the server (provider_document_id set),
+--           and only above the floor: its vat_rate_bp, half up (app.invoice_credit_open's split); else its net/total ratio.
+-- A person-recorded original's rate, net or VAT never lowers the amount. Accepted under-count: a hand credit of an original
+-- issued at an older, lower rate (17%) is judged at today's split unless the provider wrote the original. The provider path judges the net the
 -- server computed (payload.totals.net_agorot) and does not use this function. p_total and p_net in agorot.
 create or replace function app.credit_net_amount(p_org uuid, p_total bigint, p_net bigint, p_document uuid) returns bigint
 language plpgsql stable security definer
@@ -220,13 +224,14 @@ begin
   end if;
   v_judged := greatest(v_floor, coalesce(p_net, v_floor));
   if p_document is not null then
-    select d.amount_agorot, d.net_agorot, d.vat_agorot, d.vat_rate_bp into v_doc
+    select d.amount_agorot, d.net_agorot, d.vat_agorot, d.vat_rate_bp, d.provider_document_id into v_doc
       from public.accounting_documents d
-     where d.organization_id = p_org and d.id = p_document and d.provider_document_id is not null;
-    if found then
-      if v_doc.vat_agorot = 0 or v_doc.vat_rate_bp = 0 then
-        v_judged := greatest(v_judged, p_total);
-      elsif coalesce(v_doc.vat_rate_bp, 0) > 0 then
+     where d.organization_id = p_org and d.id = p_document;
+    -- delta review: an original that says it has no VAT (whoever wrote it) makes the total the amount: the safe side
+    if found and (v_doc.vat_agorot = 0 or v_doc.vat_rate_bp = 0) then
+      v_judged := greatest(v_judged, p_total);
+    elsif found and v_doc.provider_document_id is not null then
+      if coalesce(v_doc.vat_rate_bp, 0) > 0 then
         v_judged := greatest(v_judged,
           floor((2 * p_total::numeric * 10000 + (10000 + v_doc.vat_rate_bp)) / (2 * (10000 + v_doc.vat_rate_bp)))::bigint);
       elsif v_doc.net_agorot is not null and coalesce(v_doc.amount_agorot, 0) > 0 then
@@ -396,6 +401,48 @@ create or replace trigger invoice_issue_requests_zz_credit_release after update 
 -- ----------------------------------------------------------------------------
 -- Asking and the form's state
 -- ----------------------------------------------------------------------------
+-- Whether the caller reads a deal, contact or company as its select policy would (delta review): the built-in visibility
+-- (app.user_can_read_record on owner and team), an HEB-08 deputy's reading (app.deputy_readable) or a live REC-12 share
+-- (app.my_shares), each narrowed by the caller's PRM-03 custom role and, for a deal, the PRM-04 pipeline rule
+-- (app.my_record_scope_ok, as the restrictive policies). An approximation of the select policies in the binned-record and
+-- support-session corners (a binned record still reads here; a support session never reaches a writer's RPC), never wider
+-- than them on the paths it names.
+create or replace function app.credit_record_readable(p_org uuid, p_type text, p_id uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_owner uuid;
+  v_team uuid;
+  v_creator uuid;
+  v_pipeline uuid;
+begin
+  if p_org is null or p_id is null or auth.uid() is null then
+    return false;
+  end if;
+  if p_type = 'deal' then
+    select d.owner_id, d.team_id, d.created_by, d.pipeline_id into v_owner, v_team, v_creator, v_pipeline
+      from public.deals d where d.organization_id = p_org and d.id = p_id;
+  elsif p_type = 'contact' then
+    select c.owner_id, c.team_id, c.created_by into v_owner, v_team, v_creator
+      from public.contacts c where c.organization_id = p_org and c.id = p_id;
+  elsif p_type = 'company' then
+    select c.owner_id, c.team_id, c.created_by into v_owner, v_team, v_creator
+      from public.companies c where c.organization_id = p_org and c.id = p_id;
+  else
+    return false;
+  end if;
+  if not found then
+    return false;
+  end if;
+  return (coalesce(app.user_can_read_record(p_org, auth.uid(), v_owner, v_team), false)
+          or exists (select 1 from app.deputy_readable(p_type) r where r.organization_id = p_org and r.id = p_id)
+          or exists (select 1 from app.my_shares(p_type, 'view') s where s.organization_id = p_org and s.id = p_id))
+     and coalesce(app.my_record_scope_ok(p_org, p_type, 'view', v_owner, v_team, v_creator, v_pipeline), false);
+end;
+$$;
+revoke all on function app.credit_record_readable(uuid, text, uuid) from public, anon, authenticated, service_role;
+
 -- The asking itself (definer, granted to authenticated only for public.approval_request_credit, which reads the original
 -- or the customer under the caller's RLS first). The ids are judged here by business and life only.
 create or replace function app.approval_credit_open(p_org uuid, p_document uuid, p_deal uuid, p_contact uuid, p_company uuid,
@@ -433,8 +480,13 @@ begin
   end if;
   if p_document is not null then
     select * into v_doc from public.accounting_documents d where d.organization_id = p_org and d.id = p_document;
-    -- review of 3077dfa5, item 3: the caller reads it (accounting_documents_select's rule), else as not found
-    if not found or not app.document_link_readable(v_doc) then
+    -- review of 3077dfa5, item 3 / delta review: the caller reads it by accounting_documents_select's rule (its deal, else
+    -- its contact, else its company, read as app.credit_record_readable judges; no parent = owners, admins, managers)
+    if not found
+       or not (case when v_doc.deal_id is not null then app.credit_record_readable(p_org, 'deal', v_doc.deal_id)
+                    when v_doc.contact_id is not null then app.credit_record_readable(p_org, 'contact', v_doc.contact_id)
+                    when v_doc.company_id is not null then app.credit_record_readable(p_org, 'company', v_doc.company_id)
+                    else coalesce(app.role_in(p_org)::text in ('owner', 'admin', 'manager'), false) end) then
       raise exception 'not permitted' using errcode = '42501';
     end if;
     if v_doc.status <> 'active' or v_doc.doc_type not in ('tax_invoice', 'tax_invoice_receipt') then
@@ -450,14 +502,11 @@ begin
        or (p_company is not null and not exists (select 1 from public.companies c where c.organization_id = p_org and c.id = p_company and c.deleted_at is null)) then
       raise exception 'a credit names its customer' using errcode = 'P0001', hint = 'approval:credit_customer';
     end if;
-    -- review of 3077dfa5, item 3: the caller reads each named customer (contacts and companies by app.document_caller_reads,
-    -- the deal by its owner and team, as app.document_link_readable), else as not found
-    if (p_contact is not null and not app.document_caller_reads(p_org, 'contact', p_contact))
-       or (p_company is not null and not app.document_caller_reads(p_org, 'company', p_company))
-       or (p_deal is not null and not exists (
-             select 1 from public.deals d
-              where d.organization_id = p_org and d.id = p_deal
-                and app.user_can_read_record(p_org, v_uid, d.owner_id, d.team_id))) then
+    -- review of 3077dfa5, item 3 / delta review: the caller reads each named customer (app.credit_record_readable), else as
+    -- not found
+    if (p_contact is not null and not app.credit_record_readable(p_org, 'contact', p_contact))
+       or (p_company is not null and not app.credit_record_readable(p_org, 'company', p_company))
+       or (p_deal is not null and not app.credit_record_readable(p_org, 'deal', p_deal)) then
       raise exception 'not permitted' using errcode = '42501';
     end if;
   end if;

@@ -236,6 +236,19 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
       ).id,
     );
     expect((await refusal(handCredit(member, 2000, { original: oddRate }))).amount_agorot).toBe(1695);
+    // delta review: an original the member recorded as having no VAT makes the total the amount (2,000, not today's split)
+    const noVat = await run(member, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot, vat_rate_bp) values ($1, $2, 'tax_invoice', $3, 2000, 2000, 0, 0) returning id",
+          [org, contact, `T-novat-${++seq}`],
+        )
+      ).id,
+    );
+    expect((await refusal(handCredit(member, 2000, { original: noVat }))).amount_agorot).toBe(2000);
+    // ... and a total at the threshold against it stays free (1,000 = 1,000)
+    expect(await handCredit(member, 1000, { original: noVat })).toBeTruthy();
     // even a threshold of 0 binds a net of 0
     await clearRules();
     await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
@@ -342,6 +355,21 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
         run(member, (q) => q("select app.approval_credit_open($1, $2, null, $3, null, 500, null)", [org, document, contactId]));
       expect((await pgError(direct(original, null))).code).toBe("42501");
       expect((await pgError(direct(null, contact))).code).toBe("42501");
+      // delta review: a live REC-12 share of the contact widens the reading as its select policy does
+      await features(org, { ...ON, record_sharing: true });
+      const share = await asAdmin(async (q) =>
+        (await one<{ id: string }>(q, "insert into public.record_shares (organization_id, contact_id, user_id, level) values ($1, $2, $3, 'view') returning id", [org, contact, member.id])).id,
+      );
+      try {
+        expect(await run(member, async (q) => (await q("select 1 from public.contacts where id = $1", [contact])).rowCount)).toBe(1);
+        const viaShare = await run(member, async (q) => (await one<{ r: Row }>(q, "select app.approval_credit_open($1, $2, null, null, null, 500, null) as r", [org, original])).r);
+        expect(viaShare.status).toBe("pending");
+        const viaShareCustomer = await run(member, async (q) => (await one<{ r: Row }>(q, "select app.approval_credit_open($1, null, null, $2, null, 600, null) as r", [org, contact])).r);
+        expect(viaShareCustomer.status).toBe("pending");
+      } finally {
+        await asAdmin((q) => q("delete from public.record_shares where id = $1", [share]));
+        await features(org, ON);
+      }
     } finally {
       await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     }
