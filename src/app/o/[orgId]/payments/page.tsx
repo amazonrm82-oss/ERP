@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
@@ -59,9 +59,7 @@ export default async function PaymentsPage({ params, searchParams }: Props) {
       <>
         <PageHeader title="תשלומים" />
         <Card>
-          <CardBody>
-            <p>רישום תשלומים לא כלול בחבילה של העסק.</p>
-          </CardBody>
+          <EmptyState kind="locked" title="רישום תשלומים לא כלול בחבילה של העסק." />
         </Card>
       </>
     );

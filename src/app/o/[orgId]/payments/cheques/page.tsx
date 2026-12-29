@@ -28,9 +28,7 @@ export default async function DeferredChequesPage({ params }: Props) {
       <>
         <PageHeader title="צ'קים דחויים" back={back} />
         <Card>
-          <CardBody>
-            <p>רישום תשלומים לא כלול בחבילה של העסק.</p>
-          </CardBody>
+          <EmptyState kind="locked" title="רישום תשלומים לא כלול בחבילה של העסק." />
         </Card>
       </>
     );

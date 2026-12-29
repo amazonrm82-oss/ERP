@@ -28,9 +28,7 @@ export default async function TimePage({ params }: Props) {
       <>
         <PageHeader title="השעות שלי" />
         <Card>
-          <CardBody>
-            <p>רישום שעות לא כלול בחבילה של העסק.</p>
-          </CardBody>
+          <EmptyState kind="locked" title="רישום שעות לא כלול בחבילה של העסק." />
         </Card>
       </>
     );

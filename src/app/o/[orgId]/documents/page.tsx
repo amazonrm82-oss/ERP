@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
@@ -79,9 +79,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
       <>
         <PageHeader title="מסמכים חשבונאיים" />
         <Card>
-          <CardBody>
-            <p>מסמכים חשבונאיים לא כלולים בחבילה של העסק.</p>
-          </CardBody>
+          <EmptyState kind="locked" title="מסמכים חשבונאיים לא כלולים בחבילה של העסק." />
         </Card>
       </>
     );

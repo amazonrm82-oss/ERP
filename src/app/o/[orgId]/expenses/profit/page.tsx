@@ -32,7 +32,9 @@ export default async function ExpenseProfitPage({ params, searchParams }: Props)
     return (
       <>
         <PageHeader title="רווחיות עסקאות" back={back} />
-        <p className="text-md text-ink-soft">רווחיות רואים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות.</p>
+        <Card>
+          <EmptyState kind="locked" title="אין גישה לרווחיות" description="רווחיות רואים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות." />
+        </Card>
       </>
     );
   }

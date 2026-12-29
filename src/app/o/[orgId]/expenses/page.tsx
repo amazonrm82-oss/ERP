@@ -55,7 +55,9 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
     return (
       <>
         <PageHeader title="הוצאות" />
-        <p className="text-md text-ink-soft">הוצאות רואים ורושמים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות.</p>
+        <Card>
+          <EmptyState kind="locked" title="אין גישה להוצאות" description="הוצאות רואים ורושמים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות." />
+        </Card>
       </>
     );
   }
