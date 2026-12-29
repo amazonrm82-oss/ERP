@@ -1701,6 +1701,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_org_health_sign_in_days.sql",
       // item 17 (AUT-14): public.ai_step_compose and app.automation_template_problem last
       "_ai_step_options_templates.sql",
+      // API-04 follow-ups redefine app.api_key_check() of _public_api.sql, app.webhook_fanout() and app.webhook_fanout_event()
+      // of _outgoing_webhooks.sql last (the key and destination locks)
+      "_api_key_race.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
