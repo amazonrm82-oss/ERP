@@ -102,7 +102,26 @@ export default async function LeadPage({ params, searchParams }: Props) {
     notFound();
   }
 
-  const [lead, lookups, fieldDefs, reasons, follow, cardLayout, terms] = await Promise.all([
+  // 1080 א: every read that needs only the business, the person and the lead's id starts here together; the reads that
+  // need the lead's row start right after it (below). Nothing here writes.
+  const relationTypesRead = listRelationTypes(orgId);
+  const [
+    lead,
+    lookups,
+    fieldDefs,
+    reasons,
+    follow,
+    cardLayout,
+    terms,
+    tags,
+    productsEnabled,
+    hasQuotes,
+    branchPicker,
+    aiDraftOn,
+    hebrewDates,
+    relationTypes,
+    referrals,
+  ] = await Promise.all([
     getLead(orgId, leadId),
     getLeadLookups(orgId),
     listFieldDefinitions(orgId, "lead"),
@@ -112,6 +131,20 @@ export default async function LeadPage({ params, searchParams }: Props) {
     getCardLayout(orgId, "lead"),
     // FLD-10: the business's words for leads, contacts and deals
     getOrgTerms(orgId),
+    listTags(orgId),
+    // LEAD-04: whether the plan has the product catalog
+    requestedProductEnabled(orgId),
+    // QUO-01
+    orgHasFeature(orgId, "quotes"),
+    // BRN-01
+    getBranchPicker(orgId),
+    // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
+    aiDraftDefaults(orgId),
+    // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
+    orgHasFeature(orgId, "hebrew_dates"),
+    // CON-06: the business's relation types, and the contacts this lead referred
+    relationTypesRead,
+    relationTypesRead.then((types) => listLeadReferrals(orgId, leadId, types)),
   ]);
   if (!lead) {
     // SPD-01 (owner (186)-(188), (212) ב): an open lead nobody owns, offered to this person to take although the business's
@@ -123,32 +156,22 @@ export default async function LeadPage({ params, searchParams }: Props) {
     return <TakeOnlyLead orgId={orgId} lead={unowned} statuses={lookups.statuses} sources={lookups.sources} terms={terms} canWrite={canWrite} />;
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
-  const fields = await withFieldRefs(orgId, fieldDefs, [lead.custom_fields]);
-  // LEAD-04: the requested product, and whether the plan has the product catalog
-  const [tags, owners, productsEnabled, requestedProduct, hasQuotes, branchPicker, aiDraftOn] = await Promise.all([
-    listTags(orgId),
+  // LEAD-04: the requested product
+  // PRV-05: a view of the lead (logged only in sensitive information mode); once, after the lead was found, as before
+  const [fields, owners, requestedProduct, , computed] = await Promise.all([
+    withFieldRefs(orgId, fieldDefs, [lead.custom_fields]),
     getUserNames([lead.owner_id]),
-    requestedProductEnabled(orgId),
     getRequestedProduct(orgId, lead.requested_product_id),
-    // QUO-01
-    orgHasFeature(orgId, "quotes"),
-    // BRN-01
-    getBranchPicker(orgId),
-    // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
-    aiDraftDefaults(orgId),
-    // PRV-05: a view of the lead (logged only in sensitive information mode)
     logRecordView(orgId, "lead", leadId),
+    // FLD-12: the computed fields' values, added to the details card's custom values
+    computedValues(orgId, "lead", [lead.id]),
   ]);
-  // HEB-04: the Hebrew date beside the Gregorian one (plan key hebrew_dates)
-  const hebrewDates = await orgHasFeature(orgId, "hebrew_dates");
 
   const name = leadDisplayName({ fullName: lead.full_name, email: lead.email, phone: lead.phone });
   const status = lookups.statuses.find((option) => option.id === lead.status_id);
   const isConverted = lead.converted_at !== null;
   // CON-06: the contacts this lead referred; added while the lead is not converted (then they live on its contact)
   const canRefer = canWrite && canEditRecordHint(context, lead.owner_id) && !isConverted;
-  const relationTypes = await listRelationTypes(orgId);
-  const referrals = await listLeadReferrals(orgId, lead.id, relationTypes);
   const referralType = relationTypes.find((type) => type.key === REFERRAL_TYPE_KEY && type.isActive) ?? null;
 
   return (
@@ -349,7 +372,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
               lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
-              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...(await computedValues(orgId, "lead", [lead.id]))[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...computed[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
               attribution: attributionRows(lead),
               campaign: lead.campaign,
               budgetAgorot: lead.budget_agorot,
