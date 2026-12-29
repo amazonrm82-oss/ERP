@@ -13,7 +13,8 @@ import { Dialog, LeaveDialog } from "@/components/ui/dialog";
 import { Sheet, type SheetHeight } from "@/components/ui/sheet";
 import { SidePanel } from "@/components/ui/side-panel";
 import { EmptyState, FormError, FormNotice } from "@/components/ui/feedback";
-import { Checkbox, SelectField, Switch, TextareaField, TextField } from "@/components/ui/field";
+import { Checkbox, Input, Select, SelectField, Switch, TextareaField, TextField } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import * as Icons from "@/components/ui/icons";
 import { BellIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { LockedState } from "@/components/ui/locked-state";
@@ -338,6 +339,20 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
             />
           </CardBody>
         </Card>
+      </Section>
+
+      <Section title="שורת סינון">
+        <FilterBar label="סינון הזמנות לדוגמה" action="/admin/design" clearHref="/admin/design">
+          <FilterField label="מצב">
+            <Select name="status" defaultValue="" className="w-40">
+              <option value="">הכול</option>
+              <option value="new">חדשה</option>
+            </Select>
+          </FilterField>
+          <FilterField label="מתאריך">
+            <Input type="date" name="from" className="w-40" />
+          </FilterField>
+        </FilterBar>
       </Section>
 
       <Section title="כרטיס, טבלה וכרטיסי רשימה">

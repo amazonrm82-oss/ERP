@@ -6,6 +6,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
@@ -157,12 +158,11 @@ export default async function PaymentsPage({ params, searchParams }: Props) {
           <ColumnsPanel orgId={orgId} object="payment" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
         )}
       </div>
-      <form method="get" action={paymentsPath(orgId)} className="mb-5 flex flex-wrap items-end gap-3" aria-label="סינון תשלומים">
+      <FilterBar label="סינון תשלומים" action={paymentsPath(orgId)} clearHref={filtered ? paymentsPath(orgId) : null}>
         {/* the advanced filter and the sort stay when a select changes */}
         {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
         {sortValue(sort) !== sortValue(PAYMENT_DEFAULT_SORT) ? <input type="hidden" name="sort" value={sortValue(sort)} /> : null}
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מצב</span>
+        <FilterField label="מצב">
           <Select name="status" defaultValue={filters.status ?? ""} className="w-32">
             <option value="">הכול</option>
             {PAYMENT_STATUSES.map((status) => (
@@ -171,9 +171,8 @@ export default async function PaymentsPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">אמצעי תשלום</span>
+        </FilterField>
+        <FilterField label="אמצעי תשלום">
           <Select name="method" defaultValue={filters.method ?? ""} className="w-40">
             <option value="">הכול</option>
             {PAYMENT_METHODS.map((method) => (
@@ -182,24 +181,14 @@ export default async function PaymentsPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מתאריך</span>
+        </FilterField>
+        <FilterField label="מתאריך">
           <Input type="date" name="from" defaultValue={filters.from ?? ""} className="w-40" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">עד תאריך</span>
+        </FilterField>
+        <FilterField label="עד תאריך">
           <Input type="date" name="to" defaultValue={filters.to ?? ""} className="w-40" />
-        </label>
-        <button type="submit" className={buttonClasses("secondary", "md")}>
-          הצגה
-        </button>
-        {filtered ? (
-          <Link href={paymentsPath(orgId)} className={buttonClasses("ghost", "md")}>
-            ניקוי הסינון
-          </Link>
-        ) : null}
-      </form>
+        </FilterField>
+      </FilterBar>
       {total.count > 0 ? (
         <p className="mb-5 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
           התקבלו <span className="font-medium text-ink tabular-nums">{formatMoney(total.agorot)}</span>{" "}

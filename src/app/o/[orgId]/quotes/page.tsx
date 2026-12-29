@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
-import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { ScreenHelp } from "@/features/guide/components/screen-help";
@@ -114,12 +114,11 @@ export default async function QuotesPage({ params, searchParams }: Props) {
           <ColumnsPanel orgId={orgId} object="quote" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
         )}
       </div>
-      <form method="get" action={quotesPath(orgId)} className="mb-5 flex flex-wrap items-end gap-3" aria-label="סינון הצעות">
+      <FilterBar label="סינון הצעות" action={quotesPath(orgId)} clearHref={filtered ? quotesPath(orgId) : null}>
         {/* the advanced filter and the sort stay when a select changes */}
         {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
         {sortValue(sort) !== sortValue(QUOTE_DEFAULT_SORT) ? <input type="hidden" name="sort" value={sortValue(sort)} /> : null}
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מצב</span>
+        <FilterField label="מצב">
           <Select name="status" defaultValue={filters.status ?? ""} className="w-36">
             <option value="">הכול</option>
             {QUOTE_STATUSES.map((status) => (
@@ -128,9 +127,8 @@ export default async function QuotesPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">אחראי</span>
+        </FilterField>
+        <FilterField label="אחראי">
           <Select name="owner" defaultValue={filters.ownerId ?? ""} className="w-44">
             <option value="">כולם</option>
             {members
@@ -141,24 +139,14 @@ export default async function QuotesPage({ params, searchParams }: Props) {
                 </option>
               ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מתאריך</span>
+        </FilterField>
+        <FilterField label="מתאריך">
           <Input type="date" name="from" defaultValue={filters.from ?? ""} className="w-40" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">עד תאריך</span>
+        </FilterField>
+        <FilterField label="עד תאריך">
           <Input type="date" name="to" defaultValue={filters.to ?? ""} className="w-40" />
-        </label>
-        <button type="submit" className={buttonClasses("secondary", "md")}>
-          הצגה
-        </button>
-        {filtered ? (
-          <Link href={quotesPath(orgId)} className={buttonClasses("ghost", "md")}>
-            ניקוי הסינון
-          </Link>
-        ) : null}
-      </form>
+        </FilterField>
+      </FilterBar>
       <OwnerSortNote show={ownerSortFellBack} />
       {quotes.length === 0 ? (
         <Card>

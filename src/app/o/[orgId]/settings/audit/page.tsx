@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { EraseDetailsButton } from "@/features/audit/components/erase-details-button";
 import { AuditEntries, idsInChanges } from "@/features/audit/components/audit-entries";
 import { ENTITY_LABELS, LOGIN_ACTION_LABELS } from "@/features/audit/labels";
@@ -73,16 +74,12 @@ export default async function AuditPage({ params, searchParams }: Props) {
             ביומן נשאר רק שהייתה רשומה, מי שינה אותה ומתי. נמחקים גם הפרטים שנשמרו במיזוג כפולים ובפניות מטופס לידים.
           </p>
         </div>
-        <form method="get" className="mb-5 flex flex-wrap items-end gap-3" role="search" aria-label="חיפוש רשומה שנמחקה">
+        <FilterBar label="חיפוש רשומה שנמחקה" role="search" submitLabel="חיפוש">
           <input type="hidden" name="tab" value="privacy" />
-          <label>
-            <span className="mb-1.5 block text-sm font-medium">שם, טלפון או אימייל</span>
+          <FilterField label="שם, טלפון או אימייל">
             <Input name="q" defaultValue={search} className="w-64" minLength={2} maxLength={100} />
-          </label>
-          <button type="submit" className={buttonClasses("secondary", "md")}>
-            חיפוש
-          </button>
-        </form>
+          </FilterField>
+        </FilterBar>
         {search.length >= 2 ? (
           <Card>
             {found.length === 0 ? (
@@ -201,9 +198,8 @@ export default async function AuditPage({ params, searchParams }: Props) {
         כל שינוי בנתונים ובהגדרות, מי ומתי, עם הערך הקודם והחדש. אי אפשר לערוך את היומן.{" "}
         {days === null ? "החבילה שומרת את כל היומן." : `החבילה שומרת ${formatNumber(days)} ימים אחורה.`}
       </p>
-      <form method="get" className="mb-5 flex flex-wrap items-end gap-3" aria-label="סינון היומן">
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">סוג</span>
+      <FilterBar label="סינון היומן">
+        <FilterField label="סוג">
           <Select name="entity" defaultValue={entityType ?? ""} className="w-40">
             <option value="">הכול</option>
             {Object.entries(ENTITY_LABELS).map(([value, label]) => (
@@ -212,9 +208,8 @@ export default async function AuditPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">משתמש</span>
+        </FilterField>
+        <FilterField label="משתמש">
           <Select name="user" defaultValue={actorId ?? ""} className="w-44">
             <option value="">כולם</option>
             {members.map((m) => (
@@ -223,19 +218,14 @@ export default async function AuditPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מתאריך</span>
+        </FilterField>
+        <FilterField label="מתאריך">
           <Input type="date" name="from" defaultValue={fromDate} className="w-40" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">עד תאריך</span>
+        </FilterField>
+        <FilterField label="עד תאריך">
           <Input type="date" name="to" defaultValue={toDate} className="w-40" />
-        </label>
-        <button type="submit" className={buttonClasses("secondary", "md")}>
-          הצגה
-        </button>
-      </form>
+        </FilterField>
+      </FilterBar>
       <Card>
         {items.length === 0 ? <p className="px-4 py-6 text-ink-soft sm:px-5">אין רשומות ביומן לפי הסינון.</p> : <AuditEntries items={items} names={names} />}
       </Card>
