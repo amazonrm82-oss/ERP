@@ -5,11 +5,13 @@ import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selecti
 import { InlineEdit } from "@/features/inline-edit/components/inline-edit";
 import { ListTable } from "@/features/list-columns/components/list-table";
 import type { CatalogColumn, ColumnChoice } from "@/features/list-columns/columns";
+import type { FieldDefinition } from "@/features/custom-fields/types";
 import { formatDate } from "@/lib/format";
 import type { Sort } from "@/lib/sort";
 
 import { billingSuffix, productPriceText } from "../display";
 import { productPath } from "../paths";
+import type { ProductImage } from "../image";
 import type { Product } from "../queries";
 import { PRODUCT_KIND_LABELS, VAT_KIND_LABELS } from "../schema";
 
@@ -32,6 +34,9 @@ type Props = {
   products: Product[];
   columns: ColumnChoice[];
   catalog: CatalogColumn[];
+  // PRD-01 follow-up: the product fields (their columns are drawn by ListTable) and each product's image
+  fields?: FieldDefinition[];
+  images?: ReadonlyMap<string, ProductImage>;
   categoryLabels: Map<string, string>;
   // the category picker's choices, in tree order
   categories: Option[];
@@ -49,7 +54,7 @@ type Props = {
  * category in the cell, and bulk actions (state, category, export), as in the other lists. The products
  * policies decide every change; the pencils and checkboxes are hints for who may.
  */
-export function ProductsTable({ orgId, products, columns, catalog, categoryLabels, categories, unitNames, sort, sortHref, canEdit, exportPath }: Props) {
+export function ProductsTable({ orgId, products, columns, catalog, fields = [], images, categoryLabels, categories, unitNames, sort, sortHref, canEdit, exportPath }: Props) {
   return (
     <BulkSelection
       orgId={orgId}
@@ -70,6 +75,10 @@ export function ProductsTable({ orgId, products, columns, catalog, categoryLabel
         nameCell={(product) => (
           <div className="flex items-start gap-2">
             <RowCheck id={product.id} label={product.name} />
+            {images?.get(product.id) ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a ten-minute signed link of the private bucket, made for this page
+              <img src={images.get(product.id)?.url} alt="" className="size-9 shrink-0 rounded-md border border-line object-cover" />
+            ) : null}
             <div className="min-w-0">
               <InlineEdit
                 orgId={orgId}
@@ -90,8 +99,8 @@ export function ProductsTable({ orgId, products, columns, catalog, categoryLabel
         )}
         columns={columns}
         catalog={catalog}
-        fields={[]}
-        customValues={() => ({})}
+        fields={fields}
+        customValues={(product) => product.customFields}
         sort={sort}
         sortHref={sortHref}
         cell={(key, product) => {

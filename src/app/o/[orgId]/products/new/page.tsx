@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Card, CardBody } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { ProductForm } from "@/features/products/components/product-form";
 import { listProductCategories, listProductUnits } from "@/features/products/list-queries";
 import { categoryOptions } from "@/features/products/lists";
@@ -43,7 +44,13 @@ export default async function NewProductPage({ params }: Props) {
     );
   }
 
-  const [categories, units, pricesIncludeVat] = await Promise.all([listProductCategories(orgId), listProductUnits(orgId), getPricesIncludeVat(orgId)]);
+  const [categories, units, pricesIncludeVat, fields] = await Promise.all([
+    listProductCategories(orgId),
+    listProductUnits(orgId),
+    getPricesIncludeVat(orgId),
+    // PRD-01 follow-up: the product's custom fields
+    listFieldDefinitions(orgId, "product"),
+  ]);
 
   return (
     <div className="max-w-2xl">
@@ -56,6 +63,7 @@ export default async function NewProductPage({ params }: Props) {
             categories={categoryOptions(categories)}
             units={units.map((u) => ({ id: u.id, label: u.name }))}
             orgPricesIncludeVat={pricesIncludeVat}
+            fields={fields}
           />
         </CardBody>
       </Card>

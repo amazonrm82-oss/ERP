@@ -3,6 +3,9 @@
 // duplicates by SKU. Used by the import (src/features/imports/product-server.ts) and its unit tests.
 
 import { parseMoneyToAgorot } from "@/lib/format";
+import { isComputedType } from "@/features/computed-fields/config";
+import { parseCustomFields } from "@/features/custom-fields/values";
+import { inputName, PRODUCT_FIELD_EXCLUDED_TYPES, type CustomValues, type FieldDefinition } from "@/features/custom-fields/types";
 import {
   BILLING_LABELS,
   BILLINGS,
@@ -19,6 +22,9 @@ import {
   type ProductKind,
   type VatKind,
 } from "@/features/products/schema";
+
+import { CUSTOM_PREFIX } from "./fields";
+import { customCellValue } from "./record-cells";
 
 /** The values of a row that go straight into the products table. */
 export type ProductRowValues = {
@@ -232,4 +238,39 @@ export function findCategory(categories: CategoryRef[], text: string): { id: str
   const children = categories.filter((c) => c.parentId !== null && nameKey(c.name) === nameKey(parts[0]));
   if (children.length === 1) return { id: children[0].id };
   return children.length > 1 ? "ambiguous" : "missing";
+}
+
+/**
+ * Owner (1038) א: the product fields a products file may fill, by the leads import's rule (the active fields of the
+ * business; never a computed field, never a type a file of rows does not carry: a member, a record link or a file, which a
+ * product field cannot be anyway, field_definitions_aa_product_check).
+ */
+export function importableProductFields<F extends { type: string }>(definitions: F[]): F[] {
+  return definitions.filter((d) => !isComputedType(d.type) && !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(d.type));
+}
+
+/**
+ * Owner (1038) א: the custom field cells of one products row, read exactly as the leads import reads them
+ * (src/features/imports/server.ts prepareRow): each mapped `cf:<key>` cell goes through the field's own parser
+ * (parseCustomFields, the mirror of app.custom_value_ok), never required in an import, an Excel date cell's time dropped
+ * (customCellValue). An empty cell is null and stays empty, as in the leads import (app.custom_field_defaults_apply
+ * gives a default only to a key the row does not name). Returns null when no field is mapped (the insert then leaves the
+ * column to its defaults), the first error as text otherwise.
+ */
+export function parseProductCustomCells(mapping: string[], definitions: FieldDefinition[], cells: string[]): CustomValues | null | string {
+  const custom = new FormData();
+  mapping.forEach((target, index) => {
+    if (!target.startsWith(CUSTOM_PREFIX)) return;
+    const fieldKey = target.slice(CUSTOM_PREFIX.length);
+    const value = String(cells[index] ?? "").trim();
+    custom.set(inputName(fieldKey), customCellValue(definitions.find((d) => d.key === fieldKey)?.type, value));
+  });
+  const mapped = definitions.filter((d) => mapping.includes(`${CUSTOM_PREFIX}${d.key}`));
+  if (mapped.length === 0) return null;
+  const { values, errors } = parseCustomFields(
+    mapped.map((d) => ({ ...d, isRequired: false })),
+    custom,
+  );
+  const error = Object.values(errors)[0];
+  return error ?? values;
 }

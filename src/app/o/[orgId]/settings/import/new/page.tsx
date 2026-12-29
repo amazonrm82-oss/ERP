@@ -8,6 +8,7 @@ import { withoutComputed } from "@/features/computed-fields/config";
 import { getAiAvailability, getAiEnabled } from "@/features/ai/queries";
 import { backgroundJobsReady } from "@/features/background/user-token";
 import { ImportWizard } from "@/features/imports/components/import-wizard";
+import { importableProductFields } from "@/features/imports/product-rows";
 import { canEditCatalog, canImportWith } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -31,12 +32,14 @@ export default async function NewImportPage({ params, searchParams }: Props) {
     notFound();
   }
   const catalog = canEditCatalog(role, granted);
-  const [lead, contact, company, deal, terms, documents, punchCards] = await Promise.all([
+  const [lead, contact, company, deal, product, terms, documents, punchCards] = await Promise.all([
     // FLD-12: a computed field is never a column of a file of rows
     listFieldDefinitions(orgId, "lead").then(withoutComputed),
     listFieldDefinitions(orgId, "contact").then(withoutComputed),
     listFieldDefinitions(orgId, "company").then(withoutComputed),
     listFieldDefinitions(orgId, "deal").then(withoutComputed),
+    // owner (1038) א: product fields too, for whoever may import products
+    catalog ? listFieldDefinitions(orgId, "product").then(importableProductFields) : Promise.resolve([]),
     // FLD-10: the business's words for leads, contacts and deals
     getOrgTerms(orgId),
     // GAP-12: the opening balance column needs the documents key
@@ -54,7 +57,7 @@ export default async function NewImportPage({ params, searchParams }: Props) {
       <PageHeader title="ייבוא מקובץ" back={{ href: paths.imports(orgId), label: "ייבוא וייצוא" }} />
       <ImportWizard
         orgId={orgId}
-        customFields={{ lead: short(lead), contact: short(contact), company: short(company), deal: short(deal), task: [], product: [] }}
+        customFields={{ lead: short(lead), contact: short(contact), company: short(company), deal: short(deal), task: [], product: short(product) }}
         canCreateFields={isAdminRole(role)}
         canImportProducts={catalog}
         canOpeningBalance={documents && isAdminRole(role)}

@@ -13,14 +13,15 @@ import { parseCondition } from "./conditions";
 import { parseOptionColors } from "./status-colors";
 import { parseAiValuesCount, type AiFieldValues } from "./ai-values";
 import { parseFieldUsage } from "./usage";
-import { isFieldType, isLinkTarget, type FieldDefinition, type FieldObject } from "./types";
+import { isFieldType, isLinkTarget, isRecordFieldObject, type FieldDefinition, type FieldOwner } from "./types";
 import { serverLog } from "@/lib/log-server";
 import { errorCode } from "@/lib/db-read";
 
 /** Custom field definitions of one object type, in order. Active ones only unless asked. */
 export async function listFieldDefinitions(
   orgId: string,
-  objectType: FieldObject,
+  // PRD-01 follow-up: products too
+  objectType: FieldOwner,
   // IMP-04: a background import reads with the ordering person's own client (there are no request cookies there)
   options: { includeInactive?: boolean; client?: SupabaseClient<Database> } = {},
 ): Promise<FieldDefinition[]> {
@@ -61,7 +62,7 @@ export async function listFieldDefinitions(
       ...(row.field_type === "record_link" ? { linkTarget: isLinkTarget(row.link_target) ? row.link_target : null } : {}),
       ...(row.field_type === "record_link" || row.field_type === "file" ? { orgId } : {}),
       // FLD-12
-      ...(isComputedType(row.field_type) ? { computed: withRollupFormat(objectType, parseComputedConfig(row.computed)) } : {}),
+      ...(isComputedType(row.field_type) && isRecordFieldObject(objectType) ? { computed: withRollupFormat(objectType, parseComputedConfig(row.computed)) } : {}),
       };
     });
   // FLD-12 (543) ב: whether the reader sees every record (then a roll-up sorts by its stored figure), else "partial"; a
@@ -88,7 +89,7 @@ export async function listFieldDefinitions(
  * deleted (public.custom_field_usage, counts only), by field id. A field with no entry may be deleted.
  * Null when the read failed: the page still shows, with every "מחיקה" off (the database refuses anyway).
  */
-export async function getFieldUsage(orgId: string, objectType: FieldObject): Promise<Record<string, string[]> | null> {
+export async function getFieldUsage(orgId: string, objectType: FieldOwner): Promise<Record<string, string[]> | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("custom_field_usage", { p_org: orgId, p_object: objectType });
   if (error) {
@@ -103,8 +104,8 @@ export async function getFieldUsage(orgId: string, objectType: FieldObject): Pro
  * only; AI steps write nothing else), for owners and admins. Counts only; a field that fails to read is left out (one
  * redacted line), so the page never breaks.
  */
-export async function getAiFieldValues(orgId: string, objectType: FieldObject, fields: FieldDefinition[]): Promise<Record<string, AiFieldValues>> {
-  if (objectType === "company") return {};
+export async function getAiFieldValues(orgId: string, objectType: FieldOwner, fields: FieldDefinition[]): Promise<Record<string, AiFieldValues>> {
+  if (objectType === "company" || objectType === "product") return {};
   const sensitive = fields.filter((field) => field.privacyClass === "sensitive");
   if (sensitive.length === 0) return {};
   const supabase = await createClient();

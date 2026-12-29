@@ -8,10 +8,8 @@ import { INVALID_ARGS, validArg } from "@/lib/action-args";
 import { actionContext } from "@/lib/action-context";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 
-import { AI_IMPORT_TEXTS, importInput, importSafeRequest, importSuggestArg, importSystem, parseImportAnswer, type ImportAiColumn } from "./import-ai";
+import { AI_IMPORT_TEXTS, importFieldOwner, importInput, importSafeRequest, importSuggestArg, importSystem, parseImportAnswer, type ImportAiColumn } from "./import-ai";
 import { runAiAction } from "./run-server";
-
-const FIELD_OBJECTS = new Set(["lead", "contact", "company", "deal"]);
 
 /**
  * AIX-02: a column mapping and fixes for a messy import file. Only for a person who may import (the import page's rule,
@@ -29,7 +27,9 @@ export async function suggestImportAction(orgId: string, request: unknown): Prom
   // delta review 5: products also need the catalog right, as the import page asks
   if (request.entity === "product" && !canEditCatalog(org.role, granted)) return fail(AI_IMPORT_TEXTS.notAllowed);
 
-  const definitions = FIELD_OBJECTS.has(request.entity) ? await listFieldDefinitions(orgId, request.entity as "lead" | "contact" | "company" | "deal", { includeInactive: true }) : [];
+  // owner (1038) א: product fields too, so a product field marked sensitive is never sent and never offered
+  const owner = importFieldOwner(request.entity);
+  const definitions = owner ? await listFieldDefinitions(orgId, owner, { includeInactive: true }) : [];
   const sensitive = definitions.filter((d) => d.privacyClass === "sensitive").map((d) => ({ key: `cf:${d.key}`, label: d.label }));
   const safe = importSafeRequest(request, sensitive);
   if (safe.headers.every((_, i) => safe.sensitive.includes(i))) return fail(AI_IMPORT_TEXTS.allSensitive);

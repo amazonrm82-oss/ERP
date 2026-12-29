@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 
+import { customFieldValue } from "@/features/custom-fields/components/custom-field-value";
+import type { FieldDefinition } from "@/features/custom-fields/types";
+import { displayCustomFields } from "@/features/custom-fields/values";
 import { formatDateTime } from "@/lib/format";
 
 import { billingSuffix, productPriceText } from "../display";
@@ -7,10 +10,16 @@ import type { Product } from "../queries";
 import { BILLING_LABELS, PRODUCT_KIND_LABELS, VAT_KIND_LABELS } from "../schema";
 import { ProductStatusBadge } from "./products-table";
 
-type Props = { product: Product; categoryText: string | null; unitName: string | null };
+type Props = {
+  product: Product;
+  categoryText: string | null;
+  unitName: string | null;
+  // PRD-01 follow-up: the business's active product fields (a field with no value is left out)
+  fields?: FieldDefinition[];
+};
 
 /** A product's details, read only (PRD-01): what every member sees. */
-export function ProductDetails({ product, categoryText, unitName }: Props) {
+export function ProductDetails({ product, categoryText, unitName, fields = [] }: Props) {
   const suffix = billingSuffix(product.billing);
   const rows: Array<[string, ReactNode]> = [
     ["מצב", <ProductStatusBadge key="status" product={product} />],
@@ -27,6 +36,10 @@ export function ProductDetails({ product, categoryText, unitName }: Props) {
     rows.push(["משך", product.durationMinutes ? `${product.durationMinutes} דקות` : "—"]);
   }
   if (product.archivedAt) rows.push(["הועבר לארכיון", formatDateTime(product.archivedAt)]);
+  for (const field of displayCustomFields(fields, product.customFields)) {
+    if (field.text === null) continue;
+    rows.push([field.label, field.ltr ? <span dir="ltr">{customFieldValue(field)}</span> : customFieldValue(field)]);
+  }
 
   return (
     <div className="space-y-4">

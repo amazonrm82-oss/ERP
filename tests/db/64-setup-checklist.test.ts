@@ -1729,6 +1729,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_review_1229_definer_reads.sql",
       "_review_1229_retention.sql",
       "_review_1229_policy_initplan.sql",
+      // PRD-01 follow-up: products' custom fields (app.custom_field_uses of _custom_field_delete.sql last), their images
+      // (the files policies and app.files_before_insert of _project_files.sql, public.confirm_file_upload and
+      // app.reconcile_pending_files of _expenses.sql last), then the validation
+      "_product_custom_fields.sql",
+      "_product_images.sql",
+      "_product_custom_fields_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -62,6 +62,14 @@ export function importBlockedColumns(headers: readonly string[], mapping: readon
 }
 
 /** The request as it may go to the model: blocked columns added to the sensitive ones, sensitive fields never offered. */
+/**
+ * Whose custom field definitions the server reads for an import's sensitive-field guard (review M2): every import with
+ * custom fields, products included since owner (1038) א; tasks have none.
+ */
+export function importFieldOwner(entity: string): "lead" | "contact" | "company" | "deal" | "product" | null {
+  return entity === "lead" || entity === "contact" || entity === "company" || entity === "deal" || entity === "product" ? entity : null;
+}
+
 export function importSafeRequest(request: ImportSuggestRequest, sensitive: readonly SensitiveField[]): ImportSuggestRequest {
   const keys = new Set(sensitive.map((f) => f.key));
   const blocked = importBlockedColumns(request.headers, request.mapping, sensitive);

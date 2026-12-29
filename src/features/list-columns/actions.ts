@@ -44,7 +44,7 @@ async function knownKeys(orgId: string, object: PreferenceKey): Promise<Set<stri
     return new Set(boardCatalog(await listFieldDefinitions(orgId, "deal")).map((column) => column.key));
   }
   const [fields, products, money, debt, customer] = await Promise.all([
-    object === "task" || object === "product" || object === "quote" || object === "document" || object === "payment" ? Promise.resolve([]) : listFieldDefinitions(orgId, object),
+    object === "task" || object === "quote" || object === "document" || object === "payment" ? Promise.resolve([]) : listFieldDefinitions(orgId, object),
     // LEAD-04: the leads' product column only with the product catalog
     object === "lead" ? requestedProductEnabled(orgId) : Promise.resolve(false),
     object === "contact" || object === "company" ? moneyColumnsMode(orgId) : Promise.resolve(false as const),

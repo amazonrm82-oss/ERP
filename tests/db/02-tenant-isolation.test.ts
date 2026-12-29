@@ -256,6 +256,8 @@ describe("tenant isolation", () => {
       ).rows[0].id;
       // PRD-06: the product's cost, in its own table
       await q("insert into public.product_costs (organization_id, product_id, cost_agorot) values ($1, $2, 6000)", [orgA, ids.productA]);
+      // PRD-01 follow-up: A's product image (a files row with product_id)
+      await q("insert into public.files (organization_id, product_id, name, mime_type, size_bytes) values ($1, $2, 'תמונה.png', 'image/png', 10)", [orgA, ids.productA]);
       // PRD-09: a bundle of A made of A's product
       ids.bundleA = (
         await q<{ id: string }>("insert into public.products (organization_id, name, kind, price_agorot) values ($1, 'חבילה של א', 'bundle', 15000) returning id", [orgA])
@@ -1566,6 +1568,8 @@ describe("tenant isolation", () => {
       // EXP-01: a receipt on A's expense
       ["insert into public.files (organization_id, expense_id, name, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 1)", [orgA, ids.expenseA]],
       ["insert into public.library_items (organization_id, kind, title, url) values ($1, 'link', 'x', 'https://example.com/')", [orgA]],
+      // PRD-01 follow-up: an image on A's product
+      ["insert into public.files (organization_id, product_id, name, mime_type, size_bytes) values ($1, $2, 'x.png', 'image/png', 1)", [orgA, ids.productA]],
       // LIB-01: a file on A's library item
       ["insert into public.files (organization_id, library_item_id, name, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 1)", [orgA, ids.libraryFileA]],
       ["insert into public.business_cards (organization_id, user_id) values ($1, $2)", [orgA, a.id]],

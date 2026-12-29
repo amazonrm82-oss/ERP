@@ -8,7 +8,9 @@ import { SelectField, TextField } from "@/components/ui/field";
 import { PlusIcon, SearchIcon, TagIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { resolveColumns } from "@/features/list-columns/columns";
+import { CUSTOM_PREFIX, resolveColumns } from "@/features/list-columns/columns";
+import { sortableField } from "@/features/custom-fields/types";
+import { readProductImages } from "@/features/products/image-server";
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
 import { getListColumns } from "@/features/list-columns/queries";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
@@ -26,6 +28,7 @@ import {
   PRODUCT_DEFAULT_SORT,
   PRODUCT_SORT_COLUMNS,
   PRODUCT_STATUS_FILTERS,
+  type ProductListSortKey,
   type ProductSortKey,
   type ProductStatusFilter,
 } from "@/features/products/queries";
@@ -39,7 +42,7 @@ import { SavedViewsBar } from "@/features/views/components/saved-views-bar";
 import { viewChips } from "@/features/views/server";
 import { isUuid, paths } from "@/lib/paths";
 import { firstParam, parsePage } from "@/lib/search";
-import { nextSort, parseSort, sortValue } from "@/lib/sort";
+import { nextSort, parseSort, sortValue, type Sort } from "@/lib/sort";
 
 export const metadata: Metadata = { title: "מוצרים" };
 
@@ -72,7 +75,6 @@ export default async function ProductsPage({ params, searchParams }: Props) {
   const kind = (PRODUCT_KINDS as readonly string[]).includes(kindParam) ? (kindParam as ProductKind) : null;
   const status: ProductStatusFilter = (PRODUCT_STATUS_FILTERS as readonly string[]).includes(statusParam) ? (statusParam as ProductStatusFilter) : "";
   const page = parsePage(query.page);
-  const sort = parseSort(firstParam(query.sort), Object.keys(PRODUCT_SORT_COLUMNS) as ProductSortKey[], PRODUCT_DEFAULT_SORT);
 
   // FXC-09: the columns and the filter's choices load side by side; prepareListFilter reuses the same reads
   // PL-05: the bulk price update, for catalog editors with the plan key
@@ -84,7 +86,13 @@ export default async function ProductsPage({ params, searchParams }: Props) {
     getListColumns(orgId, "product"),
     startListFilterLookups(orgId, "product"),
   ]);
-  const filter = await prepareListFilter(orgId, "product", firstParam(query.f), context.user.id, []);
+  // PRD-01 follow-up: the product fields filter and sort like the other lists' custom fields
+  const filter = await prepareListFilter(orgId, "product", firstParam(query.f), context.user.id, listColumns.fields);
+  const sortKeys = [
+    ...(Object.keys(PRODUCT_SORT_COLUMNS) as ProductSortKey[]),
+    ...listColumns.fields.filter(sortableField).map((field) => `${CUSTOM_PREFIX}${field.key}` as const),
+  ] as ProductListSortKey[];
+  const sort = parseSort(firstParam(query.sort), sortKeys, PRODUCT_DEFAULT_SORT as Sort<ProductListSortKey>);
   const filterParam = filter.tree ? JSON.stringify(filter.tree) : null;
   const categoryId = isUuid(categoryParam) && categories.some((c) => c.id === categoryParam) ? categoryParam : null;
   const [{ products, hasMore }, viewData] = await Promise.all([
@@ -100,7 +108,14 @@ export default async function ProductsPage({ params, searchParams }: Props) {
     viewChips(orgId, "product", context),
   ]);
   const views = viewData.chips;
-  const showBulkPrices = await bulkPricesPromise;
+  const [showBulkPrices, images] = await Promise.all([
+    bulkPricesPromise,
+    // PRD-01 follow-up: the image of each product on screen
+    readProductImages(
+      orgId,
+      products.map((product) => product.id),
+    ),
+  ]);
   const activeView = views.find((view) => view.id === firstParam(query.sv)) ?? null;
   const shownColumns = activeView?.config.columns ? resolveColumns("product", activeView.config.columns, listColumns.catalog) : listColumns.columns;
   const exportAllowed = canExport(context.role, granted);
@@ -123,7 +138,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
   };
   const hrefFor = (target: number) => listHref(target, sortValue(sort));
   // a new sort starts again from the first page; dates and prices start with the highest
-  const sortHref = (key: string) => listHref(1, sortValue(nextSort(sort, key as ProductSortKey, key !== "created" && key !== "price")));
+  const sortHref = (key: string) => listHref(1, sortValue(nextSort(sort, key as ProductListSortKey, key !== "created" && key !== "price")));
   const filtered = search !== "" || categoryId !== null || kind !== null || status !== "" || filter.tree !== null || page > 1;
   // what the advanced filter and a saved view keep from the page's own search and selects
   const kept: Record<string, string> = Object.fromEntries(
@@ -248,7 +263,12 @@ export default async function ProductsPage({ params, searchParams }: Props) {
               const suffix = billingSuffix(product.billing);
               return (
                 <li key={product.id} className="mb-2 rounded-lg border border-line bg-surface">
-                  <Link href={productPath(orgId, product.id)} className="block px-4 py-3">
+                  <Link href={productPath(orgId, product.id)} className="flex items-start gap-3 px-4 py-3">
+                    {images.get(product.id) ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- a ten-minute signed link of the private bucket, made for this page
+                      <img src={images.get(product.id)?.url} alt="" className="size-12 shrink-0 rounded-md border border-line object-cover" />
+                    ) : null}
+                    <span className="min-w-0 flex-1">
                     <span className="block font-medium break-words text-ink">{product.name}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
                       <ProductStatusBadge product={product} />
@@ -258,6 +278,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
                         {suffix ? ` · ${suffix}` : ""}
                       </span>
                       {product.categoryId && categoryLabels.get(product.categoryId) ? <span>{categoryLabels.get(product.categoryId)}</span> : null}
+                    </span>
                     </span>
                   </Link>
                 </li>
@@ -270,6 +291,8 @@ export default async function ProductsPage({ params, searchParams }: Props) {
               products={products}
               columns={shownColumns}
               catalog={listColumns.catalog}
+              fields={listColumns.fields}
+              images={images}
               categoryLabels={categoryLabels}
               categories={categoryOptions(categories).map((option) => ({ value: option.id, label: option.label }))}
               unitNames={unitNames}

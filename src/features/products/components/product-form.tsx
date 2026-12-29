@@ -7,6 +7,8 @@ import { Checkbox, SelectField, TextareaField, TextField } from "@/components/ui
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FormGuard } from "@/components/ui/unsaved-changes";
+import { CustomFieldInputs } from "@/features/custom-fields/components/custom-field-inputs";
+import type { FieldDefinition } from "@/features/custom-fields/types";
 import type { FormState } from "@/lib/action-result";
 
 import { createProductAction, updateProductAction } from "../actions";
@@ -35,6 +37,8 @@ type Props = {
   units: Option[];
   // TAX-04: how the business types prices; a new product starts from it
   orgPricesIncludeVat: boolean;
+  // PRD-01 follow-up: the business's active product fields
+  fields?: FieldDefinition[];
 };
 
 /** "1250.5" from agorot, for the price input. */
@@ -43,7 +47,7 @@ function priceInput(agorot: number): string {
 }
 
 /** Create or edit a product (PRD-02). Owners and admins only; the page decides. */
-export function ProductForm({ orgId, product, categories, units, orgPricesIncludeVat }: Props) {
+export function ProductForm({ orgId, product, categories, units, orgPricesIncludeVat, fields = [] }: Props) {
   const action = product ? updateProductAction.bind(null, orgId, product.id) : createProductAction.bind(null, orgId);
   const [state, formAction] = useActionState<FormState, FormData>(action, null);
   const failure = state && !state.ok ? state : null;
@@ -180,6 +184,8 @@ export function ProductForm({ orgId, product, categories, units, orgPricesInclud
         error={errors.duration_minutes}
       />
       <Checkbox name="is_active" label="פעיל" hint="מוצר לא פעיל לא מוצע במסמכים חדשים." defaultChecked={isActive} />
+      {/* PRD-01 follow-up: the product's custom fields */}
+      <CustomFieldInputs definitions={fields} stored={product?.customFields} submitted={typed} errors={errors} />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText={product ? "שומרים…" : "יוצרים מוצר…"}>{product ? "שמירה" : "יצירת מוצר"}</SubmitButton>
         {product ? null : (

@@ -17,7 +17,7 @@ import { clearAiFieldValuesAction, createFieldAction, deleteFieldAction, moveFie
 import { conditionReminder, describeCondition, type BuiltinChoices } from "../conditions";
 import { canBeRequired, canBeUnique, canHaveDefault } from "../settings";
 import { STATUS_COLORS, statusTone } from "../status-colors";
-import { FIELD_OBJECT_LABELS, FIELD_TYPE_LABELS, FIELD_TYPES, LINK_TARGETS, TYPES_WITH_OPTIONS, type FieldDefinition, type FieldObject, type FieldType } from "../types";
+import { FIELD_OBJECT_LABELS, FIELD_TYPE_LABELS, fieldTypesFor, isRecordFieldObject, LINK_TARGETS, TYPES_WITH_OPTIONS, type FieldDefinition, type FieldOwner, type FieldType } from "../types";
 import { fieldDeleteBlockedText, USAGE_UNKNOWN_LINE } from "../usage";
 import { displayCustomFields } from "../values";
 import { ConditionEditor } from "./condition-editor";
@@ -43,10 +43,11 @@ function PrivacyClassSelect({ value }: { value: string }) {
 }
 
 /** FLD-07: the "unique" and "read-only" boxes of the field forms. */
-function SettingBoxes({ type, unique, onUnique, readOnly }: { type: FieldType; unique: boolean; onUnique: (value: boolean) => void; readOnly: boolean }) {
+// PRD-01 follow-up: a product field is never unique (allowUnique false)
+function SettingBoxes({ type, unique, onUnique, readOnly, allowUnique = true }: { type: FieldType; unique: boolean; onUnique: (value: boolean) => void; readOnly: boolean; allowUnique?: boolean }) {
   return (
     <>
-      {canBeUnique(type) ? (
+      {allowUnique && canBeUnique(type) ? (
         <label className="flex items-start gap-2.5 text-md">
           <input type="checkbox" name="is_unique" checked={unique} onChange={(event) => onUnique(event.target.checked)} className="mt-1 size-4.5 shrink-0 accent-accent" />
           <span>
@@ -67,7 +68,7 @@ function SettingBoxes({ type, unique, onUnique, readOnly }: { type: FieldType; u
 }
 
 // fields: the record type's fields (FLD-12: a formula names them by label)
-export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: string; objectType: FieldObject; fields?: FieldDefinition[] }) {
+export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: string; objectType: FieldOwner; fields?: FieldDefinition[] }) {
   const [state, formAction] = useActionState<FormState, FormData>(createFieldAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
   const values = failure?.values;
@@ -92,7 +93,7 @@ export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: str
           error={errors.label}
         />
         <SelectField label="סוג השדה" name="field_type" value={type} onChange={(event) => setType(event.target.value)} error={errors.field_type}>
-          {FIELD_TYPES.map((option) => (
+          {fieldTypesFor(objectType).map((option) => (
             <option key={option} value={option}>
               {FIELD_TYPE_LABELS[option]}
             </option>
@@ -129,7 +130,7 @@ export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: str
       ) : null}
       {type === "file" ? <p className="text-sm text-ink-soft">קובץ אחד לשדה, עד 25 MB, נספר בנפח האחסון. מצרפים אותו בכרטיס אחרי שהרשומה נשמרה.</p> : null}
       {/* FLD-12 */}
-      <ComputedSettings type={type as FieldType} objectType={objectType} fields={fields} values={values} errors={errors} />
+      {isRecordFieldObject(objectType) ? <ComputedSettings type={type as FieldType} objectType={objectType} fields={fields} values={values} errors={errors} /> : null}
       <TextField label="הסבר קצר (לא חובה)" name="help_text" maxLength={200} autoComplete="off" defaultValue={values?.help_text} error={errors.help_text} />
       {canBeRequired(type as FieldType) ? (
         <label className="flex items-center gap-2.5 text-md">
@@ -137,11 +138,18 @@ export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: str
           שדה חובה
         </label>
       ) : null}
-      {isComputedType(type) ? null : <SettingBoxes type={type as FieldType} unique={unique} onUnique={setUnique} readOnly={values?.is_read_only === "on"} />}
-      {errors.is_unique ? <p className="text-sm text-danger">{errors.is_unique}</p> : null}
-      <PrivacyClassSelect value={values?.privacy_class ?? ""} />
       {isComputedType(type) ? null : (
-        <p className="text-sm text-ink-soft">ערך ברירת מחדל, ומתי השדה מופיע או חובה, קובעים בכפתור &quot;עריכה&quot; של השדה, אחרי שמוסיפים אותו.</p>
+        <SettingBoxes type={type as FieldType} unique={unique} onUnique={setUnique} readOnly={values?.is_read_only === "on"} allowUnique={isRecordFieldObject(objectType)} />
+      )}
+      {errors.is_unique ? <p className="text-sm text-danger">{errors.is_unique}</p> : null}
+      {/* PRK-01 lists the record types' fields; a product holds no person's information */}
+      {isRecordFieldObject(objectType) ? <PrivacyClassSelect value={values?.privacy_class ?? ""} /> : null}
+      {isComputedType(type) ? null : (
+        <p className="text-sm text-ink-soft">
+          {isRecordFieldObject(objectType)
+            ? "ערך ברירת מחדל, ומתי השדה מופיע או חובה, קובעים בכפתור \"עריכה\" של השדה, אחרי שמוסיפים אותו."
+            : "ערך ברירת מחדל קובעים בכפתור \"עריכה\" של השדה, אחרי שמוסיפים אותו."}
+        </p>
       )}
       <SubmitButton pendingText="מוסיפים…">הוספת שדה</SubmitButton>
     </form>
@@ -150,7 +158,7 @@ export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: str
 
 type ListProps = {
   orgId: string;
-  objectType: FieldObject;
+  objectType: FieldOwner;
   fields: FieldDefinition[];
   // FLD-09: the choices of the built-in fields a condition may depend on
   builtins: BuiltinChoices;
@@ -188,7 +196,7 @@ export function FieldList({ orgId, objectType, fields, builtins, editable, hideW
 
 type RowProps = {
   orgId: string;
-  objectType: FieldObject;
+  objectType: FieldOwner;
   fields: FieldDefinition[];
   builtins: BuiltinChoices;
   field: FieldDefinition;
@@ -203,7 +211,7 @@ type RowProps = {
 
 function FieldRow({ orgId, objectType, fields, builtins, field, editable, hideWarning, aiValues, deleteBlocked, isFirst, isLast }: RowProps) {
   const [editing, setEditing] = useState(false);
-  const reminder = conditionReminder(field, fields, objectType, builtins);
+  const reminder = isRecordFieldObject(objectType) ? conditionReminder(field, fields, objectType, builtins) : null;
 
   return (
     <li className="space-y-3 px-4 py-3.5 sm:px-5">
@@ -278,8 +286,8 @@ function FieldRow({ orgId, objectType, fields, builtins, field, editable, hideWa
           ברירת מחדל: <span dir="auto">{displayCustomFields([field], { [field.key]: field.defaultValue ?? null })[0].text}</span>
         </p>
       ) : null}
-      {field.condition && !editing ? <p className="text-sm text-ink-soft">{describeCondition(field.condition, fields, objectType, builtins)}</p> : null}
-      {field.computed && !editing ? (
+      {field.condition && !editing && isRecordFieldObject(objectType) ? <p className="text-sm text-ink-soft">{describeCondition(field.condition, fields, objectType, builtins)}</p> : null}
+      {field.computed && !editing && isRecordFieldObject(objectType) ? (
         <p className="text-sm text-ink-soft" dir="auto">
           {computedSummary(field, objectType, fields)}
         </p>
@@ -312,7 +320,7 @@ function hasDefault(field: FieldDefinition): boolean {
   return field.defaultValue !== null && field.defaultValue !== undefined;
 }
 
-type EditProps = { orgId: string; objectType: FieldObject; fields: FieldDefinition[]; builtins: BuiltinChoices; field: FieldDefinition; onDone: () => void };
+type EditProps = { orgId: string; objectType: FieldOwner; fields: FieldDefinition[]; builtins: BuiltinChoices; field: FieldDefinition; onDone: () => void };
 
 function EditFieldForm({ orgId, objectType, fields, builtins, field, onDone }: EditProps) {
   const [state, formAction] = useActionState<FormState, FormData>(async (prev, formData) => {
@@ -356,7 +364,9 @@ function EditFieldForm({ orgId, objectType, fields, builtins, field, onDone }: E
         <p className="text-sm text-ink-soft">מקשר אל: {FIELD_OBJECT_LABELS[field.linkTarget]}</p>
       ) : null}
       {/* FLD-12 */}
-      <ComputedSettings type={field.type} objectType={objectType} fields={fields} current={field.computed} values={values} errors={errors} />
+      {isRecordFieldObject(objectType) ? (
+        <ComputedSettings type={field.type} objectType={objectType} fields={fields} current={field.computed} values={values} errors={errors} />
+      ) : null}
       {canBeRequired(field.type) ? (
         <label className="flex items-center gap-2.5 text-md">
           <input
@@ -369,13 +379,19 @@ function EditFieldForm({ orgId, objectType, fields, builtins, field, onDone }: E
         </label>
       ) : null}
       {isComputedType(field.type) ? null : (
-        <SettingBoxes type={field.type} unique={unique} onUnique={setUnique} readOnly={values ? values.is_read_only === "on" : field.isReadOnly === true} />
+        <SettingBoxes
+          type={field.type}
+          unique={unique}
+          onUnique={setUnique}
+          readOnly={values ? values.is_read_only === "on" : field.isReadOnly === true}
+          allowUnique={isRecordFieldObject(objectType)}
+        />
       )}
       {canHaveDefault(field.type) && !unique ? (
         <CustomFieldInputs definitions={[defaultInput]} stored={{ [field.key]: field.defaultValue ?? null }} submitted={values} errors={errors} />
       ) : null}
-      <PrivacyClassSelect value={values ? (values.privacy_class ?? "") : (field.privacyClass ?? "")} />
-      {isComputedType(field.type) ? null : (
+      {isRecordFieldObject(objectType) ? <PrivacyClassSelect value={values ? (values.privacy_class ?? "") : (field.privacyClass ?? "")} /> : null}
+      {isComputedType(field.type) || !isRecordFieldObject(objectType) ? null : (
         <ConditionEditor field={field} definitions={fields} objectType={objectType} builtins={builtins} submitted={values} error={errors.condition} />
       )}
       <div className="flex gap-2">

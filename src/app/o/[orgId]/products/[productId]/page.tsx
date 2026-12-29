@@ -11,6 +11,9 @@ import { ProductActions } from "@/features/products/components/product-actions";
 import { ProductDetails } from "@/features/products/components/product-details";
 import { PriceHistory } from "@/features/products/components/price-history";
 import { ProductForm } from "@/features/products/components/product-form";
+import { ProductImageCard } from "@/features/products/components/product-image-card";
+import { readProductImages } from "@/features/products/image-server";
+import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { listProductCategories, listProductUnits } from "@/features/products/list-queries";
 import { categoryLabel, categoryOptions } from "@/features/products/lists";
 import { productsPath } from "@/features/products/paths";
@@ -51,11 +54,14 @@ export default async function ProductPage({ params, searchParams }: Props) {
   const canSeeCost = canViewCosts(role, granted);
   // PRD-07: the audit log is readable by owners and admins only (RLS), so only they see the price history
   const canSeeHistory = isAdminRole(role);
-  const [product, categories, units, pricesIncludeVat] = await Promise.all([
+  const [product, categories, units, pricesIncludeVat, fields, images] = await Promise.all([
     getProduct(orgId, productId),
     listProductCategories(orgId),
     listProductUnits(orgId),
     canEdit ? getPricesIncludeVat(orgId) : Promise.resolve(false),
+    // PRD-01 follow-up: the product's custom fields and its image
+    listFieldDefinitions(orgId, "product"),
+    readProductImages(orgId, [productId]),
   ]);
   if (!product) notFound();
   const isBundle = product.kind === "bundle";
@@ -93,9 +99,11 @@ export default async function ProductPage({ params, searchParams }: Props) {
             product={product}
             categoryText={categoryLabel(categories, product.categoryId)}
             unitName={units.find((u) => u.id === product.unitId)?.name ?? null}
+            fields={fields}
           />
         </CardBody>
       </Card>
+      <ProductImageCard orgId={orgId} productId={product.id} name={product.name} image={images.get(product.id) ?? null} canEdit={canEdit} />
       {isBundle ? (
         <BundlePartsCard
           orgId={orgId}
@@ -136,6 +144,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
               categories={categoryOptions(categories)}
               units={units.map((u) => ({ id: u.id, label: u.name }))}
               orgPricesIncludeVat={pricesIncludeVat}
+              fields={fields}
             />
           </CardBody>
         </Card>

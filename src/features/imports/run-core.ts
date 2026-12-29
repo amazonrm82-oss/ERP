@@ -21,6 +21,7 @@ import {
   type RecordImportEntity,
 } from "./fields";
 import { mapsOpeningBalance, OPENING_ADMINS_ONLY } from "./opening-balance";
+import { importableProductFields } from "./product-rows";
 import { loadProductLookups, processProductChunk, ProductImportStopped, type ProductImportContext } from "./product-server";
 import { mapsPunchCards, PUNCH_ADMINS_ONLY, PUNCH_MAPPING_INCOMPLETE, punchMappingComplete } from "./punch-card";
 import { ImportStopped, loadLookups, processChunk, type ImportContext, type RowOutcome } from "./server";
@@ -68,17 +69,18 @@ export async function myRole(supabase: Supabase, orgId: string, userId: string):
   return data?.role ?? null;
 }
 
-/** PRD-05: products have no custom fields; only their own columns can be mapped. */
+/** PRD-05: a products import maps the product's own columns and, owner (1038) א, its custom fields (as leads do). */
 export async function productContext(session: ImportSession, orgId: string, mapping: string[]) {
   if (!(await mayImportProducts(session.supabase, orgId))) return fail(PRODUCTS_FOR_ADMINS);
-  const allowed = new Set([...IMPORT_TARGETS.product.map((t) => t.key), ""]);
+  const definitions = importableProductFields(await listFieldDefinitions(orgId, "product", { client: session.supabase }));
+  const allowed = new Set([...IMPORT_TARGETS.product.map((t) => t.key), ...definitions.map((d) => `${CUSTOM_PREFIX}${d.key}`), ""]);
   if (!mapping.every((target) => allowed.has(target))) {
     return fail(MAPPING_LOST);
   }
   if (!mapping.includes("name")) {
     return fail("יש לבחור את העמודה של שם המוצר.");
   }
-  const ctx: ProductImportContext = { supabase: session.supabase, orgId, mapping };
+  const ctx: ProductImportContext = { supabase: session.supabase, orgId, mapping, definitions };
   return { ok: true as const, ctx };
 }
 

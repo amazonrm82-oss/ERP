@@ -2,11 +2,12 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/lib/database.types";
+import type { FieldDefinition } from "@/features/custom-fields/types";
+import type { Database, Json } from "@/lib/database.types";
 import { dbErrorMessage } from "@/lib/errors";
 
 import { CUSTOM_PREFIX } from "./fields";
-import { findCategory, nameKey, parseProductRow, skuKey, type CategoryRef, type ProductRowValues } from "./product-rows";
+import { findCategory, nameKey, parseProductCustomCells, parseProductRow, skuKey, type CategoryRef, type ProductRowValues } from "./product-rows";
 import type { RowOutcome } from "./server";
 
 // PRD-05: importing products. Writes with the user's session (RLS: owners and admins of a
@@ -16,7 +17,8 @@ import type { RowOutcome } from "./server";
 
 type Client = SupabaseClient<Database>;
 
-export type ProductImportContext = { supabase: Client; orgId: string; mapping: string[] };
+// definitions: the product fields a file may fill (owner (1038) א, importableProductFields)
+export type ProductImportContext = { supabase: Client; orgId: string; mapping: string[]; definitions: FieldDefinition[] };
 
 export type ProductLookups = { categories: CategoryRef[]; units: Map<string, string>; pricesIncludeVat: boolean };
 
@@ -50,7 +52,8 @@ export async function loadProductLookups(ctx: ProductImportContext): Promise<Pro
 
 type Prepared = {
   row: number;
-  values: ProductRowValues & { unit_id: string | null; category_id: string | null };
+  // custom_fields: only when the file maps a product field (then on every row, so one insert takes the chunk)
+  values: ProductRowValues & { unit_id: string | null; category_id: string | null; custom_fields?: Json };
   // a top category the row names that does not exist yet
   newCategory: string | null;
 };
@@ -68,6 +71,10 @@ function rawCells(mapping: string[], cells: string[]): Record<string, string> {
 function prepare(ctx: ProductImportContext, look: ProductLookups, cells: string[], row: number): Prepared | string {
   const parsed = parseProductRow(rawCells(ctx.mapping, cells), look.pricesIncludeVat);
   if (typeof parsed === "string") return parsed;
+  // owner (1038) א: the product fields, read as the leads import reads its custom fields; the database judges them again
+  // (app.check_custom_fields('product'))
+  const custom = parseProductCustomCells(ctx.mapping, ctx.definitions, cells);
+  if (typeof custom === "string") return custom;
   let unitId: string | null = null;
   if (parsed.unit) {
     unitId = look.units.get(nameKey(parsed.unit)) ?? null;
@@ -86,7 +93,9 @@ function prepare(ctx: ProductImportContext, look: ProductLookups, cells: string[
       categoryId = found.id;
     }
   }
-  return { row, values: { ...parsed.values, unit_id: unitId, category_id: categoryId }, newCategory };
+  const values: Prepared["values"] = { ...parsed.values, unit_id: unitId, category_id: categoryId };
+  if (custom) values.custom_fields = custom as Json;
+  return { row, values, newCategory };
 }
 
 /** The SKUs of the chunk that the catalog already holds (keys without case). */

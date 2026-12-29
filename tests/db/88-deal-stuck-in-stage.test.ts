@@ -877,6 +877,11 @@ const RERUN = [
   migrationFile("_review_1229_definer_reads.sql"),
   migrationFile("_review_1229_retention.sql"),
   migrationFile("_review_1229_policy_initplan.sql"),
+  // PRD-01 follow-up: products' custom fields and images (app.custom_field_uses, the files policies, app.files_before_insert,
+  // public.confirm_file_upload and app.reconcile_pending_files last), then the validation
+  migrationFile("_product_custom_fields.sql"),
+  migrationFile("_product_images.sql"),
+  migrationFile("_product_custom_fields_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
