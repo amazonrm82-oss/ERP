@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
+import { LockedState } from "@/components/ui/locked-state";
 import { TextLink } from "@/components/ui/text-link";
 import {
   ACCESS_KIND_LABELS,
@@ -77,7 +79,9 @@ export default async function PersonalDataAccessLogPage({ params, searchParams }
   // owner 556 ב: the business's privacy officer reads it too (read only)
   const officer = !isAdminRole(context.role) && (await getPrivacyOfficerId(orgId)) === context.user.id;
   if (!isAdminRole(context.role) && !officer) {
-    return <p className="text-sm text-ink-soft">רק בעלים, מנהלי מערכת ואחראי הפרטיות רואים את יומן הגישה למידע אישי.</p>;
+    return (
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים, מנהלי מערכת ואחראי הפרטיות רואים את יומן הגישה למידע אישי." />
+    );
   }
   const zone = context.org.timeZone;
   const query = await searchParams;
@@ -126,9 +130,8 @@ export default async function PersonalDataAccessLogPage({ params, searchParams }
         </p>
       </div>
 
-      <form method="get" className="flex flex-wrap items-end gap-3" aria-label="סינון היומן">
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">פעולה</span>
+      <FilterBar label="סינון היומן" spaced={false}>
+        <FilterField label="פעולה">
           <Select name="kind" defaultValue={kind ?? ""} className="w-36">
             <option value="">הכול</option>
             {ACCESS_KINDS.map((value) => (
@@ -137,9 +140,8 @@ export default async function PersonalDataAccessLogPage({ params, searchParams }
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">סוג רשומה</span>
+        </FilterField>
+        <FilterField label="סוג רשומה">
           <Select name="type" defaultValue={type ?? ""} className="w-36">
             <option value="">הכול</option>
             {ACCESS_RECORD_TYPES.map((value) => (
@@ -148,9 +150,8 @@ export default async function PersonalDataAccessLogPage({ params, searchParams }
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">משתמש</span>
+        </FilterField>
+        <FilterField label="משתמש">
           <Select name="user" defaultValue={userId ?? ""} className="w-44">
             <option value="">כולם</option>
             {members.map((m) => (
@@ -159,19 +160,14 @@ export default async function PersonalDataAccessLogPage({ params, searchParams }
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מתאריך</span>
+        </FilterField>
+        <FilterField label="מתאריך">
           <Input type="date" name="from" defaultValue={fromDate} className="w-40" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">עד תאריך</span>
+        </FilterField>
+        <FilterField label="עד תאריך">
           <Input type="date" name="to" defaultValue={toDate} className="w-40" />
-        </label>
-        <button type="submit" className={buttonClasses("secondary", "md")}>
-          הצגה
-        </button>
-      </form>
+        </FilterField>
+      </FilterBar>
 
       <Card>
         {rangeProblem ? (

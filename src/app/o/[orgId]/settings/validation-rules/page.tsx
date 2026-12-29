@@ -46,7 +46,7 @@ export default async function ValidationRulesPage({ params }: Props) {
   ) as Record<FieldObject, FieldChoice[]>;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="validation-rules-title">
         <CardHeader id="validation-rules-title" title="כללי אימות" />
         <CardBody className="space-y-2 text-md text-ink-soft">

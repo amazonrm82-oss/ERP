@@ -4,6 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Stopwatch } from "@/features/projects/components/stopwatch";
 import { TimeEntryForm } from "@/features/projects/components/time-entry-form";
@@ -27,11 +28,7 @@ export default async function TimePage({ params }: Props) {
     return (
       <>
         <PageHeader title="השעות שלי" />
-        <Card>
-          <CardBody>
-            <p>רישום שעות לא כלול בחבילה של העסק.</p>
-          </CardBody>
-        </Card>
+        <LockedState title="רישום שעות לא כלול בחבילה של העסק." />
       </>
     );
   }
@@ -51,7 +48,7 @@ export default async function TimePage({ params }: Props) {
   return (
     <>
       <PageHeader title="השעות שלי" description={`30 הימים האחרונים: ${formatMinutes(total)}, מתוכן לחיוב ${formatMinutes(billable)}.`} />
-      <div className="space-y-4">
+      <div className="space-y-5">
         {running ? (
           <Card aria-labelledby="time-running">
             <CardHeader id="time-running" title="שעון עצר" />

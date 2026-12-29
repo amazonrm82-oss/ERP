@@ -80,7 +80,7 @@ export default async function InboundEmailPage({ params }: Props) {
   const address = intake?.localPart && domain ? `${intake.localPart}@${domain}` : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="ie-title">
         <CardHeader id="ie-title" title="כתובת אימייל לקליטת לידים" />
         <CardBody className="space-y-4">

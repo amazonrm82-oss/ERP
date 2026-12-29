@@ -9,6 +9,7 @@ import { Input, Label } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { getOrgContext } from "@/features/shell/queries";
 import { getTicketsAccess } from "@/features/tickets/access";
 import { dueState, DUE_STATE_LABELS, TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, type DueState, type TicketPriority } from "@/features/tickets/model";
@@ -64,10 +65,11 @@ export default async function TicketsPage({ params, searchParams }: Props) {
               </ButtonLink>
             ) : null}
             {canOpen ? <ButtonLink href={newTicketPath(orgId)}>פנייה חדשה</ButtonLink> : null}
+            <ScreenHelp orgId={orgId} screen="tickets" />
           </>
         }
       />
-      <div className="space-y-4">
+      <div className="space-y-5">
         <Tabs label="תצוגת פניות" items={TICKET_SCOPES.map((s) => ({ href: href(s), label: TICKET_SCOPE_LABELS[s], current: s === scope }))} />
         <form method="get" className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="scope" value={scope} />

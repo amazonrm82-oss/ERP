@@ -26,7 +26,7 @@ export default async function CouponsPage({ params }: Props) {
   const [access, coupons] = await Promise.all([getCouponsAccess(orgId), listCoupons(orgId)]);
   const editable = access.canWrite && access.inPlan;
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="coupons-title">
         <CardHeader id="coupons-title" title="קופונים וקודי הנחה" action={editable ? <CouponButton orgId={orgId} initial={null} /> : null} />
         <CardBody className="space-y-2 text-md text-ink-soft">

@@ -21,7 +21,7 @@ export default async function RecordTypesPage({ params }: Props) {
   const [contactTypes, companyTypes] = await Promise.all([listRecordTypes(orgId, "contact"), listRecordTypes(orgId, "company")]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <TypesCard orgId={orgId} object="contact" types={contactTypes} editable={editable} />
       <TypesCard orgId={orgId} object="company" types={companyTypes} editable={editable} />
     </div>

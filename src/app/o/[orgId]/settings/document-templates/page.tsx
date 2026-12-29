@@ -68,7 +68,7 @@ export default async function DocumentTemplatesPage({ params }: Props) {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="document-templates-title">
         <CardHeader id="document-templates-title" title="תבניות מסמך" />
         <CardBody className="space-y-2 pb-0 text-md text-ink-soft">

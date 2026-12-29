@@ -45,7 +45,7 @@ export default async function MessageTemplatesPage({ params }: Props) {
   const own = { ownDomain, businessEmail };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="message-templates-title">
         <CardHeader id="message-templates-title" title="תבניות הודעה" />
         <CardBody className="space-y-2 pb-0 text-md text-ink-soft">

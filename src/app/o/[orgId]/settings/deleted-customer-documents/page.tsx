@@ -4,6 +4,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { Pagination } from "@/components/ui/pagination";
 import { NoteText } from "@/features/activities/components/note-text";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -41,9 +42,7 @@ export default async function DeletedCustomerDocumentsPage({ params, searchParam
   const { role } = await getOrgContext(orgId);
   if (!isAdminRole(role) && role !== "manager") {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="מסמכים שהרשומה שלהם נמחקה רואים הבעלים, מנהלי המערכת ומנהלי הצוותים של העסק." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="מסמכים שהרשומה שלהם נמחקה רואים הבעלים, מנהלי המערכת ומנהלי הצוותים של העסק." />
     );
   }
   const { docs, hasMore } = await listDetachedSignatureDocuments(orgId, page);

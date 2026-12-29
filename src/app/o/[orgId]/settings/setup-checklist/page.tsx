@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { isAdminRole } from "@/features/settings/permissions";
 import { ChecklistVisibilityButton } from "@/features/setup/components/checklist-visibility-button";
 import { sampleCounts } from "@/features/setup/checklist";
@@ -20,9 +20,7 @@ export default async function SetupChecklistPage({ params }: Props) {
   const { role, canWrite, user } = await getOrgContext(orgId);
   if (!isAdminRole(role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="את רשימת ההקמה ואת נתוני הדוגמה מנהלים הבעלים ומנהלי המערכת של העסק." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="את רשימת ההקמה ואת נתוני הדוגמה מנהלים הבעלים ומנהלי המערכת של העסק." />
     );
   }
   const checklist = await getSetupChecklist(orgId, user.id);

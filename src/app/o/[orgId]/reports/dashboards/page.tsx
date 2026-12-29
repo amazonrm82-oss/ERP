@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { ListCard } from "@/components/ui/table";
 import { SHARE_ROLE_LABELS } from "@/features/report-builder/catalog";
@@ -23,7 +24,7 @@ export default async function DashboardsPage({ params }: { params: Promise<{ org
     return (
       <>
         <PageHeader title="דשבורדים" back={back} />
-        <EmptyState kind="locked" title="דשבורדים אינם כלולים בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
+        <LockedState title="דשבורדים אינם כלולים בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
       </>
     );
   }
@@ -32,7 +33,7 @@ export default async function DashboardsPage({ params }: { params: Promise<{ org
   return (
     <>
       <PageHeader title="דשבורדים" description="כמה דוחות שמורים במסך אחד, עם סינון משותף של תקופה, צוות ותהליך מכירה." back={back} />
-      <div className="space-y-6">
+      <div className="space-y-5">
         {dashboards.length === 0 ? (
           <EmptyState title="אין עדיין דשבורדים" description={canManage ? "צרו דשבורד והוסיפו אליו דוחות שמורים." : "כשבעלי העסק ישתפו איתכם דשבורד, הוא יופיע כאן."} />
         ) : (

@@ -153,7 +153,7 @@ export function blocksToMarkdown(blocks: HelpBlock[]): string {
 
 // --- The content ---
 
-export const HELP_SCREENS = ["home", "leads", "contacts", "deals", "tasks", "reports", "settings"] as const;
+export const HELP_SCREENS = ["home", "leads", "contacts", "companies", "deals", "tasks", "calendar", "quotes", "orders", "documents", "payments", "projects", "tickets", "reports", "settings"] as const;
 export type HelpScreen = (typeof HELP_SCREENS)[number];
 
 const CATEGORIES: HelpCategory[] = ["start", "daily", "intake", "data", "admin", "security"];

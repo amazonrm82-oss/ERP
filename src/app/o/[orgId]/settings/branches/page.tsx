@@ -51,7 +51,7 @@ export default async function BranchesPage({ params }: Props) {
   const canSetDefaults = context.canWrite && inPlan && options.some((option) => option.isActive);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="branches-title">
         <CardHeader id="branches-title" title="סניפים" />
         <CardBody className="space-y-2 text-md text-ink-soft">

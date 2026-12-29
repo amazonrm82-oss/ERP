@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
-import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { OrderListItems } from "@/features/orders/components/order-list-items";
 import { isFiltered, orderListFilters, orderListHref } from "@/features/orders/list";
 import { ordersPath } from "@/features/orders/paths";
@@ -53,10 +53,10 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       <PageHeader
         title="הזמנות"
         description={texts.description}
+        actions={<ScreenHelp orgId={orgId} screen="orders" />}
       />
-      <form method="get" action={ordersPath(orgId)} className="mb-5 flex flex-wrap items-end gap-3" aria-label="סינון הזמנות">
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מצב</span>
+      <FilterBar label="סינון הזמנות" action={ordersPath(orgId)} clearHref={filtered ? ordersPath(orgId) : null}>
+        <FilterField label="מצב">
           <Select name="status" defaultValue={filters.status ?? ""} className="w-40">
             <option value="">הכול</option>
             {ORDER_STATUSES.map((s) => (
@@ -65,9 +65,8 @@ export default async function OrdersPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מקור</span>
+        </FilterField>
+        <FilterField label="מקור">
           <Select name="source" defaultValue={filters.source ?? ""} className="w-40">
             <option value="">הכול</option>
             {ORDER_SOURCES.map((s) => (
@@ -76,9 +75,8 @@ export default async function OrdersPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">אחראי</span>
+        </FilterField>
+        <FilterField label="אחראי">
           <Select name="owner" defaultValue={filters.ownerId ?? ""} className="w-44">
             <option value="">כולם</option>
             {members
@@ -89,10 +87,9 @@ export default async function OrdersPage({ params, searchParams }: Props) {
                 </option>
               ))}
           </Select>
-        </label>
+        </FilterField>
         {hasDocuments ? (
-          <label>
-            <span className="mb-1.5 block text-sm font-medium">חיוב</span>
+          <FilterField label="חיוב">
             <Select name="billing" defaultValue={filters.billing ?? ""} className="w-40">
               <option value="">הכול</option>
               {BILLING_STATES.map((s) => (
@@ -101,11 +98,10 @@ export default async function OrdersPage({ params, searchParams }: Props) {
                 </option>
               ))}
             </Select>
-          </label>
+          </FilterField>
         ) : null}
         {hasPayments ? (
-          <label>
-            <span className="mb-1.5 block text-sm font-medium">תשלום</span>
+          <FilterField label="תשלום">
             <Select name="payment" defaultValue={filters.payment ?? ""} className="w-40">
               <option value="">הכול</option>
               {PAYMENT_STATES.map((s) => (
@@ -114,25 +110,15 @@ export default async function OrdersPage({ params, searchParams }: Props) {
                 </option>
               ))}
             </Select>
-          </label>
+          </FilterField>
         ) : null}
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מתאריך</span>
+        <FilterField label="מתאריך">
           <Input type="date" name="from" defaultValue={filters.from ?? ""} className="w-40" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">עד תאריך</span>
+        </FilterField>
+        <FilterField label="עד תאריך">
           <Input type="date" name="to" defaultValue={filters.to ?? ""} className="w-40" />
-        </label>
-        <button type="submit" className={buttonClasses("secondary", "md")}>
-          הצגה
-        </button>
-        {filtered ? (
-          <Link href={ordersPath(orgId)} className={buttonClasses("ghost", "md")}>
-            ניקוי הסינון
-          </Link>
-        ) : null}
-      </form>
+        </FilterField>
+      </FilterBar>
       {orders.length === 0 ? (
         <Card>
           <EmptyState

@@ -6,7 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { BackIcon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
 import { deleteAutomationAction, restoreAutomationVersionAction, setAutomationActiveAction } from "@/features/automations/actions";
 import { FlowView } from "@/features/automations/components/flow-view";
 import { DormantActivationDialog } from "@/features/automations/components/dormant-activation-dialog";
@@ -84,18 +84,13 @@ export default async function AutomationPage({ params, searchParams }: Props) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <Link href={paths.settingsAutomations(orgId)} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
-          <BackIcon className="size-4" />
-          כל האוטומציות
-        </Link>
-        <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold break-words">
-          {automation.name}
-          {automation.isActive ? <Badge tone="success">פעילה</Badge> : <Badge>כבויה</Badge>}
-        </h2>
-        {/* PRM-01: an unknown last editor reads "לא ידוע" (owner) */}
-        <p className="mt-1 text-sm text-ink-soft">{ruleAuthorshipLine(automation.createdBy, automation.updatedBy, people)}</p>
-      </div>
+      <PageHeader
+        title={automation.name}
+        back={{ href: paths.settingsAutomations(orgId), label: "כל האוטומציות" }}
+        badges={automation.isActive ? <Badge tone="success">פעילה</Badge> : <Badge>כבויה</Badge>}
+        // PRM-01: an unknown last editor reads "לא ידוע" (owner)
+        meta={ruleAuthorshipLine(automation.createdBy, automation.updatedBy, people)}
+      />
 
       {/* AUT-10: a dormant rule that waits is not run on the customers already dormant (the run would be in this session) */}
       {askDormant && dormantCount && hasWait ? (

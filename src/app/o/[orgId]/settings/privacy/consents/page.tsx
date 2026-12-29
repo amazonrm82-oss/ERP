@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { LockedState } from "@/components/ui/locked-state";
+import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import { BLOCKLIST_CHANNEL_LABELS, BLOCKLIST_REASON_LABELS, isBlocklistChannel, isBlocklistReason } from "@/features/consent-blocklist/model";
@@ -10,6 +12,7 @@ import { getConsentReport } from "@/features/consent-report/queries";
 import { CHANNEL_LABELS, isConsentChannel, isConsentSource, isConsentState, SOURCE_LABELS, STATE_LABELS } from "@/features/consents/model";
 import { PrintButton } from "@/features/print/components/print-button";
 import { PrintHeader } from "@/features/print/components/print-header";
+import { privacyCenterPath } from "@/features/privacy-center/paths";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatNumber, zoneDate } from "@/lib/format";
@@ -27,18 +30,25 @@ export default async function ConsentReportPage({ params, searchParams }: Props)
   const query = await searchParams;
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות.</p>;
+    return (
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
+    );
   }
   const asked = Number(query.days);
   const days = isReportPeriod(asked) ? asked : 30;
   const { from, to } = reportRange(zoneDate(new Date(), context.org.timeZone), days);
   const report = await getConsentReport(orgId, from, to);
-  if (!report) return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות.</p>;
+  if (!report) {
+    return (
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
+    );
+  }
   const { totals } = report;
 
   return (
     <div className="space-y-5">
       <PrintHeader orgName={context.org.name} timeZone={context.org.timeZone} />
+      <PageHeader title="דוח הסכמות והסרות" back={{ href: privacyCenterPath(orgId), label: "מרכז פרטיות" }} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-ink-soft">
           כמה הסכמות לקבלת דיוור נרשמו, כמה לקוחות ביקשו להסיר את עצמם ושיעור ההסרה מתוך ההודעות שיצאו בתקופה. בקשת הסרה של לקוח

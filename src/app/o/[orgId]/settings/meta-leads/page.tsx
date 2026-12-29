@@ -59,7 +59,7 @@ export default async function MetaLeadsPage({ params }: Props) {
   const when = new Intl.DateTimeFormat("he-IL", { timeZone: org?.timeZone, dateStyle: "short", timeStyle: "short" });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="ml-title">
         <CardHeader id="ml-title" title="לידים מפלטפורמות פרסום" />
         <CardBody className="space-y-4">

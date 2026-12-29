@@ -34,7 +34,7 @@ export default async function ApprovalRulesPage({ params }: Props) {
   const approvers = members.filter((member) => member.status === "active" && member.role !== "viewer").map((member) => ({ userId: member.userId, name: member.name }));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="approvals-title">
         <CardHeader id="approvals-title" title="אישורים לפני שליחת הצעה" />
         <CardBody className="space-y-2 text-md text-ink-soft">

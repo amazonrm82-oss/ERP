@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { TrashIcon } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { purgeRecordAction } from "@/features/trash/actions";
@@ -32,9 +33,7 @@ export default async function TrashPage({ params }: Props) {
 
   if (!canDelete) {
     return (
-      <div className="rounded-lg border border-line bg-surface">
-        <EmptyState kind="locked" title="אין גישה לסל המחזור" description="סל המחזור פתוח לבעלים, למנהלי מערכת ולמנהלי צוות." />
-      </div>
+      <LockedState title="אין גישה לסל המחזור" description="סל המחזור פתוח לבעלים, למנהלי מערכת ולמנהלי צוות." />
     );
   }
 

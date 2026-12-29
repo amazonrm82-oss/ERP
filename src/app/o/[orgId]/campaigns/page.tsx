@@ -6,6 +6,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { ForwardIcon, MailIcon } from "@/components/ui/icons";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { CampaignForm } from "@/features/campaigns/components/campaign-form";
 import {
@@ -39,7 +40,7 @@ export default async function CampaignsPage({ params }: Props) {
     return (
       <>
         <PageHeader title="קמפיינים" />
-        <EmptyState icon={<MailIcon />} title="אין גישה לקמפיינים" description={denied.includes("mass_send") ? "התפקיד המותאם שלכם בעסק לא כולל שליחה המונית." : "קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית."} />
+        <LockedState title="אין גישה לקמפיינים" description={denied.includes("mass_send") ? "התפקיד המותאם שלכם בעסק לא כולל שליחה המונית." : "קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית."} />
       </>
     );
   }
@@ -58,7 +59,7 @@ export default async function CampaignsPage({ params }: Props) {
           </ButtonLink>
         }
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         {!inPlan ? (
           <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
             {CAMPAIGNS_NOT_IN_PLAN}

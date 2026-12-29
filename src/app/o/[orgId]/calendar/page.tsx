@@ -29,6 +29,7 @@ import {
 import { tomorrowPath } from "@/features/calendar/tomorrow";
 import { parsePeople, pickPeople, PEOPLE_MAX, teammatesOf, teamPeople, visibleTeams } from "@/features/calendar/team";
 import { holidaysByDay } from "@/features/calendar-days/holidays";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
 import { listActivityTypes } from "@/features/activity-types/queries";
 import { taskTypeName, type ActivityTypeOption } from "@/features/activity-types/types";
@@ -236,6 +237,9 @@ export default async function CalendarPage({ params, searchParams }: Props) {
               <ChatIcon className="size-5 text-accent" />
               תזכורות למחר
             </Link>
+            <span className="contents print:hidden">
+              <ScreenHelp orgId={orgId} screen="calendar" />
+            </span>
           </>
         }
       />

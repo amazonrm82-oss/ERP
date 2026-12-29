@@ -23,7 +23,7 @@ export default async function ChecklistTemplatesPage({ params }: Props) {
   const templates = await listChecklistTemplates(orgId);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="checklists-title">
         <CardHeader id="checklists-title" title="תבניות רשימת תיוג" />
         <CardBody className="space-y-2 pb-0 text-md text-ink-soft">

@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { LockedState } from "@/components/ui/locked-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { NPS_GROUP_LABELS, NPS_MIN_RESPONSES } from "@/features/nps/nps";
 import { getNpsDueContacts, getNpsReport } from "@/features/nps/queries";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -24,7 +27,12 @@ export default async function NpsReportPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   if (!(await orgHasFeature(orgId, "nps_surveys"))) {
-    return <p className="text-md text-ink-soft">סקר המלצה אינו כלול בחבילה הנוכחית.</p>;
+    return (
+      <>
+        <PageHeader title="דוח סקר המלצה (NPS)" back={{ href: paths.reports(orgId), label: "דוחות" }} />
+        <LockedState title="סקר המלצה אינו כלול בחבילה הנוכחית." />
+      </>
+    );
   }
   const to = zoneDate(new Date(), context.org.timeZone);
   const from = yearBefore(to);
@@ -32,7 +40,7 @@ export default async function NpsReportPage({ params }: Props) {
   const npsText = (value: number | null) => (value === null ? `פחות מ-${NPS_MIN_RESPONSES} תשובות` : String(value));
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold">דוח סקר המלצה (NPS)</h1>
+      <PageHeader title="דוח סקר המלצה (NPS)" back={{ href: paths.reports(orgId), label: "דוחות" }} />
       <Card aria-labelledby="nps-totals-title">
         <CardHeader id="nps-totals-title" title={`12 החודשים האחרונים (${formatDate(from)} עד ${formatDate(to)})`} />
         <CardBody className="space-y-3">
@@ -54,29 +62,26 @@ export default async function NpsReportPage({ params }: Props) {
         </CardBody>
       </Card>
       {report.byMonth.length > 0 ? (
-        <Card aria-labelledby="nps-months-title">
-          <CardHeader id="nps-months-title" title="לפי חודש" />
-          <CardBody className="overflow-x-auto">
-            <table className="w-full text-md">
-              <thead>
-                <tr className="text-start text-sm text-ink-soft">
-                  <th scope="col" className="py-1 text-start font-medium">חודש</th>
-                  <th scope="col" className="py-1 text-start font-medium">תשובות</th>
-                  <th scope="col" className="py-1 text-start font-medium">NPS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.byMonth.map((m) => (
-                  <tr key={m.month} className="border-t border-line">
-                    <td className="py-1" dir="ltr">{m.month}</td>
-                    <td className="py-1">{m.total}</td>
-                    <td className="py-1">{npsText(m.nps)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardBody>
-        </Card>
+        <Table caption="לפי חודש">
+          <thead>
+            <tr>
+              <Th>חודש</Th>
+              <Th>תשובות</Th>
+              <Th>NPS</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.byMonth.map((m) => (
+              <Tr key={m.month}>
+                <Td>
+                  <bdi dir="ltr">{m.month}</bdi>
+                </Td>
+                <Td>{m.total}</Td>
+                <Td>{npsText(m.nps)}</Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
       ) : null}
       <Card aria-labelledby="nps-due-title">
         <CardHeader id="nps-due-title" title="לקוחות שהגיע זמנם לסקר" />

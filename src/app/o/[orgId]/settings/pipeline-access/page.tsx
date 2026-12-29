@@ -45,7 +45,7 @@ export default async function PipelineAccessPage({ params }: Props) {
   const active = members.filter((m) => m.status === "active" && m.role !== "owner" && m.role !== "admin");
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="pa-title">
         <CardHeader id="pa-title" title="הרשאות לפי תהליך מכירה" />
         <CardBody className="space-y-2 text-md text-ink-soft">

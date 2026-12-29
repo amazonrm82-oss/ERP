@@ -63,7 +63,7 @@ export default async function AdPlatformsSettingsPage({ params }: Props) {
   const stageName = new Map(targets.stages.map((s) => [s.id, s.name]));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="ads-title">
         <CardHeader id="ads-title" title="פלטפורמות פרסום" />
         <CardBody className="space-y-4">

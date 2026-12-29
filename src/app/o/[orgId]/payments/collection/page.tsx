@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Checkbox, Select } from "@/components/ui/field";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { AGING_BUCKETS } from "@/features/balances/debt";
 import {
@@ -79,19 +80,16 @@ export default async function CollectionPage({ params, searchParams }: Props) {
   ]);
   const back = { href: paymentsPath(orgId), label: "לכל התשלומים" };
   const texts = collectionTexts(terms);
-  const notice = (text: string) => (
+  const notice = (title: string, description?: string) => (
     <>
       <PageHeader title="גבייה" back={back} />
-      <Card>
-        <CardBody>
-          <p>{text}</p>
-        </CardBody>
-      </Card>
+      <LockedState title={title} description={description} />
     </>
   );
   if (!access.inPlan) return notice("מסך הגבייה לא כלול בחבילה של העסק.");
   if (!access.canOpen)
     return notice(
+      "אין גישה למסך הגבייה",
       "מסך הגבייה פתוח לבעלים, למנהלי מערכת, למנהלי צוות ולמי שקיבל הרשאת רישום תשלומים.",
     );
 
@@ -107,6 +105,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
   const reminderEditable = isAdminRole(context.role) && context.canWrite;
   if (!data.allowed)
     return notice(
+      "אין גישה למסך הגבייה",
       "מסך הגבייה פתוח לבעלים, למנהלי מערכת, למנהלי צוות ולמי שקיבל הרשאת רישום תשלומים.",
     );
 

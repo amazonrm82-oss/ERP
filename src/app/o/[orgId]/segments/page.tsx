@@ -30,7 +30,7 @@ export default async function SegmentsPage({ params }: Props) {
   return (
     <>
       <PageHeader title="סגמנטים" description="קבוצות של לידים או של אנשי קשר, לעבודה ולדיוור בהמשך." />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card aria-labelledby="segments-about">
           <CardHeader id="segments-about" title="שני סוגים" />
           <CardBody className="space-y-2 text-md text-ink-soft">

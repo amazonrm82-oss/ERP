@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { BackIcon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
 import { RuleBuilder } from "@/features/automations/components/rule-builder";
 import { fromDbRule } from "@/features/automations/convert";
 import { getAutomation, getLookups } from "@/features/automations/queries";
@@ -29,12 +28,11 @@ export default async function EditAutomationPage({ params }: Props) {
   }
   return (
     <div className="max-w-3xl space-y-4">
-      <Link href={paths.settingsAutomation(orgId, automation.id)} className="inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
-        <BackIcon className="size-4" />
-        חזרה לאוטומציה
-      </Link>
-      <h2 className="text-xl font-semibold break-words">עריכת אוטומציה: {automation.name}</h2>
-      <p className="text-sm text-ink-soft">השינויים חלים מהאירוע הבא. מה שכבר רץ נשאר ביומן ההרצות. סוג הרשומה לא משתנה.</p>
+      <PageHeader
+        title={`עריכת אוטומציה: ${automation.name}`}
+        description="השינויים חלים מהאירוע הבא. מה שכבר רץ נשאר ביומן ההרצות. סוג הרשומה לא משתנה."
+        back={{ href: paths.settingsAutomation(orgId, automation.id), label: "חזרה לאוטומציה" }}
+      />
       <RuleBuilder orgId={orgId} lookups={lookups} edit={{ id: automation.id, initial }} />
     </div>
   );

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState, FormError } from "@/components/ui/feedback";
+import { FormError } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
 import { BuilderForm } from "@/features/report-builder/components/builder-form";
@@ -38,7 +39,7 @@ export default async function ReportBuilderPage({ params, searchParams }: { para
     return (
       <>
         <PageHeader title="בונה הדוחות" back={back} />
-        <EmptyState kind="locked" title="בונה הדוחות אינו כלול בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
+        <LockedState title="בונה הדוחות אינו כלול בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
       </>
     );
   }
@@ -61,7 +62,7 @@ export default async function ReportBuilderPage({ params, searchParams }: { para
         description="בחרו מה סופרים, סננו, קבצו לפי שדה אחד או שניים ובחרו איך להציג. הדוח מציג רק רשומות שמותר לכם לראות."
         back={saved ? { href: customReportPath(orgId, saved.id), label: saved.name } : back}
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card>
           <CardHeader title="הגדרות הדוח" />
           <CardBody className="space-y-4">

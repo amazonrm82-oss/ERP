@@ -13,6 +13,7 @@ import { CompaniesTable } from "@/features/companies/components/companies-table"
 import { getCreditNumbers } from "@/features/allocations/queries";
 import { getDebtNumbers } from "@/features/balances/queries";
 import { COMPANY_DEFAULT_SORT, COMPANY_SORT_COLUMNS, listCompanies } from "@/features/companies/queries";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { inlineEditing } from "@/features/inline-edit/server";
 import { getCustomerNumbers } from "@/features/customer-status/queries";
 import { OwnerSortNote } from "@/features/list-sort/components/owner-sort-note";
@@ -107,7 +108,13 @@ export default async function CompaniesPage({ params, searchParams }: Props) {
 
   return (
     <>
-      <PageHeader title="חברות" description="הארגונים שהעסק עובד איתם, ואנשי הקשר והעסקאות של כל אחד." actions={newCompanyButton} />
+      <PageHeader title="חברות" description="הארגונים שהעסק עובד איתם, ואנשי הקשר והעסקאות של כל אחד." actions={
+          <>
+            {newCompanyButton}
+            <ScreenHelp orgId={orgId} screen="companies" />
+          </>
+        }
+      />
 
       <ListTools active={(filter.tree ? 1 : 0) + (tagId ? 1 : 0)}>
         <SavedViewsBar

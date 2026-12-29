@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ButtonLink } from "@/components/ui/button";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { RowHeader, Table, TableFoot, Td, Th, Tr } from "@/components/ui/table";
 import { AutoRefresh } from "@/features/forecast-categories/components/auto-refresh";
 import {
   FORECAST_CATEGORY_LABELS,
@@ -52,8 +53,6 @@ export default async function LeaderboardPage({ params, searchParams }: Props) {
     );
   }
   const totals = leaderboardTotals(board.rows);
-  const cell = cn("px-3 py-2 text-start", tv ? "text-xl" : "text-md");
-  const head = cn("px-3 py-2 text-start font-medium text-ink-soft", tv ? "text-lg" : "text-sm");
 
   return (
     <>
@@ -90,45 +89,44 @@ export default async function LeaderboardPage({ params, searchParams }: Props) {
         {board.rows.length === 0 ? (
           <EmptyState compact title="עוד אין תוצאות בתקופה" description="עסקאות שנסגרו בזכייה, ועסקאות פתוחות עם קטגוריית תחזית, יופיעו כאן." />
         ) : (
-          <CardBody className="overflow-x-auto p-0">
-            <table className="w-full min-w-[36rem] border-collapse">
-              <thead>
-                <tr className="border-b border-line">
-                  <th scope="col" className={head}>#</th>
-                  <th scope="col" className={head}>נציג</th>
-                  <th scope="col" className={head}>נסגרו בזכייה</th>
-                  <th scope="col" className={head}>סכום שנסגר</th>
-                  <th scope="col" className={head}>{FORECAST_CATEGORY_LABELS.commit}</th>
-                  <th scope="col" className={head}>{FORECAST_CATEGORY_LABELS.likely}</th>
-                  <th scope="col" className={head}>{FORECAST_CATEGORY_LABELS.possible}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {board.rows.map((row, index) => (
-                  <tr key={row.owner_id ?? "none"} className="border-b border-line">
-                    <td className={cn(cell, "font-semibold")}>{index + 1}</td>
-                    <th scope="row" className={cn(cell, "font-medium")}>{row.owner_id ? row.name || "משתמש" : "ללא אחראי"}</th>
-                    <td className={cell}>{row.won_deals}</td>
-                    <td className={cn(cell, "font-semibold")}>{formatMoney(row.won_amount)}</td>
-                    <td className={cell}>{formatMoney(row.commit_amount)}</td>
-                    <td className={cell}>{formatMoney(row.likely_amount)}</td>
-                    <td className={cell}>{formatMoney(row.possible_amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td className={cell} />
-                  <th scope="row" className={cn(cell, "font-semibold")}>סך הכול</th>
-                  <td className={cn(cell, "font-semibold")}>{totals.won_deals}</td>
-                  <td className={cn(cell, "font-semibold")}>{formatMoney(totals.won_amount)}</td>
-                  <td className={cn(cell, "font-semibold")}>{formatMoney(totals.commit_amount)}</td>
-                  <td className={cn(cell, "font-semibold")}>{formatMoney(totals.likely_amount)}</td>
-                  <td className={cn(cell, "font-semibold")}>{formatMoney(totals.possible_amount)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </CardBody>
+          // the office screen (tv) reads from across the room: larger type for every cell
+          <Table caption="נציגים" hideCaption inCard tableClassName="min-w-[36rem]" className={tv ? "[&_table]:text-xl [&_thead_th]:text-lg" : undefined}>
+            <thead>
+              <tr>
+                <Th>#</Th>
+                <Th>נציג</Th>
+                <Th>נסגרו בזכייה</Th>
+                <Th>סכום שנסגר</Th>
+                <Th>{FORECAST_CATEGORY_LABELS.commit}</Th>
+                <Th>{FORECAST_CATEGORY_LABELS.likely}</Th>
+                <Th>{FORECAST_CATEGORY_LABELS.possible}</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {board.rows.map((row, index) => (
+                <Tr key={row.owner_id ?? "none"}>
+                  <Td className="font-semibold">{index + 1}</Td>
+                  <RowHeader>{row.owner_id ? row.name || "משתמש" : "ללא אחראי"}</RowHeader>
+                  <Td>{row.won_deals}</Td>
+                  <Td className="font-semibold">{formatMoney(row.won_amount)}</Td>
+                  <Td>{formatMoney(row.commit_amount)}</Td>
+                  <Td>{formatMoney(row.likely_amount)}</Td>
+                  <Td>{formatMoney(row.possible_amount)}</Td>
+                </Tr>
+              ))}
+            </tbody>
+            <TableFoot>
+              <tr>
+                <Td />
+                <RowHeader className="font-semibold">סך הכול</RowHeader>
+                <Td>{totals.won_deals}</Td>
+                <Td>{formatMoney(totals.won_amount)}</Td>
+                <Td>{formatMoney(totals.commit_amount)}</Td>
+                <Td>{formatMoney(totals.likely_amount)}</Td>
+                <Td>{formatMoney(totals.possible_amount)}</Td>
+              </tr>
+            </TableFoot>
+          </Table>
         )}
       </Card>
       <p className="mt-3 text-sm text-ink-soft">בטוח, סביר ואפשרי: סכום העסקאות הפתוחות שהנציג סימן בקטגוריה, שתאריך הסגירה הצפוי שלהן עד סוף התקופה או שלא נקבע.</p>

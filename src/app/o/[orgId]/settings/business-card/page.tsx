@@ -44,7 +44,7 @@ export default async function BusinessCardPage({ params, searchParams }: Props) 
   const editable = canWrite && role !== "viewer";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="card-title">
         <CardHeader id="card-title" title={repName ? `כרטיס הביקור של ${repName}` : "כרטיס הביקור שלי"} />
         <CardBody className="space-y-4">
