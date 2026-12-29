@@ -23,6 +23,7 @@ import {
 } from "@/features/documents/list";
 import { documentsPath } from "@/features/documents/paths";
 import { getCollectionAccess } from "@/features/collection/queries";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { collectionPath } from "@/features/payments/paths";
 import { DOCUMENT_TOTALS_LIMIT, getDocumentsAccess, listDocumentPayStates, listDocuments, listDocumentTotals } from "@/features/documents/queries";
 import { getAllocationAccess } from "@/features/allocations/queries";
@@ -152,6 +153,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
               </Link>
             ) : null}
             {exportAllowed ? <ExportMenu href={exportHref(documentsPath(orgId), documentListHref(orgId, filters, 1, { f: filterParam }))} /> : null}
+            <ScreenHelp orgId={orgId} screen="documents" />
           </span>
         }
       />

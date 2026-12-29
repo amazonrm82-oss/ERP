@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { OrderListItems } from "@/features/orders/components/order-list-items";
 import { isFiltered, orderListFilters, orderListHref } from "@/features/orders/list";
 import { ordersPath } from "@/features/orders/paths";
@@ -53,6 +54,7 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       <PageHeader
         title="הזמנות"
         description={texts.description}
+        actions={<ScreenHelp orgId={orgId} screen="orders" />}
       />
       <form method="get" action={ordersPath(orgId)} className="mb-5 flex flex-wrap items-end gap-3" aria-label="סינון הזמנות">
         <label>

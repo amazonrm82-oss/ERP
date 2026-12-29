@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { OwnerSortNote } from "@/features/list-sort/components/owner-sort-note";
 import { resolveColumns } from "@/features/list-columns/columns";
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
@@ -85,7 +86,12 @@ export default async function QuotesPage({ params, searchParams }: Props) {
       <PageHeader
         title="הצעות מחיר"
         description="כל הצעות המחיר של העסקאות ואנשי הקשר שאתם רואים. הצעה חדשה יוצרים מתוך עסקה או איש קשר."
-        actions={exportAllowed ? <ExportMenu href={exportHref(quotesPath(orgId), quoteListHref(orgId, shownFilters, 1, { f: filterParam }))} /> : null}
+        actions={
+          <>
+            {exportAllowed ? <ExportMenu href={exportHref(quotesPath(orgId), quoteListHref(orgId, shownFilters, 1, { f: filterParam }))} /> : null}
+            <ScreenHelp orgId={orgId} screen="quotes" />
+          </>
+        }
       />
       <SavedViewsBar
         orgId={orgId}

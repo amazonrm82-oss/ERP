@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { resolveColumns } from "@/features/list-columns/columns";
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
 import { getListColumns } from "@/features/list-columns/queries";
@@ -132,6 +133,7 @@ export default async function PaymentsPage({ params, searchParams }: Props) {
               צ&apos;קים דחויים
             </Link>
             {exportAllowed ? <ExportMenu href={exportHref(paymentsPath(orgId), paymentListHref(orgId, filters, 1, { f: filterParam }))} /> : null}
+            <ScreenHelp orgId={orgId} screen="payments" />
           </span>
         }
       />
