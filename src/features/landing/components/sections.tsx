@@ -13,6 +13,7 @@ import { SUPPORT } from "@/lib/support";
 import { SUPPORT_PHONE } from "@/lib/support-phone";
 import logoDark from "@/assets/mexuz-logo-dark.png";
 
+import { leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
 import { INDUSTRY_PAGE_LINKS } from "../industries";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { HeroCanvas } from "./hero-canvas";
@@ -175,13 +176,17 @@ export function Marquee() {
   );
 }
 
-const STEPS = [
-  { title: "נרשמים ומזמינים את הצוות", text: "שם לעסק, הזמנה במייל לעובדים, וייבוא הלקוחות מאקסל אם יש." },
-  { title: "מחברים את מקורות הלידים", text: "טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, ובקרוב פייסבוק ואינסטגרם." },
-  { title: "הצוות עובד מהטלפון", text: 'התראה על כל ליד, "לקחתי" בלחיצה, חיוג ו-WhatsApp מהרשימה, ו"היום שלי" לכל אחד.' },
-];
+/** 1052: the sources sentence follows the lead-ad platforms' readiness (booleans from the server). */
+function steps(ads: AdSourcesReady) {
+  return [
+    { title: "נרשמים ומזמינים את הצוות", text: "שם לעסק, הזמנה במייל לעובדים, וייבוא הלקוחות מאקסל אם יש." },
+    { title: "מחברים את מקורות הלידים", text: leadSourcesSentence(ads) },
+    { title: "הצוות עובד מהטלפון", text: 'התראה על כל ליד, "לקחתי" בלחיצה, חיוג ו-WhatsApp מהרשימה, ו"היום שלי" לכל אחד.' },
+  ];
+}
 
-export function Steps() {
+export function Steps({ ads }: { ads: AdSourcesReady }) {
+  const STEPS = steps(ads);
   return (
     <section aria-labelledby="steps-title" className={styles.sec}>
       <div className={styles.wrap}>

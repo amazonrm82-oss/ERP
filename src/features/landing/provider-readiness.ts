@@ -7,6 +7,7 @@
  * answers a boolean.
  */
 import { inforuAccountReady } from "@/features/messaging/providers/inforu";
+import { googleLeadsEnabled } from "@/features/google-ads-leads/enabled";
 import { REAL_INBOUND_EMAIL_PROVIDERS } from "@/features/inbound-email/providers/real";
 import { resendAccountReady } from "@/features/messaging/providers/resend";
 
@@ -30,6 +31,9 @@ export const REAL_CARD_CHARGE_PROVIDERS: readonly string[] = [];
 /** Mexuz's own real billing adapters (BIL-03), through which SMS packs are bought (SMS-04/BIL-13): none is built yet (only the
  * fake, refused in production). Kept equal to src/features/subscription-billing/providers/select.ts by the unit test. */
 export const REAL_BILLING_PROVIDERS: readonly string[] = [];
+/** The real TikTok Lead Generation adapters (CAP-13): none is built yet (only the fake). Kept equal to the non-local-only
+ * adapters of src/features/tiktok-leads/provider/select.ts by the unit test. */
+export const REAL_TIKTOK_PROVIDERS: readonly string[] = [];
 /** What the Meta webhook itself needs beside the Graph adapter (route /api/meta/leads, INT-02's key for the page token). */
 export const META_WEBHOOK_KEYS = ["META_APP_SECRET", "META_VERIFY_TOKEN", "PROVIDER_SECRETS_KEY"] as const;
 
@@ -37,7 +41,7 @@ function realReady(table: Readonly<Record<string, Ready>>, name: string, env: En
   return name !== "" && Object.hasOwn(table, name) && table[name](env);
 }
 
-export type ProviderReadiness = { sms: boolean; email: boolean; meta: boolean; inboundEmail?: boolean; cardCharge?: boolean; billing?: boolean };
+export type ProviderReadiness = { sms: boolean; email: boolean; meta: boolean; inboundEmail?: boolean; cardCharge?: boolean; billing?: boolean; google?: boolean; tiktok?: boolean };
 
 export function providerReadiness(env: Env = process.env): ProviderReadiness {
   const meta = (env.META_LEADS_PROVIDER?.trim() ?? "").toLowerCase();
@@ -52,6 +56,10 @@ export function providerReadiness(env: Env = process.env): ProviderReadiness {
     cardCharge: REAL_CARD_CHARGE_PROVIDERS.length > 0,
     // BIL-03: a real billing adapter, without which no SMS pack can be bought (a fake never counts)
     billing: REAL_BILLING_PROVIDERS.length > 0,
+    // CAP-13: Google Ads lead forms work once the owner's switch is on (enabled.ts, its only reader); TikTok needs a real
+    // adapter named by TIKTOK_LEADS_PROVIDER (none is built; its webhook secret is read only by its own webhook file)
+    google: googleLeadsEnabled(env),
+    tiktok: REAL_TIKTOK_PROVIDERS.includes((env.TIKTOK_LEADS_PROVIDER?.trim() ?? "").toLowerCase()),
   };
 }
 

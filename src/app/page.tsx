@@ -56,6 +56,8 @@ export default async function LandingPage({ searchParams }: Props) {
   // owner (339) ב: read from the provider configuration on the server; only feature keys go on
   const readiness = providerReadiness();
   const waiting = waitingForProvider(readiness);
+  // 1052: each lead-ad platform's "בקרוב" from the same check (booleans only)
+  const ads = { meta: readiness.meta, google: readiness.google === true, tiktok: readiness.tiktok === true };
   return (
     <>
     {/* WEB-03: structured data (name, address, logo, what the product is; no price or rating); a data block, never run */}
@@ -70,8 +72,8 @@ export default async function LandingPage({ searchParams }: Props) {
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <Hero signupHref={signupHref} />
         <Marquee />
-        <FlowSection />
-        <Steps />
+        <FlowSection ads={ads} />
+        <Steps ads={ads} />
         <ProductBlocks />
         {/* VRT-02: the industry pages */}
         <IndustryLinks pages={INDUSTRY_PAGE_LINKS} />

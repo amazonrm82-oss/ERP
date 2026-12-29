@@ -1,3 +1,4 @@
+import { adSourceNode, type AdSourcesReady } from "../ad-sources";
 import styles from "./landing.module.css";
 
 // LND-20 v2 (4) "מאיפה שלא יגיע": the prototype's diagram, five sources into Mexuz and out to four people. Names and places
@@ -5,14 +6,19 @@ import styles from "./landing.module.css";
 // (pause-button.tsx, landing.module.css). One picture for screen readers (role img with a label).
 const LABEL = "פניות מכל המקורות נכנסות ל-Mexuz ומחולקות לצוות";
 
-// `short` fits the phone's 64px box; `shortSub` is a second line under it (the phone drops `sub`, but never "בקרוב")
-const SOURCES: { y: number; title: string; sub: string; dur: number; begin: number; short: string; shortSub?: string }[] = [
-  { y: 50, title: "פייסבוק ואינסטגרם", sub: "Lead Ads, בקרוב", dur: 2.2, begin: 0, short: "פייסבוק", shortSub: "בקרוב" },
-  { y: 130, title: "טופס באתר", sub: "וכפתור צף", dur: 2.55, begin: 0.5, short: "טופס באתר" },
-  { y: 210, title: "קוד QR", sub: "שלט, פלייר, רכב", dur: 2.9, begin: 1, short: "קוד QR" },
-  { y: 290, title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", dur: 3.25, begin: 1.5, short: "כרטיס ביקור" },
-  { y: 370, title: "דף קביעת תור", sub: "הלקוח בוחר שעה", dur: 3.6, begin: 2, short: "דף קביעת תור" },
-];
+// `short` fits the phone's 64px box; `shortSub` is a second line under it. The first node's lines come from the lead-ad
+// platforms' readiness (1052): "בקרוב" only while their provider is not ready.
+type Source = { y: number; title: string; sub: string; dur: number; begin: number; short: string; shortSub?: string };
+function sources(ads: AdSourcesReady): Source[] {
+  const node = adSourceNode(ads);
+  return [
+    { y: 50, title: "פייסבוק, Google, TikTok", sub: node.sub, dur: 2.2, begin: 0, short: "מודעות", shortSub: node.phoneSub || undefined },
+    { y: 130, title: "טופס באתר", sub: "וכפתור צף", dur: 2.55, begin: 0.5, short: "טופס באתר" },
+    { y: 210, title: "קוד QR", sub: "שלט, פלייר, רכב", dur: 2.9, begin: 1, short: "קוד QR" },
+    { y: 290, title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", dur: 3.25, begin: 1.5, short: "כרטיס ביקור" },
+    { y: 370, title: "דף קביעת תור", sub: "הלקוח בוחר שעה", dur: 3.6, begin: 2, short: "דף קביעת תור" },
+  ];
+}
 const PEOPLE = [
   { y: 70, name: "רונית", role: 'מכירות · ראשל"צ', dur: 2.0, begin: 1.0 },
   { y: 165, name: "יוסי", role: "מכירות · ירושלים", dur: 2.4, begin: 1.6 },
@@ -41,7 +47,8 @@ function Pulse({ cx, cy, r, from, to }: { cx: number; cy: number; r: number; fro
   );
 }
 
-function Desktop() {
+function Desktop({ ads }: { ads: AdSourcesReady }) {
+  const SOURCES = sources(ads);
   return (
     <svg data-landing-svg className={styles.flowDesk} viewBox="0 0 960 420" role="img" aria-label={LABEL}>
       {SOURCES.map((s) => (
@@ -84,7 +91,8 @@ function Desktop() {
   );
 }
 
-function Phone() {
+function Phone({ ads }: { ads: AdSourcesReady }) {
+  const SOURCES = sources(ads);
   const xs = [40, 110, 180, 250, 320];
   const ps = [55, 138, 222, 305];
   return (
@@ -128,7 +136,7 @@ function Phone() {
   );
 }
 
-export function FlowSection() {
+export function FlowSection({ ads }: { ads: AdSourcesReady }) {
   return (
     <section aria-labelledby="flow-title" className={styles.flow}>
       <div className={styles.wrap}>
@@ -139,8 +147,8 @@ export function FlowSection() {
           </h2>
         </div>
         <div className={styles.flowbox}>
-          <Desktop />
-          <Phone />
+          <Desktop ads={ads} />
+          <Phone ads={ads} />
         </div>
       </div>
     </section>

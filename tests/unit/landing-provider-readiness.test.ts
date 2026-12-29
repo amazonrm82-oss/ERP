@@ -3,7 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { META_WEBHOOK_KEYS, providerReadiness, REAL_BILLING_PROVIDERS, REAL_CARD_CHARGE_PROVIDERS, waitingForProvider } from "@/features/landing/provider-readiness";
+import { META_WEBHOOK_KEYS, providerReadiness, REAL_BILLING_PROVIDERS, REAL_CARD_CHARGE_PROVIDERS, REAL_TIKTOK_PROVIDERS, waitingForProvider } from "@/features/landing/provider-readiness";
+import { adSourceNode, hebrewList, leadSourcesSentence } from "@/features/landing/ad-sources";
 import { HIGHLIGHTED_PLAN_KEY, pricingFootnote, SOON_LINE } from "@/features/landing/pricing";
 import { metaGraphProvider } from "@/features/meta-leads/graph/select";
 import { messagingProviderFor } from "@/features/messaging/providers/select";
@@ -102,6 +103,34 @@ describe("landing: capabilities waiting for a provider (owner (339) ב)", () => 
     };
     expect([...REAL_CARD_CHARGE_PROVIDERS].sort()).toEqual(realAdapters("src/features/payment-links/providers/select.ts"));
     expect([...REAL_BILLING_PROVIDERS].sort()).toEqual(realAdapters("src/features/subscription-billing/providers/select.ts"));
+  });
+
+  it("1052: Google is ready only by the owner's switch, TikTok only with a real adapter (only the fake exists)", () => {
+    expect(providerReadiness({}).google).toBe(false);
+    expect(providerReadiness({ GOOGLE_ADS_LEADS_ENABLED: "on" }).google).toBe(true);
+    expect(providerReadiness({ GOOGLE_ADS_LEADS_ENABLED: "yes" }).google).toBe(false);
+    expect(providerReadiness({ TIKTOK_LEADS_PROVIDER: "fake" }).tiktok).toBe(false);
+    const text = readFileSync(path.join(process.cwd(), "src/features/tiktok-leads/provider/select.ts"), "utf8");
+    const local = new Set([...(text.match(/LOCAL_ONLY = new Set(?:<string>)?\(\[([^\]]*)\]\)/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+    const block = text.slice(text.indexOf("const ADAPTERS"), text.indexOf("};", text.indexOf("const ADAPTERS")));
+    const names = [...block.matchAll(/^\s{2}(\w+):/gm)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(0);
+    expect([...REAL_TIKTOK_PROVIDERS].sort()).toEqual(names.filter((n) => !local.has(n)).sort());
+    const page = readFileSync(path.join(process.cwd(), "src/app/page.tsx"), "utf8");
+    expect(page).toContain("const ads = { meta: readiness.meta, google: readiness.google === true, tiktok: readiness.tiktok === true };");
+  });
+
+  it("1052: the sources sentence and the flow node say \"בקרוב\" only for platforms that are not ready", () => {
+    const none = { meta: false, google: false, tiktok: false };
+    expect(leadSourcesSentence(none)).toBe("טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, ובקרוב פייסבוק ואינסטגרם, Google ו-TikTok.");
+    expect(adSourceNode(none)).toEqual({ sub: "טופסי לידים, בקרוב", phoneSub: "בקרוב" });
+    const mixed = { meta: true, google: false, tiktok: true };
+    expect(leadSourcesSentence(mixed)).toBe("טופס לאתר, קוד QR, כרטיס ביקור דיגיטלי, טופסי לידים מפייסבוק ואינסטגרם, טופסי לידים מ-TikTok, ובקרוב Google.");
+    expect(adSourceNode(mixed).sub).toBe("בקרוב: Google");
+    const all = { meta: true, google: true, tiktok: true };
+    expect(leadSourcesSentence(all)).not.toContain("בקרוב");
+    expect(adSourceNode(all)).toEqual({ sub: "טופסי לידים", phoneSub: "" });
+    expect(hebrewList(["א", "ב", "ג"])).toBe("א, ב וג");
   });
 
   it("the soon line shows only while a tag shows", () => {
