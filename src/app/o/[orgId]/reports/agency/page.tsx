@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { adReportPeriodText } from "@/features/ad-report-links/components/ad-report-view";
 import { AgencyReportsPanel } from "@/features/agency-reports/components/agency-reports-panel";
@@ -24,9 +24,7 @@ export default async function AgencyReportsPage({ params }: Props) {
   const locked = (title: string, description?: string) => (
     <>
       {header}
-      <Card>
-        <EmptyState kind="locked" title={title} description={description} />
-      </Card>
+      <LockedState title={title} description={description} />
     </>
   );
   if (context.role !== "owner" && context.role !== "admin") {

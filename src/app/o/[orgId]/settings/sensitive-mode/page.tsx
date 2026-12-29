@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { TextLink } from "@/components/ui/text-link";
 import { formatDayIn } from "@/features/lead-retention/model";
 import { personalDataAccessLogPath } from "@/features/privacy-center/paths";
@@ -27,9 +27,7 @@ export default async function SensitiveModePage({ params }: Props) {
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description={SENSITIVE_MODE_TEXTS.adminsOnly} />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description={SENSITIVE_MODE_TEXTS.adminsOnly} />
     );
   }
   const [mode, members, withMfa] = await Promise.all([getSensitiveMode(orgId), listMembers(orgId), listMembersWithMfa(orgId)]);

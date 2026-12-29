@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { getExpensesAccess } from "@/features/expenses/access";
 import { getProjectsAccess } from "@/features/projects/queries";
@@ -55,9 +56,7 @@ export default async function ExpensesPage({ params, searchParams }: Props) {
     return (
       <>
         <PageHeader title="הוצאות" />
-        <Card>
-          <EmptyState kind="locked" title="אין גישה להוצאות" description="הוצאות רואים ורושמים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות." />
-        </Card>
+        <LockedState title="אין גישה להוצאות" description="הוצאות רואים ורושמים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות." />
       </>
     );
   }

@@ -16,6 +16,7 @@ import { EmptyState, FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, SelectField, Switch, TextareaField, TextField } from "@/components/ui/field";
 import * as Icons from "@/components/ui/icons";
 import { BellIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Popover } from "@/components/ui/popover";
 import { SearchPicker, type SearchPickerResult } from "@/components/ui/search-picker";
@@ -533,6 +534,7 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
             <EmptyState compact kind="done" title="אין משימות פתוחות להיום" />
           </Card>
         </div>
+        <LockedState title="פנו לבעלים של העסק" description="מסך שלא פתוח לכם, או יכולת שלא כלולה בחבילה של העסק." />
         <Skeleton className="h-6 w-40" />
         <ListSkeleton rows={2} />
       </Section>

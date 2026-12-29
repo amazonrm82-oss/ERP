@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/feedback";
 import { Pagination } from "@/components/ui/pagination";
@@ -31,9 +32,7 @@ export default async function RetentionListPage({ params, searchParams }: Props)
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את רשימת מדיניות השמירה." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את רשימת מדיניות השמירה." />
     );
   }
   // dates in the business's own time zone

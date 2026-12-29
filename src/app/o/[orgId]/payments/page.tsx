@@ -6,6 +6,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { ScreenHelp } from "@/features/guide/components/screen-help";
@@ -59,9 +60,7 @@ export default async function PaymentsPage({ params, searchParams }: Props) {
     return (
       <>
         <PageHeader title="תשלומים" />
-        <Card>
-          <EmptyState kind="locked" title="רישום תשלומים לא כלול בחבילה של העסק." />
-        </Card>
+        <LockedState title="רישום תשלומים לא כלול בחבילה של העסק." />
       </>
     );
   }

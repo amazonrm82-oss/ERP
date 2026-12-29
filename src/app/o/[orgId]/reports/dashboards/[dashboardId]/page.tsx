@@ -7,6 +7,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, FormError } from "@/components/ui/feedback";
 import { Input, Label, Select } from "@/components/ui/field";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { deleteDashboardAction } from "@/features/report-builder/actions";
 import { DashboardGrid, type GridItem } from "@/features/report-builder/components/dashboard-grid";
@@ -58,7 +59,7 @@ export default async function DashboardPage({ params, searchParams }: { params: 
     return (
       <>
         <PageHeader title={dashboard.name} back={back} />
-        <EmptyState kind="locked" title="דשבורדים אינם כלולים בחבילה הנוכחית" description="הדשבורד נשמר, ויחזור לפעול כשהיכולת תהיה בחבילה." />
+        <LockedState title="דשבורדים אינם כלולים בחבילה הנוכחית" description="הדשבורד נשמר, ויחזור לפעול כשהיכולת תהיה בחבילה." />
       </>
     );
   }

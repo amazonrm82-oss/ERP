@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { canSeeCleanup, cleanupMatchText, CLEANUP_LIST_LIMIT, rareOptionText } from "@/features/data-quality/cleanup";
 import { getCleanupSuggestions } from "@/features/data-quality/cleanup-queries";
@@ -58,9 +58,7 @@ export default async function CleanupPage({ params }: Props) {
     return (
       <>
         <PageHeader title="הצעות ניקוי" back={back} />
-        <Card>
-          <EmptyState kind="locked" title="אין גישה להצעות הניקוי" description="הצעות הניקוי מוצגות לבעלים, למנהלי מערכת ולמנהלים." />
-        </Card>
+        <LockedState title="אין גישה להצעות הניקוי" description="הצעות הניקוי מוצגות לבעלים, למנהלי מערכת ולמנהלים." />
       </>
     );
   }
@@ -80,9 +78,7 @@ export default async function CleanupPage({ params }: Props) {
     return (
       <>
         <PageHeader title="הצעות ניקוי" back={back} />
-        <Card>
-          <EmptyState kind="locked" title="אין גישה להצעות הניקוי" description="הצעות הניקוי מוצגות לבעלים, למנהלי מערכת ולמנהלים." />
-        </Card>
+        <LockedState title="אין גישה להצעות הניקוי" description="הצעות הניקוי מוצגות לבעלים, למנהלי מערכת ולמנהלים." />
       </>
     );
   }

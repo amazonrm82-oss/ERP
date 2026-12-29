@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { ListCard, ListCards } from "@/components/ui/table";
 import { TextLink } from "@/components/ui/text-link";
 import { privacyCenterPath } from "@/features/privacy-center/paths";
@@ -27,9 +28,7 @@ export default async function PrivacyRequestsPage({ params }: Props) {
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים בקשות פרטיות." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים בקשות פרטיות." />
     );
   }
   const [rows, link] = await Promise.all([listPrivacyRequests(orgId), getPrivacyLinkStatus(orgId)]);

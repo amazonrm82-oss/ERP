@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { BlocklistAddForm } from "@/features/consent-blocklist/components/blocklist-add-form";
 import { BlocklistSearch } from "@/features/consent-blocklist/components/blocklist-search";
 import { BLOCKLIST_CHANNEL_LABELS, BLOCKLIST_CHANNELS } from "@/features/consent-blocklist/model";
@@ -21,9 +21,7 @@ export default async function ConsentBlocklistPage({ params }: Props) {
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את רשימת החסימה לדיוור." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את רשימת החסימה לדיוור." />
     );
   }
   const summary = await getBlocklistSummary(orgId);

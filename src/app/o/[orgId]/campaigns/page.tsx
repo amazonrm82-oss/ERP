@@ -6,6 +6,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { ForwardIcon, MailIcon } from "@/components/ui/icons";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { CampaignForm } from "@/features/campaigns/components/campaign-form";
 import {
@@ -38,7 +39,7 @@ export default async function CampaignsPage({ params }: Props) {
     return (
       <>
         <PageHeader title="קמפיינים" />
-        <EmptyState icon={<MailIcon />} title="אין גישה לקמפיינים" description="קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית." />
+        <LockedState title="אין גישה לקמפיינים" description="קמפיינים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית." />
       </>
     );
   }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { TextLink } from "@/components/ui/text-link";
 import { RetentionForm } from "@/features/lead-retention/components/retention-form";
 import { formatDayIn, RETENTION_NOTICE_DAYS } from "@/features/lead-retention/model";
@@ -25,9 +25,7 @@ export default async function RetentionSettingsPage({ params }: Props) {
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את מדיניות השמירה." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את מדיניות השמירה." />
     );
   }
   // dates in the business's own time zone

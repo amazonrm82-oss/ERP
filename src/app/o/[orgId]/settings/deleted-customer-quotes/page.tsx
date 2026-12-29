@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { Pagination } from "@/components/ui/pagination";
 import { detachedQuotesPath, quotePath } from "@/features/quotes/paths";
 import { listDetachedQuotes } from "@/features/quotes/queries";
@@ -30,9 +31,7 @@ export default async function DeletedCustomerQuotesPage({ params, searchParams }
   // owner, 18 October 2026: managers by role read them too (the quotes RLS decides again)
   if (!isAdminRole(role) && role !== "manager") {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="הצעות של לקוחות שנמחקו רואים הבעלים, מנהלי המערכת ומנהלי הצוותים של העסק." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="הצעות של לקוחות שנמחקו רואים הבעלים, מנהלי המערכת ומנהלי הצוותים של העסק." />
     );
   }
   const { quotes, hasMore } = await listDetachedQuotes(orgId, page);

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
@@ -31,9 +31,7 @@ export default async function ConsentReportPage({ params, searchParams }: Props)
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
     );
   }
   const asked = Number(query.days);
@@ -42,9 +40,7 @@ export default async function ConsentReportPage({ params, searchParams }: Props)
   const report = await getConsentReport(orgId, from, to);
   if (!report) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
     );
   }
   const { totals } = report;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { TextLink } from "@/components/ui/text-link";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { FIELD_OBJECTS, type FieldObject } from "@/features/custom-fields/types";
@@ -61,9 +61,7 @@ export default async function PrivacyCenterPage({ params }: Props) {
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את מרכז הפרטיות." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את מרכז הפרטיות." />
     );
   }
   const timeZone = context.org.timeZone;

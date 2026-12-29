@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { NPS_GROUP_LABELS, NPS_MIN_RESPONSES } from "@/features/nps/nps";
@@ -30,9 +30,7 @@ export default async function NpsReportPage({ params }: Props) {
     return (
       <>
         <PageHeader title="דוח סקר המלצה (NPS)" back={{ href: paths.reports(orgId), label: "דוחות" }} />
-        <Card>
-          <EmptyState kind="locked" title="סקר המלצה אינו כלול בחבילה הנוכחית." />
-        </Card>
+        <LockedState title="סקר המלצה אינו כלול בחבילה הנוכחית." />
       </>
     );
   }

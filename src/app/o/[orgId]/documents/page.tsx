@@ -6,6 +6,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { documentSendOutcomes, notSentIds } from "@/features/document-links/queries";
@@ -79,9 +80,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
     return (
       <>
         <PageHeader title="מסמכים חשבונאיים" />
-        <Card>
-          <EmptyState kind="locked" title="מסמכים חשבונאיים לא כלולים בחבילה של העסק." />
-        </Card>
+        <LockedState title="מסמכים חשבונאיים לא כלולים בחבילה של העסק." />
       </>
     );
   }

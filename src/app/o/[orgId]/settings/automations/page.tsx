@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { BoltIcon } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { createFromTemplateAction } from "@/features/automations/actions";
 import { actionsMissingReason } from "@/features/automations/convert";
 import { describeRule } from "@/features/automations/describe";
@@ -28,9 +29,7 @@ export default async function AutomationsPage({ params }: Props) {
   // PRM-01: a member with the automations permission manages them too
   if (!canManageAutomations(role, await getMyPermissions(orgId))) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="אין גישה" description="אוטומציות מנוהלות על ידי הבעלים, מנהלי המערכת ומי שקיבל הרשאה לכך." />
-      </Card>
+      <LockedState title="אין גישה" description="אוטומציות מנוהלות על ידי הבעלים, מנהלי המערכת ומי שקיבל הרשאה לכך." />
     );
   }
   // ADM-06: the ready-made rules as the platform keeps them

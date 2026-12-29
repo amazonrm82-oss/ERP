@@ -4,6 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Stopwatch } from "@/features/projects/components/stopwatch";
 import { TimeEntryForm } from "@/features/projects/components/time-entry-form";
@@ -27,9 +28,7 @@ export default async function TimePage({ params }: Props) {
     return (
       <>
         <PageHeader title="השעות שלי" />
-        <Card>
-          <EmptyState kind="locked" title="רישום שעות לא כלול בחבילה של העסק." />
-        </Card>
+        <LockedState title="רישום שעות לא כלול בחבילה של העסק." />
       </>
     );
   }

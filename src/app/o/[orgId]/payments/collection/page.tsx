@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Checkbox, Select } from "@/components/ui/field";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { AGING_BUCKETS } from "@/features/balances/debt";
 import {
@@ -82,9 +83,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
   const notice = (title: string, description?: string) => (
     <>
       <PageHeader title="גבייה" back={back} />
-      <Card>
-        <EmptyState kind="locked" title={title} description={description} />
-      </Card>
+      <LockedState title={title} description={description} />
     </>
   );
   if (!access.inPlan) return notice("מסך הגבייה לא כלול בחבילה של העסק.");

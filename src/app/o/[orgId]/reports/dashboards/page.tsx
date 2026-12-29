@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { ListCard } from "@/components/ui/table";
 import { SHARE_ROLE_LABELS } from "@/features/report-builder/catalog";
@@ -23,7 +24,7 @@ export default async function DashboardsPage({ params }: { params: Promise<{ org
     return (
       <>
         <PageHeader title="דשבורדים" back={back} />
-        <EmptyState kind="locked" title="דשבורדים אינם כלולים בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
+        <LockedState title="דשבורדים אינם כלולים בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
       </>
     );
   }
