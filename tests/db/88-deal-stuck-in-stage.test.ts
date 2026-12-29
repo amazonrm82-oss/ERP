@@ -853,6 +853,12 @@ const RERUN = [
   migrationFile("_ticket_survey_low_score_notice.sql"),
   // PRM-03 (1032) א: app.custom_role_denied_ok() and app.campaigns_readable|_writable() last (a custom role may deny mass_send)
   migrationFile("_custom_role_deny_mass_send.sql"),
+  // item 12 (CHN-03): public.accountant_file and public.accountant_home last
+  migrationFile("_accountant_member_rule.sql"),
+  // item 15 (TRU-05): app.org_health_facts and public.platform_health_watch last
+  migrationFile("_org_health_sign_in_days.sql"),
+  // item 17 (AUT-14): public.ai_step_compose and app.automation_template_problem last
+  migrationFile("_ai_step_options_templates.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

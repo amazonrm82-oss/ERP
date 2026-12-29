@@ -12,6 +12,7 @@ import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { RECORD_TYPES } from "@/lib/record-types";
 
+import { aiOptionsOf } from "./ai-step";
 import { EMAIL_AUTOMATION_TYPES } from "./send-email";
 import { parseVersions, type AutomationVersion } from "./versions";
 import { SMS_AUTOMATION_TYPES } from "./send-sms";
@@ -407,6 +408,8 @@ export type RunItem = {
     // AUT-14: an AI step's state (queued, done, failed, refused) and its code
     ai?: string;
     aiCode?: string;
+    // item 17: a classification shown only part of its field's options (the composer's budget)
+    aiOptions?: { shown: number; total: number };
   }>;
   // AUT-06: retries of the failed steps
   retryCount: number;
@@ -448,6 +451,7 @@ export async function listRuns(orgId: string, automationId: string): Promise<Run
       held: typeof s.held === "boolean" ? s.held : undefined,
       ai: typeof s.ai === "string" ? s.ai : undefined,
       aiCode: typeof s.ai_code === "string" ? s.ai_code : undefined,
+      aiOptions: aiOptionsOf(s.ai_options),
     })),
     retryCount: row.retry_count ?? 0,
     nextRetryAt: row.next_retry_at ?? null,

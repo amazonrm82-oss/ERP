@@ -12,6 +12,7 @@ import { OrgDeletionBanner } from "@/features/org-deletion/components/org-deleti
 import { SendingPauseBanner } from "@/features/sending-pause/components/sending-pause-banner";
 import { MonitoringIdentity } from "@/features/monitoring/components/monitoring-identity";
 import { RememberOrg } from "@/features/shortcuts/components/remember-org";
+import { RecordPageDay } from "@/features/account/components/record-page-day";
 import { withExpensesPlan, withOrdersPlan } from "@/features/modules/modules";
 import { countUnownedLeads } from "@/features/leads/waiting";
 import { countWaitingApprovals } from "@/features/approvals/queries";
@@ -151,6 +152,8 @@ export default async function OrgLayout({ children, params }: Props) {
       {syncTheme ? <ThemeSync choice={syncTheme} /> : null}
       {/* USR-08: the app's shortcuts open in this business next time */}
       <RememberOrg orgId={org.id} />
+      {/* owner (1043) ב: the first page load of the day counts the person as active (never in a support session) */}
+      {context.supportUntil ? null : <RecordPageDay orgId={org.id} userId={user.id} />}
       <MonitoringIdentity userId={user.id} orgId={org.id} />
       {/* UX-05: the first-visit tour; the account menu opens it again */}
       <GuideTour orgId={org.id} steps={tourSteps(terms, modules)} seenAt={tourSeenAt} support={context.supportUntil !== null} />

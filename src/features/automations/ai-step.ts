@@ -149,7 +149,19 @@ export function describeAiStep(action: Record<string, unknown>, entity: Entity, 
 }
 
 /** The run log's line of a step's AI state (the step's `ai` and `ai_code`), or null when there is none. */
-export function aiStepLogText(step: { ai?: string; aiCode?: string }): string | null {
+export function aiStepLogText(step: { ai?: string; aiCode?: string; aiOptions?: { shown: number; total: number } }): string | null {
+  const text = aiStepStateText(step);
+  // item 17: the composer left options out (their total length passed its budget); said beside whatever the state is
+  if (text === null || !step.aiOptions) return text;
+  return `${text} ${aiStepOptionsNote(step.aiOptions)}`;
+}
+
+/** Item 17: the run log's note when a classification was shown only part of its field's options. */
+export function aiStepOptionsNote(options: { shown: number; total: number }): string {
+  return `ל-AI נשלחו רק ${options.shown} מתוך ${options.total} האפשרויות של השדה, כי רשימת האפשרויות ארוכה מדי.`;
+}
+
+function aiStepStateText(step: { ai?: string; aiCode?: string }): string | null {
   switch (step.ai) {
     case "queued":
       return "נשלח לעיבוד AI. התוצאה תישמר ברשומה בדקות הקרובות.";
@@ -215,3 +227,13 @@ export function waitingForAi(run: { status: string; steps: ReadonlyArray<{ actio
 }
 
 export const WAITING_FOR_AI_LABEL = "ממתין לתוצאת AI";
+
+/** Item 17: the run step's ai_options {shown, total} (whole numbers, shown below total), else undefined. */
+export function aiOptionsOf(value: unknown): { shown: number; total: number } | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { shown, total } = value as Record<string, unknown>;
+  if (!Number.isInteger(shown) || !Number.isInteger(total)) return undefined;
+  const s = shown as number;
+  const t = total as number;
+  return s >= 0 && t > s ? { shown: s, total: t } : undefined;
+}

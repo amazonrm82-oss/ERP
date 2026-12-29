@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AI_AUTOMATION_ACTIONS, aiActionLabel } from "@/features/ai/actions";
 import { AI_STEP_UNMATCHED_MAX, createAiStepHandler, type AiStepRecordInput } from "@/features/ai/automation-step-handler";
-import { AI_STEP_FIELD_TYPES, aiStepAnswer, aiStepInput, aiStepSystem, parseAiStepComposed, parseAiStepRecorded, type AiStepReady } from "@/features/ai/automation-step";
+import { AI_STEP_FIELD_TYPES, AI_STEP_OPTIONS_BUDGET, AI_STEP_WORD_SEPARATORS, aiStepAnswer, aiStepWordCount, aiStepInput, aiStepSystem, parseAiStepComposed, parseAiStepRecorded, type AiStepReady } from "@/features/ai/automation-step";
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
 import { neutralize } from "@/features/ai/record-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
@@ -18,7 +18,7 @@ import {
   aiStepAction,
   aiStepOptionTooLong,
   aiStepSensitiveField,
-  aiStepTargetFields, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, describeAiStep, waitingForAi } from "@/features/automations/ai-step";
+  aiStepTargetFields, aiStepButtonNote, aiStepLogText, aiOptionsOf, cleanAiStepInstructions, describeAiStep, waitingForAi } from "@/features/automations/ai-step";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { STEP_ERRORS, STEP_WARNINGS } from "@/features/automations/describe";
 import type { FieldDefinition } from "@/features/custom-fields/types";
@@ -173,13 +173,53 @@ describe("AUT-14: the prompt and the answer", () => {
       if (!parsed || "refused" in parsed) throw new Error("not ready");
       return aiStepInput(parsed);
     };
-    // 150 short options: the first 100 are shown, the step still runs
+    // item 17: 150 short options are all shown (the composer's budget decides how many come), nothing marked trimmed
     const many = classify(Array.from({ length: 150 }, (_, i) => `אפשרות ${i}`));
     if ("tooLarge" in many) throw new Error("should fit");
-    expect(many.trimmed).toBe(true);
-    expect(many.text).toContain("אפשרות 99\n</options>");
-    expect(many.text).not.toContain("אפשרות 100");
+    expect(many.trimmed).toBe(false);
+    expect(many.text).toContain("אפשרות 149\n</options>");
     expect(many.text.startsWith("<record_data>\n")).toBe(true);
+    // the composer's full budget (8,000 characters of options, 600 words) still fits the options' share
+    const budget = classify(Array.from({ length: 195 }, (_, i) => `${String(i).padStart(3, "0")}${"ב".repeat(37)}`));
+    expect("tooLarge" in budget).toBe(false);
+    const words = classify(Array.from({ length: 600 }, (_, i) => `ת${i}`));
+    expect("tooLarge" in words).toBe(false);
+    // the TS budget is the composer's (app.ai_step_options_budget, latest definition)
+    const dir = join(process.cwd(), "supabase/migrations");
+    const sql = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(join(dir, f), "utf8"))
+      .filter((text) => text.includes("create or replace function app.ai_step_options_budget()"))
+      .pop()!;
+    const m = /jsonb_build_object\('chars', (\d+), 'words', (\d+),/.exec(sql);
+    expect(m && { chars: Number(m[1]), words: Number(m[2]) }).toEqual(AI_STEP_OPTIONS_BUDGET);
+    // item 17: one whitespace class in both: the SQL chr() list (a range written chr(a) || '-' || chr(b)) = the TS code points
+    const body = /'separators',([\s\S]*?)\)\s*\$\$/.exec(sql)![1];
+    const points: number[] = [];
+    for (const part of body.split("||").map((x) => x.trim())) {
+      const c = /^chr\((\d+)\)$/.exec(part);
+      if (c) points.push(Number(c[1]));
+      else expect(part).toBe("'-'");
+    }
+    const parts = body.split("||").map((x) => x.trim());
+    const expanded: number[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i] === "'-'") {
+        const from = Number(/\d+/.exec(parts[i - 1])![0]);
+        const to = Number(/\d+/.exec(parts[i + 1])![0]);
+        for (let p = from + 1; p < to; p++) expanded.push(p);
+      } else expanded.push(Number(/\d+/.exec(parts[i])![0]));
+    }
+    expect(points.length).toBeGreaterThan(0);
+    expect([...expanded].sort((a, b) => a - b)).toEqual([...AI_STEP_WORD_SEPARATORS].sort((a, b) => a - b));
+    // a list the composer cut (options_total above what came) is marked trimmed
+    const cut = parseAiStepComposed(
+      ready({ mode: "classify", action: "automation_classify", target: { kind: "field", label: "מצב", field_type: "select", options: ["חם", "קר"], options_total: 5 } }),
+    );
+    if (!cut || "refused" in cut) throw new Error("not ready");
+    const cutInput = aiStepInput(cut);
+    expect("tooLarge" in cutInput ? null : cutInput.trimmed).toBe(true);
     // 100 options of 50 words each (5,000 words): over the options' share, refused, never cut from the start
     expect(classify(Array.from({ length: 100 }, () => Array.from({ length: 50 }, () => "א").join(" ")))).toEqual({ tooLarge: true });
   });
@@ -321,10 +361,29 @@ describe("AUT-14: the builder", () => {
     expect(cleanAiStepInstructions("שורה\nושורה")).toBe("שורה\nושורה");
   });
 
+  it("item 17: words end only at the explicit whitespace class (NBSP, U+2000..U+200A, U+3000 included)", () => {
+    expect(aiStepWordCount("א\u00a0ב")).toBe(2);
+    expect(aiStepWordCount("א\u2003ב\u3000ג")).toBe(3);
+    expect(aiStepWordCount("  א  \n ב\t")).toBe(2);
+    expect(aiStepWordCount("")).toBe(0);
+    // a character outside the class (zero-width space, U+FEFF) does not end a word
+    expect(aiStepWordCount("א\u200bב\ufeffג")).toBe(1);
+  });
+
   it("the run log reads the step's AI state", () => {
     expect(aiStepLogText({ ai: "queued" })).toContain("נשלח לעיבוד AI");
     expect(aiStepLogText({ ai: "refused", aiCode: "not_an_option" })).toContain("אחת מהאפשרויות");
     expect(aiStepLogText({})).toBeNull();
+    // item 17: a cut options list is said beside the state
+    expect(aiStepLogText({ ai: "done", aiOptions: { shown: 195, total: 250 } })).toBe(
+      "בוצע: התוצאה נשמרה ברשומה, מסומנת \"נוצר ב-AI\". ל-AI נשלחו רק 195 מתוך 250 האפשרויות של השדה, כי רשימת האפשרויות ארוכה מדי.",
+    );
+    expect(aiStepLogText({ aiOptions: { shown: 1, total: 2 } })).toBeNull();
+    expect(aiOptionsOf({ shown: 195, total: 250 })).toEqual({ shown: 195, total: 250 });
+    expect(aiOptionsOf({ shown: 3, total: 3 })).toBeUndefined();
+    expect(aiOptionsOf({ shown: "1", total: 2 })).toBeUndefined();
+    expect(aiOptionsOf([1, 2])).toBeUndefined();
+    expect(aiOptionsOf(null)).toBeUndefined();
   });
 });
 

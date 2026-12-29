@@ -100,10 +100,12 @@ describe("TRU-05: health score", () => {
     await asAdmin((q) =>
       q("insert into app.sign_in_days (user_id, day, sign_ins) values ($1, (now() at time zone 'Asia/Jerusalem')::date - 40, 1)", [alice.id]),
     );
-    // active users still come from session use: alice's session is used now, carol's last one 20 days ago
+    // item 15: active users are members with a recorded sign-in day in the last 14 days (alice, today); session use no
+    // longer counts (carol's session is used now), nor a sign-in day 14 days back (carol's), outside the window
     await asAdmin(async (q) => {
-      await q("insert into auth.sessions (user_id, created_at, updated_at) values ($1, now() - interval '1 day', now()), ($1, now() - interval '40 days', now() - interval '40 days')", [alice.id]);
-      await q("insert into auth.sessions (user_id, created_at, updated_at) values ($1, now() - interval '20 days', now() - interval '20 days')", [carol.id]);
+      await q("insert into auth.sessions (user_id, created_at, updated_at) values ($1, now() - interval '1 day', now())", [carol.id]);
+      await q("update auth.users set last_sign_in_at = now() where id = $1", [carol.id]);
+      await q("insert into app.sign_in_days (user_id, day, sign_ins) values ($1, (now() at time zone 'Asia/Jerusalem')::date - 14, 1)", [carol.id]);
     });
     // leads: two real ones, one imported, sample data (not counted), one in another business
     await insertLead(alice.id, orgA, { full_name: "לקוח סודי מאוד", email: "secret@example.test" });
@@ -134,13 +136,13 @@ describe("TRU-05: health score", () => {
     await asAdmin((q) => q("insert into app.org_activation (organization_id, activated_at, lead_created_at) values ($1, now(), now()) on conflict do nothing", [orgA]));
 
     const h = await health(support.id, [orgA, orgB]);
-    expect(h[orgA]).toMatchObject({ members: 2, active_users: 1, sign_ins: 2, sign_ins_prev: 1, leads: 2, leads_prev: 0, setup_total: 7, activated: true });
+    expect(h[orgA]).toMatchObject({ members: 2, active_users: 1, sign_ins: 3, sign_ins_prev: 1, leads: 2, leads_prev: 0, setup_total: 7, activated: true });
     // done: a second active member, a real lead and a finished import; not done: business details, a form, a real deal
     // (sample deals do not count), notifications on
     expect(h[orgA].setup_done).toBe(3);
     expect(h[orgB]).toMatchObject({ members: 1, active_users: 0, sign_ins: 0, leads: 2, activated: false, setup_done: 1 });
-    // score = 2 + floor(25 x 1/2) + floor(5 x 2 / 2) + floor(20 x 3/7) + 10
-    expect(h[orgA].score).toBe(2 + 12 + 5 + 8 + 10);
+    // score = 3 + floor(25 x 1/2) + floor(5 x 2 / 2) + floor(20 x 3/7) + 10
+    expect(h[orgA].score).toBe(3 + 12 + 5 + 8 + 10);
     const text = JSON.stringify(h);
     for (const secret of ["לקוח סודי", "secret@", "ליד של עסק אחר", "פונה", alice.id, carol.id]) expect(text).not.toContain(secret);
   });

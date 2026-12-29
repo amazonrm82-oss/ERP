@@ -1695,6 +1695,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PRM-03 (1032) א redefines app.custom_role_denied_ok() of _custom_roles.sql and app.campaigns_readable|_writable() of
       // _mass_send_permission.sql last (a custom role may deny mass_send)
       "_custom_role_deny_mass_send.sql",
+      // item 12 (CHN-03): public.accountant_file and public.accountant_home of _accountant_access.sql last
+      "_accountant_member_rule.sql",
+      // item 15 (TRU-05): app.org_health_facts and public.platform_health_watch of _org_health_score.sql last
+      "_org_health_sign_in_days.sql",
+      // item 17 (AUT-14): public.ai_step_compose and app.automation_template_problem last
+      "_ai_step_options_templates.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
