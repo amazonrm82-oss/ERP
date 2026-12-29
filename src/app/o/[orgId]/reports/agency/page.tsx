@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { PageHeader } from "@/components/ui/page-header";
 import { adReportPeriodText } from "@/features/ad-report-links/components/ad-report-view";
 import { AgencyReportsPanel } from "@/features/agency-reports/components/agency-reports-panel";
 import { agencyReportMonths } from "@/features/agency-reports/public";
@@ -8,6 +10,7 @@ import { listAgencyReports } from "@/features/agency-reports/queries";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, zoneDate } from "@/lib/format";
+import { paths } from "@/lib/paths";
 
 export const metadata: Metadata = { title: "דוח חודשי ללקוח" };
 
@@ -17,18 +20,27 @@ type Props = { params: Promise<{ orgId: string }> };
 export default async function AgencyReportsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
+  const header = <PageHeader title="דוח חודשי ללקוח" back={{ href: paths.reports(orgId), label: "דוחות" }} />;
+  const locked = (title: string, description?: string) => (
+    <>
+      {header}
+      <Card>
+        <EmptyState kind="locked" title={title} description={description} />
+      </Card>
+    </>
+  );
   if (context.role !== "owner" && context.role !== "admin") {
-    return <p className="text-md text-ink-soft">רק בעלים או מנהל מערכת מכינים ומאשרים דוח חודשי.</p>;
+    return locked("פנו לבעלים של העסק", "רק בעלים או מנהל מערכת מכינים ומאשרים דוח חודשי.");
   }
   // owner (1000) ב: the report's own key only; the numbers come from the business's own leads and deals
   if (!(await orgHasFeature(orgId, "agency_reports"))) {
-    return <p className="text-md text-ink-soft">דוח חודשי ללקוח אינו כלול בחבילה הנוכחית.</p>;
+    return locked("דוח חודשי ללקוח אינו כלול בחבילה הנוכחית.");
   }
   const rows = await listAgencyReports(orgId);
   const months = agencyReportMonths(zoneDate(new Date(), context.org.timeZone));
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold">דוח חודשי ללקוח</h1>
+      {header}
       <Card aria-labelledby="agency-reports-title">
         <CardHeader id="agency-reports-title" title="דוחות" />
         <CardBody className="space-y-3">

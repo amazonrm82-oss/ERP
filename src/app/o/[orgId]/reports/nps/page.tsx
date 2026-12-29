@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { PageHeader } from "@/components/ui/page-header";
 import { NPS_GROUP_LABELS, NPS_MIN_RESPONSES } from "@/features/nps/nps";
 import { getNpsDueContacts, getNpsReport } from "@/features/nps/queries";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -24,7 +26,14 @@ export default async function NpsReportPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   if (!(await orgHasFeature(orgId, "nps_surveys"))) {
-    return <p className="text-md text-ink-soft">סקר המלצה אינו כלול בחבילה הנוכחית.</p>;
+    return (
+      <>
+        <PageHeader title="דוח סקר המלצה (NPS)" back={{ href: paths.reports(orgId), label: "דוחות" }} />
+        <Card>
+          <EmptyState kind="locked" title="סקר המלצה אינו כלול בחבילה הנוכחית." />
+        </Card>
+      </>
+    );
   }
   const to = zoneDate(new Date(), context.org.timeZone);
   const from = yearBefore(to);
@@ -32,7 +41,7 @@ export default async function NpsReportPage({ params }: Props) {
   const npsText = (value: number | null) => (value === null ? `פחות מ-${NPS_MIN_RESPONSES} תשובות` : String(value));
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold">דוח סקר המלצה (NPS)</h1>
+      <PageHeader title="דוח סקר המלצה (NPS)" back={{ href: paths.reports(orgId), label: "דוחות" }} />
       <Card aria-labelledby="nps-totals-title">
         <CardHeader id="nps-totals-title" title={`12 החודשים האחרונים (${formatDate(from)} עד ${formatDate(to)})`} />
         <CardBody className="space-y-3">
