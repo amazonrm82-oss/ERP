@@ -57,55 +57,64 @@ type Props = { orgId: string; subject: MoneySubject };
  * the rest of the card stays hidden and only those links are listed.
  */
 export async function RecordDocumentsCard({ orgId, subject }: Props) {
-  const access = await getDocumentsAccess(orgId);
-  if (!access.inPlan) return <DormantDocumentLinks orgId={orgId} subject={subject} />;
-  const [{ documents, names }, context, invoicing] = await Promise.all([listRecordDocuments(orgId, subject), getOrgContext(orgId), getInvoicingAccess(orgId)]);
-  if (documents.length === 0 && !access.canRecord && !invoicing.canIssue) return null;
-  const { files, names: uploaders } = await listHolderFiles(
-    orgId,
-    "document",
-    documents.map((d) => d.id),
-  );
-  // PAY-02: what each tax invoice and proforma was paid, and its balance and state
-  const allocation = await getAllocationAccess(orgId);
-  const ids = documents.map((d) => d.id);
-  const [money, allocations, credit, offsets] = allocation.inPlan
-    ? await Promise.all([
-        getMoneyState(orgId, ids, []),
-        listAllocations(orgId, { documents: ids }),
-        // PAY-03: the customer's credit, offered to a new tax invoice or proforma by whoever may allocate
-        access.canRecord && allocation.canAllocate ? getSubjectCredit(orgId, subject) : Promise.resolve(NO_CREDIT),
-        // GAP-12: offsets of opening credits, on either side
-        listCreditOffsets(orgId, ids),
-      ])
-    : [null, [], NO_CREDIT, []];
-  // COL-03: the payment promises of these documents, while the plan holds collection
-  const collection = await getCollectionAccess(orgId);
-  const promises = collection.inPlan ? await listPromises(orgId, ids) : { effective: new Map(), own: new Map() };
-  const numbers = new Map(documents.map((d) => [d.id, d.number]));
-  // DOC-02: each document's lines, and what a new document may name as its source or original
-  const [lines, sources, branchPicker] = await Promise.all([
-    listDocumentLines(orgId, ids),
-    access.canRecord ? listDocumentSources(orgId, subject, documents) : Promise.resolve({ quotes: [], originals: [] }),
+  // 1080 א: the access checks and the reads that need only the subject start together (reads only; when the plan lacks
+  // documents their answers are not used)
+  const [access, { documents, names }, context, invoicing, allocation, collection, branchPicker] = await Promise.all([
+    getDocumentsAccess(orgId),
+    listRecordDocuments(orgId, subject),
+    getOrgContext(orgId),
+    getInvoicingAccess(orgId),
+    // PAY-02
+    getAllocationAccess(orgId),
+    // COL-03
+    getCollectionAccess(orgId),
     // BRN-01: the branch of a new document
     getBranchPicker(orgId),
   ]);
+  if (!access.inPlan) return <DormantDocumentLinks orgId={orgId} subject={subject} />;
+  if (documents.length === 0 && !access.canRecord && !invoicing.canIssue) return null;
+  const ids = documents.map((d) => d.id);
+  const [{ files, names: uploaders }, [money, allocations, credit, offsets], promises, lines, sources, canSend, outcomes] = await Promise.all([
+    listHolderFiles(orgId, "document", ids),
+    // PAY-02: what each tax invoice and proforma was paid, and its balance and state
+    allocation.inPlan
+      ? Promise.all([
+          getMoneyState(orgId, ids, []),
+          listAllocations(orgId, { documents: ids }),
+          // PAY-03: the customer's credit, offered to a new tax invoice or proforma by whoever may allocate
+          access.canRecord && allocation.canAllocate ? getSubjectCredit(orgId, subject) : Promise.resolve(NO_CREDIT),
+          // GAP-12: offsets of opening credits, on either side
+          listCreditOffsets(orgId, ids),
+        ])
+      : Promise.resolve([null, [], NO_CREDIT, []] as [null, Awaited<ReturnType<typeof listAllocations>>, typeof NO_CREDIT, Awaited<ReturnType<typeof listCreditOffsets>>]),
+    // COL-03: the payment promises of these documents, while the plan holds collection
+    collection.inPlan ? listPromises(orgId, ids) : Promise.resolve({ effective: new Map(), own: new Map() }),
+    // DOC-02: each document's lines, and what a new document may name as its source or original
+    listDocumentLines(orgId, ids),
+    access.canRecord ? listDocumentSources(orgId, subject, documents) : Promise.resolve({ quotes: [], originals: [] }),
+    // DOC-15: the customer's link to each document, for whoever records or issues documents
+    documents.length > 0 ? canSendDocuments(orgId, access.canRecord) : Promise.resolve(false),
+    // DOC-15 (owner (453) ב): provider-issued documents the system did not send to the customer
+    documentSendOutcomes(orgId, ids),
+  ]);
+  const numbers = new Map(documents.map((d) => [d.id, d.number]));
   const titles = new Map(documents.map((d) => [d.id, documentTitle(d)]));
-  // DOC-15: the customer's link to each document, for whoever records or issues documents; where a new link cannot be made
-  // (not writable, a cancelled document), an existing link is still shown to turn it off
-  const canSend = documents.length > 0 && (await canSendDocuments(orgId, access.canRecord));
+  // DOC-15: where a new link cannot be made (not writable, a cancelled document), an existing link is still shown to turn
+  // it off
   const dormantCandidates = documents.filter((d) => isDocumentLinkType(d.docType) && d.number && (!canSend || d.cancelled)).map((d) => d.id);
-  const dormantLinks =
-    dormantCandidates.length > 0 && (await canManageDocumentLinks(orgId)) ? await existingDocumentLinks(orgId, dormantCandidates) : new Set<string>();
-  const [delivery, recipients, customers] = canSend
-    ? await Promise.all([
-        getDocumentDelivery(orgId),
-        documentRecipients(orgId, documents.flatMap((d) => (d.contactId ? [d.contactId] : []))),
-        documentCustomerLookup(orgId, documents),
-      ])
-    : (["system" as const, new Map(), { deals: new Map(), contacts: new Map() }] as const);
-  // DOC-15 (owner (453) ב): provider-issued documents the system did not send to the customer
-  const notSent = notSentIds(await documentSendOutcomes(orgId, ids));
+  const [dormantLinks, [delivery, recipients, customers]] = await Promise.all([
+    dormantCandidates.length > 0
+      ? canManageDocumentLinks(orgId).then((may) => (may ? existingDocumentLinks(orgId, dormantCandidates) : new Set<string>()))
+      : Promise.resolve(new Set<string>()),
+    canSend
+      ? Promise.all([
+          getDocumentDelivery(orgId),
+          documentRecipients(orgId, documents.flatMap((d) => (d.contactId ? [d.contactId] : []))),
+          documentCustomerLookup(orgId, documents),
+        ])
+      : Promise.resolve(["system" as const, new Map(), { deals: new Map(), contacts: new Map() }] as const),
+  ]);
+  const notSent = notSentIds(outcomes);
   const quoteLabels = new Map(sources.quotes.map((quote) => [quote.id, quote.label]));
   const today = zoneDate(new Date(), context.org.timeZone);
   const titleId = `documents-${subject.id}`;
