@@ -181,6 +181,16 @@ export function pricingFootnote(showsSoon = true): string {
   return `${showsSoon ? `${SOON_LINE} ` : ""}בכל החבילות: ${core.join(", ")}. חוק הפרטיות לא תלוי בחבילה.`;
 }
 
+/** Issue 29 (2.5): the footnote in parts, so the page shows a short "בקרוב" line and a list instead of one long paragraph.
+ * The same words as `pricingFootnote`. */
+export function pricingFootnoteParts(showsSoon = true): { soonLine: string | null; core: string[]; privacyLine: string } {
+  return {
+    soonLine: showsSoon ? SOON_LINE : null,
+    core: landingCoreCapabilities().map((c) => c.label),
+    privacyLine: "חוק הפרטיות לא תלוי בחבילה.",
+  };
+}
+
 /** A plan whose two prices are 0 starts active without a trial (create_organization, WEB-02 (402) ב); every other available
  * plan starts a trial. */
 export function planIsFree(plan: Pick<PlanCardData, "monthlyAgorot" | "annualAgorot">): boolean {

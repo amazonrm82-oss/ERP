@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { pricingFootnote, pricingFootnoteParts, SOON_LINE } from "@/features/landing/pricing";
+
 // Issue 29 (the owner's homepage review), priorities 2 and 3: layout only, no new text.
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 const LANDING = "src/features/landing/components";
@@ -48,5 +50,14 @@ describe("issue 29, priorities 2 and 3", () => {
     const sections = read(`${LANDING}/sections.tsx`);
     expect(sections).toContain('aria-label="מהמייסד" className={`${styles.sec} ${styles.secTight} ${styles.alt}`}');
     expect(sections).toContain('aria-labelledby="faq-title" className={`${styles.sec} ${styles.secTight}`}');
+  });
+
+  it("2.5: the footnote shows as a short line and a list, with the same words as the one-line footnote", () => {
+    const parts = pricingFootnoteParts(true);
+    expect(parts.soonLine).toBe(SOON_LINE);
+    expect(pricingFootnote(true)).toBe(`${SOON_LINE} בכל החבילות: ${parts.core.join(", ")}. ${parts.privacyLine}`);
+    expect(pricingFootnoteParts(false).soonLine).toBeNull();
+    expect(pricingFootnote(false)).toBe(`בכל החבילות: ${parts.core.join(", ")}. ${parts.privacyLine}`);
+    expect(read(`${LANDING}/pricing-section.tsx`)).toContain("<PricingFootnote showsSoon={pricingShowsSoon(cards, rows)} />");
   });
 });
