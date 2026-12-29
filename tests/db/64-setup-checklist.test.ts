@@ -1686,6 +1686,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BRN-01/02 follow-up redefines app.branch_default_fill() / app.booking_links_branch() of _branch_routing_booking.sql
       // and public.booking_submit() / public.booking_manage_change() of _booking_waitlist_deposits.sql last (one write)
       "_booking_branch_one_write.sql",
+      // WA-07 follow-up (1039) ב re-adds whatsapp_sends_automatic_shape of _whatsapp_auto_reply.sql last (an auto reply's copy
+      // of the text may be emptied), then validates it
+      "_conversation_auto_reply_skip.sql",
+      "_conversation_auto_reply_skip_validate.sql",
+      // TKT-05 follow-up (1042) ב redefines public.ticket_survey_public_submit() of _ticket_satisfaction_survey.sql last
+      "_ticket_survey_low_score_notice.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

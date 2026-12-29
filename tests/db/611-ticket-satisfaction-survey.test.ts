@@ -276,6 +276,54 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     expect(kept).toEqual(["bucket", "request_id", "views", "window_start"]);
   });
 
+  it("owner (1042) ב: a score of 1..2 tells the ticket's handler once (else owners and admins); nothing for 3..5", async () => {
+    const TITLE = "סקר שביעות רצון: התקבל ציון נמוך";
+    const notices = (t: string) =>
+      asAdmin(async (q) =>
+        (
+          await q<{ user_id: string; type: string; title: string; body: string; entity_type: string }>(
+            "select user_id, type, title, body, entity_type from public.notifications where organization_id = $1 and entity_id = $2 and title = $3 order by user_id",
+            [org, t, TITLE],
+          )
+        ).rows,
+      );
+    const handler = await addMember(org, owner.id, "member", "csat-handler");
+    const giveTo = (t: string, u: U) => asAdmin((q) => q("update public.tickets set owner_id = $2 where id = $1", [t, u.id]));
+    const numberOf = (t: string) => asAdmin(async (q) => (await q<{ n: string }>("select number::text as n from public.tickets where id = $1", [t])).rows[0].n);
+
+    // a score of 1: the handler alone, with the ticket's number and the score only (never the comment, subject or name)
+    const low = await surveyed();
+    await giveTo(low.ticket, handler);
+    expect(await submit(low.token, 1, "השירות היה גרוע, דנה כהן כועסת")).toEqual({ status: "saved" });
+    const sent = await notices(low.ticket);
+    expect(sent).toEqual([
+      { user_id: handler.id, type: "system", title: TITLE, body: `פנייה #${await numberOf(low.ticket)}: ציון 1 מתוך 5.`, entity_type: "ticket" },
+    ]);
+    for (const word of ["גרוע", "דנה", "כהן", "המדפסת"]) expect(sent[0].body + sent[0].title).not.toContain(word);
+    // once: the ticket's answer is taken, a second submit tells no one again
+    expect(await submit(low.token, 2)).toEqual({ status: "answered" });
+    expect(await notices(low.ticket)).toHaveLength(1);
+
+    // a score of 2 whose handler can no longer take it: the active owners and admins
+    const admin = await addMember(org, owner.id, "admin", "csat-admin");
+    const gone = await addMember(org, owner.id, "member", "csat-gone");
+    const fallback = await surveyed();
+    await giveTo(fallback.ticket, gone);
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, gone.id]));
+    expect(await submit(fallback.token, 2)).toEqual({ status: "saved" });
+    expect((await notices(fallback.ticket)).map((r) => r.user_id).sort()).toEqual([owner.id, admin.id].sort());
+
+    // 3..5: nothing
+    for (const score of [3, 4, 5]) {
+      const fine = await surveyed();
+      await giveTo(fine.ticket, handler);
+      expect(await submit(fine.token, score)).toEqual({ status: "saved" });
+      expect(await notices(fine.ticket), String(score)).toHaveLength(0);
+    }
+    // nobody calls the notice but the submit
+    expect((await pgError(asUser(owner.id, (q) => q("select app.ticket_survey_low_score_notice($1, $2, 1)", [org, low.ticket])))).code).toBe("42501");
+  });
+
   it("an English customer gets only the English template (HEB-07); the other business is untouched; no client calls the server's parts", async () => {
     const s = await surveyed({ locale: "en" });
     const tpl = await asAdmin(async (q) => (await q<{ locale: string }>("select locale from public.message_templates where id = $1", [s.request.template_id])).rows[0]);
