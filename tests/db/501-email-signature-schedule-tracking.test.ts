@@ -379,7 +379,8 @@ describe("EML-06, owner (782) א: open and click counts, off by default", () => 
     const outside = ["https://g.page/r/review-me", "https://pay.provider.example/card/update/abc", `${SITE}/f/quote/abc`, "https://shop.example/offer"];
     const mint = async (job: Claimed) =>
       asAdmin(async (q) => (await q<{ r: { open: string; links: Record<string, string> } }>("select app.email_tracking_mint($1, $2, $3, $4::jsonb) as r", [job.id, job.lease, SITE, JSON.stringify(outside)])).rows[0].r);
-    // not a review request: no click token at all, whatever the composer listed
+    // not a review request: no click token, whatever the composer listed (the business keeps no CMP-03 list here; since owner
+    // (1058) ב a card email's listed links are wrapped by that list, test 619)
     expect((await mint(await cardJob())).links).toEqual({});
     const review = await prepared(org, { channel: "email", message_type: "review_request", template_id: t, lead_id: lead, reply_to_user_id: member.id });
     const minted = await mint(review);

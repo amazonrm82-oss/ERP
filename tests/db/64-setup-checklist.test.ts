@@ -1704,6 +1704,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // API-04 follow-ups redefine app.api_key_check() of _public_api.sql, app.webhook_fanout() and app.webhook_fanout_event()
       // of _outgoing_webhooks.sql last (the key and destination locks)
       "_api_key_race.sql",
+      // HEB-07 wave 4 completion item 16 redefines both composers (the customer's language at send time) and
+      // app.pdf_kept_locale_of() of _pdf_locale_stored.sql last
+      "_customer_locale_send_time.sql",
+      // EML-06 owner (1058) ב redefines app.email_tracking_mint() of _campaign_click_links.sql last (card emails' clicks)
+      "_card_email_click_links.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

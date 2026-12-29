@@ -79,7 +79,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // RET-03 follow-up owner (977) א (_nps_survey_page.sql, was 52c91c7e…): 021776's body plus one nps_survey branch (app.nps_survey_refusal) and the {קישור לסקר} link minted last by app.nps_survey_link_issue; rechecked by a diff of the bodies; test 591.
   // TKT-05 owner (1031) א (_ticket_satisfaction_survey.sql, was 93c2ae17…): that body plus the ticket_survey branch (the
   // refusal right before sending, the survey link minted last); rechecked by a diff of the bodies
-  "app.sms_compose_core(uuid,uuid,text)": "2d9c1d7da511a2813a58aa3cacfd786a",
+  // HEB-07 wave 4 completion item 16 (_customer_locale_send_time.sql, was 2d9c1d7d…): that body plus one block above the
+  // sendable check: a template with a system mark that is no longer in the customer's language is replaced by the
+  // equivalent marked template of that language with exactly its link fields, only while the queued one is sendable (app.message_template_for_locale); rechecked by a diff of the bodies; test 618
+  "app.sms_compose_core(uuid,uuid,text)": "adc0711ab0b7ffdcb22bcae3980abc27",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

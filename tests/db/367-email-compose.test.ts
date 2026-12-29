@@ -109,7 +109,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // TKT-05 owner (1031) א (_ticket_satisfaction_survey.sql, was 8ddf3d4f…): that body plus the ticket_survey branch
   // (app.ticket_survey_refusal right before sending; {קישור לסקר} minted last by app.ticket_survey_link_issue, never the NPS
   // link); a service type, so no envelope or unsubscribe; rechecked by a diff of the bodies
-  "app.email_compose_core(uuid,uuid,text)": "f1f0f80843b108435d35030485497fca",
+  // HEB-07 wave 4 completion item 16 (_customer_locale_send_time.sql, was f1f0f808…): that body plus one block above the
+  // sendable check (app.message_template_for_locale, the customer's language at send time); rechecked by a diff; test 618
+  "app.email_compose_core(uuid,uuid,text)": "c7e5b456912dfe9269128e2efa71e281",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

@@ -860,6 +860,10 @@ const RERUN = [
   // item 17 (AUT-14): public.ai_step_compose and app.automation_template_problem last
   migrationFile("_ai_step_options_templates.sql"),
   migrationFile("_api_key_race.sql"),
+  // HEB-07 wave 4 completion item 16: both composers and app.pdf_kept_locale_of() last
+  migrationFile("_customer_locale_send_time.sql"),
+  // EML-06 owner (1058) ב: app.email_tracking_mint() last
+  migrationFile("_card_email_click_links.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

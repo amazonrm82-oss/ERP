@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { BCC_FILES_ELSEWHERE_TEXT, bccAttachmentsEntryId, bccEntryAttachmentLines, isBccEmailEntry } from "@/features/inbound-email/bcc-entry";
-import { EMAIL_TRACKING_FEATURE, EMAIL_TRACKING_TEXTS } from "@/features/message-sending/email-tracking";
+import { CAMPAIGN_CLICK_TEXTS, EMAIL_TRACKING_FEATURE, EMAIL_TRACKING_TEXTS } from "@/features/message-sending/email-tracking";
 import { attachmentNotStoredLines, emailAttachmentLines, emailEntryText, emailForwardedLine } from "@/features/messaging/timeline-entry";
 import { PLAN_CAPABILITIES } from "@/features/plans/capabilities";
 import { planHintMessage } from "@/lib/errors";
@@ -24,9 +24,11 @@ describe("owner (810) ב: open counts from the basic plan up", () => {
     expect(planHintMessage("feature:email_tracking")).toMatch(/מחבילה בסיסית/);
   });
 
-  it("(809) א: the card speaks of opens only", () => {
+  it("(809) א, as changed by (1058) ב: the switch card names opens; clicks are told on the links card, card emails included", () => {
     expect(EMAIL_TRACKING_TEXTS.title).not.toMatch(/הקלק/);
     expect(EMAIL_TRACKING_TEXTS.intro).not.toMatch(/הקלק/);
+    expect(EMAIL_TRACKING_TEXTS.intro).toMatch(/גם באימייל מכרטיס הרשומה/);
+    expect(CAMPAIGN_CLICK_TEXTS.intro).toMatch(/מכרטיס הרשומה/);
   });
 
   it("the settings form disables the switch without the key and lets a switch left on be turned off", () => {
