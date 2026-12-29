@@ -52,7 +52,7 @@ export function RotWord() {
 
   useEffect(() => {
     const measure = () => {
-      const spans = cell.current ? Array.from(cell.current.children) : [];
+      const spans = cell.current ? [...cell.current.children] : [];
       const next = spans.map((el) => Math.ceil(el.getBoundingClientRect().width));
       setWidths(next.length === ROT_WORDS.length && next.every((w) => w > 0) ? next : null);
     };
