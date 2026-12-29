@@ -5,8 +5,9 @@ import styles from "./landing.module.css";
 // (pause-button.tsx, landing.module.css). One picture for screen readers (role img with a label).
 const LABEL = "פניות מכל המקורות נכנסות ל-Mexuz ומחולקות לצוות";
 
-const SOURCES = [
-  { y: 50, title: "פייסבוק ואינסטגרם", sub: "Lead Ads, בקרוב", dur: 2.2, begin: 0, short: "פייסבוק ואינסטגרם" },
+// `short` fits the phone's 64px box; `shortSub` is a second line under it (the phone drops `sub`, but never "בקרוב")
+const SOURCES: { y: number; title: string; sub: string; dur: number; begin: number; short: string; shortSub?: string }[] = [
+  { y: 50, title: "פייסבוק ואינסטגרם", sub: "Lead Ads, בקרוב", dur: 2.2, begin: 0, short: "פייסבוק", shortSub: "בקרוב" },
   { y: 130, title: "טופס באתר", sub: "וכפתור צף", dur: 2.55, begin: 0.5, short: "טופס באתר" },
   { y: 210, title: "קוד QR", sub: "שלט, פלייר, רכב", dur: 2.9, begin: 1, short: "קוד QR" },
   { y: 290, title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", dur: 3.25, begin: 1.5, short: "כרטיס ביקור" },
@@ -92,9 +93,14 @@ function Phone() {
         <g key={s.title}>
           <Wire d={`M${xs[i]} 82 C ${xs[i]} 180, 180 140, 180 220`} dur={2 + i * 0.3} begin={i * 0.4} r={4} />
           <rect className={styles.src} x={xs[i] - 32} y={38} width={64} height={44} rx={10} />
-          <text className={styles.srcm} x={xs[i]} y={64} textAnchor="middle">
+          <text className={styles.srcm} x={xs[i]} y={s.shortSub ? 57 : 64} textAnchor="middle">
             {s.short}
           </text>
+          {s.shortSub ? (
+            <text className={styles.srcm} x={xs[i]} y={73} textAnchor="middle">
+              {s.shortSub}
+            </text>
+          ) : null}
         </g>
       ))}
       {PEOPLE.map((p, i) => (
