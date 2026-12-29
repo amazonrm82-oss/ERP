@@ -27,9 +27,9 @@ const SUBJECT_LABELS: Record<SubjectType, string> = {
   credit: "זיכוי",
 };
 
-/** The amounts line: a credit's total with VAT, else the discount and the net before VAT. */
+/** The amounts line: a credit's amount before VAT (owner (1060) ב), else the discount and the net before VAT. */
 function amountsText(item: { subjectType: SubjectType; discountBp: number | null; amountAgorot: number | null }): string {
-  if (item.subjectType === "credit") return `סכום הזיכוי, כולל מע"מ: ${formatMoney(item.amountAgorot ?? 0)}`;
+  if (item.subjectType === "credit") return `סכום הזיכוי לפני מע"מ: ${formatMoney(item.amountAgorot ?? 0)}`;
   return `הנחה כוללת: ${percentText(item.discountBp ?? 0)} · סכום לפני מע"מ, כולל שורות רשות: ${formatMoney(item.amountAgorot ?? 0)}`;
 }
 

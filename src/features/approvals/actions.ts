@@ -52,7 +52,7 @@ export async function addApprovalRuleAction(orgId: string, _prev: FormState, for
   if (!is(APPROVAL_KINDS, kind)) fieldErrors.kind = "בחרו מתי נדרש אישור.";
   if (!is(APPROVER_KINDS, approverKind)) fieldErrors.approver_kind = "בחרו מי מאשר.";
   if (roles.length === 0) fieldErrors.requester_roles = "סמנו לפחות תפקיד אחד.";
-  // APR-01 credits: a credit rule's threshold is an amount too (with VAT; 0 = every credit)
+  // APR-01 credits: a credit rule's threshold is an amount too (before VAT, owner (1060) ב; 0 = every credit)
   const byAmount = kind === "quote_amount" || kind === "credit_amount";
   const threshold = typeof thresholdRaw === "string" ? (byAmount ? parseShekels(thresholdRaw) : parsePercent(thresholdRaw)) : null;
   if (threshold === null) {

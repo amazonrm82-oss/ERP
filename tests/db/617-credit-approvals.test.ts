@@ -62,6 +62,23 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     run(u, async (q) => (await one<{ r: Row }>(q, "select public.approval_decide($1, $2, $3, $4) as r", [org, request, decision, note])).r);
   const notices = (u: U) =>
     asAdmin(async (q) => (await q<{ title: string; entity_id: string }>("select title, entity_id from public.notifications where user_id = $1 and type = 'approval'", [u.id])).rows);
+  /** A credit_required refusal's DETAIL: the caller's own credit, the amount BEFORE VAT (owner (1060) ב). */
+  const refusal = async (promise: Promise<unknown>) => {
+    const error = (await pgError(promise)) as { hint?: string; detail?: string };
+    expect(error.hint).toBe("approval:credit_required");
+    return JSON.parse(error.detail ?? "{}") as { status: string; amount_agorot: number; document_id: string | null; contact_id: string | null };
+  };
+  /** A hand credit with its own net and VAT (DOC-02), no original. */
+  const splitCredit = (u: U, net: number, vat: number) =>
+    run(u, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot) values ($1, $2, 'credit_invoice', $3, $4, $5, $6) returning id",
+          [org, contact, `C-${++seq}`, net + vat, net, vat],
+        )
+      ).id,
+    );
   const requestRow = (id: string) => asAdmin((q) => one<Row>(q, "select * from public.approval_requests where id = $1", [id]));
 
   beforeAll(async () => {
@@ -100,7 +117,7 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     );
   });
 
-  it("the rule kind: owners and admins add credit_amount rules with an amount threshold; the shape is checked", async () => {
+  it("the rule kind: owners and admins add credit_amount rules with an amount threshold before VAT; the shape is checked", async () => {
     const id = await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member"], approver_kind: "role", approver_role: "manager" });
     expect(await run(member, async (q) => (await q("select id from public.approval_rules where id = $1", [id])).rowCount)).toBe(1);
     expect((await pgError(rule(admin, { kind: "credit_amount", threshold_bp: 100, approver_kind: "role", approver_role: "admin" }))).code).toBe("23514");
@@ -117,22 +134,25 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
   it("a rule binds a member's hand credit until an approver approves that credit; one approval is spent by one credit", async () => {
     await clearRules();
     await rule(admin, { kind: "credit_amount", threshold_agorot: 1000, requester_roles: ["member"], approver_kind: "role", approver_role: "manager" });
-    // at or under the threshold: free
+    // owner (1060) ב: judged BEFORE VAT, split by the original's own rate (17%): a total of 1,170 is 1,000 before VAT, at
+    // the threshold, so free although the total is above it; 1,171 is 1,001 (half up), above it
     expect(await handCredit(member, 1000)).toBeTruthy();
-    // above it: refused, with the hint and the latest request's status
-    const refused = await pgError(handCredit(member, 2000));
-    expect(refused).toMatchObject({ hint: "approval:credit_required" });
-    expect(await state(member, 2000)).toMatchObject({ needed: true, approved: false, request: null });
+    expect(await handCredit(member, 1170)).toBeTruthy();
+    expect((await refusal(handCredit(member, 1171))).amount_agorot).toBe(1001);
+    // above it: refused, with the hint, the latest request's status and the amount before VAT
+    const refused = await refusal(handCredit(member, 2000));
+    expect(refused).toMatchObject({ status: "none", amount_agorot: 1709, document_id: original });
+    expect(await state(member, 1709)).toMatchObject({ needed: true, approved: false, request: null });
 
-    const asked = await ask(member, { amount: 2000, note: "  לקוח  החזיר  " });
+    const asked = await ask(member, { amount: 1709, note: "  לקוח  החזיר  " });
     expect(asked.status).toBe("pending");
     const request = asked.id as string;
-    expect(await requestRow(request)).toMatchObject({ subject_type: "credit", credit_document_id: original, credit_contact_id: contact, amount_agorot: "2000", note: "לקוח החזיר", requester_role: "member" });
-    expect((await pgError(ask(member, { amount: 2000 }))).hint).toBe("approval:pending");
+    expect(await requestRow(request)).toMatchObject({ subject_type: "credit", credit_document_id: original, credit_contact_id: contact, amount_agorot: "1709", note: "לקוח החזיר", requester_role: "member" });
+    expect((await pgError(ask(member, { amount: 1709 }))).hint).toBe("approval:pending");
     expect((await notices(manager)).map((n) => n.entity_id)).toContain(request);
     expect((await notices(manager)).find((n) => n.entity_id === request)?.title).toBe("בקשה לאשר זיכוי");
     // still refused while pending
-    expect((await pgError(handCredit(member, 2000))).hint).toBe("approval:credit_required");
+    expect((await refusal(handCredit(member, 2000))).status).toBe("pending");
 
     // who may decide and read
     expect((await pgError(decide(member, request, "approve"))).hint).toBe("approval:self");
@@ -142,12 +162,12 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     expect(await run(outsider, async (q) => (await q("select 1 from public.approval_requests where id = $1", [request])).rowCount)).toBe(0);
     const inbox = await run(manager, async (q) => (await one<{ r: { waiting: Row[] } }>(q, "select public.approval_inbox($1) as r", [org])).r);
     const item = inbox.waiting.find((w) => w.id === request);
-    expect(item).toMatchObject({ subject_type: "credit", subject_id: original, changed: false, amount_agorot: 2000 });
+    expect(item).toMatchObject({ subject_type: "credit", subject_id: original, changed: false, amount_agorot: 1709 });
     expect(await run(manager, async (q) => (await one<{ n: number }>(q, "select public.approval_waiting_count($1) as n", [org])).n)).toBeGreaterThanOrEqual(1);
 
     expect((await decide(manager, request, "approve")).status).toBe("approved");
     expect((await notices(member)).find((n) => n.entity_id === request)?.title).toBe("הזיכוי אושר");
-    expect(await state(member, 2000)).toMatchObject({ needed: true, approved: true });
+    expect(await state(member, 1709)).toMatchObject({ needed: true, approved: true });
     // another person cannot spend it; another amount is not covered
     expect((await pgError(handCredit(other, 2000))).hint).toBe("approval:credit_required");
     expect((await pgError(handCredit(member, 2500))).hint).toBe("approval:credit_required");
@@ -157,9 +177,10 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     expect((await requestRow(request)).used_at).not.toBeNull();
     const again = await pgError(handCredit(member, 2000));
     expect(again).toMatchObject({ hint: "approval:credit_required" });
-    expect(await state(member, 2000)).toMatchObject({ approved: false, request: { id: request, used: true } });
+    expect(await state(member, 1709)).toMatchObject({ approved: false, request: { id: request, used: true } });
+    expect(await refusal(handCredit(member, 2000))).toMatchObject({ status: "used" });
     // asking again for a used approval makes a new request
-    expect((await ask(member, { amount: 2000 })).status).toBe("pending");
+    expect((await ask(member, { amount: 1709 })).status).toBe("pending");
   });
 
   it("a credit with no original is matched by its customer", async () => {
@@ -173,6 +194,17 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     expect(await handCredit(member, 300, { original: null })).toBeTruthy();
     // a customer must be named; one the caller cannot read is refused
     expect((await pgError(ask(member, { document: null, amount: 300 }))).hint).toBe("approval:credit_customer");
+  });
+
+  it("a hand credit's own net is judged; with no original and no net the total is (fail closed)", async () => {
+    await clearRules();
+    await rule(admin, { kind: "credit_amount", threshold_agorot: 280, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
+    // net 256 + VAT 44 = 300: 256 before VAT, under 280
+    expect(await splitCredit(member, 256, 44)).toBeTruthy();
+    // no original, no net: the total 300 is the amount, above 280
+    expect((await refusal(handCredit(member, 300, { original: null }))).amount_agorot).toBe(300);
+    // a recorded net above the threshold is the amount asked for
+    expect((await refusal(splitCredit(member, 290, 49))).amount_agorot).toBe(290);
   });
 
   it("owners, admins and a role the rule does not name are exempt; without the key nothing applies", async () => {
@@ -235,16 +267,19 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
       run(u, async (q) =>
         (await one<{ r: Row }>(q, "select public.invoice_credit_begin($1, $2, $3, $4) as r", [org, randomUUID(), original, JSON.stringify({ reason: "החזרה", amount_agorot: amount })])).r,
       );
-    expect((await pgError(begin(creditor, 5000))).hint).toBe("approval:credit_required");
+    // owner (1060) ב: judged on the request's own net: 5,000 with 17% VAT is 4,274 before VAT
+    const refused = await refusal(begin(creditor, 5000));
+    expect(refused).toMatchObject({ amount_agorot: 4274, document_id: original });
     // the admin credits freely
     expect((await begin(admin, 5000)).status).toBe("pending");
-    const asked = await ask(creditor, { amount: 5000 });
+    const asked = await ask(creditor, { amount: refused.amount_agorot });
     await decide(admin, asked.id as string, "approve");
     const r = await begin(creditor, 5000);
     expect(r.status).toBe("pending");
     expect(await requestRow(asked.id as string)).toMatchObject({ used_issue_request_id: r.request_id });
     expect((await pgError(begin(creditor, 5000))).hint).toBe("approval:credit_required");
-    // at or under the threshold no approval is asked
+    // at or under the threshold no approval is asked: 1,170 with VAT is 1,000 before it
+    expect((await begin(creditor, 1170)).status).toBe("pending");
     expect((await begin(creditor, 900)).status).toBe("pending");
   });
 

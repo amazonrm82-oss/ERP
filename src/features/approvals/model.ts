@@ -5,7 +5,7 @@ import { formatMoney } from "@/lib/format";
 
 import type { CreditTarget, SubjectType } from "./paths";
 
-// APR-01 credits (owner (570); migration credit_approvals): credit_amount, a credit invoice whose total is above an amount
+// APR-01 credits (owner (570), (1060) ב; migration credit_approvals): credit_amount, a credit invoice above an amount before VAT
 export const APPROVAL_KINDS = ["quote_discount", "quote_amount", "credit_amount"] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
@@ -308,7 +308,7 @@ export function parseShekels(raw: string): number | null {
 export function ruleConditionText(rule: { kind: ApprovalKind; thresholdBp: number | null; thresholdAgorot: number | null }): string {
   if (rule.kind === "quote_discount") return `הנחה כוללת מעל ${percentText(rule.thresholdBp ?? 0)}`;
   if (rule.kind === "credit_amount") {
-    return (rule.thresholdAgorot ?? 0) === 0 ? "כל חשבונית זיכוי" : `זיכוי מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (כולל מע"מ)`;
+    return (rule.thresholdAgorot ?? 0) === 0 ? "כל חשבונית זיכוי" : `זיכוי מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ)`;
   }
   return `סכום ההצעה מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ)`;
 }

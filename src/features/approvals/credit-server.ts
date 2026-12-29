@@ -7,7 +7,8 @@ import type { Database } from "@/lib/database.types";
 import { dbErrorMessage } from "@/lib/errors";
 
 // APR-01 credits (owner (570); migration credit_approvals): a manager's or member's credit invoice that a credit_amount rule
-// binds is refused with hint approval:credit_required, and the DETAIL carries the person's own credit (status, amount, the
+// binds is refused with hint approval:credit_required, and the DETAIL carries the person's own credit (status, the amount
+// before VAT (owner (1060) ב), the
 // original or the customer). The save action then asks for the approval itself (lead's choice: one step for the person;
 // asking is harmless, rate limited, and the approvers are told), and answers what happened.
 

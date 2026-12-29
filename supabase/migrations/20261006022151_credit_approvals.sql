@@ -19,14 +19,22 @@
 -- only (app.payment_refunds_check, public.payment_link_refund_begin), so an approval rule could never bind anyone. The rule
 -- kind for them waits for the owner's answer on who may refund (a question in the report).
 --
--- The rule: kind `credit_amount`, threshold_agorot = a credit whose TOTAL (with VAT, as the credit document records it;
--- a hand credit has no reliable before-VAT figure) is above X needs an approval; X = 0 means every credit. requester_roles,
--- the approver and the switch as every rule.
+-- The rule: kind `credit_amount`, threshold_agorot = a credit whose amount BEFORE VAT is above X needs an approval; X = 0
+-- means every credit (owner (1060) ב, 29 December 2026: one basis for every rule, as quotes, (560) ב). requester_roles, the
+-- approver and the switch as every rule. The before-VAT amount (app.credit_net_amount):
+--   * a credit request through the provider: the request's own net (payload.totals.net_agorot, what
+--     app.invoice_credit_open computed from its lines or its split);
+--   * a hand credit: its recorded net_agorot (DOC-02) when typed; else, against an original, the total split by the
+--     original's own VAT: no VAT on the original (vat_agorot 0 or rate 0) = the total; else its vat_rate_bp,
+--     net = total x 10000 / (10000 + rate) half up (app.invoice_credit_open's split); else the original's net/total ratio,
+--     half up; else the total;
+--   * a hand credit with no original and no net: the TOTAL (fail closed: the rule applies at least as strictly as it would
+--     on the true before-VAT amount).
 --
 -- The request (subject_type 'credit'): a credit does not exist before it is made, so the request is its own subject. It
 -- records the credit asked for: the original document (credit_document_id, a live tax invoice or invoice-receipt the caller
 -- reads) or, for a credit with no original, the customer (credit_deal_id / credit_contact_id / credit_company_id, at least
--- one, read by the caller), and amount_agorot. Its fingerprint (app.credit_approval_fingerprint) is the amount with the
+-- one, read by the caller), and amount_agorot = the before-VAT amount above. Its fingerprint (app.credit_approval_fingerprint) is the amount with the
 -- original, else with the customer; the reason is not part of it (owner (563) ב's rule for quotes: only money). The
 -- request also keeps the original's own deal, contact and company, so a purge of the customer takes the request with it
 -- (cascade; app.approval_requests_strip_notes then empties its notes in the audit log). A credit request is read by its
@@ -41,7 +49,8 @@
 --     with a session: auth.uid() not null; the provider's record and the pull run without one);
 --   * AFTER INSERT trigger invoice_issue_requests_zz_credit_approval on app.invoice_issue_requests (a person's credit
 --     request: payload doc_type credit_invoice, requested_by_server null; amount = payload.totals.total_agorot, original =
---     source.original_document_id). A repeated idempotency key inserts nothing, so it is never judged twice.
+--     source.original_document_id; the amount judged is payload.totals.net_agorot). A repeated idempotency key inserts
+--     nothing, so it is never judged twice.
 --   Both call app.credit_approval_take, which needs nothing when no rule applies to the caller's role (owners, admins,
 --   no key, no rule, amount at or under every threshold), else takes the caller's own approved, unused credit request of
 --   that fingerprint whose steps cover every rule that applies now (row FOR UPDATE, so two credits never spend one
@@ -162,7 +171,8 @@ alter policy approval_requests_select on public.approval_requests
 -- ----------------------------------------------------------------------------
 -- The measure, the fingerprint and the steps
 -- ----------------------------------------------------------------------------
--- the credit asked for: the amount with the original document; with no original, the amount with the customer
+-- the credit asked for: the before-VAT amount (app.credit_net_amount) with the original document; with no original, with the
+-- customer
 create or replace function app.credit_approval_fingerprint(p_amount bigint, p_document uuid, p_deal uuid, p_contact uuid,
                                                            p_company uuid) returns text
 language sql immutable
@@ -175,8 +185,43 @@ as $$
 $$;
 revoke all on function app.credit_approval_fingerprint(bigint, uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- the active credit rules that bind a credit of this amount by a person of this role: [] without the key, for an owner,
--- admin, viewer or nobody (569 ב); a rule applies when the amount is above its threshold (0 = every credit)
+-- The before-VAT amount of a credit (owner (1060) ב; see the header): the net when known, else the total split by the
+-- original's own VAT, else the total (fail closed). p_total and p_net in agorot; p_document the original or null.
+create or replace function app.credit_net_amount(p_org uuid, p_total bigint, p_net bigint, p_document uuid) returns bigint
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_doc record;
+begin
+  if p_net is not null then
+    return p_net;
+  end if;
+  if p_total is null or p_document is null then
+    return p_total;
+  end if;
+  select d.amount_agorot, d.net_agorot, d.vat_agorot, d.vat_rate_bp into v_doc
+    from public.accounting_documents d where d.organization_id = p_org and d.id = p_document;
+  if not found then
+    return p_total;
+  end if;
+  if v_doc.vat_agorot = 0 or v_doc.vat_rate_bp = 0 then
+    return p_total;
+  end if;
+  if coalesce(v_doc.vat_rate_bp, 0) > 0 then
+    -- half up: the split app.invoice_credit_open makes of a provider credit
+    return floor((2 * p_total::numeric * 10000 + (10000 + v_doc.vat_rate_bp)) / (2 * (10000 + v_doc.vat_rate_bp)))::bigint;
+  end if;
+  if v_doc.net_agorot is not null and coalesce(v_doc.amount_agorot, 0) > 0 then
+    return floor((2 * p_total::numeric * v_doc.net_agorot + v_doc.amount_agorot) / (2 * v_doc.amount_agorot))::bigint;
+  end if;
+  return p_total;
+end;
+$$;
+revoke all on function app.credit_net_amount(uuid, bigint, bigint, uuid) from public, anon, authenticated, service_role;
+
+-- the active credit rules that bind a credit of this before-VAT amount by a person of this role: [] without the key, for an
+-- owner, admin, viewer or nobody (569 ב); a rule applies when the amount is above its threshold (0 = every credit)
 create or replace function app.credit_approval_steps(p_org uuid, p_role text, p_amount bigint) returns jsonb
 language sql stable security definer
 set search_path = ''
@@ -251,7 +296,8 @@ begin
     from public.approval_requests r
    where r.organization_id = p_org and r.subject_type = 'credit' and r.requested_by = v_uid and r.fingerprint = v_fingerprint
    order by r.created_at desc, r.id desc limit 1;
-  -- DETAIL: the caller's own facts of the credit (what public.approval_request_credit takes), so the app can ask for it
+  -- DETAIL: the caller's own facts of the credit (what public.approval_request_credit takes; amount_agorot before VAT), so
+-- the app can ask for it
   raise exception 'this credit needs an approval' using errcode = 'P0001', hint = 'approval:credit_required',
     detail = jsonb_build_object('status', coalesce(v_last, 'none'), 'amount_agorot', p_amount, 'document_id', p_document,
                                 'deal_id', case when p_document is null then p_deal end,
@@ -270,8 +316,11 @@ begin
   if auth.uid() is null or not app.is_member(new.organization_id) then
     return null;
   end if;
-  perform app.credit_approval_take(new.organization_id, new.amount_agorot, new.original_document_id, new.deal_id,
-                                   new.contact_id, new.company_id, new.id, null);
+  -- owner (1060) ב: judged before VAT
+  perform app.credit_approval_take(new.organization_id,
+                                   app.credit_net_amount(new.organization_id, new.amount_agorot, new.net_agorot,
+                                                         new.original_document_id),
+                                   new.original_document_id, new.deal_id, new.contact_id, new.company_id, new.id, null);
   return null;
 end;
 $$;
@@ -288,7 +337,10 @@ begin
   if auth.uid() is null or new.requested_by_server is not null then
     return null;
   end if;
-  perform app.credit_approval_take(new.organization_id, (new.payload -> 'totals' ->> 'total_agorot')::bigint,
+  -- owner (1060) ב: judged before VAT, on the net the request computed (its total when no net is stored)
+  perform app.credit_approval_take(new.organization_id,
+                                   coalesce((new.payload -> 'totals' ->> 'net_agorot')::bigint,
+                                            (new.payload -> 'totals' ->> 'total_agorot')::bigint),
                                    (new.source ->> 'original_document_id')::uuid, (new.source ->> 'deal_id')::uuid,
                                    (new.source ->> 'contact_id')::uuid, (new.source ->> 'company_id')::uuid, null, new.id);
   return null;
@@ -385,7 +437,8 @@ begin
   returning id into v_id;
 
   insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
-  select distinct p_org, a.user_id, 'approval', 'בקשה לאשר זיכוי', 'סכום הזיכוי: ' || app.payment_amount_text(p_amount),
+  select distinct p_org, a.user_id, 'approval', 'בקשה לאשר זיכוי',
+         'סכום הזיכוי לפני מע"מ: ' || app.payment_amount_text(p_amount),
          'approval_request', v_id
     from unnest(v_approvers) as a(user_id)
    where a.user_id is distinct from v_uid;
@@ -395,7 +448,8 @@ $$;
 revoke all on function app.approval_credit_open(uuid, uuid, uuid, uuid, uuid, bigint, text) from public, anon, service_role;
 grant execute on function app.approval_credit_open(uuid, uuid, uuid, uuid, uuid, bigint, text) to authenticated;
 
--- INVOKER: the original document or the customer must be one the caller reads (RLS), then the definer asks
+-- INVOKER: the original document or the customer must be one the caller reads (RLS), then the definer asks. p_amount is the
+-- credit's amount BEFORE VAT (the figure a credit_required refusal's DETAIL carries)
 create or replace function public.approval_request_credit(p_org uuid, p_document uuid default null, p_deal uuid default null,
                                                           p_contact uuid default null, p_company uuid default null,
                                                           p_amount bigint default null, p_note text default null) returns jsonb
