@@ -360,11 +360,17 @@ export function Quote() {
   );
 }
 
-/** SMS-06 (owner, 18 November 2026): SMS is bought in prepaid packs in every plan, never a monthly quota; prices from SMS_PACKS. */
-export function smsPacksAnswer(): string {
+export const SMS_PACKS_SOON_LINE = "רכישת חבילות נפתחת בקרוב.";
+
+/** SMS-06 (owner, 18 November 2026): SMS is bought in prepaid packs in every plan, never a monthly quota; prices from SMS_PACKS.
+ * `packsOpen`: whether a real billing provider exists to buy them (owner (339) ב; a boolean from the server, never an env). */
+export function smsPacksAnswer(packsOpen = true): string {
   const packs = SMS_PACKS.map((pack) => `${formatNumber(pack.segments)} הודעות ב-${formatNumber(Math.round(pack.priceAgorot / 100))} ₪`);
-  return `קונים חבילת הודעות מראש, בכל חבילת מנוי: ${packs.slice(0, -1).join(", ")} או ${packs[packs.length - 1]}, לפני מע"מ. הודעה ארוכה נספרת כשתיים או יותר.`;
+  const answer = `קונים חבילת הודעות מראש, בכל חבילת מנוי: ${packs.slice(0, -1).join(", ")} או ${packs[packs.length - 1]}, לפני מע"מ. הודעה ארוכה נספרת כשתיים או יותר.`;
+  return packsOpen ? answer : `${answer} ${SMS_PACKS_SOON_LINE}`;
 }
+
+const SMS_QUESTION = "כמה עולה SMS?";
 
 export const FAQ = [
   { q: "כמה זמן לוקח להתחיל?", a: "נרשמים, נותנים שם לעסק ומוסיפים ליד תוך דקות. ייבוא הלקוחות מאקסל לוקח כרבע שעה, ואפשר לבטל ייבוא." },
@@ -372,10 +378,12 @@ export const FAQ = [
   { q: "אפשר לייבא ממערכת אחרת?", a: "כן. Excel או CSV, עם מיפוי עמודות, זיהוי כפולים, ויצירת סטטוסים ומקורות שחסרים תוך כדי." },
   { q: "אפשר לבטל בכל עת?", a: "כן, בלי התחייבות. הביטול נכנס לתוקף בסוף התקופה ששולמה, והנתונים זמינים לייצוא לפני הסגירה." },
   { q: "יש WhatsApp?", a: "חיוג ו-WhatsApp בלחיצה מכל ליד ואיש קשר כבר היום, עם תבניות הודעה. הודעות אוטומטיות ב-WhatsApp בדרך." },
-  { q: "כמה עולה SMS?", a: smsPacksAnswer() },
+  { q: SMS_QUESTION, a: smsPacksAnswer() },
 ];
 
-export function Faq() {
+/** `smsPacksOpen`: from the server's provider readiness (provider-readiness.ts), so the SMS answer says while packs cannot be
+ * bought yet. */
+export function Faq({ smsPacksOpen = true }: { smsPacksOpen?: boolean } = {}) {
   return (
     <section aria-labelledby="faq-title" className={styles.sec}>
       <div className={`${styles.wrap} ${styles.center}`}>
@@ -387,7 +395,7 @@ export function Faq() {
           {FAQ.map((item) => (
             <details key={item.q}>
               <summary>{item.q}</summary>
-              <p>{item.a}</p>
+              <p>{item.q === SMS_QUESTION ? smsPacksAnswer(smsPacksOpen) : item.a}</p>
             </details>
           ))}
         </div>

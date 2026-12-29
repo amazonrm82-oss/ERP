@@ -54,7 +54,8 @@ export default async function LandingPage({ searchParams }: Props) {
   const signupHref = signupClickHref(source, partner);
   const plans = await readPublicPlans();
   // owner (339) ב: read from the provider configuration on the server; only feature keys go on
-  const waiting = waitingForProvider(providerReadiness());
+  const readiness = providerReadiness();
+  const waiting = waitingForProvider(readiness);
   return (
     <>
     {/* WEB-03: structured data (name, address, logo, what the product is; no price or rating); a data block, never run */}
@@ -76,7 +77,7 @@ export default async function LandingPage({ searchParams }: Props) {
         <IndustryLinks pages={INDUSTRY_PAGE_LINKS} />
         <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />
         <Quote />
-        <Faq />
+        <Faq smsPacksOpen={readiness.billing !== false} />
         {/* RVW-99: the widget only while the server checks it (both keys set) */}
         <ContactSection whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
         <Cta signupHref={signupHref} />

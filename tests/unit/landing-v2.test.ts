@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { CONTACT_BUSINESS_TYPES, CONTACT_CONSENT_VERSION, CONTACT_HONEYPOT_FIELD, CONTACT_STARTED_FIELD, contactBusinessTypeField, contactFormHosts, contactFormToken, contactMessage } from "@/features/landing/contact";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
 import { ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
-import { FAQ, smsPacksAnswer } from "@/features/landing/components/sections";
+import { FAQ, SMS_PACKS_SOON_LINE, smsPacksAnswer } from "@/features/landing/components/sections";
 import { SMS_PACKS } from "@/features/sms-balance/packs";
 import { comparisonRows, HIGHLIGHTED_PLAN_KEY, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
 import { honeypotFilled, WAITLIST_CONSENT_VERSION } from "@/features/landing/waitlist";
@@ -91,6 +91,9 @@ describe("LND-20 v2 price cards", () => {
     expect(sms?.a).toBe(smsPacksAnswer());
     for (const pack of SMS_PACKS) expect(sms?.a).toContain(`${Math.round(pack.priceAgorot / 100)} ₪`);
     expect(sms?.a).not.toMatch(/מכסה חודשית|אגורות להודעה/);
+    // owner (339) ב: while no real billing provider exists, packs cannot be bought yet, and the answer says so
+    expect(smsPacksAnswer(true)).not.toContain(SMS_PACKS_SOON_LINE);
+    expect(smsPacksAnswer(false)).toBe(`${smsPacksAnswer(true)} ${SMS_PACKS_SOON_LINE}`);
   });
 });
 
@@ -98,7 +101,7 @@ describe("LND-20 v2 page", () => {
   it("follows the prototype's order, with no invented numbers strip", () => {
     const page = read("src/app/page.tsx");
     // LND-14: the sign-up buttons carry the counting link
-    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection />", "<Steps />", "<ProductBlocks />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq />", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter />"];
+    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection />", "<Steps />", "<ProductBlocks />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter />"];
     const at = order.map((part) => page.indexOf(part));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
