@@ -68,7 +68,7 @@ describe("the catalog", () => {
     expect(fns.length).toBeGreaterThanOrEqual(9);
     for (const f of fns) {
       // the one exception: the timeline's row source (RPT-04 completion), a definer that answers ids and codes of one bounded
-      // range to members only and leaves the subject rule to the invoker run; its body is pinned in test 617
+      // range to members only and leaves the subject rule to the invoker run; its body is pinned in test 623
       expect(f.definer, f.name).toBe(f.name === "report_builder_activity_rows");
       expect(f.anon, f.name).toBe(false);
     }

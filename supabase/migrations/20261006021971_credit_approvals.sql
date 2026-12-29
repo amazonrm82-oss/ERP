@@ -440,7 +440,7 @@ end;
 $$;
 revoke all on function app.credit_recent_total(uuid, text[], uuid, uuid) from public, anon, authenticated, service_role;
 -- the sum's read goes by the existing index accounting_documents_org_created_idx (organization_id, created_at) (delta review of
--- aa2c8ec4 asked for a partial index of credit invoices by time: the planner chose the existing one over it, test 617, so a
+-- aa2c8ec4 asked for a partial index of credit invoices by time: the planner chose the existing one over it, test 624, so a
 -- second index would only cost writes)
 
 -- The check at the moment a person credits: nothing when no rule binds the caller; else spends one approval or refuses

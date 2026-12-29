@@ -28,7 +28,7 @@
 --     a number, its period and the one before).
 -- (5) public.custom_report_records: 021629's body plus each timeline item's own fields (`activity`: type, author, at, record),
 --     because the timeline has no list export to read its cells from.
--- Measured after (the same data, test 617): see the test's bounds.
+-- Measured after (the same data, test 623): see the test's bounds.
 --
 -- Every statement is safe to run twice. No drops, no row removal.
 
