@@ -98,7 +98,7 @@ export function nearestPassing(
 }
 
 /** Where the colour picker starts when no colour is set: the design system's accent (--mx-blue-600). */
-export const DEFAULT_PICKER_COLOR = "#1e56d6";
+export const DEFAULT_PICKER_COLOR = "#2a5be0";
 
 export type BrandTheme = "light" | "dark";
 

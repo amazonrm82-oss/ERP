@@ -11,7 +11,7 @@ type CardHeaderProps = { title: string; action?: ReactNode; id?: string };
 export function CardHeader({ title, action, id }: CardHeaderProps) {
   return (
     <div className="flex min-h-14 items-center justify-between gap-3 border-b border-line px-4 py-2 sm:px-5">
-      <h2 id={id} className="text-base font-semibold">
+      <h2 id={id} className="text-section font-section">
         {title}
       </h2>
       {action}

@@ -28,12 +28,12 @@ export function PageHeader({ title, description, back, actions, badges, meta }: 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           {badges ? (
-            <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold leading-tight text-balance break-words">
+            <h1 className="flex flex-wrap items-center gap-2 text-2xl font-title leading-tight text-balance break-words">
               <span className="min-w-0">{title}</span>
               {badges}
             </h1>
           ) : (
-            <h1 className="text-2xl font-semibold leading-tight text-balance break-words">{title}</h1>
+            <h1 className="text-2xl font-title leading-tight text-balance break-words">{title}</h1>
           )}
           {description ? <p className="mt-1 text-md text-ink-soft">{description}</p> : null}
           {meta ? <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">{meta}</div> : null}
