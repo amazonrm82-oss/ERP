@@ -107,7 +107,9 @@ describe("landing: capabilities waiting for a provider (owner (339) ב)", () => 
 
   it("1052: Google is ready only by the owner's switch, TikTok only with a real adapter (only the fake exists)", () => {
     expect(providerReadiness({}).google).toBe(false);
-    expect(providerReadiness({ GOOGLE_ADS_LEADS_ENABLED: "on" }).google).toBe(true);
+    expect(providerReadiness({ GOOGLE_ADS_LEADS_ENABLED: "on", PROVIDER_SECRETS_KEY: "k" }).google).toBe(true);
+    // the per-business key is stored sealed with INT-02's key: without it no connection can be checked
+    expect(providerReadiness({ GOOGLE_ADS_LEADS_ENABLED: "on" }).google).toBe(false);
     expect(providerReadiness({ GOOGLE_ADS_LEADS_ENABLED: "yes" }).google).toBe(false);
     expect(providerReadiness({ TIKTOK_LEADS_PROVIDER: "fake" }).tiktok).toBe(false);
     const text = readFileSync(path.join(process.cwd(), "src/features/tiktok-leads/provider/select.ts"), "utf8");

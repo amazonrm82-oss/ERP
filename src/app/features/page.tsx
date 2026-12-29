@@ -19,6 +19,10 @@ export const metadata: Metadata = publicPageMetadata({
   index: true,
 });
 
+// 1056 ב: rendered per request like "/", so the provider readiness (env booleans only, no database call) is current
+// without a redeploy
+export const dynamic = "force-dynamic";
+
 /** LND-20 v2 (5): every capability that works today, from the landing catalog (texts unchanged), in the landing page's dark style. */
 export default function FeaturesPage() {
   // 1056 ב: a capability that only works by sending is listed only while a sending provider is ready (booleans only)

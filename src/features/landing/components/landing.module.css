@@ -1560,7 +1560,7 @@
   .footer li a {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 

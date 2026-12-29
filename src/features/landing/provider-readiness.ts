@@ -56,9 +56,9 @@ export function providerReadiness(env: Env = process.env): ProviderReadiness {
     cardCharge: REAL_CARD_CHARGE_PROVIDERS.length > 0,
     // BIL-03: a real billing adapter, without which no SMS pack can be bought (a fake never counts)
     billing: REAL_BILLING_PROVIDERS.length > 0,
-    // CAP-13: Google Ads lead forms work once the owner's switch is on (enabled.ts, its only reader); TikTok needs a real
-    // adapter named by TIKTOK_LEADS_PROVIDER (none is built; its webhook secret is read only by its own webhook file)
-    google: googleLeadsEnabled(env),
+    // CAP-13: Google Ads lead forms work once the owner's switch is on (enabled.ts, its only reader) and INT-02's key is set
+    // (it opens each connection's stored key); TikTok needs a real adapter named by TIKTOK_LEADS_PROVIDER (none is built; its webhook secret is read only by its own webhook file)
+    google: googleLeadsEnabled(env) && filled(env, "PROVIDER_SECRETS_KEY"),
     tiktok: REAL_TIKTOK_PROVIDERS.includes((env.TIKTOK_LEADS_PROVIDER?.trim() ?? "").toLowerCase()),
   };
 }
