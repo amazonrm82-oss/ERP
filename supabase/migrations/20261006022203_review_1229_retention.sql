@@ -10,7 +10,7 @@
 --   (on delete cascade); its audit entries stay (the month only);
 -- * app.nps_requests (RET-03): a sent survey removed 13 months after it ended (answered, else its expiry); its view counters go
 --   with it (on delete cascade); the score itself (public.nps_responses) stays.
--- app.run_old_rows_purge is 021726's body plus the three blocks.
+-- app.run_old_rows_purge is 021726's body plus the three blocks (the auto replies' before the jobs' block).
 -- No statement starts with drop, no row is deleted; every statement is safe to run twice.
 
 create or replace function app.run_whatsapp_auto_replies_purge() returns integer
@@ -120,6 +120,12 @@ begin
   exception when others then
     raise warning 'old rows purge of billing_webhook_events failed: %', sqlstate;
   end;
+  -- RVW-259: the auto replies before the jobs, so a job a removed reply named can go the same night
+  begin
+    v_n := v_n + app.run_whatsapp_auto_replies_purge();
+  exception when others then
+    raise warning 'old rows purge of whatsapp_auto_replies failed: %', sqlstate;
+  end;
   begin
     v_n := v_n + app.run_jobs_purge();
   exception when others then
@@ -152,11 +158,6 @@ begin
     raise warning 'old rows purge of platform_sending_holds failed: %', sqlstate;
   end;
   -- RVW-259 (review_1229_retention): three more schema-app tables
-  begin
-    v_n := v_n + app.run_whatsapp_auto_replies_purge();
-  exception when others then
-    raise warning 'old rows purge of whatsapp_auto_replies failed: %', sqlstate;
-  end;
   begin
     v_n := v_n + app.run_agency_reports_purge();
   exception when others then

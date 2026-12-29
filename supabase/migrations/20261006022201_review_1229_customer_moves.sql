@@ -9,7 +9,7 @@
 --   leads_booking_deposit_holds_convert) and a merge to the kept record (trigger activities_merge_booking_deposit_holds on the
 --   `merged` entry), so the hold follows the person exactly as the job does. app.booking_deposit_refusal is unchanged.
 -- RVW-257: the same for the TKT-05 survey request (app.ticket_survey_requests, app.ticket_survey_refusal unchanged):
---   triggers leads_ticket_survey_requests_convert and activities_merge_ticket_survey_requests. The page's language
+--   triggers leads_tickets_zz_survey_requests_convert and activities_merge_ticket_survey_requests. The page's language
 --   (app.ticket_survey_public_business reads the request's person) follows too.
 -- RVW-260: a lead merged into a lead that is already converted (or converted by the merge itself, 020560's order) sent the
 --   duplicate's tickets, waitlist entries, class enrollments and cancellation-policy events to the converted lead, where no
@@ -18,9 +18,12 @@
 --   their clash rule against that contact. Bodies: 021949's app.merge_tickets, 021712's app.merge_booking_waitlist, 021716's
 --   app.merge_class_enrollments and 021714's app.merge_policy_events plus that branch (the two new merge functions take it
 --   too).
--- Lock order and depth are those of the existing conversion and merge triggers (after update on leads / after insert on
--- activities). No new grant; every function is definer, no grants. No statement starts with drop, no row is deleted, no
--- escaped code point; every statement is safe to run twice.
+-- Lock order: the conversion of a hold first locks the holds' meetings in id order, as the deposit sweep
+-- (app.run_booking_deposit_sweep) takes a meeting before its hold, so the two never wait on each other the other way round;
+-- the survey requests' conversion trigger is named leads_tickets_zz_survey_requests_convert so it fires after
+-- leads_tickets_convert and the ticket's row lock orders it. Merges run on the `merged` entry like the existing movers.
+-- No new grant; every function is definer, no grants. No statement starts with drop, no row is deleted, no escaped code
+-- point; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
 -- RVW-256: the deposit reminder's hold
@@ -30,6 +33,13 @@ language plpgsql security definer
 set search_path = ''
 as $$
 begin
+  -- the sweep's order: the meetings first, by id, then the holds
+  perform 1 from public.meetings m
+   where m.organization_id = new.organization_id
+     and m.id in (select h.meeting_id from app.booking_deposit_holds h
+                   where h.organization_id = new.organization_id and h.lead_id = new.id)
+   order by m.id
+   for update;
   update app.booking_deposit_holds h set lead_id = null, contact_id = new.converted_contact_id, updated_at = now()
    where h.organization_id = new.organization_id and h.lead_id = new.id;
   return null;
@@ -95,7 +105,7 @@ end;
 $$;
 revoke all on function app.leads_ticket_survey_requests_convert() from public, anon, authenticated, service_role;
 
-create or replace trigger leads_ticket_survey_requests_convert after update of converted_contact_id on public.leads
+create or replace trigger leads_tickets_zz_survey_requests_convert after update of converted_contact_id on public.leads
   for each row
   when (new.converted_contact_id is not null and old.converted_contact_id is distinct from new.converted_contact_id)
   execute function app.leads_ticket_survey_requests_convert();
