@@ -357,7 +357,9 @@ describe("documents for signature (SGN-02)", () => {
     expect((await storeWith("he")).locale).toBeNull();
     const none = await storeWith(null);
     expect(none.locale).toBeNull();
-    expect(await run(owner, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, null, $2) as l", [org, none.docId])).l)).toBe("he");
+    // HEB-07 wave 4 completion item 16 (_customer_locale_send_time.sql): with no kept language a remake follows the document's
+    // customer (here English), no longer a plain Hebrew
+    expect(await run(owner, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, null, $2) as l", [org, none.docId])).l)).toBe("en");
     // 021461's timeout is kept on both customer writers
     for (const fn of ["public.signature_pdf_public_store(text, bigint, text, text, text)", "public.quote_signed_pdf_public_store(text, bigint, text, text, text, text)"]) {
       const config = await asAdmin(async (q) => (await one<{ c: string[] }>(q, "select proconfig as c from pg_proc where oid = $1::regprocedure", [fn])).c);

@@ -846,6 +846,8 @@ const RERUN = [
   migrationFile("_ticket_satisfaction_survey_validate.sql"),
   migrationFile("_follower_role_scope.sql"),
   migrationFile("_booking_branch_one_write.sql"),
+  // HEB-07 wave 4 completion item 16: both composers and app.pdf_kept_locale_of() last
+  migrationFile("_customer_locale_send_time.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

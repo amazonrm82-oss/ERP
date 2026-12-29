@@ -12,8 +12,9 @@ import { customerTexts } from "./texts";
 /**
  * HEB-07 (681) ב, owner (690) ב: the language a stored PDF is made in. A first file follows the customer's language; a
  * remake replaces a file that was already stored, so it is made again in the language that file was ORIGINALLY made in
- * (`kept`: public.pdf_kept_locale's answer, 021471; a file made before that has none, and anything we have no file for, is
- * Hebrew), whatever the customer prefers today.
+ * (`kept`: public.pdf_kept_locale's answer, 021471; anything we have no file for is Hebrew), whatever the customer prefers
+ * today. When no language was kept (a file made before 021471), the database answers the document's customer's language
+ * (wave 4 completion item 16, _customer_locale_send_time.sql), so such a remake follows the customer as its first file would.
  */
 export function pdfLocaleFor(remake: boolean, customer: CustomerLocale | undefined, kept?: unknown): CustomerLocale {
   return remake ? keptPdfLocale(kept) : (customer ?? BASE_LOCALE);

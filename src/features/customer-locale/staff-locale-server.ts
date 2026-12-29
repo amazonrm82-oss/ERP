@@ -55,7 +55,8 @@ export async function staffCustomerLocale(
 /**
  * Owner (690) ב: the language a remake of this document's stored PDF is rendered in, the one its file was originally made in
  * (public.pdf_kept_locale, 021471, with the person's own session: kept even after the file itself was removed). Only the
- * database's real answer counts: 'he' when no language was kept (a file made before 021471). A read error, a throw, or a
+ * database's real answer counts: when no language was kept (a file made before 021471) it answers the document's customer's
+ * language (app.customer_locale_kept, _customer_locale_send_time.sql). A read error, a throw, or a
  * document the session cannot read (null) answers null: the caller makes nothing and the person tries again (review 1, the
  * review-M1 pattern of the sent-state read), never a remake in a guessed language.
  */

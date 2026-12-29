@@ -1686,6 +1686,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BRN-01/02 follow-up redefines app.branch_default_fill() / app.booking_links_branch() of _branch_routing_booking.sql
       // and public.booking_submit() / public.booking_manage_change() of _booking_waitlist_deposits.sql last (one write)
       "_booking_branch_one_write.sql",
+      // HEB-07 wave 4 completion item 16 redefines both composers (the customer's language at send time) and
+      // app.pdf_kept_locale_of() of _pdf_locale_stored.sql last
+      "_customer_locale_send_time.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
