@@ -23,7 +23,7 @@ import { Popover } from "@/components/ui/popover";
 import { SearchPicker, type SearchPickerResult } from "@/components/ui/search-picker";
 import { ReorderButtons } from "@/components/ui/reorder-buttons";
 import { ListSkeleton, Skeleton } from "@/components/ui/skeleton";
-import { ListCard, ListCards, Table, Td, Th, Tr } from "@/components/ui/table";
+import { ListCard, ListCards, RowHeader, Table, TableFoot, Td, Th, Tr } from "@/components/ui/table";
 import { IntentLink } from "@/components/ui/intent-link";
 import { TextLink } from "@/components/ui/text-link";
 import { ToastProvider, ToastView, useToast } from "@/components/ui/toast";
@@ -388,6 +388,34 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
               </Td>
             </Tr>
           </tbody>
+        </Table>
+        <Table caption="עסקאות לפי נציג, עם שורת סיכום">
+          <thead>
+            <tr>
+              <Th>נציג</Th>
+              <Th>עסקאות</Th>
+              <Th>סכום</Th>
+            </tr>
+          </thead>
+          <tbody>
+            <Tr>
+              <RowHeader>דנה כהן</RowHeader>
+              <Td>4</Td>
+              <Td>₪12,500</Td>
+            </Tr>
+            <Tr>
+              <RowHeader>יוסי לוי</RowHeader>
+              <Td>2</Td>
+              <Td>₪6,000</Td>
+            </Tr>
+          </tbody>
+          <TableFoot>
+            <tr>
+              <RowHeader>סך הכול</RowHeader>
+              <Td>6</Td>
+              <Td>₪18,500</Td>
+            </tr>
+          </TableFoot>
         </Table>
         <ListCards label="לידים">
           <ListCard href="#" title="דנה כהן" subtitle={<span dir="ltr">052-1234567</span>} meta={<Badge tone="accent">חדש</Badge>} />

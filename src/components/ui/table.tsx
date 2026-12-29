@@ -7,11 +7,24 @@ import { cn } from "@/lib/cn";
  * A data table. It scrolls sideways inside its own box, never the page (360px).
  * The caption names the table for screen readers; hide it when a heading above says the same.
  */
-export function Table({ caption, hideCaption, className, children }: { caption: string; hideCaption?: boolean; className?: string; children: ReactNode }) {
+export function Table({
+  caption,
+  hideCaption,
+  className,
+  tableClassName,
+  children,
+}: {
+  caption: string;
+  hideCaption?: boolean;
+  className?: string;
+  // on the table itself: a minimum width so many columns scroll sideways instead of squeezing (min-w-[36rem])
+  tableClassName?: string;
+  children: ReactNode;
+}) {
   return (
     // FXA-09: the box that scrolls sideways is reachable and named, so a keyboard can scroll it
     <div role="region" aria-label={caption} tabIndex={0} className={cn("overflow-x-auto rounded-lg border border-line bg-surface", className)}>
-      <table className="w-full border-collapse text-md">
+      <table className={cn("w-full border-collapse text-md", tableClassName)}>
         <caption className={cn("px-4 py-3 text-start font-semibold", hideCaption && "sr-only")}>{caption}</caption>
         {children}
       </table>
@@ -34,7 +47,17 @@ export function Td({ className, ...props }: ComponentProps<"td">) {
 }
 
 export function Tr({ className, ...props }: ComponentProps<"tr">) {
-  return <tr className={cn("last:[&>td]:border-b-0 hover:bg-canvas", className)} {...props} />;
+  return <tr className={cn("last:[&>td]:border-b-0 last:[&>th]:border-b-0 hover:bg-canvas", className)} {...props} />;
+}
+
+/** The cell that names its row (a person's name in a per-rep report): read by screen readers before each value. */
+export function RowHeader({ className, ...props }: ComponentProps<"th">) {
+  return <th scope="row" className={cn("border-b border-line px-4 py-3 text-start align-middle font-medium", className)} {...props} />;
+}
+
+/** A totals row under the body: a line above it, the canvas shade and bold numbers. Put Td / RowHeader cells inside. */
+export function TableFoot({ children }: { children: ReactNode }) {
+  return <tfoot className="border-t-2 border-line bg-canvas font-semibold [&_td]:border-b-0 [&_th]:border-b-0">{children}</tfoot>;
 }
 
 type ListCardProps = {
