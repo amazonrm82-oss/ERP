@@ -1709,6 +1709,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_customer_locale_send_time.sql",
       // EML-06 owner (1058) ב redefines app.email_tracking_mint() of _campaign_click_links.sql last (card emails' clicks)
       "_card_email_click_links.sql",
+      // Wave 4 completion item 10: app.whatsapp_meeting_fallback_one() / app.run_meeting_customer_upkeep() and the
+      // meeting row's fallback columns (validated after), then app.sweep_whatsapp_media() of _whatsapp_media.sql last
+      "_whatsapp_meeting_fallback.sql",
+      "_whatsapp_meeting_fallback_validate.sql",
+      "_whatsapp_media_late_uploads.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

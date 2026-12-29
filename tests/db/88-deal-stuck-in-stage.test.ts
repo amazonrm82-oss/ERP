@@ -864,6 +864,9 @@ const RERUN = [
   migrationFile("_customer_locale_send_time.sql"),
   // EML-06 owner (1058) ב: app.email_tracking_mint() last
   migrationFile("_card_email_click_links.sql"),
+  migrationFile("_whatsapp_meeting_fallback.sql"),
+  migrationFile("_whatsapp_meeting_fallback_validate.sql"),
+  migrationFile("_whatsapp_media_late_uploads.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
