@@ -6153,7 +6153,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   redefined there; `app.booking_links_branch` is a no-op. Tests 609, 610, 611, 616; tests 64 and 88 end with the eight files. The advisor's
   findings on `public.shared_inbox_tickets_set` and `app.whatsapp_auto_replies` are expected.
 - Wave 1-5 gaps, batch seven (owner 28 December 2026, answers (1032) א, (1039) ב, (1042) ב, (1043) ב; wave 4 completion items 12, 15,
-  17; migrations 021955-021963; independent reviews and delta reviews): WA-07 follow-up (1039) ב (021955, 021956 validates
+  17; migrations 021955-021963, applied by the lead and md5 checked (15 functions) 29 December 2026; independent reviews and delta reviews): WA-07 follow-up (1039) ב (021955, 021956 validates
   `whatsapp_sends_automatic_shape`): the automatic out-of-hours reply is not an answer. `app.messages_conversation_state` (last
   redefined in 021955, 021595's body plus one check) touches and reopens nothing for an outbound WhatsApp message whose job is a WA-07
   reply (`app.messages_conversation_auto_reply`, definer, no grants: the send row marked `auto_reply`, or `app.whatsapp_auto_replies`
