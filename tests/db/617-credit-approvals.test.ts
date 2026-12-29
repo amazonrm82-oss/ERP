@@ -186,8 +186,10 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
   it("a credit with no original is matched by its customer", async () => {
     await clearRules();
     await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
-    expect((await pgError(handCredit(member, 300, { original: null }))).hint).toBe("approval:credit_required");
-    const asked = await ask(member, { document: null, contact, amount: 300 });
+    // no original, no net: judged at the business's VAT split, 300 / 1.18 = 254
+    const refused = await refusal(handCredit(member, 300, { original: null }));
+    expect(refused).toMatchObject({ amount_agorot: 254, contact_id: contact, document_id: null });
+    const asked = await ask(member, { document: null, contact, amount: 254 });
     await decide(admin, asked.id as string, "approve");
     // another customer is not covered
     expect((await pgError(handCredit(member, 300, { original: null, contactId: otherContact }))).hint).toBe("approval:credit_required");
@@ -196,15 +198,48 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     expect((await pgError(ask(member, { document: null, amount: 300 }))).hint).toBe("approval:credit_customer");
   });
 
-  it("a hand credit's own net is judged; with no original and no net the total is (fail closed)", async () => {
+  it("a hand credit is judged at least at the business's own VAT split (18% today); a typed net only raises it", async () => {
     await clearRules();
     await rule(admin, { kind: "credit_amount", threshold_agorot: 280, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
-    // net 256 + VAT 44 = 300: 256 before VAT, under 280
+    // net 256 + VAT 44 = 300: the floor is 254 (300 / 1.18, half up), the typed 256 is above it, under 280
     expect(await splitCredit(member, 256, 44)).toBeTruthy();
-    // no original, no net: the total 300 is the amount, above 280
-    expect((await refusal(handCredit(member, 300, { original: null }))).amount_agorot).toBe(300);
-    // a recorded net above the threshold is the amount asked for
+    // no original, no net: the floor, 340 / 1.18 = 288, above 280
+    expect((await refusal(handCredit(member, 340, { original: null }))).amount_agorot).toBe(288);
+    // a typed net above the floor is the amount asked for (339: floor 287, typed 290)
     expect((await refusal(splitCredit(member, 290, 49))).amount_agorot).toBe(290);
+  });
+
+  it("review: typed figures never lower the judged amount (a net of 0, a person-recorded original with odd figures)", async () => {
+    await clearRules();
+    await rule(admin, { kind: "credit_amount", threshold_agorot: 1000, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
+    // net 0, VAT = the whole: judged at the floor, 2,000 / 1.18 = 1,695
+    expect((await refusal(splitCredit(member, 0, 2000))).amount_agorot).toBe(1695);
+    // an original the member recorded by hand with a net of 1, then credited in full: the original never counts
+    const oddNet = await run(member, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot) values ($1, $2, 'tax_invoice', $3, 2000, 1, 1999) returning id",
+          [org, contact, `T-odd-${++seq}`],
+        )
+      ).id,
+    );
+    expect((await refusal(handCredit(member, 2000, { original: oddNet }))).amount_agorot).toBe(1695);
+    // and one with an odd VAT rate
+    const oddRate = await run(member, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot, vat_rate_bp) values ($1, $2, 'tax_invoice', $3, 2000, 1000, 1000, 10000) returning id",
+          [org, contact, `T-odd-${++seq}`],
+        )
+      ).id,
+    );
+    expect((await refusal(handCredit(member, 2000, { original: oddRate }))).amount_agorot).toBe(1695);
+    // even a threshold of 0 binds a net of 0
+    await clearRules();
+    await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
+    expect((await refusal(splitCredit(member, 0, 300))).amount_agorot).toBe(254);
   });
 
   it("owners, admins and a role the rule does not name are exempt; without the key nothing applies", async () => {
@@ -290,6 +325,55 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
       (await one<{ s: unknown[] }>(q, "select app.approval_rule_steps($1, 'member', 100, 50, 100, false, true) as s", [org])).s,
     );
     expect(steps).toEqual([]);
+  });
+
+  it("review: only the requester, owners and admins withdraw a credit request; the definer re-checks what the caller reads", async () => {
+    await clearRules();
+    await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member", "manager"], approver_kind: "role", approver_role: "admin" });
+    const asked = await ask(member, { amount: 4321 });
+    const withdraw = (u: U) => run(u, async (q) => (await one<{ r: Row }>(q, "select public.approval_withdraw($1, $2) as r", [org, asked.id])).r);
+    expect((await pgError(withdraw(other))).code).toBe("42501");
+    expect((await pgError(withdraw(manager))).code).toBe("42501");
+    expect((await withdraw(admin)).status).toBe("withdrawn");
+    // a direct call of the definer on a document the caller does not read answers as not found
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      const direct = (document: string | null, contactId: string | null) =>
+        run(member, (q) => q("select app.approval_credit_open($1, $2, null, $3, null, 500, null)", [org, document, contactId]));
+      expect((await pgError(direct(original, null))).code).toBe("42501");
+      expect((await pgError(direct(null, contact))).code).toBe("42501");
+    } finally {
+      await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
+  });
+
+  it("review: a provider credit request that ends failed, or is released, gives its approval back", async () => {
+    await clearRules();
+    await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
+    const begin = (amount: number) =>
+      run(creditor, async (q) =>
+        (await one<{ r: Row }>(q, "select public.invoice_credit_begin($1, $2, $3, $4) as r", [org, randomUUID(), original, JSON.stringify({ reason: "החזרה", amount_agorot: amount })])).r,
+      );
+    const refused = await refusal(begin(2340));
+    const asked = await ask(creditor, { amount: refused.amount_agorot });
+    await decide(admin, asked.id as string, "approve");
+    const r = await begin(2340);
+    expect((await requestRow(asked.id as string)).used_issue_request_id).toBe(r.request_id);
+    // the worker's path ends it failed (nothing was issued)
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', finished_at = now() where id = $1", [r.request_id]));
+    expect(await requestRow(asked.id as string)).toMatchObject({ used_at: null, used_issue_request_id: null });
+    const again = await begin(2340);
+    expect((await requestRow(asked.id as string)).used_issue_request_id).toBe(again.request_id);
+  });
+
+  it("review: an erasure empties the note of a credit request of the erased customer", async () => {
+    await clearRules();
+    await rule(admin, { kind: "credit_amount", threshold_agorot: 0, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
+    const asked = await ask(member, { amount: 777, note: "פרטים אישיים" });
+    await asAdmin((q) =>
+      q("insert into public.audit_log (organization_id, entity_type, entity_id, action, changes) values ($1, 'contacts', $2, 'erase', '{}'::jsonb)", [org, contact]),
+    );
+    expect((await requestRow(asked.id as string)).note).toBeNull();
   });
 
   it("the request goes with its customer when the customer is purged", async () => {

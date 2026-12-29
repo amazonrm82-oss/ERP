@@ -24,12 +24,11 @@
 -- approver and the switch as every rule. The before-VAT amount (app.credit_net_amount):
 --   * a credit request through the provider: the request's own net (payload.totals.net_agorot, what
 --     app.invoice_credit_open computed from its lines or its split);
---   * a hand credit: its recorded net_agorot (DOC-02) when typed; else, against an original, the total split by the
---     original's own VAT: no VAT on the original (vat_agorot 0 or rate 0) = the total; else its vat_rate_bp,
---     net = total x 10000 / (10000 + rate) half up (app.invoice_credit_open's split); else the original's net/total ratio,
---     half up; else the total;
---   * a hand credit with no original and no net: the TOTAL (fail closed: the rule applies at least as strictly as it would
---     on the true before-VAT amount).
+--   * a hand credit (review of 3077dfa5, item 1: typed figures never lower it): the floor is the total split at the
+--     business's own document VAT rate today (half up; the total when it charges no VAT or its status is unknown, fail
+--     closed); a typed net_agorot counts only above the floor; an original's own split (no VAT = the total, else its rate,
+--     else its net/total ratio, half up) counts only when the server wrote the original (provider_document_id set) and only
+--     above the floor; a person-recorded original never counts.
 --
 -- The request (subject_type 'credit'): a credit does not exist before it is made, so the request is its own subject. It
 -- records the credit asked for: the original document (credit_document_id, a live tax invoice or invoice-receipt the caller
@@ -72,6 +71,11 @@
 -- app.quote_approval_needs (021421) and app.approval_rule_steps (021422) now read only the quote rules: a credit rule must
 -- never join a quote, order or deal (before, an unreadable quote's "every rule applies" would have taken it).
 --
+-- Review of 3077dfa5: a credit request is withdrawn only by its requester, owners and admins (app.approval_subject's
+-- `editable` = app.is_admin); app.approval_credit_open re-checks that the caller reads the original or each named customer;
+-- a provider credit request that ends `failed`, or that an owner or admin released, gives its approval back
+-- (app.invoice_issue_requests_credit_release); app.approval_requests_erase (021422's body plus the marked lines) empties
+-- the notes of credit requests of an erased customer.
 -- Constraints on the growing approval_requests are added NOT VALID here and validated in the next migration (RVW-136).
 -- Every statement is safe to run twice. No statement starts with drop; no row removal.
 
@@ -185,37 +189,53 @@ as $$
 $$;
 revoke all on function app.credit_approval_fingerprint(bigint, uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- The before-VAT amount of a credit (owner (1060) ב; see the header): the net when known, else the total split by the
--- original's own VAT, else the total (fail closed). p_total and p_net in agorot; p_document the original or null.
+-- The before-VAT amount of a hand credit (owner (1060) ב; review of 3077dfa5, item 1): typed figures never LOWER it.
+--   floor = the total split at the business's own document VAT rate today (app.org_document_vat_rate in the business zone,
+--           half up); the total when the business charges no VAT or its status is unknown (fail closed);
+--   a typed net (DOC-02) counts only above the floor (greatest);
+--   an original's own split counts only when the original was written by the server (provider_document_id set), and only
+--           above the floor: no VAT on it = the total; else its vat_rate_bp, half up (app.invoice_credit_open's split);
+--           else its net/total ratio, half up.
+-- A person-recorded original (its rate, net or VAT typed by a person) never counts. The provider path judges the net the
+-- server computed (payload.totals.net_agorot) and does not use this function. p_total and p_net in agorot.
 create or replace function app.credit_net_amount(p_org uuid, p_total bigint, p_net bigint, p_document uuid) returns bigint
 language plpgsql stable security definer
 set search_path = ''
 as $$
 declare
+  v_rate integer;
+  v_floor bigint;
+  v_judged bigint;
   v_doc record;
 begin
-  if p_net is not null then
-    return p_net;
+  if p_total is null then
+    return null;
   end if;
-  if p_total is null or p_document is null then
-    return p_total;
+  v_rate := app.org_document_vat_rate(p_org,
+              (now() at time zone coalesce((select o.timezone from public.organizations o where o.id = p_org), 'Asia/Jerusalem'))::date);
+  if coalesce(v_rate, 0) > 0 then
+    v_floor := floor((2 * p_total::numeric * 10000 + (10000 + v_rate)) / (2 * (10000 + v_rate)))::bigint;
+  else
+    v_floor := p_total;
   end if;
-  select d.amount_agorot, d.net_agorot, d.vat_agorot, d.vat_rate_bp into v_doc
-    from public.accounting_documents d where d.organization_id = p_org and d.id = p_document;
-  if not found then
-    return p_total;
+  v_judged := greatest(v_floor, coalesce(p_net, v_floor));
+  if p_document is not null then
+    select d.amount_agorot, d.net_agorot, d.vat_agorot, d.vat_rate_bp into v_doc
+      from public.accounting_documents d
+     where d.organization_id = p_org and d.id = p_document and d.provider_document_id is not null;
+    if found then
+      if v_doc.vat_agorot = 0 or v_doc.vat_rate_bp = 0 then
+        v_judged := greatest(v_judged, p_total);
+      elsif coalesce(v_doc.vat_rate_bp, 0) > 0 then
+        v_judged := greatest(v_judged,
+          floor((2 * p_total::numeric * 10000 + (10000 + v_doc.vat_rate_bp)) / (2 * (10000 + v_doc.vat_rate_bp)))::bigint);
+      elsif v_doc.net_agorot is not null and coalesce(v_doc.amount_agorot, 0) > 0 then
+        v_judged := greatest(v_judged,
+          floor((2 * p_total::numeric * v_doc.net_agorot + v_doc.amount_agorot) / (2 * v_doc.amount_agorot))::bigint);
+      end if;
+    end if;
   end if;
-  if v_doc.vat_agorot = 0 or v_doc.vat_rate_bp = 0 then
-    return p_total;
-  end if;
-  if coalesce(v_doc.vat_rate_bp, 0) > 0 then
-    -- half up: the split app.invoice_credit_open makes of a provider credit
-    return floor((2 * p_total::numeric * 10000 + (10000 + v_doc.vat_rate_bp)) / (2 * (10000 + v_doc.vat_rate_bp)))::bigint;
-  end if;
-  if v_doc.net_agorot is not null and coalesce(v_doc.amount_agorot, 0) > 0 then
-    return floor((2 * p_total::numeric * v_doc.net_agorot + v_doc.amount_agorot) / (2 * v_doc.amount_agorot))::bigint;
-  end if;
-  return p_total;
+  return v_judged;
 end;
 $$;
 revoke all on function app.credit_net_amount(uuid, bigint, bigint, uuid) from public, anon, authenticated, service_role;
@@ -350,6 +370,29 @@ revoke all on function app.invoice_issue_requests_credit_approval() from public,
 create or replace trigger invoice_issue_requests_zz_credit_approval after insert on app.invoice_issue_requests
   for each row when (new.payload ->> 'doc_type' = 'credit_invoice') execute function app.invoice_issue_requests_credit_approval();
 
+-- review of 3077dfa5, item 4(a): a provider credit request that surely made nothing at the provider gives its approval
+-- back (used_at cleared), so the person may send the credit again: the request ended `failed` (DOC-07: failed is used only
+-- when nothing was issued; anything that may exist ends `unrecorded`), or an owner or admin released it after checking at
+-- the provider (DOC-14: credit_released_at, only for a request the provider did not issue). An `unrecorded` request keeps
+-- its approval spent until one of those.
+create or replace function app.invoice_issue_requests_credit_release() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if (new.status = 'failed' and old.status is distinct from 'failed')
+     or (new.credit_released_at is not null and old.credit_released_at is null) then
+    update public.approval_requests r
+       set used_at = null, used_issue_request_id = null
+     where r.organization_id = new.organization_id and r.subject_type = 'credit' and r.used_issue_request_id = new.id;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.invoice_issue_requests_credit_release() from public, anon, authenticated, service_role;
+create or replace trigger invoice_issue_requests_zz_credit_release after update of status, credit_released_at on app.invoice_issue_requests
+  for each row when (new.payload ->> 'doc_type' = 'credit_invoice') execute function app.invoice_issue_requests_credit_release();
+
 -- ----------------------------------------------------------------------------
 -- Asking and the form's state
 -- ----------------------------------------------------------------------------
@@ -390,7 +433,11 @@ begin
   end if;
   if p_document is not null then
     select * into v_doc from public.accounting_documents d where d.organization_id = p_org and d.id = p_document;
-    if not found or v_doc.status <> 'active' or v_doc.doc_type not in ('tax_invoice', 'tax_invoice_receipt') then
+    -- review of 3077dfa5, item 3: the caller reads it (accounting_documents_select's rule), else as not found
+    if not found or not app.document_link_readable(v_doc) then
+      raise exception 'not permitted' using errcode = '42501';
+    end if;
+    if v_doc.status <> 'active' or v_doc.doc_type not in ('tax_invoice', 'tax_invoice_receipt') then
       raise exception 'only an active tax invoice or invoice-receipt is credited' using errcode = 'P0001', hint = 'approval:credit_original';
     end if;
     v_deal := v_doc.deal_id;
@@ -402,6 +449,16 @@ begin
        or (p_contact is not null and not exists (select 1 from public.contacts c where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null))
        or (p_company is not null and not exists (select 1 from public.companies c where c.organization_id = p_org and c.id = p_company and c.deleted_at is null)) then
       raise exception 'a credit names its customer' using errcode = 'P0001', hint = 'approval:credit_customer';
+    end if;
+    -- review of 3077dfa5, item 3: the caller reads each named customer (contacts and companies by app.document_caller_reads,
+    -- the deal by its owner and team, as app.document_link_readable), else as not found
+    if (p_contact is not null and not app.document_caller_reads(p_org, 'contact', p_contact))
+       or (p_company is not null and not app.document_caller_reads(p_org, 'company', p_company))
+       or (p_deal is not null and not exists (
+             select 1 from public.deals d
+              where d.organization_id = p_org and d.id = p_deal
+                and app.user_can_read_record(p_org, v_uid, d.owner_id, d.team_id))) then
+      raise exception 'not permitted' using errcode = '42501';
     end if;
   end if;
   v_note := app.approval_note(p_note);
@@ -652,7 +709,9 @@ begin
               and (v_request.credit_document_id is null
                    or exists (select 1 from public.accounting_documents d
                                where d.organization_id = p_org and d.id = v_request.credit_document_id and d.status = 'active')),
-      'editable', coalesce(app.can_record_documents(p_org), false) or coalesce(app.can_issue_credits(p_org), false),
+      -- review of 3077dfa5, item 2: only the requester (approval_withdraw's own rule), owners and admins withdraw a credit
+      -- request
+      'editable', coalesce(app.is_admin(p_org), false),
       'discount_bp', 0, 'amount_agorot', v_request.amount_agorot, 'below_list', false,
       'steps', app.credit_approval_steps(p_org, p_role, v_request.amount_agorot),
       'fingerprint', app.credit_approval_fingerprint(v_request.amount_agorot, v_request.credit_document_id,
@@ -936,3 +995,73 @@ $$;
 revoke all on function public.approval_inbox(uuid) from public, anon;
 grant execute on function public.approval_inbox(uuid) to authenticated;
 
+-- ----------------------------------------------------------------------------
+-- Erasure: app.approval_requests_erase (review of 3077dfa5, item 4(b))
+-- ----------------------------------------------------------------------------
+-- 021422's body plus the marked lines (APR-01 credits)
+create or replace function app.approval_requests_erase() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_ids uuid[];
+begin
+  with erased as (
+    update public.approval_requests r
+       set note = null, decision_note = null
+     where r.organization_id = new.organization_id
+       and (exists (select 1 from public.quotes q
+                     where q.organization_id = r.organization_id and q.id = r.quote_id
+                       and ((new.entity_type = 'deals' and (q.deal_id = new.entity_id or q.former_deal_id = new.entity_id))
+                         or (new.entity_type = 'contacts' and (q.contact_id = new.entity_id or q.former_contact_id = new.entity_id))))
+         -- review F3: a deal request whose deal was the contact's (now, or unlinked: by the purge's FK set-null or by hand,
+         -- found by the deal's audit entries, as RVW-45 does for documents and payments)
+         -- (second review, item 4) only a request made while the deal was still the contact's: at or before the entry that
+         -- unlinked the contact. A contact is purged before it is erased, so no deal still names it (that branch is dead).
+         or (new.entity_type = 'contacts' and r.deal_id is not null
+             and exists (select 1 from public.audit_log a
+                          where a.organization_id = r.organization_id and a.entity_type = 'deals' and a.entity_id = r.deal_id
+                            and a.action = 'update' and a.changes -> 'contact_id' ->> 'old' = new.entity_id::text
+                            and r.created_at <= a.created_at))
+         or exists (select 1 from public.orders o
+                     where o.organization_id = r.organization_id and o.id = r.order_id
+                       and ((new.entity_type = 'deals' and (o.deal_id = new.entity_id or o.former_deal_id = new.entity_id))
+                         or (new.entity_type = 'contacts' and (o.contact_id = new.entity_id or o.former_contact_id = new.entity_id))
+                         or (new.entity_type = 'companies' and (o.company_id = new.entity_id or o.former_company_id = new.entity_id))))
+         -- review of 3077dfa5, item 4(b): a credit request whose customer is the erased record (now: the request's own
+         -- customer, its original's or its deal's; or unlinked: the original's or the deal's audit entry that took the contact
+         -- off, made at or after the request). A purged customer's own requests went with it (cascade).
+         or (r.subject_type = 'credit'
+             and ((new.entity_type = 'contacts' and r.credit_contact_id = new.entity_id)
+                  or (new.entity_type = 'companies' and r.credit_company_id = new.entity_id)
+                  or (new.entity_type = 'deals' and r.credit_deal_id = new.entity_id)
+                  or exists (select 1 from public.accounting_documents d
+                              where d.organization_id = r.organization_id and d.id = r.credit_document_id
+                                and ((new.entity_type = 'contacts' and d.contact_id = new.entity_id)
+                                     or (new.entity_type = 'companies' and d.company_id = new.entity_id)
+                                     or (new.entity_type = 'deals' and d.deal_id = new.entity_id)))
+                  or (new.entity_type = 'contacts'
+                      and exists (select 1 from public.deals d
+                                   where d.organization_id = r.organization_id and d.id = r.credit_deal_id
+                                     and d.contact_id = new.entity_id))
+                  or (new.entity_type = 'contacts'
+                      and exists (select 1 from public.audit_log a
+                                   where a.organization_id = r.organization_id
+                                     and ((a.entity_type = 'accounting_documents' and a.entity_id = r.credit_document_id)
+                                          or (a.entity_type = 'deals' and a.entity_id = r.credit_deal_id))
+                                     and a.action = 'update' and a.changes -> 'contact_id' ->> 'old' = new.entity_id::text
+                                     and r.created_at <= a.created_at)))))
+    returning r.id)
+  select coalesce(array_agg(e.id), '{}'::uuid[]) into v_ids from erased e;
+  if cardinality(v_ids) > 0 then
+    update public.audit_log a set changes = '{"erased": true}'::jsonb
+     where a.organization_id = new.organization_id and a.entity_type = 'approval_requests' and a.entity_id = any (v_ids);
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.approval_requests_erase() from public, anon, authenticated, service_role;
+
+create or replace trigger audit_log_approval_requests_erase after insert on public.audit_log
+  for each row when (new.action = 'erase' and new.entity_type in ('deals', 'contacts', 'companies') and new.entity_id is not null)
+  execute function app.approval_requests_erase();

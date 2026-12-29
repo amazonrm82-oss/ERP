@@ -1688,7 +1688,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_booking_branch_one_write.sql",
       // APR-01 credits redefines app.quote_approval_needs() of _approvals.sql, app.approval_rule_steps() / app.approval_subject()
       // / app.approval_request_subject() of _approvals_orders_deals.sql, public.approval_decide() / public.approval_inbox() of
-      // _deal_customer_approval.sql and the approval_requests_select policy of _approval_customer_pin.sql last, then the validation
+      // _deal_customer_approval.sql, app.approval_requests_erase() of _approvals_orders_deals.sql and the approval_requests_select
+      // policy of _approval_customer_pin.sql last, then the validation
       "_credit_approvals.sql",
       "_credit_approvals_validate.sql",
     ].map((suffix) => {
