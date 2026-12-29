@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { TextLink } from "@/components/ui/text-link";
 import {
@@ -77,7 +78,11 @@ export default async function PersonalDataAccessLogPage({ params, searchParams }
   // owner 556 ב: the business's privacy officer reads it too (read only)
   const officer = !isAdminRole(context.role) && (await getPrivacyOfficerId(orgId)) === context.user.id;
   if (!isAdminRole(context.role) && !officer) {
-    return <p className="text-sm text-ink-soft">רק בעלים, מנהלי מערכת ואחראי הפרטיות רואים את יומן הגישה למידע אישי.</p>;
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים, מנהלי מערכת ואחראי הפרטיות רואים את יומן הגישה למידע אישי." />
+      </Card>
+    );
   }
   const zone = context.org.timeZone;
   const query = await searchParams;

@@ -26,7 +26,11 @@ export default async function PrivacyRequestsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים בקשות פרטיות.</p>;
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים בקשות פרטיות." />
+      </Card>
+    );
   }
   const [rows, link] = await Promise.all([listPrivacyRequests(orgId), getPrivacyLinkStatus(orgId)]);
   const today = zoneDate(new Date(), context.org.timeZone);

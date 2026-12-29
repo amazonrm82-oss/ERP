@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { TextLink } from "@/components/ui/text-link";
 import { PersonEraseButton } from "@/features/privacy-erase/components/person-erase-button";
@@ -41,7 +42,11 @@ export default async function PrivacyRequestPage({ params }: Props) {
   if (!isUuid(requestId)) notFound();
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים בקשות פרטיות.</p>;
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים בקשות פרטיות." />
+      </Card>
+    );
   }
   const row = await getPrivacyRequest(orgId, requestId);
   if (!row) notFound();

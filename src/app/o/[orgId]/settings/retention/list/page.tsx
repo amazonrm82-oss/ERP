@@ -30,7 +30,11 @@ export default async function RetentionListPage({ params, searchParams }: Props)
   const page = parsePage((await searchParams).page);
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את רשימת מדיניות השמירה.</p>;
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את רשימת מדיניות השמירה." />
+      </Card>
+    );
   }
   // dates in the business's own time zone
   const timeZone = context.org?.timeZone ?? TIME_ZONE;

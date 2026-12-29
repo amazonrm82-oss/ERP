@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
 import { TextLink } from "@/components/ui/text-link";
 import { formatDayIn } from "@/features/lead-retention/model";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
@@ -30,7 +31,11 @@ export default async function PrivacyReportPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את דוח הפרטיות.</p>;
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח הפרטיות." />
+      </Card>
+    );
   }
   const zone = context.org.timeZone;
   // read once per request on the server

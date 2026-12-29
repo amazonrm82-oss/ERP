@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
@@ -29,13 +30,23 @@ export default async function ConsentReportPage({ params, searchParams }: Props)
   const query = await searchParams;
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות.</p>;
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
+      </Card>
+    );
   }
   const asked = Number(query.days);
   const days = isReportPeriod(asked) ? asked : 30;
   const { from, to } = reportRange(zoneDate(new Date(), context.org.timeZone), days);
   const report = await getConsentReport(orgId, from, to);
-  if (!report) return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות.</p>;
+  if (!report) {
+    return (
+      <Card>
+        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את דוח ההסכמות וההסרות." />
+      </Card>
+    );
+  }
   const { totals } = report;
 
   return (
