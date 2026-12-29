@@ -58,9 +58,11 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.webhook_disabled_notice": "c0b0a4da53ee89ef18a4bf683252dd13",
   "app.webhook_drain": "ce30d0a6a8c634689dff169e75fc3a37",
   "app.webhook_enqueue": "6673551b8da57a5be2d64083799040b1",
-  "app.webhook_fanout_event": "14e1064a3496458184043558903fdea0",
+  // API-04 follow-up (20261006022121_api_key_race.sql, was 14e1064a…): 021456's body plus the event's key and each subscribing destination taken FOR KEY SHARE NOWAIT before a delivery names them, a key already gone sent as none (the coalescing compares that key); rechecked, no other line changed
+  "app.webhook_fanout_event": "9341da2c3fce48d59c0eac8568b7c024",
   "app.webhook_failure_mark": "4d3bfa145bd3b9ddbc48b1a01a3625f5",
-  "app.webhook_fanout": "590bf3778f9bdc1af1ba30fd208ebd97",
+  // API-04 follow-up (20261006022121_api_key_race.sql, was 590bf377…): 021456's body plus the API key's row read FOR KEY SHARE, a key whose row is gone makes the event the member's ('user', no key id); rechecked, no other line changed
+  "app.webhook_fanout": "4181d493c9d306a2761b71669b8363d5",
   "app.webhook_job_end": "ed53910334739400069c3c261576d249",
   "app.webhook_job_release": "c2cf96a3db5b3f14b06b36569a83e85e",
   "app.webhook_pending_max": "2ccd62b2114507daf3f8694b73374018",

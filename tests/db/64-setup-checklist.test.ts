@@ -1686,6 +1686,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BRN-01/02 follow-up redefines app.branch_default_fill() / app.booking_links_branch() of _branch_routing_booking.sql
       // and public.booking_submit() / public.booking_manage_change() of _booking_waitlist_deposits.sql last (one write)
       "_booking_branch_one_write.sql",
+      // API-04 follow-ups redefine app.api_key_check() of _public_api.sql, app.webhook_fanout() and app.webhook_fanout_event()
+      // of _outgoing_webhooks.sql last (the key and destination locks)
+      "_api_key_race.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

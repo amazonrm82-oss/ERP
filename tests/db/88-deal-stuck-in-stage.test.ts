@@ -846,6 +846,7 @@ const RERUN = [
   migrationFile("_ticket_satisfaction_survey_validate.sql"),
   migrationFile("_follower_role_scope.sql"),
   migrationFile("_booking_branch_one_write.sql"),
+  migrationFile("_api_key_race.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
