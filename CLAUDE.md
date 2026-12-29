@@ -255,7 +255,8 @@ and build this CRM here instead. The old code is preserved on the branch
    off everywhere and not in `plans_public`. Never framed, no-referrer, no cookies. In the eslint allow-list. The advisor's findings on
    the three staff definers and the three app tables are expected.
    In use (TKT-05 satisfaction survey, owner 28 December 2026, answer (1031) א, this rule's secret-link pattern; migrations 021951 and
-   021952 (validates the template checks); an independent review and a delta review): page `/f/csat/<token>` and route
+   021952 (validates the template checks), applied by the courier in seven statement-boundary parts and md5 checked 29 December 2026; an
+   independent review and a delta review): page `/f/csat/<token>` and route
    `POST /api/forms/csat/<token>` (`src/features/ticket-survey/public-server.ts`, in the eslint allow-list) call only
    `public.ticket_survey_public()` (display name, logo, colour, built-with, the customer's language, open|answered and the privacy notice
    contact; never an id, a ticket number, its subject or a name) and `public.ticket_survey_public_submit()` (one score 1..5 per link,
@@ -6129,7 +6130,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.campaign_report` and `app.campaign_ab_counts` (last redefined there) answer clicks through the definer
   `app.campaign_tracking_counts` (counts only, the campaign's readers). Tests 605, 606, 612, 613; tests 64 and 88 end with the six files.
 - Wave 1-5 gaps, batch six (owner 28 December 2026, answers (1025) א, (1026) ב, (1031) א; wave 4 completion items 4 and 6;
-  migrations 021947-021954; independent reviews and delta reviews): WA-07 (021947, 021948 validates
+  migrations 021947-021954; independent reviews and delta reviews; applied (021947, 021949 and 021951 by the courier in statement-boundary
+  parts, the rest by the lead) and md5 checked (56 functions) 29 December 2026): WA-07 (021947, 021948 validates
   `org_message_settings_auto_reply_shape` and `whatsapp_sends_automatic_shape`): `org_message_settings.whatsapp_auto_reply` (off by
   default), `_text` (null = the DRAFT default, English for an English customer) and `_menu` (0..5 options, a team or an active non-viewer
   member) through column grants, judged by definer trigger `org_message_settings_auto_reply_check` (key `whatsapp_inbox` to switch on or
@@ -6149,7 +6151,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   follower only where the custom role's view scope (and, for a deal, the pipeline rule) covers the record. BRN-01/02 follow-up (021954):
   a booking's lead and meeting take the page's branch in their own insert through the transaction-local `app.booking_branch_page`, read
   only without a session by `app.branch_default_fill`; `public.booking_submit` and `public.booking_manage_change` (60 s kept) were last
-  redefined there; `app.booking_links_branch` is a no-op. Tests 609, 610, 611, 616; tests 64 and 88 end with the eight files.
+  redefined there; `app.booking_links_branch` is a no-op. Tests 609, 610, 611, 616; tests 64 and 88 end with the eight files. The advisor's
+  findings on `public.shared_inbox_tickets_set` and `app.whatsapp_auto_replies` are expected.
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
