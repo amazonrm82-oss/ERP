@@ -34,7 +34,7 @@ export default async function CustomRolesPage({ params }: Props) {
   const holders = (roleId: string) => [...held.values()].filter((id) => id === roleId).length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="roles-title">
         <CardHeader id="roles-title" title="תפקידים מותאמים" />
         <CardBody className="space-y-2 text-md text-ink-soft">

@@ -54,7 +54,7 @@ export default async function ApprovalsPage({ params }: Props) {
   return (
     <>
       <PageHeader title="אישורים" description="הנחות בהצעות מחיר, בהזמנות ולפני סגירה כזכייה, וזיכויים, שמחכים לאישור שלכם, והבקשות ששלחתם." />
-      <div className="space-y-4">
+      <div className="space-y-5">
         <Card aria-labelledby="approvals-waiting">
           <CardHeader id="approvals-waiting" title="מחכות לאישור שלי" />
           {inbox.waiting.length === 0 ? (

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { PageHeader } from "@/components/ui/page-header";
 import { AgencyReportApprove } from "@/features/agency-reports/components/agency-report-approve";
 import { AgencyReportView } from "@/features/agency-reports/components/agency-report-view";
 import { agencyReportsPath, monthText } from "@/features/agency-reports/public";
@@ -18,27 +19,30 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function AgencyReportPage({ params }: Props) {
   const { orgId, id } = await params;
   const context = await getOrgContext(orgId);
-  const back = (
-    <Link href={agencyReportsPath(orgId)} className="text-sm underline-offset-2 hover:underline">
-      חזרה לדוחות החודשיים
-    </Link>
-  );
+  const back = { href: agencyReportsPath(orgId), label: "חזרה לדוחות החודשיים" };
   const preview = UUID.test(id) ? await getAgencyReportPreview(orgId, id) : ({ ok: false, reason: "not-found" } as const);
   if (!preview.ok) {
     const text = preview.reason === "costs" ? "בדוח הזה יש עלויות פרסום, ורק מי שרשאי לראות עלויות רואה אותו." : preview.reason === "error" ? "לא הצלחנו לטעון את הדוח." : "הדוח לא נמצא.";
     return (
-      <div className="space-y-3">
-        {back}
-        <p className="text-md text-ink-soft">{text}</p>
-      </div>
+      <>
+        <PageHeader title="דוח חודשי" back={back} />
+        {preview.reason === "error" ? (
+          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+            {text}
+          </p>
+        ) : (
+          <Card>
+            <EmptyState kind={preview.reason === "costs" ? "locked" : "search"} title={text} />
+          </Card>
+        )}
+      </>
     );
   }
   const report = preview.report;
   const draft = report.status === "draft";
   return (
     <div className="space-y-5">
-      {back}
-      <h1 className="text-xl font-semibold">דוח חודשי: {monthText(report.month)}</h1>
+      <PageHeader title={`דוח חודשי: ${monthText(report.month)}`} back={back} />
       {draft ? (
         <Card aria-labelledby="agency-approve-title">
           <CardHeader id="agency-approve-title" title="טיוטה, מחכה לאישור" />

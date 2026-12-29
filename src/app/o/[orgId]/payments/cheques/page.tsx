@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Card, CardBody } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { bankLabel, CHEQUE_STATUS_LABELS, next30DaysTotal } from "@/features/payments/cheques";
 import { paymentHome } from "@/features/payments/components/payments-table";
@@ -27,11 +28,7 @@ export default async function DeferredChequesPage({ params }: Props) {
     return (
       <>
         <PageHeader title="צ'קים דחויים" back={back} />
-        <Card>
-          <CardBody>
-            <p>רישום תשלומים לא כלול בחבילה של העסק.</p>
-          </CardBody>
-        </Card>
+        <LockedState title="רישום תשלומים לא כלול בחבילה של העסק." />
       </>
     );
   }

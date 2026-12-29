@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { getExpensesAccess } from "@/features/expenses/access";
 import { monthBounds, monthTitle, parseMonth, shiftMonth } from "@/features/expenses/month";
@@ -32,7 +33,7 @@ export default async function ExpenseProfitPage({ params, searchParams }: Props)
     return (
       <>
         <PageHeader title="רווחיות עסקאות" back={back} />
-        <p className="text-md text-ink-soft">רווחיות רואים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות.</p>
+        <LockedState title="אין גישה לרווחיות" description="רווחיות רואים בעלים, מנהלי מערכת, מנהלים ומי שקיבל הרשאה לראות עלויות." />
       </>
     );
   }

@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { BackIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { paths } from "@/lib/paths";
 
+import { filterSettingsGroups, settingsNoMatchText } from "../search";
 import { currentSection, settingsGroups, type SettingsAccess } from "../sections";
+import { SettingsSearch } from "./settings-search";
 
 type Props = { orgId: string; access: SettingsAccess; children: ReactNode };
 
@@ -20,6 +22,7 @@ type Props = { orgId: string; access: SettingsAccess; children: ReactNode };
  */
 export function SettingsFrame({ orgId, access, children }: Props) {
   const pathname = usePathname();
+  const [query, setQuery] = useState("");
   const groups = settingsGroups(orgId, access);
   const home = paths.settings(orgId);
   if (pathname === home) {
@@ -27,12 +30,17 @@ export function SettingsFrame({ orgId, access, children }: Props) {
   }
   const section = currentSection(pathname, groups, paths.settingsAccount(orgId));
   const atSection = section !== null && pathname === section.href;
+  // 1045: the search filters the side list only; the current section and the title still read the whole list
+  const shown = filterSettingsGroups(groups, query);
 
   return (
     <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8 print:block">
       <nav aria-label="הגדרות" className="hidden lg:block print:hidden">
-        <div className="sticky top-20 flex flex-col gap-4">
-          {groups.map((group) => (
+        {/* the list is longer than a screen: it scrolls inside itself, so the last groups stay reachable while it sticks */}
+        <div className="sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col gap-4 overflow-y-auto p-1 pb-4">
+          <SettingsSearch value={query} onChange={setQuery} size="sm" />
+          {shown.length === 0 ? <p role="status" className="px-3 text-sm text-ink-soft">{settingsNoMatchText(query)}</p> : null}
+          {shown.map((group) => (
             <div key={group.label}>
               <p className="mb-1 px-3 text-caption font-medium text-ink-soft">{group.label}</p>
               <ul>

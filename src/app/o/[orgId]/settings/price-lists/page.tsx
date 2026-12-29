@@ -36,7 +36,7 @@ export default async function PriceListsPage({ params }: Props) {
   const today = zoneDate(new Date(), timeZone);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="price-lists-title">
         <CardHeader id="price-lists-title" title="המחירונים של העסק" />
         <CardBody className="space-y-2 pb-0 text-md text-ink-soft">

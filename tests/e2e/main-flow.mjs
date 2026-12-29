@@ -559,7 +559,7 @@ try {
   await shot(owner, "04a-more-360");
   await more.getByRole("link", { name: "הגדרות" }).click();
   await owner.waitForURL(/\/settings$/);
-  for (const group of ["העסק", "התאמה אישית", "לידים ואוטומציות", "נתונים"]) await owner.getByRole("heading", { name: group }).waitFor();
+  for (const group of ["העסק", "משתמשים והרשאות", "שעות ופגישות", "תהליכי עבודה", "התאמה אישית", "הצעות, מסמכים וכספים", "הודעות ללקוחות", "לידים ואוטומציות", "חיבורים", "נתונים ופרטיות"]) await owner.getByRole("heading", { name: group }).waitFor();
   await shot(owner, "04b-settings-list-360");
   if (await owner.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error("settings list scrolls sideways at 360px");
 

@@ -70,7 +70,7 @@ export default async function WebhooksPage({ params }: Props) {
   const names = new Map(webhooks.map((webhook) => [webhook.id, webhook.name]));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="webhooks-title">
         <CardHeader id="webhooks-title" title="Webhooks" />
         <CardBody className="space-y-2 text-md text-ink-soft">

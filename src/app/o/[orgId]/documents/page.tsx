@@ -3,9 +3,11 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { documentSendOutcomes, notSentIds } from "@/features/document-links/queries";
@@ -23,6 +25,7 @@ import {
 } from "@/features/documents/list";
 import { documentsPath } from "@/features/documents/paths";
 import { getCollectionAccess } from "@/features/collection/queries";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { collectionPath } from "@/features/payments/paths";
 import { DOCUMENT_TOTALS_LIMIT, getDocumentsAccess, listDocumentPayStates, listDocuments, listDocumentTotals } from "@/features/documents/queries";
 import { getAllocationAccess } from "@/features/allocations/queries";
@@ -78,11 +81,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
     return (
       <>
         <PageHeader title="מסמכים חשבונאיים" />
-        <Card>
-          <CardBody>
-            <p>מסמכים חשבונאיים לא כלולים בחבילה של העסק.</p>
-          </CardBody>
-        </Card>
+        <LockedState title="מסמכים חשבונאיים לא כלולים בחבילה של העסק." />
       </>
     );
   }
@@ -154,6 +153,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
               </Link>
             ) : null}
             {exportAllowed ? <ExportMenu href={exportHref(documentsPath(orgId), documentListHref(orgId, filters, 1, { f: filterParam }))} /> : null}
+            <ScreenHelp orgId={orgId} screen="documents" />
           </span>
         }
       />
@@ -178,12 +178,11 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
           <ColumnsPanel orgId={orgId} object="document" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
         )}
       </div>
-      <form method="get" action={documentsPath(orgId)} className="mb-5 flex flex-wrap items-end gap-3" aria-label="סינון מסמכים">
+      <FilterBar label="סינון מסמכים" action={documentsPath(orgId)} clearHref={filtered ? documentsPath(orgId) : null}>
         {/* the advanced filter and the sort stay when a select changes */}
         {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
         {sortValue(sort) !== sortValue(DOCUMENT_DEFAULT_SORT) ? <input type="hidden" name="sort" value={sortValue(sort)} /> : null}
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">סוג</span>
+        <FilterField label="סוג">
           <Select name="type" defaultValue={filters.type ?? ""} className="w-44">
             <option value="">הכול</option>
             {DOCUMENT_TYPES.map((type) => (
@@ -192,9 +191,8 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מצב</span>
+        </FilterField>
+        <FilterField label="מצב">
           <Select name="status" defaultValue={filters.status ?? ""} className="w-32">
             <option value="">הכול</option>
             {DOCUMENT_LIST_STATUSES.map((status) => (
@@ -203,10 +201,9 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
               </option>
             ))}
           </Select>
-        </label>
+        </FilterField>
         {payments ? (
-          <label>
-            <span className="mb-1.5 block text-sm font-medium">מצב תשלום</span>
+          <FilterField label="מצב תשלום">
             <Select name="pay" defaultValue={filters.pay ?? ""} className="w-36">
               <option value="">הכול</option>
               {DOCUMENT_PAY_FILTERS.map((state) => (
@@ -215,30 +212,20 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
                 </option>
               ))}
             </Select>
-          </label>
+          </FilterField>
         ) : null}
         <DocumentCustomerFilter
           orgId={orgId}
           contact={filters.customer?.kind === "contact" ? { id: filters.customer.id, label: filters.customer.label || "איש קשר" } : null}
           company={filters.customer?.kind === "company" ? { id: filters.customer.id, label: filters.customer.label || "חברה" } : null}
         />
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">מתאריך</span>
+        <FilterField label="מתאריך">
           <Input type="date" name="from" defaultValue={filters.from ?? ""} className="w-40" />
-        </label>
-        <label>
-          <span className="mb-1.5 block text-sm font-medium">עד תאריך</span>
+        </FilterField>
+        <FilterField label="עד תאריך">
           <Input type="date" name="to" defaultValue={filters.to ?? ""} className="w-40" />
-        </label>
-        <button type="submit" className={buttonClasses("secondary", "md")}>
-          הצגה
-        </button>
-        {filtered ? (
-          <Link href={documentsPath(orgId)} className={buttonClasses("ghost", "md")}>
-            ניקוי הסינון
-          </Link>
-        ) : null}
-      </form>
+        </FilterField>
+      </FilterBar>
       {totalLines.length > 0 ? (
         <section aria-labelledby="documents-totals" className="mb-5 rounded-lg border border-line bg-surface px-4 py-3">
           {/* DOC-03: the summary line */}

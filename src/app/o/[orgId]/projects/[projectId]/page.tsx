@@ -111,8 +111,8 @@ export default async function ProjectPage({ params }: Props) {
         back={{ href: projectsPath(orgId), label: "פרויקטים" }}
         actions={isProjectOverdue(project, today) ? <Badge tone="danger">באיחור</Badge> : project.completedAt ? <Badge tone="success">הושלם</Badge> : null}
       />
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-5">
           <Card aria-labelledby="project-summary">
             <CardHeader id="project-summary" title="פרטים" />
             <CardBody className="space-y-4">

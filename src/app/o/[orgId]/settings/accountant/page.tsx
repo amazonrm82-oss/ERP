@@ -44,7 +44,7 @@ export default async function AccountantSettingsPage({ params }: Props) {
   const canInvite = context.role === "owner" && context.canWrite && inPlan && live === null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="accountant-title">
         <CardHeader id="accountant-title" title="רואה חשבון" />
         <CardBody className="space-y-2 text-md text-ink-soft">

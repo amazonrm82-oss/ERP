@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
-import { EmptyState, FormError } from "@/components/ui/feedback";
+import { FormError } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { deleteCustomReportAction } from "@/features/report-builder/actions";
 import { SHARE_ROLE_LABELS } from "@/features/report-builder/catalog";
@@ -47,11 +48,7 @@ export default async function CustomReportPage({
     return (
       <>
         <PageHeader title={report.name} back={back} />
-        <EmptyState
-          kind="locked"
-          title="בונה הדוחות אינו כלול בחבילה הנוכחית"
-          description="הדוח נשמר, ויחזור לפעול כשהיכולת תהיה בחבילה."
-        />
+        <LockedState title="בונה הדוחות אינו כלול בחבילה הנוכחית" description="הדוח נשמר, ויחזור לפעול כשהיכולת תהיה בחבילה." />
       </>
     );
   }

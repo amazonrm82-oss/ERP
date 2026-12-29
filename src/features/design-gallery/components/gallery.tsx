@@ -13,14 +13,17 @@ import { Dialog, LeaveDialog } from "@/components/ui/dialog";
 import { Sheet, type SheetHeight } from "@/components/ui/sheet";
 import { SidePanel } from "@/components/ui/side-panel";
 import { EmptyState, FormError, FormNotice } from "@/components/ui/feedback";
-import { Checkbox, SelectField, Switch, TextareaField, TextField } from "@/components/ui/field";
+import { Checkbox, Input, Select, SelectField, Switch, TextareaField, TextField } from "@/components/ui/field";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import * as Icons from "@/components/ui/icons";
 import { BellIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { LockedState } from "@/components/ui/locked-state";
+import { PageHeader } from "@/components/ui/page-header";
 import { Popover } from "@/components/ui/popover";
 import { SearchPicker, type SearchPickerResult } from "@/components/ui/search-picker";
 import { ReorderButtons } from "@/components/ui/reorder-buttons";
 import { ListSkeleton, Skeleton } from "@/components/ui/skeleton";
-import { ListCard, ListCards, Table, Td, Th, Tr } from "@/components/ui/table";
+import { ListCard, ListCards, RowHeader, Table, TableFoot, Td, Th, Tr } from "@/components/ui/table";
 import { IntentLink } from "@/components/ui/intent-link";
 import { TextLink } from "@/components/ui/text-link";
 import { ToastProvider, ToastView, useToast } from "@/components/ui/toast";
@@ -319,6 +322,39 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
         <HolidayLegend />
       </Section>
 
+      <Section title="כותרת עמוד">
+        <Card>
+          <CardBody>
+            <PageHeader title="הזמנות" description="ההזמנות של העסק, מהטיוטה ועד המסירה." actions={<Button size="sm">הזמנה חדשה</Button>} />
+            <PageHeader
+              title="מעקב אחרי ליד חדש"
+              back={{ href: "#", label: "כל האוטומציות" }}
+              badges={<Badge tone="success">פעילה</Badge>}
+              meta={
+                <>
+                  <Badge tone="warning">בתוקף עד מחר</Badge>
+                  <span>נוצרה על ידי דנה כהן</span>
+                </>
+              }
+            />
+          </CardBody>
+        </Card>
+      </Section>
+
+      <Section title="שורת סינון">
+        <FilterBar label="סינון הזמנות לדוגמה" action="/admin/design" clearHref="/admin/design">
+          <FilterField label="מצב">
+            <Select name="status" defaultValue="" className="w-40">
+              <option value="">הכול</option>
+              <option value="new">חדשה</option>
+            </Select>
+          </FilterField>
+          <FilterField label="מתאריך">
+            <Input type="date" name="from" className="w-40" />
+          </FilterField>
+        </FilterBar>
+      </Section>
+
       <Section title="כרטיס, טבלה וכרטיסי רשימה">
         <Card>
           <CardHeader title="כרטיס" action={<Button size="sm">פעולה</Button>} />
@@ -352,6 +388,34 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
               </Td>
             </Tr>
           </tbody>
+        </Table>
+        <Table caption="עסקאות לפי נציג, עם שורת סיכום">
+          <thead>
+            <tr>
+              <Th>נציג</Th>
+              <Th>עסקאות</Th>
+              <Th>סכום</Th>
+            </tr>
+          </thead>
+          <tbody>
+            <Tr>
+              <RowHeader>דנה כהן</RowHeader>
+              <Td>4</Td>
+              <Td>₪12,500</Td>
+            </Tr>
+            <Tr>
+              <RowHeader>יוסי לוי</RowHeader>
+              <Td>2</Td>
+              <Td>₪6,000</Td>
+            </Tr>
+          </tbody>
+          <TableFoot>
+            <tr>
+              <RowHeader>סך הכול</RowHeader>
+              <Td>6</Td>
+              <Td>₪18,500</Td>
+            </tr>
+          </TableFoot>
         </Table>
         <ListCards label="לידים">
           <ListCard href="#" title="דנה כהן" subtitle={<span dir="ltr">052-1234567</span>} meta={<Badge tone="accent">חדש</Badge>} />
@@ -513,6 +577,7 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
             <EmptyState compact kind="done" title="אין משימות פתוחות להיום" />
           </Card>
         </div>
+        <LockedState title="פנו לבעלים של העסק" description="מסך שלא פתוח לכם, או יכולת שלא כלולה בחבילה של העסק." />
         <Skeleton className="h-6 w-40" />
         <ListSkeleton rows={2} />
       </Section>

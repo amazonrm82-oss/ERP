@@ -28,7 +28,7 @@ export default async function PipelinesSettingsPage({ params }: Props) {
 
   return (
     <div className="space-y-5">
-      <p className="text-md text-ink-soft">
+      <p className="text-sm text-ink-soft">
         תהליך מכירה הוא השלבים שעסקה עוברת עד שהיא נסגרת. תהליך המכירה שמוגדר כברירת מחדל נפתח בלוח העסקאות, ולידים שמומרים
         נכנסים לשלב הפתוח הראשון שלו. שלב שיש בו עסקאות אי אפשר למחוק.
       </p>

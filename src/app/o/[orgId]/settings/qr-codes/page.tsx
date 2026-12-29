@@ -68,7 +68,7 @@ export default async function QrCodesPage({ params }: Props) {
     );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="qr-title">
         <CardHeader id="qr-title" title="קוד QR חדש" />
         <CardBody className="space-y-4">

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { AiPacksCard } from "@/features/ai-packs/components/ai-packs-card";
 import { showAiPacks } from "@/features/ai-packs/packs";
 import { getAiPackOffers, getAiPacks } from "@/features/ai-packs/queries";
@@ -47,9 +47,7 @@ export default async function PlanUsagePage({ params }: Props) {
   const { role } = await getOrgContextForOwner(orgId);
   if (!isAdminRole(role)) {
     return (
-      <Card>
-        <EmptyState kind="locked" title="פנו לבעלים של העסק" description="את החבילה ואת השימוש בה רואים הבעלים ומנהלי המערכת של העסק." />
-      </Card>
+      <LockedState title="פנו לבעלים של העסק" description="את החבילה ואת השימוש בה רואים הבעלים ומנהלי המערכת של העסק." />
     );
   }
   const plan = await getPlanUsage(orgId);

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { ForwardIcon, FormIcon } from "@/components/ui/icons";
+import { LockedState } from "@/components/ui/locked-state";
 import { CreateIntakeForm } from "@/features/intake/components/intake-editor";
 import { SubmissionList } from "@/features/intake/components/submission-list";
 import { InstantReplyDefaultForm } from "@/features/intake/components/instant-reply-default";
@@ -23,9 +24,7 @@ export default async function IntakeSettingsPage({ params }: Props) {
   const { role, canWrite } = await getOrgContext(orgId);
   if (!isAdminRole(role)) {
     return (
-      <div className="rounded-lg border border-line bg-surface">
-        <EmptyState kind="locked" title="אין גישה" description="טפסים וחיבורים מנוהלים על ידי הבעלים ומנהלי המערכת." />
-      </div>
+      <LockedState title="אין גישה" description="טפסים וחיבורים מנוהלים על ידי הבעלים ומנהלי המערכת." />
     );
   }
   const [intakes, kept, instantReplyOn, instantReplyDefault] = await Promise.all([

@@ -62,7 +62,7 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
   const editable = canWrite && inPlan;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="wa-title">
         <CardHeader id="wa-title" title="WhatsApp Business" />
         <CardBody className="space-y-4">

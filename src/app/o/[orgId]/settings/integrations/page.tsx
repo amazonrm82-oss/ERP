@@ -68,7 +68,7 @@ export default async function IntegrationsPage({ params }: Props) {
   const metaCount = connections.filter((c) => c.provider === "meta_lead_ads").length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card aria-labelledby="int-title">
         <CardHeader id="int-title" title="אינטגרציות" />
         <CardBody className="space-y-6">

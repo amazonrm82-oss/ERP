@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { ProductForm } from "@/features/products/components/product-form";
@@ -37,9 +37,7 @@ export default async function NewProductPage({ params }: Props) {
     return (
       <>
         <PageHeader title="מוצר חדש" back={back} />
-        <div className="rounded-lg border border-line bg-surface">
-          <EmptyState kind="locked" title="רק בעלים, מנהלי מערכת ומי שקיבל הרשאה לעריכת הקטלוג מוסיפים מוצרים" description="אפשר לראות את כל המוצרים ברשימה." />
-        </div>
+        <LockedState title="רק בעלים, מנהלי מערכת ומי שקיבל הרשאה לעריכת הקטלוג מוסיפים מוצרים" description="אפשר לראות את כל המוצרים ברשימה." />
       </>
     );
   }

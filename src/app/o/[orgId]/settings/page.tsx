@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { ForwardIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
@@ -11,7 +10,8 @@ import { getMyPermissions } from "@/features/permissions/queries";
 import { getPrivacyOfficerId } from "@/features/privacy-officer/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
-import { settingsAccessFor, settingsGroups } from "@/features/settings/sections";
+import { SettingsDirectory } from "@/features/settings/components/settings-directory";
+import { settingsAccessFor } from "@/features/settings/sections";
 import { getOrgContext } from "@/features/shell/queries";
 import { paths } from "@/lib/paths";
 
@@ -32,7 +32,7 @@ export default async function SettingsPage({ params }: Props) {
   ]);
   const privacyOfficer = officerId === user.id;
   // the owner also reaches the full export while the business is read-only; PRM-01: extra permissions
-  const groups = settingsGroups(orgId, settingsAccessFor({ role, canWrite, canDelete, priceLists, punchCards, privacyOfficer, granted }));
+  const access = settingsAccessFor({ role, canWrite, canDelete, priceLists, punchCards, privacyOfficer, granted });
   // LEAD-06: a picked conversion target was deleted; owners and admins see it until someone chooses again
   const mappingNeedsFix = admin ? await conversionMapNeedsFix(orgId) : false;
 
@@ -51,32 +51,8 @@ export default async function SettingsPage({ params }: Props) {
           </Link>
         </p>
       ) : null}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {groups.map((group) => (
-          <section key={group.label} aria-labelledby={`group-${group.label}`}>
-            <h2 id={`group-${group.label}`} className="mb-2 text-lead font-semibold">
-              {group.label}
-            </h2>
-            <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-              {group.sections.map((section) => (
-                <li key={section.href}>
-                  <Link href={section.href} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-canvas">
-                    <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-                      <section.icon className="size-5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-medium text-ink">{section.label}</span>
-                      <span className="block text-sm text-ink-soft">{section.description}</span>
-                    </span>
-                    <ForwardIcon className="size-5 shrink-0 text-ink-soft" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-      <p className="mt-6 text-sm text-ink-soft">
+      <SettingsDirectory orgId={orgId} access={access} />
+      <p className="text-sm text-ink-soft">
         <Link href={paths.settingsAccount(orgId)} className="text-accent underline underline-offset-4">
           החשבון שלי
         </Link>

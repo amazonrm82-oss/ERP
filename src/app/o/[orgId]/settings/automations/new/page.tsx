@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 
-import { BackIcon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
 import { getAiAvailability, getAiEnabled } from "@/features/ai/queries";
 import { aiNotYetText } from "@/features/ai/texts";
 import { NewAutomationBuilder } from "@/features/automations/components/ai-draft-card";
@@ -26,11 +25,7 @@ export default async function NewAutomationPage({ params }: Props) {
   const [lookups, ai] = await Promise.all([getLookups(orgId), aiDraftOffer(orgId)]);
   return (
     <div className="max-w-3xl space-y-4">
-      <Link href={paths.settingsAutomations(orgId)} className="inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
-        <BackIcon className="size-4" />
-        כל האוטומציות
-      </Link>
-      <h2 className="text-xl font-semibold">אוטומציה חדשה</h2>
+      <PageHeader title="אוטומציה חדשה" back={{ href: paths.settingsAutomations(orgId), label: "כל האוטומציות" }} />
       <NewAutomationBuilder orgId={orgId} lookups={lookups} ai={ai} />
     </div>
   );

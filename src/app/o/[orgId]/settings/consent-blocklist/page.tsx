@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { LockedState } from "@/components/ui/locked-state";
 import { BlocklistAddForm } from "@/features/consent-blocklist/components/blocklist-add-form";
 import { BlocklistSearch } from "@/features/consent-blocklist/components/blocklist-search";
 import { BLOCKLIST_CHANNEL_LABELS, BLOCKLIST_CHANNELS } from "@/features/consent-blocklist/model";
@@ -19,7 +20,9 @@ export default async function ConsentBlocklistPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   if (!isAdminRole(context.role)) {
-    return <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת רואים את רשימת החסימה לדיוור.</p>;
+    return (
+      <LockedState title="פנו לבעלים של העסק" description="רק בעלים ומנהלי מערכת רואים את רשימת החסימה לדיוור." />
+    );
   }
   const summary = await getBlocklistSummary(orgId);
   const editable = context.canWrite;

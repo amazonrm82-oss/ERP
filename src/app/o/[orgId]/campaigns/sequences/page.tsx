@@ -49,7 +49,7 @@ export default async function SequencesPage({ params }: Props) {
         back={{ href: campaignsPath(orgId), label: "קמפיינים" }}
         description="סדרת הודעות, משימות והמתנות לפי ימים, שנעצרת כשהלקוח עונה או כשהסטטוס משתנה."
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         {!inPlan ? (
           <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
             {SEQUENCES_NOT_IN_PLAN}

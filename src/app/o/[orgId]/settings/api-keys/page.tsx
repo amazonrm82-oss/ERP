@@ -41,7 +41,7 @@ export default async function ApiKeysPage({ params }: Props) {
   const live = keys.filter((key) => apiKeyState(key) === "active").length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card aria-labelledby="api-keys-title">
         <CardHeader id="api-keys-title" title="מפתחות API" />
         <CardBody className="space-y-2 text-md text-ink-soft">

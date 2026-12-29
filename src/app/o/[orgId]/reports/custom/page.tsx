@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
+import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { ListCard } from "@/components/ui/table";
 import { SHARE_ROLE_LABELS, VIEW_LABELS } from "@/features/report-builder/catalog";
@@ -25,7 +26,7 @@ export default async function CustomReportsPage({ params }: { params: Promise<{ 
     return (
       <>
         <PageHeader title="דוחות מותאמים" back={back} />
-        <EmptyState kind="locked" title="בונה הדוחות אינו כלול בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
+        <LockedState title="בונה הדוחות אינו כלול בחבילה הנוכחית" description="בעלי העסק רואים את החבילות ב&quot;הגדרות > חבילה ושימוש&quot;." />
       </>
     );
   }

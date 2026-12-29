@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
+import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { StageSelect } from "@/features/projects/components/stage-select";
 import { boardColumns, boardStages, boardsOf, isProjectOverdue, progressPercent, projectsOnBoard, type Project } from "@/features/projects/model";
 import { newProjectPath, projectPath, projectsPath, timePath } from "@/features/projects/paths";
@@ -74,6 +75,7 @@ export default async function ProjectsPage({ params, searchParams }: Props) {
               </ButtonLink>
             ) : null}
             {context.canWrite ? <ButtonLink href={newProjectPath(orgId)}>פרויקט חדש</ButtonLink> : null}
+            <ScreenHelp orgId={orgId} screen="projects" />
           </>
         }
       />
