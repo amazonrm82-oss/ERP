@@ -10,6 +10,8 @@ export default defineConfig({
   test: {
     include: ["tests/db/**/*.test.ts"],
     globalSetup: ["tests/db/global-setup.ts"],
+    // before each file: tables whose statistics still describe an earlier file's deleted bulk fixture are analyzed
+    setupFiles: ["tests/db/planner-stats.setup.ts"],
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 60_000,

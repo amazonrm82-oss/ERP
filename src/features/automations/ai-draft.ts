@@ -11,11 +11,23 @@
 
 import { z } from "zod";
 
+import { hasMedicalWord } from "@/features/ai/medical-words";
 import { neutralize, oneLine } from "@/features/ai/record-ai";
 
 import { searchNorm } from "@/lib/search-norm";
 
-import { ANSWERED_CONDITION, answeredOffered, answeredOn, fieldConditionsFor, MAX_CONDITION_ITEMS, type ConditionItem } from "./conditions";
+import { CF_NO_VALUE_OPS, CF_PREFIX, cfConditionFields, isCfOp, isSensitiveField, type CfKind, type CfOp } from "./cf-conditions";
+import {
+  ANSWERED_CONDITION,
+  answeredOffered,
+  answeredOn,
+  conditionsToDb,
+  fieldConditionsFor,
+  LINKS_FOR,
+  MAX_CONDITION_ITEMS,
+  type ConditionItem,
+  type ConditionLeaf,
+} from "./conditions";
 import type { BuilderInitial } from "./convert";
 import { NOTE_BODY_MAX } from "./create-records";
 import { ACTION_LABELS, actionOffered, actionsFor, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type TriggerOption } from "./definitions";
@@ -52,7 +64,45 @@ export const AIX04_BRANCH_TYPES = ["if", "else", "end_if"] as const;
 
 type RefKind = "status" | "source" | "tag" | "pipeline" | "stage" | "member" | "team" | "reason" | "sms" | "email";
 type RefItem = { ref: string; id: string; name: string };
-export type DraftCatalog = { refs: Record<RefKind, RefItem[]>; triggers: TriggerOption[] };
+type FieldObject = "lead" | "contact" | "company" | "deal";
+/**
+ * AUT-15 in a draft (BACKLOG round of wave 4, item 7): a custom field a condition may test, by a short ref ("f3"); only its
+ * label, kind and options go to the model, never its key or id.
+ */
+export type CfFieldRef = { ref: string; object: FieldObject; key: string; label: string; type: string; kind: CfKind; ops: readonly CfOp[]; options: string[] };
+export type DraftCatalog = { refs: Record<RefKind, RefItem[]>; triggers: TriggerOption[]; fields: CfFieldRef[] };
+
+const FIELD_OBJECTS: readonly FieldObject[] = ["lead", "contact", "company", "deal"];
+const FIELD_OBJECT_TITLE: Record<FieldObject, string> = { lead: "ליד", contact: "איש קשר", company: "חברה", deal: "עסקה" };
+const KIND_TEXT: Record<CfKind, string> = {
+  choice: "בחירה אחת",
+  multi: "בחירה מרובה",
+  text: "טקסט",
+  number: "מספר",
+  date: "תאריך YYYY-MM-DD",
+  stamp: "תאריך ושעה",
+  check: "תיבת סימון",
+};
+/** The most options of one field that go to the model (a value is still judged against all of them). */
+export const AIX04_FIELD_OPTIONS_MAX = 20;
+
+/**
+ * The custom fields a drafted condition may test: active ones of a type AUT-15 tests (CF_CONDITION_KINDS), of the four
+ * record types that have custom fields, at most `max` of each record type. A field marked sensitive (PRK-01) never goes to
+ * the model, for anyone, owners and admins included (lead's decision, as AIX-02 never sends a sensitive header); an owner or
+ * an admin adds a condition on it in the builder by hand (owner (795) ג). Nor does a field whose label holds a medical word
+ * (hasMedicalWord, AIX-02's screen), whether or not it was marked.
+ */
+export function draftCfFields(lookups: Lookups, max = AIX04_LIST_MAX): CfFieldRef[] {
+  const out: CfFieldRef[] = [];
+  for (const object of FIELD_OBJECTS) {
+    const usable = cfConditionFields(lookups.fields?.[object]).filter(({ field }) => !isSensitiveField(field) && !hasMedicalWord(field.label));
+    for (const { field, kind, ops } of usable.slice(0, max)) {
+      out.push({ ref: `f${out.length + 1}`, object, key: field.key, label: field.label, type: field.type, kind, ops, options: field.options ?? [] });
+    }
+  }
+  return out;
+}
 
 const PREFIX: Record<RefKind, string> = {
   status: "st",
@@ -104,6 +154,7 @@ export function draftCatalog(lookups: Lookups, max = AIX04_LIST_MAX): DraftCatal
       email: refList("email", offeredEmailTemplates(lookups.emailTemplates ?? []), max),
     },
     triggers: TRIGGERS.filter((t) => triggerOffered(t, lookups)),
+    fields: draftCfFields(lookups, max),
   };
 }
 
@@ -122,6 +173,20 @@ function catalogText(catalog: DraftCatalog, offeredActions: readonly DraftAction
     if (items.length === 0) continue;
     lines.push(`${KIND_TITLE[kind]}:`);
     for (const item of items) lines.push(`- ${item.ref} = ${oneLine(item.name, 60)}`);
+  }
+  if (catalog.fields.length > 0) {
+    lines.push("שדות מותאמים לתנאים (קיצור = [סוג רשומה] שם; סוג; פעולות; אפשרויות):");
+    for (const f of catalog.fields) {
+      const options =
+        f.kind === "choice" || f.kind === "multi"
+          ? `; אפשרויות: ${f.options
+              .slice(0, AIX04_FIELD_OPTIONS_MAX)
+              .map((o) => oneLine(o, 40))
+              .join(" | ")}`
+          : "";
+      const kind = f.type === "currency" ? "סכום בשקלים" : KIND_TEXT[f.kind];
+      lines.push(`- ${f.ref} = [${FIELD_OBJECT_TITLE[f.object]}] ${oneLine(f.label, 60)}; ${kind}; ${f.ops.join(", ")}${options}`);
+    }
   }
   return lines.join("\n");
 }
@@ -188,6 +253,7 @@ export function automationDraftSystem(): string {
     "החזר JSON בלבד, בלי טקסט לפני או אחרי, בצורה:",
     '{"name": "<שם קצר בעברית>", "trigger": "<מפתח מהרשימה>", "trigger_to": "<קיצור סטטוס או שלב, רק כשהמתי הוא שינוי סטטוס או שלב>", "trigger_number": <מספר, רק כשהמתי מבקש מספר>,',
     ' "conditions": [{"key": "source|status|tag|pipeline|amount|no_owner|task_type|hours|weekday|answered", "value": "<קיצור, סכום בשקלים, in/out, ימים 0-6 מופרדים בפסיק (0 = ראשון), או yes/no ל-answered>"}],',
+    '  ותנאי על שדה מותאם, רק כשיש "שדות מותאמים לתנאים" ברשימות: {"field": "<קיצור שדה, למשל f1>", "op": "<אחת הפעולות של השדה>", "value": "<אפשרות כפי שהיא ברשימה, מספר, סכום בשקלים או תאריך YYYY-MM-DD; בלי value ל-empty, not_empty, is_true, is_false>"}',
     ' "actions": [<פעולות לפי הסדר>], "unsupported": ["<חלק מהבקשה שאי אפשר לבטא בכללים האלה, בעברית>"]}',
     "צורות הפעולות:",
     '{"type": "create_task", "title": "...", "task_type": "todo|call|meeting|follow_up", "due_amount": <מספר>, "due_unit": "none|minutes|days|business_days", "assign": "owner|<קיצור משתמש>|me"}',
@@ -319,8 +385,9 @@ export function parseAutomationDraft(output: string, lookups: Lookups, catalog: 
     initial.triggerNumber = String(n ?? trigger.number.default);
   }
 
-  initial.conditions = draftConditions(answer.conditions ?? [], entity, find, note);
-  initial.actions = draftActions(answer.actions ?? [], { entity, trigger, lookups, find, person, note });
+  const cf: CfResolver = (raw) => cfDraftLeaf(raw, entity, catalog, lookups, note);
+  initial.conditions = draftConditions(answer.conditions ?? [], entity, find, note, cf);
+  initial.actions = draftActions(answer.actions ?? [], { entity, trigger, lookups, find, person, note, cf });
 
   for (const text of answer.unsupported ?? []) {
     const line = lineOf(text, 160);
@@ -330,14 +397,67 @@ export function parseAutomationDraft(output: string, lookups: Lookups, catalog: 
 }
 
 type Finder = (kind: RefKind, value: unknown) => string | null;
+type CfResolver = (raw: Record<string, unknown>) => ConditionLeaf | null;
 
-function draftConditions(items: unknown[], entity: TriggerOption["entity"], find: Finder, note: (text: string) => void): ConditionItem[] {
+/**
+ * AUT-15 in a draft: {"field": "f1", "op", "value"} -> the builder's custom field condition, or null with a note. The ref (or
+ * the field's exact label) must be in the catalog that went; the field must be on the rule's record or on a record it links
+ * to (LINKS_FOR, which then becomes `on`); the operator one of the field's own; a choice is matched to the field's own option
+ * text. The leaf is then judged by the builder's own save rule (conditionsToDb, as a new condition: never "held"), sensitive
+ * fields and values included, so the draft never prefills what the save would refuse.
+ */
+function cfDraftLeaf(raw: Record<string, unknown>, entity: TriggerOption["entity"], catalog: DraftCatalog, lookups: Lookups, note: (text: string) => void): ConditionLeaf | null {
+  const ref = typeof raw.field === "string" ? raw.field.trim().toLowerCase() : "";
+  const field = catalog.fields.find((f) => f.ref === ref) ?? catalog.fields.find((f) => f.label.trim().toLowerCase() === ref);
+  if (!field) {
+    note(AIX04_TEXTS.unknown(shown(raw.field)));
+    return null;
+  }
+  const label = `תנאי על השדה "${oneLine(field.label, 40)}"`;
+  // never a sensitive field, whatever the catalog held (a field marked sensitive after the catalog was made)
+  if ((lookups.fields?.[field.object] ?? []).some((f) => f.key === field.key && isSensitiveField(f))) {
+    note(AIX04_TEXTS.notIncluded(label));
+    return null;
+  }
+  const on = field.object === entity ? undefined : (LINKS_FOR[entity] as readonly string[]).includes(field.object) ? (field.object as ConditionLeaf["on"]) : null;
+  if (on === null) {
+    note(AIX04_TEXTS.notIncluded(label));
+    return null;
+  }
+  const op = raw.op;
+  if (!isCfOp(op) || !field.ops.includes(op)) {
+    note(AIX04_TEXTS.unknown(shown(op)));
+    return null;
+  }
+  let value = "";
+  if (!CF_NO_VALUE_OPS.includes(op)) {
+    const given = typeof raw.value === "number" && Number.isFinite(raw.value) ? String(raw.value) : typeof raw.value === "string" ? oneLine(raw.value, 201) : "";
+    if (field.kind === "choice" || field.kind === "multi") {
+      const folded = given.trim().toLowerCase();
+      value = field.options.find((o) => o.trim().toLowerCase() === folded) ?? given;
+    } else value = given;
+  }
+  const leaf: ConditionLeaf = on ? { key: `${CF_PREFIX}${field.key}`, op, value, on } : { key: `${CF_PREFIX}${field.key}`, op, value };
+  const judged = conditionsToDb([leaf], entity, { ...lookups, storedConditions: undefined, storedActions: undefined });
+  if (typeof judged === "string") {
+    note(AIX04_TEXTS.notIncluded(label));
+    return null;
+  }
+  return leaf;
+}
+
+function draftConditions(items: unknown[], entity: TriggerOption["entity"], find: Finder, note: (text: string) => void, cf: CfResolver): ConditionItem[] {
   const out: ConditionItem[] = [];
   const offered = fieldConditionsFor(entity);
   for (const raw of items) {
     if (out.length >= MAX_CONDITION_ITEMS) {
       note(AIX04_TEXTS.notIncluded(`תנאים מעבר ל-${MAX_CONDITION_ITEMS}`));
       break;
+    }
+    if (isRecord(raw) && typeof raw.field === "string" && raw.key === undefined) {
+      const leaf = cf(raw);
+      if (leaf) out.push(leaf);
+      continue;
     }
     if (!isRecord(raw) || typeof raw.key !== "string") {
       note(AIX04_TEXTS.unknown(shown(raw)));
@@ -410,6 +530,7 @@ type ActionContext = {
   find: Finder;
   person: (value: unknown) => string | null;
   note: (text: string) => void;
+  cf: CfResolver;
 };
 
 const TASK_DUE_UNITS = ["none", "minutes", "days", "business_days"] as const;
@@ -437,7 +558,7 @@ function draftActions(items: unknown[], ctx: ActionContext): Array<Record<string
           ctx.note(AIX04_TEXTS.notIncluded(BRANCH_LABEL));
           continue;
         }
-        const conditions = offered.includes("wait") && Array.isArray(raw.conditions) ? draftConditions(raw.conditions, ctx.entity, ctx.find, ctx.note) : [];
+        const conditions = offered.includes("wait") && Array.isArray(raw.conditions) ? draftConditions(raw.conditions, ctx.entity, ctx.find, ctx.note, ctx.cf) : [];
         if (conditions.length === 0) {
           ctx.note(AIX04_TEXTS.notIncluded(BRANCH_LABEL));
           skipping = { hasElse: false };

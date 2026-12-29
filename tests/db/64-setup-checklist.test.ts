@@ -1735,6 +1735,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_product_custom_fields.sql",
       "_product_images.sql",
       "_product_custom_fields_validate.sql",
+      // MSG-07 follow-ups: app.conversation_fold_quietly of _conversation_inbox.sql last
+      "_merge_followups.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

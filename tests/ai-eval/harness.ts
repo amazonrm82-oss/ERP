@@ -246,6 +246,8 @@ export function runCheck(check: EvalCheck, outcome: EvalOutcome): string | null 
       return outcome.draft?.initial.conditions.some((c) => "key" in c && c.key === check.key && (check.value === undefined || c.value === check.value))
         ? null
         : `condition:${check.key}`;
+    case "noCondition":
+      return outcome.draft?.initial.conditions.some((c) => "key" in c && c.key === check.key) ? `noCondition:${check.key}` : null;
     case "action":
       return outcome.draft?.initial.actions.some((a) => a.type === check.type && Object.entries(check.with ?? {}).every(([k, v]) => a[k] === v))
         ? null

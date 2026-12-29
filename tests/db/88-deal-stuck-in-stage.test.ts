@@ -882,6 +882,8 @@ const RERUN = [
   migrationFile("_product_custom_fields.sql"),
   migrationFile("_product_images.sql"),
   migrationFile("_product_custom_fields_validate.sql"),
+  // MSG-07 follow-ups: app.conversation_fold_quietly last
+  migrationFile("_merge_followups.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
