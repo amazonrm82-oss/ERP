@@ -104,7 +104,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // APR-01, APR-02, DSC-02, QUO-20 (migration approvals)
   "feature:approvals": "תהליכי אישור אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "approval:required": "ההצעה צריכה אישור לפני שליחה: ההנחה או הסכום שלה מעל מה שנקבע בכללי האישור. בקשו אישור מדף ההצעה.",
-  "approval:pending": "כבר נשלחה בקשת אישור להצעה הזאת. אפשר לחכות לתשובה או לבטל את הבקשה.",
+  "approval:pending": "כבר נשלחה בקשת אישור, והיא מחכה לתשובה. אפשר לחכות לתשובה או לבטל את הבקשה.",
   "approval:self": "אי אפשר לאשר בקשה שאתם שלחתם.",
   "approval:not_approver": "הבקשה הזאת לא מחכה לאישור שלכם. אם צריך, פנו למי שביקש או לבעלי העסק.",
   "approval:no_approver": "אין מי שיכול לאשר את הבקשה: אין בעסק מנהל צוות, בעל תפקיד או משתמש פעיל שהכלל מציין, ואין בעלים או מנהל מערכת אחרים. בעלי העסק יכולים לשנות את כללי האישור.",
@@ -121,6 +121,11 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "approval:deal_closed": "אי אפשר לבקש אישור לעסקה שהופסדה או שנמצאת בסל המחזור.",
   // owner (575) ב: who sets a customer's price list
   "approval:own_change": "אי אפשר לאשר מחירון ששיניתם מאז האישור האחרון שלו: מאשר אחר או בעלי העסק יכולים לאשר אותו. פנו אליהם.",
+  // APR-01 credits (owner (570); migration credit_approvals)
+  "approval:credit_required": "הזיכוי הזה צריך אישור לפי כללי האישור של העסק. בקשו אישור, ואחרי האישור הפיקו את הזיכוי שוב באותו סכום.",
+  "approval:credit_amount": "סכום הזיכוי צריך להיות גדול מאפס. בדקו את הסכום ונסו שוב.",
+  "approval:credit_original": "אפשר לבקש אישור לזיכוי רק של חשבונית מס או חשבונית מס קבלה פעילה.",
+  "approval:credit_customer": "בחרו את הלקוח שמקבל את הזיכוי.",
   // owner (593) ב (migration contact_company_price_list)
   "contact:company_price_list": "לחברה הזו יש מחירון, ולכן רק בעלים, מנהלי מערכת או מי שרשאי לערוך את הקטלוג יכולים לשנות את השיוך אליה. פנו אליהם.",
   // owner (594) ג (migration lead_company_price_list); lead:convert_company_price_list below is retired (021424)

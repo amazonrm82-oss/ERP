@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { askCreditApproval, isCreditApprovalRefusal } from "@/features/approvals/credit-server";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
 import { actionContext } from "@/lib/action-context";
 import { fail, formValues, invalid, type ActionResult, type FormState } from "@/lib/action-result";
@@ -47,6 +48,8 @@ export async function creditDocumentAction(orgId: string, documentId: string, _p
   });
   switch (outcome.status) {
     case "error":
+      // APR-01 credits: a credit a rule binds asks for its approval (the person sends the credit again after it)
+      if (isCreditApprovalRefusal(outcome.error)) return fail(await askCreditApproval(context.supabase, orgId, outcome.error), { values });
       return fail(dbErrorMessage(outcome.error), { values });
     case "failed":
       return fail("תשובה לא צפויה. נסו שוב.", { values });

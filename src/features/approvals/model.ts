@@ -3,9 +3,10 @@
 
 import { formatMoney } from "@/lib/format";
 
-import type { SubjectType } from "./paths";
+import type { CreditTarget, SubjectType } from "./paths";
 
-export const APPROVAL_KINDS = ["quote_discount", "quote_amount"] as const;
+// APR-01 credits (owner (570), (1060) ב; migration credit_approvals): credit_amount, a credit invoice above an amount before VAT
+export const APPROVAL_KINDS = ["quote_discount", "quote_amount", "credit_amount"] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 export const APPROVER_KINDS = ["team_manager", "role", "user"] as const;
@@ -24,6 +25,7 @@ export const APPROVAL_NOTE_MAX = 500;
 export const KIND_LABELS: Record<ApprovalKind, string> = {
   quote_discount: "הנחה בהצעת מחיר",
   quote_amount: "הצעת מחיר גדולה",
+  credit_amount: "חשבונית זיכוי",
 };
 
 export const REQUESTER_ROLE_LABELS: Record<RequesterRole, string> = {
@@ -182,6 +184,8 @@ export type InboxItem = {
   // the request's subject (owner (572) ב): a quote, an order or a deal
   subjectType: SubjectType;
   subjectId: string;
+  // APR-01 credits: which record subjectId is for a credit request
+  creditTarget: CreditTarget | null;
   // read under the caller's own RLS (review L1); null = the caller does not read the subject
   title: string | null;
   changed: boolean;
@@ -192,6 +196,8 @@ export type InboxItem = {
   note: string | null;
   discountBp: number | null;
   amountAgorot: number | null;
+  // owner (1062) ג: a credit request's 30-day total of the customer's credits, this one included
+  creditTotalAgorot: number | null;
   steps: ApprovalStep[];
 };
 
@@ -200,6 +206,8 @@ export type MyRequest = {
   // the request's subject (owner (572) ב): a quote, an order or a deal
   subjectType: SubjectType;
   subjectId: string;
+  // APR-01 credits: which record subjectId is for a credit request
+  creditTarget: CreditTarget | null;
   // read under the caller's own RLS (review L1); null = the caller does not read the subject
   title: string | null;
   status: string;
@@ -218,7 +226,21 @@ export function readCustomerChange(value: unknown): { contactId: string | null; 
 }
 
 function subjectTypeOf(value: unknown): SubjectType {
-  return value === "order" || value === "deal" || value === "price_list" ? value : "quote";
+  return value === "order" || value === "deal" || value === "price_list" || value === "credit" ? value : "quote";
+}
+
+/**
+ * APR-01 credits: the page a credit request opens: its original document's credit page, else its deal, contact or company.
+ * The subject id the inbox answers is that same record (the database's coalesce order).
+ */
+function creditTargetOf(value: unknown): CreditTarget | null {
+  const row = record(value);
+  if (!row) return null;
+  if (text(row.document_id)) return "document";
+  if (text(row.deal_id)) return "deal";
+  if (text(row.contact_id)) return "contact";
+  if (text(row.company_id)) return "company";
+  return null;
 }
 
 /** public.approval_inbox's answer; null = not a member. */
@@ -232,6 +254,7 @@ export function readInbox(value: unknown): { waiting: InboxItem[]; mine: MyReque
       id: item.id as string,
       subjectType: subjectTypeOf(item.subject_type),
       subjectId: (item.subject_id ?? item.quote_id) as string,
+      creditTarget: creditTargetOf(item.credit),
       title: null,
       changed: item.changed === true,
       customerChange: readCustomerChange(item.customer_change),
@@ -240,6 +263,7 @@ export function readInbox(value: unknown): { waiting: InboxItem[]; mine: MyReque
       note: text(item.note),
       discountBp: num(item.discount_bp),
       amountAgorot: num(item.amount_agorot),
+      creditTotalAgorot: num(record(item.credit)?.total_agorot),
       steps: readSteps(item.steps),
     }));
   const mine = (Array.isArray(row.mine) ? row.mine : [])
@@ -249,6 +273,7 @@ export function readInbox(value: unknown): { waiting: InboxItem[]; mine: MyReque
       id: item.id as string,
       subjectType: subjectTypeOf(item.subject_type),
       subjectId: (item.subject_id ?? item.quote_id) as string,
+      creditTarget: creditTargetOf(item.credit),
       title: null,
       status: text(item.status) ?? "",
       createdAt: text(item.created_at) ?? "",
@@ -285,6 +310,11 @@ export function parseShekels(raw: string): number | null {
 /** When the rule asks: "הנחה כוללת מעל 10%" / "סכום ההצעה מעל ₪5,000 (לפני מע"מ)" (owner (560) ב). */
 export function ruleConditionText(rule: { kind: ApprovalKind; thresholdBp: number | null; thresholdAgorot: number | null }): string {
   if (rule.kind === "quote_discount") return `הנחה כוללת מעל ${percentText(rule.thresholdBp ?? 0)}`;
+  if (rule.kind === "credit_amount") {
+    return (rule.thresholdAgorot ?? 0) === 0
+      ? "כל חשבונית זיכוי"
+      : `זיכוי מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ), כולל זיכויים קודמים של אותו לקוח ב-30 הימים האחרונים`;
+  }
   return `סכום ההצעה מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ)`;
 }
 

@@ -36,16 +36,29 @@ export function ApprovalRuleForm({ orgId, members }: Props) {
         <SelectField label="מתי נדרש אישור" name="kind" value={kind} onChange={(event) => setKind(event.currentTarget.value as ApprovalKind)} error={errors.kind}>
           <option value="quote_discount">{KIND_LABELS.quote_discount}: מעל אחוז מסוים</option>
           <option value="quote_amount">{KIND_LABELS.quote_amount}: מעל סכום מסוים</option>
+          <option value="credit_amount">{KIND_LABELS.credit_amount}: מעל סכום מסוים</option>
         </SelectField>
         <TextField
           key={kind}
-          label={kind === "quote_discount" ? "אחוז ההנחה המרבי בלי אישור" : "הסכום המרבי בלי אישור (₪, לפני מע\"מ)"}
+          label={
+            kind === "quote_discount"
+              ? "אחוז ההנחה המרבי בלי אישור"
+              : kind === "credit_amount"
+                ? "סכום הזיכוי המרבי בלי אישור (₪, לפני מע\"מ)"
+                : "הסכום המרבי בלי אישור (₪, לפני מע\"מ)"
+          }
           name="threshold"
           inputMode="decimal"
           dir="ltr"
           required
           defaultValue={values?.threshold ?? ""}
-          hint={kind === "quote_discount" ? "ההנחה הכוללת בהצעה: הנחות השורות והנחת המסמך יחד, מול המחיר לפני הנחות." : undefined}
+          hint={
+            kind === "quote_discount"
+              ? "ההנחה הכוללת בהצעה: הנחות השורות והנחת המסמך יחד, מול המחיר לפני הנחות."
+              : kind === "credit_amount"
+                ? "0 = כל חשבונית זיכוי צריכה אישור. הסכום נמדד כולל זיכויים קודמים של אותו לקוח ב-30 הימים האחרונים, של כל העובדים, לפני מע\"מ. הכלל חל על זיכוי שנרשם ידנית ועל זיכוי דרך ספק החשבוניות. החזרים כספיים עושים רק בעלים ומנהלי מערכת, ולכן הם לא צריכים אישור."
+                : undefined
+          }
           error={errors.threshold}
         />
       </div>

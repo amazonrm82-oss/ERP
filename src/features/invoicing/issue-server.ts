@@ -62,7 +62,7 @@ export async function beginIssue(supabase: SupabaseClient<Database>, orgId: stri
 export type CreditOutcome =
   | { status: "queued"; requestId: string }
   | { status: "failed"; reason: "answer" }
-  | { status: "error"; error: { code?: string; message?: string; hint?: string } };
+  | { status: "error"; error: { code?: string; message?: string; hint?: string; details?: string } };
 
 const creditBeginSchema = z.object({
   status: z.enum(["pending", "issued", "unrecorded", "failed", "stale"]),

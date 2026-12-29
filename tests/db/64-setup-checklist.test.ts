@@ -1717,6 +1717,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RPT-04 completion redefines app.report_builder_builtin() / _object() / _compile() of _report_builder.sql and
       // public.custom_report_records() of _report_builder_export_records.sql last (the timeline object)
       "_report_builder_activities.sql",
+      // APR-01 credits redefines app.quote_approval_needs() of _approvals.sql, app.approval_rule_steps() / app.approval_subject()
+      // / app.approval_request_subject() of _approvals_orders_deals.sql, public.approval_decide() / public.approval_inbox() of
+      // _deal_customer_approval.sql, app.approval_requests_erase() of _approvals_orders_deals.sql and the approval_requests_select
+      // policy of _approval_customer_pin.sql last, then the validation
+      "_credit_approvals.sql",
+      "_credit_approvals_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
