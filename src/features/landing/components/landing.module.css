@@ -295,11 +295,15 @@
   font-weight: 900;
   text-align: start;
   white-space: nowrap;
+  overflow-x: clip;
+  overflow-y: visible;
+  transition: inline-size 0.25s ease-out;
 }
 /* issue 29 (1.2): one word visible at a time; the others keep the cell's width and are never painted, so two words never
    overlap and the place is never empty */
 .rot span {
   grid-area: w;
+  justify-self: start;
 }
 .rot span[data-on="false"] {
   visibility: hidden;
@@ -319,6 +323,9 @@
 }
 .page[data-paused="true"] .rot span[data-on="true"] {
   animation: none;
+}
+.page[data-paused="true"] .rot {
+  transition: none;
 }
 /* owner (1067) א: under reduced motion the fixed sentence replaces the swapping one (CSS, so there is no flash; the rule is in
    the reduced-motion block at the end) */
@@ -1143,41 +1150,6 @@
   color: var(--color-ln-fg);
   box-shadow: var(--ln-shadow);
 }
-.saving {
-  margin-inline-start: 8px;
-  color: var(--color-ln-ok);
-  font-size: 0.8125rem;
-}
-/* issue 29 (2.5): the price list's footnote as a short line and a list */
-.footnote {
-  margin: 28px auto 0;
-  max-width: 62ch;
-  font-size: 0.875rem;
-  color: var(--color-ln-muted);
-}
-.footnote p + p,
-.footnote ul + p {
-  margin-top: 8px;
-}
-.footnoteTitle {
-  margin-top: 10px;
-  font-weight: 700;
-  color: var(--color-ln-fg);
-}
-.footnote ul {
-  margin-top: 6px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 10px;
-  list-style: none;
-  padding: 0;
-}
-.footnote li {
-  padding: 2px 10px;
-  border: 1px solid var(--color-ln-line);
-  border-radius: 999px;
-}
 .plans {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1677,6 +1649,9 @@
   .rot span[data-on="true"] {
     animation: none;
   }
+  .rot {
+    transition: none;
+  }
   .orb,
   .track,
   .cta,
@@ -1834,11 +1809,6 @@
   color: var(--color-ln-white);
   font-weight: 700;
   text-decoration: underline;
-}
-.indNote {
-  margin-top: 18px;
-  color: var(--color-ln-muted);
-  font-size: 0.9375rem;
 }
 .indLinks {
   margin-top: 32px;

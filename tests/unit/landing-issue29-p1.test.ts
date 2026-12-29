@@ -4,16 +4,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { adSourcesSoon } from "@/features/landing/ad-sources";
+import { rotGrowsFirst } from "@/features/landing/components/rot-word";
 import { HERO_STILL_LEAD } from "@/features/landing/components/sections";
-import { annualSavingLabel, planIsFree, planSignupLabel, pricingFootnote, pricingFootnoteParts, SOON_LINE } from "@/features/landing/pricing";
+import { annualSavingPercent, planIsFree, planSignupLabel } from "@/features/landing/pricing";
 
-// Issue 29 (the owner's homepage review) and the owner's answers 1066-1071 of 29 December 2026.
+// Issue 29 (the owner's homepage review) and the owner's answers of 29 December 2026.
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 const LANDING = "src/features/landing/components";
-
 const card = (monthly: number, annual: number, soon = false) => ({ soon, monthlyAgorot: monthly, annualAgorot: annual });
 
-describe("issue 29, group 1", () => {
+describe("issue 29, priority 1", () => {
   it("1.1 / (1066) ב: no draft mark on the public page, the wording versions stay internal", () => {
     for (const file of ["contact-form.tsx", "price-cards.tsx", "sections.tsx", "flow.tsx", "pricing-section.tsx", "contact-section.tsx"]) {
       const src = read(`${LANDING}/${file}`).replace(/\/\/.*$|\/\*[\s\S]*?\*\/|\{\/\*[\s\S]*?\*\/\}/gm, "");
@@ -23,7 +23,7 @@ describe("issue 29, group 1", () => {
     expect(read("src/features/landing/waitlist.ts")).toContain("waitlist-draft-1");
   });
 
-  it("1.2: one word painted at a time in a cell as wide as the widest word, no fade-out copy, paused and reduced motion drop the fade", () => {
+  it("1.2: one word painted at a time in one grid cell, no fade-out copy, paused and reduced motion drop the fade", () => {
     const css = read(`${LANDING}/landing.module.css`);
     const rot = css.slice(css.indexOf(".rot {"), css.indexOf(".ctas {"));
     expect(rot).toContain('grid-template-areas: "w"');
@@ -31,6 +31,13 @@ describe("issue 29, group 1", () => {
     expect(rot).not.toMatch(/position:\s*absolute|min-width/);
     expect(rot).toMatch(/from \{\s*opacity: 0\.35/);
     expect(rot).toMatch(/\.page\[data-paused="true"\] \.rot span\[data-on="true"\] \{\s*animation: none;/);
+  });
+
+  it("1.2: a longer word waits for the cell to widen, a shorter one is shown at once", () => {
+    expect(rotGrowsFirst(0, 1, [40, 60, 60, 30])).toBe(true);
+    expect(rotGrowsFirst(2, 3, [40, 60, 60, 30])).toBe(false);
+    expect(rotGrowsFirst(1, 2, [40, 60, 60, 30])).toBe(false);
+    expect(rotGrowsFirst(0, 1, null)).toBe(false);
   });
 
   it("(1067) א: under reduced motion the fixed sentence replaces the swapping one, by CSS", () => {
@@ -55,6 +62,11 @@ describe("issue 29, group 1", () => {
     expect(adSourcesSoon({ meta: true, google: true, tiktok: true })).toEqual([]);
   });
 
+  it("(1069) א: the price list's heading", () => {
+    expect(read(`${LANDING}/pricing-section.tsx`)).toContain("מחיר ברור לחודש. בלי הפתעות.");
+    expect(read(`${LANDING}/pricing-section.tsx`)).not.toContain("מחיר אחד");
+  });
+
   it("1.6: every paid plan starts a trial, a zero-price plan signs up without one", () => {
     expect(planSignupLabel(card(9900, 8300))).toBe("התחילו ניסיון חינם");
     expect(planSignupLabel(card(0, 0))).toBe("הרשמה");
@@ -65,30 +77,18 @@ describe("issue 29, group 1", () => {
     expect(read(`${LANDING}/price-cards.tsx`)).toContain("{planSignupLabel(plan)}");
   });
 
-  it("(1069) א: the price list's heading", () => {
-    expect(read(`${LANDING}/pricing-section.tsx`)).toContain("מחיר ברור לחודש. בלי הפתעות.");
-    expect(read(`${LANDING}/pricing-section.tsx`)).not.toContain("מחיר אחד");
+  it("(1071) א: the annual saving is computed from the plans' own prices, rounded down, and not rendered until its wording is approved", () => {
+    expect(annualSavingPercent([card(10000, 8300), card(20000, 16600)])).toEqual({ top: 17, same: true });
+    expect(annualSavingPercent([card(10000, 8300), card(20000, 18000)])).toEqual({ top: 17, same: false });
+    expect(annualSavingPercent([card(10000, 8399)])).toEqual({ top: 16, same: true });
+    expect(annualSavingPercent([card(10000, 10000), card(0, 0)])).toBeNull();
+    expect(annualSavingPercent([card(10000, 9950)])).toBeNull();
+    expect(annualSavingPercent([card(10000, 5000, true), card(10000, 9000)])).toEqual({ top: 10, same: true });
+    expect(annualSavingPercent([card(10000, 9000), card(10000, 10000)])).toEqual({ top: 10, same: false });
+    expect(read(`${LANDING}/price-cards.tsx`)).not.toContain("annualSaving");
   });
 
-  it("(1070) א: one line under the kits says more kits are on their way and a kit is a shortcut", () => {
-    expect(read(`${LANDING}/industry-page.tsx`)).toContain("ערכות נוספות בדרך. הענפים שבפס למעלה הם העסקים שהמערכת מתאימה להם, וערכה היא קיצור דרך, לא תנאי.");
-  });
-
-  it("(1071) א: the annual saving comes from the plans' own prices, rounded down, the largest with עד", () => {
-    expect(annualSavingLabel([card(10000, 8300), card(20000, 16600)])).toBe("חיסכון של 17%");
-    expect(annualSavingLabel([card(10000, 8300), card(20000, 18000)])).toBe("חיסכון של עד 17%");
-    expect(annualSavingLabel([card(10000, 8399)])).toBe("חיסכון של 16%");
-    expect(annualSavingLabel([card(10000, 10000), card(0, 0)])).toBeNull();
-    expect(annualSavingLabel([card(10000, 9950)])).toBeNull();
-    expect(annualSavingLabel([card(10000, 5000, true), card(10000, 9000)])).toBe("חיסכון של 10%");
-    expect(annualSavingLabel([card(10000, 9000), card(10000, 10000)])).toBe("חיסכון של עד 10%");
-    expect(read(`${LANDING}/price-cards.tsx`)).toContain("const saving = annualSavingLabel(cards);");
-  });
-
-  it("2.5: the footnote's parts carry the same facts as the one-line footnote", () => {
-    const parts = pricingFootnoteParts(true);
-    expect(parts.soonLine).toBe(SOON_LINE);
-    expect(pricingFootnote(true)).toBe(`${SOON_LINE} בכל החבילות: ${parts.core.join(", ")}. ${parts.privacyLine}`);
-    expect(pricingFootnoteParts(false).soonLine).toBeNull();
+  it("(1070) א: no kits line until its wording is approved", () => {
+    expect(read(`${LANDING}/industry-page.tsx`)).not.toContain("ערכה היא קיצור דרך");
   });
 });

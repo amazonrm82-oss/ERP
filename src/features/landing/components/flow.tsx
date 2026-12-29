@@ -1,4 +1,4 @@
-import { adSourceNode, adSourcesSoon, hebrewList, type AdSourcesReady } from "../ad-sources";
+import { adSourceNode, adSourcesSoon, type AdSourcesReady } from "../ad-sources";
 import styles from "./landing.module.css";
 
 // LND-20 v2 (4) "מאיפה שלא יגיע": the prototype's diagram, five sources into Mexuz and out to four people. Names and places
@@ -137,14 +137,12 @@ function Phone({ ads }: { ads: AdSourcesReady }) {
   );
 }
 
-/** Issue 29 (1.4): while any lead-ad platform is "בקרוב", one line under the diagram names them and leads to the contact
- * form. Nothing while every platform is ready. */
+/** Issue 29 (1.4): while any lead-ad platform is "בקרוב", the owner's link to the contact form under the diagram. Nothing
+ * while every platform is ready. */
 export function AdsSoonNote({ ads }: { ads: AdSourcesReady }) {
-  const soon = adSourcesSoon(ads);
-  if (soon.length === 0) return null;
+  if (adSourcesSoon(ads).length === 0) return null;
   return (
     <p className={styles.adsSoon}>
-      {hebrewList(soon)}: בקרוב.{" "}
       <a href="#contact" className={styles.adsSoonLink}>
         עדכנו אותי כשזה עולה
       </a>
