@@ -110,11 +110,11 @@ export default async function IntakeItemPage({ params }: Props) {
           <BackIcon className="size-4" />
           כל הטפסים והחיבורים
         </Link>
-        <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold break-words">
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold leading-tight break-words">
           {intake.name}
           <Badge>{intake.kind === "form" ? "טופס" : "Webhook"}</Badge>
           {intake.isActive ? null : <Badge tone="warning">כבוי</Badge>}
-        </h2>
+        </h1>
       </div>
 
       {intake.kind === "form" ? (

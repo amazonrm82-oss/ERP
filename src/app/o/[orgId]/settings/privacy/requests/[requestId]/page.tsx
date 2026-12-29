@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
 import { TextLink } from "@/components/ui/text-link";
 import { PersonEraseButton } from "@/features/privacy-erase/components/person-erase-button";
 import { PersonExportLink } from "@/features/privacy-export/components/person-export-link";
@@ -59,9 +60,7 @@ export default async function PrivacyRequestPage({ params }: Props) {
 
   return (
     <div className="space-y-5">
-      <p className="text-sm">
-        <TextLink href={privacyRequestsPath(orgId)}>כל הבקשות</TextLink>
-      </p>
+      <PageHeader title="בקשת פרטיות" back={{ href: privacyRequestsPath(orgId), label: "כל הבקשות" }} />
 
       <Card aria-labelledby="privacy-request">
         <CardHeader id="privacy-request" title={REQUEST_TYPE_LABELS[row.request_type]} />

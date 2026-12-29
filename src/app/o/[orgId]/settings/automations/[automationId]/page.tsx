@@ -89,10 +89,10 @@ export default async function AutomationPage({ params, searchParams }: Props) {
           <BackIcon className="size-4" />
           כל האוטומציות
         </Link>
-        <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold break-words">
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold leading-tight break-words">
           {automation.name}
           {automation.isActive ? <Badge tone="success">פעילה</Badge> : <Badge>כבויה</Badge>}
-        </h2>
+        </h1>
         {/* PRM-01: an unknown last editor reads "לא ידוע" (owner) */}
         <p className="mt-1 text-sm text-ink-soft">{ruleAuthorshipLine(automation.createdBy, automation.updatedBy, people)}</p>
       </div>

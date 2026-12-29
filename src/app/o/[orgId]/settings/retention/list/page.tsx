@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/feedback";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
@@ -36,63 +37,73 @@ export default async function RetentionListPage({ params, searchParams }: Props)
   const [round, terms] = await Promise.all([getRetentionRound(orgId, page), getOrgTerms(orgId)]);
   const lead = terms.lead;
 
+  const header = <PageHeader title="רשימת מדיניות השמירה" back={{ href: retentionSettingsPath(orgId), label: "מדיניות שמירה" }} />;
+
   if (!round.round) {
     return (
-      <EmptyState
-        kind="done"
-        title="אין רשימה פתוחה"
-        description={`כשתהיה רשימה של ${lead.plural} למעבר לסל המחזור, היא תופיע כאן.`}
-        action={<TextLink href={retentionSettingsPath(orgId)}>למדיניות השמירה</TextLink>}
-      />
+      <>
+        {header}
+        <Card>
+          <EmptyState
+            kind="done"
+            title="אין רשימה פתוחה"
+            description={`כשתהיה רשימה של ${lead.plural} למעבר לסל המחזור, היא תופיע כאן.`}
+            action={<TextLink href={retentionSettingsPath(orgId)}>למדיניות השמירה</TextLink>}
+          />
+        </Card>
+      </>
     );
   }
 
   return (
-    <Card aria-labelledby="retention-list">
-      <CardHeader id="retention-list" title={`עוברים לסל המחזור ב-${formatDayIn(round.round.due_at, timeZone)}`} />
-      <CardBody className="space-y-3">
-        <p className="text-sm text-ink-soft">
-          {lead.plural} בלי קשר {round.round.months} חודשים, בלי משימה פתוחה ובלי פגישה עתידית. מי שסומן &quot;להשאיר&quot; לא יעבור, והספירה
-          שלו מתחילה מחדש.
-        </p>
-        <Table caption={`רשימת ${lead.plural} של מדיניות השמירה`} hideCaption>
-          <thead>
-            <tr>
-              <Th>שם</Th>
-              <Th className="hidden sm:table-cell">קשר אחרון</Th>
-              <Th className="hidden sm:table-cell">נוצר</Th>
-              <Th>
-                <span className="sr-only">פעולה</span>
-              </Th>
-            </tr>
-          </thead>
-          <tbody>
-            {round.leads.map((row) => {
-              const name = row.name || row.phone || row.email || lead.singular;
-              return (
-                <Tr key={row.id}>
-                  <Td>
-                    <TextLink href={paths.lead(orgId, row.id)}>{name}</TextLink>
-                    <span className="block text-xs text-ink-soft sm:hidden">
-                      קשר אחרון: {row.last_contacted_at ? formatDayIn(row.last_contacted_at, timeZone) : "אף פעם"}
-                    </span>
-                  </Td>
-                  <Td className="hidden sm:table-cell">{row.last_contacted_at ? formatDayIn(row.last_contacted_at, timeZone) : "אף פעם"}</Td>
-                  <Td className="hidden sm:table-cell">{formatDayIn(row.created_at, timeZone)}</Td>
-                  <Td>
-                    {retentionRowState(row) ? (
-                      <span className="text-sm text-ink-soft">{retentionRowState(row)}</span>
-                    ) : context.canWrite ? (
-                      <KeepButton orgId={orgId} leadId={row.id} name={name} />
-                    ) : null}
-                  </Td>
-                </Tr>
-              );
-            })}
-          </tbody>
-        </Table>
-        <Pagination page={page} hasMore={round.has_more} hrefFor={(p) => retentionListPath(orgId, p)} />
-      </CardBody>
-    </Card>
+    <>
+      {header}
+      <Card aria-labelledby="retention-list">
+        <CardHeader id="retention-list" title={`עוברים לסל המחזור ב-${formatDayIn(round.round.due_at, timeZone)}`} />
+        <CardBody className="space-y-3">
+          <p className="text-sm text-ink-soft">
+            {lead.plural} בלי קשר {round.round.months} חודשים, בלי משימה פתוחה ובלי פגישה עתידית. מי שסומן &quot;להשאיר&quot; לא יעבור, והספירה
+            שלו מתחילה מחדש.
+          </p>
+          <Table caption={`רשימת ${lead.plural} של מדיניות השמירה`} hideCaption>
+            <thead>
+              <tr>
+                <Th>שם</Th>
+                <Th className="hidden sm:table-cell">קשר אחרון</Th>
+                <Th className="hidden sm:table-cell">נוצר</Th>
+                <Th>
+                  <span className="sr-only">פעולה</span>
+                </Th>
+              </tr>
+            </thead>
+            <tbody>
+              {round.leads.map((row) => {
+                const name = row.name || row.phone || row.email || lead.singular;
+                return (
+                  <Tr key={row.id}>
+                    <Td>
+                      <TextLink href={paths.lead(orgId, row.id)}>{name}</TextLink>
+                      <span className="block text-xs text-ink-soft sm:hidden">
+                        קשר אחרון: {row.last_contacted_at ? formatDayIn(row.last_contacted_at, timeZone) : "אף פעם"}
+                      </span>
+                    </Td>
+                    <Td className="hidden sm:table-cell">{row.last_contacted_at ? formatDayIn(row.last_contacted_at, timeZone) : "אף פעם"}</Td>
+                    <Td className="hidden sm:table-cell">{formatDayIn(row.created_at, timeZone)}</Td>
+                    <Td>
+                      {retentionRowState(row) ? (
+                        <span className="text-sm text-ink-soft">{retentionRowState(row)}</span>
+                      ) : context.canWrite ? (
+                        <KeepButton orgId={orgId} leadId={row.id} name={name} />
+                      ) : null}
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
+          <Pagination page={page} hasMore={round.has_more} hrefFor={(p) => retentionListPath(orgId, p)} />
+        </CardBody>
+      </Card>
+    </>
   );
 }
