@@ -159,7 +159,6 @@ export function Hero({ signupHref = paths.signup }: { signupHref?: string } = {}
           </a>
         </div>
         <p className={styles.hint}>מתחילים ב-5 דקות. אפשר לייבא את מה שיש לכם באקסל.</p>
-        <PauseButton />
         <ProductMock />
       </div>
     </section>
@@ -449,7 +448,8 @@ export function Cta({ signupHref = paths.signup }: { signupHref?: string } = {})
   );
 }
 
-export function LandingFooter() {
+/** `pauseControl`: the home page's one pause control for its moving parts (issue 29, 3.1: in the footer beside the legal links). */
+export function LandingFooter({ pauseControl = false }: { pauseControl?: boolean } = {}) {
   const legal = LEGAL_DOCUMENTS.filter((doc) => ["terms", "privacy", "dpa", "accessibility"].includes(doc.slug));
   return (
     <footer className={styles.footer}>
@@ -493,6 +493,11 @@ export function LandingFooter() {
                 <Link href={paths.legal(doc.slug)}>{doc.title}</Link>
               </li>
             ))}
+            {pauseControl ? (
+              <li className={styles.pauseItem}>
+                <PauseButton />
+              </li>
+            ) : null}
           </ul>
         </nav>
       </div>

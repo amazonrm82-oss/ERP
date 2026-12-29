@@ -84,7 +84,7 @@ export default async function LandingPage({ searchParams }: Props) {
         <ContactSection whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
         <Cta signupHref={signupHref} />
       </main>
-      <LandingFooter />
+      <LandingFooter pauseControl />
     </div>
     </>
   );
