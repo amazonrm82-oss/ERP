@@ -550,6 +550,42 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
       expect(await credit900(other, cB)).toBeTruthy();
     });
 
+    it("final review: a past credit keeps its customer keys as made; moving a contact between companies dodges nothing", async () => {
+      const [x, y] = await run(owner, async (q) => [
+        (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, 'חברה X', $2) returning id", [org, owner.id])).id,
+        (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, 'חברה Y', $2) returning id", [org, owner.id])).id,
+      ]);
+      const contactAt = (company: string) =>
+        run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id, company_id) values ($1, 'עוברת', $2, $3) returning id", [org, owner.id, company])).id);
+      const moveTo = (contactId: string, company: string) =>
+        run(owner, (q) => q("update public.contacts set company_id = $3 where organization_id = $1 and id = $2", [org, contactId, company]));
+      const companyCredit = (u: U, company: string) =>
+        run(u, async (q) =>
+          (await one<{ id: string }>(q, "insert into public.accounting_documents (organization_id, company_id, doc_type, number, amount_agorot, net_agorot, vat_agorot) values ($1, $2, 'credit_invoice', $3, 1062, 900, 162) returning id", [org, company, `C-${++seq}`])).id,
+        );
+      // a credit to C while at X; C moves to Y; a credit to X still meets it (its kept keys)
+      const c = await contactAt(x);
+      const first = await credit900(member, c);
+      const kept = await asAdmin(async (q) => (await one<{ keys: string[] }>(q, "select keys from app.credit_scope_keys_kept where document_id = $1", [first])).keys);
+      expect(kept).toContain(`company:${x}`);
+      await moveTo(c, y);
+      expect((await refusal(companyCredit(other, x))).total_agorot).toBe(1800);
+      await cancel(first);
+      // the reverse: a credit to D while at Y; D moves to X; a credit to X meets it (its current keys)
+      const d = await contactAt(y);
+      const second = await credit900(member, d);
+      await moveTo(d, x);
+      expect((await refusal(companyCredit(other, x))).total_agorot).toBe(1800);
+      await cancel(second);
+      // an owner's credit keeps its keys too, so a later member credit still meets it after a move
+      const e = await contactAt(x);
+      const byOwner = await credit900(owner, e);
+      expect(await asAdmin(async (q) => (await q("select 1 from app.credit_scope_keys_kept where document_id = $1", [byOwner])).rowCount)).toBe(1);
+      await moveTo(e, y);
+      expect((await refusal(companyCredit(member, x))).total_agorot).toBe(1800);
+      await cancel(byOwner);
+    });
+
     it("delta review: the form state answers nothing about a target the caller does not read", async () => {
       const hidden = await newContact("לקוח נסתר");
       await credit900(member, hidden);

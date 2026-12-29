@@ -48,6 +48,12 @@
 -- provider request whose document was also recorded by hand under another number counts twice (the safe side); a
 -- multi-row insert of credit invoices takes the scope locks row by row and can meet another such insert in 40P01 (a
 -- person's path inserts one row).
+-- Final review of b1290095: each person's credit keeps its keys as made (app.credit_scope_keys_kept), and a past credit
+-- matches by those together with its current ones, so moving a contact to another company, or changing a deal's company or
+-- contact, never takes it out of the sum (the new credit itself is judged by its customer now: a credit to a company made
+-- before a contact left it does not meet that contact's later credits, accepted). Only a contact's primary company (contacts.company_id) counts, as BAL-02; CON-05
+-- further companies do not. Accepted: the total in the refusal DETAIL, on the requester's request and behind the state's
+-- yes or no may include credits on the company's other contacts that the person does not read.
 --
 -- The request (subject_type 'credit'): a credit does not exist before it is made, so the request is its own subject. It
 -- records the credit asked for: the original document (credit_document_id, a live tax invoice or invoice-receipt the caller
@@ -308,6 +314,30 @@ revoke all on function app.credit_approval_usable(uuid, uuid, text, jsonb) from 
 -- ----------------------------------------------------------------------------
 -- Owner (1062) ג: the credit is judged with the customer's other credits of the last 30 days
 -- ----------------------------------------------------------------------------
+-- Each credit's customer keys as they were when it was made (final review of b1290095): a later move of a contact to
+-- another company, or a deal's new company or contact, must not take a past credit out of the next one's sum. Written by
+-- the approval triggers for every credit invoice and person credit request made with a session (owners and admins
+-- included, so later member credits still meet theirs); a credit made without one (the provider's record, the pull) has
+-- no row and is matched by its current keys only. RLS on, no grants (schema app); goes with its credit.
+create table if not exists app.credit_scope_keys_kept (
+  id               uuid primary key default gen_random_uuid(),
+  organization_id  uuid not null references public.organizations (id) on delete cascade,
+  document_id      uuid,
+  request_id       uuid,
+  keys             text[] not null,
+  created_at       timestamptz not null default now(),
+  unique (organization_id, id),
+  constraint credit_scope_keys_kept_one check (num_nonnulls(document_id, request_id) = 1),
+  constraint credit_scope_keys_kept_document_fk foreign key (organization_id, document_id)
+    references public.accounting_documents (organization_id, id) on delete cascade,
+  constraint credit_scope_keys_kept_request_fk foreign key (organization_id, request_id)
+    references app.invoice_issue_requests (organization_id, id) on delete cascade
+);
+create unique index if not exists credit_scope_keys_kept_document_once on app.credit_scope_keys_kept (organization_id, document_id);
+create unique index if not exists credit_scope_keys_kept_request_once on app.credit_scope_keys_kept (organization_id, request_id);
+alter table app.credit_scope_keys_kept enable row level security;
+revoke all on app.credit_scope_keys_kept from public, anon, authenticated, service_role;
+
 -- A credit's customer as tagged keys: its deal, its contact and company, the deal's contact and company
 -- (app.approval_customer's rule, both sides kept so any shared one matches), and (delta review of aa2c8ec4) the company of
 -- its contact and of the deal's contact (contacts.company_id: a company is the customer of its contacts, BAL-02/PAY-02's
@@ -388,8 +418,11 @@ begin
      -- delta review of aa2c8ec4: a DOC-12 history import is not a credit made now
      and d.imported_at is null
      and d.id is distinct from p_skip_document
+     -- final review of b1290095: its keys as kept when it was made, together with its current ones (the safe side)
      and (app.credit_customer_keys(p_org, d.deal_id, d.contact_id, d.company_id)
-          || array['doc:' || d.original_document_id::text]) && p_keys;
+          || array['doc:' || d.original_document_id::text]
+          || coalesce((select k.keys from app.credit_scope_keys_kept k
+                        where k.organization_id = p_org and k.document_id = d.id), '{}'::text[])) && p_keys;
   select coalesce(sum(coalesce((r.payload -> 'totals' ->> 'net_agorot')::bigint,
                                (r.payload -> 'totals' ->> 'total_agorot')::bigint)), 0) into v_requests
     from app.invoice_issue_requests r
@@ -398,7 +431,10 @@ begin
      and app.invoice_credit_reserves(r)
      and (app.credit_customer_keys(p_org, (r.source ->> 'deal_id')::uuid, (r.source ->> 'contact_id')::uuid,
                                    (r.source ->> 'company_id')::uuid)
-          || array['doc:' || coalesce(r.source ->> 'original_document_id', r.payload ->> 'original_document_id')]) && p_keys;
+          || array['doc:' || coalesce(r.source ->> 'original_document_id', r.payload ->> 'original_document_id')]
+          -- final review of b1290095
+          || coalesce((select k.keys from app.credit_scope_keys_kept k
+                        where k.organization_id = p_org and k.request_id = r.id), '{}'::text[])) && p_keys;
   return v_docs + v_requests;
 end;
 $$;
@@ -479,6 +515,12 @@ begin
   if auth.uid() is null or not app.is_member(new.organization_id) then
     return null;
   end if;
+  -- final review of b1290095: its keys as they are now, kept for later credits' sums (every person's credit)
+  insert into app.credit_scope_keys_kept (organization_id, document_id, keys)
+  values (new.organization_id, new.id,
+          app.credit_customer_keys(new.organization_id, new.deal_id, new.contact_id, new.company_id)
+          || app.credit_scope_keys(new.organization_id, new.original_document_id, new.deal_id, new.contact_id, new.company_id))
+  on conflict (organization_id, document_id) do nothing;
   -- owner (1060) ב: judged before VAT
   perform app.credit_approval_take(new.organization_id,
                                    app.credit_net_amount(new.organization_id, new.amount_agorot, new.net_agorot,
@@ -500,6 +542,15 @@ begin
   if auth.uid() is null or new.requested_by_server is not null then
     return null;
   end if;
+  -- final review of b1290095: its keys as they are now, kept for later credits' sums (every person's credit request)
+  insert into app.credit_scope_keys_kept (organization_id, request_id, keys)
+  values (new.organization_id, new.id,
+          app.credit_customer_keys(new.organization_id, (new.source ->> 'deal_id')::uuid, (new.source ->> 'contact_id')::uuid,
+                                   (new.source ->> 'company_id')::uuid)
+          || app.credit_scope_keys(new.organization_id, (new.source ->> 'original_document_id')::uuid,
+                                   (new.source ->> 'deal_id')::uuid, (new.source ->> 'contact_id')::uuid,
+                                   (new.source ->> 'company_id')::uuid))
+  on conflict (organization_id, request_id) do nothing;
   -- owner (1060) ב: judged before VAT, on the net the request computed (its total when no net is stored)
   perform app.credit_approval_take(new.organization_id,
                                    coalesce((new.payload -> 'totals' ->> 'net_agorot')::bigint,
