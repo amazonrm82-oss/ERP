@@ -71,8 +71,8 @@ export default async function TicketPage({ params }: Props) {
         description={`${TICKET_STATUS_LABELS[ticket.status]} · עדיפות ${TICKET_PRIORITY_LABELS[ticket.priority]} · ${TICKET_CHANNEL_LABELS[ticket.channel]} · נפתחה ${formatDateTime(ticket.created_at)}`}
         back={{ href: ticketsPath(orgId), label: "פניות שירות" }}
       />
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-5">
           {binned ? (
             <Card>
               <CardBody>
