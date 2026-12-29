@@ -192,7 +192,7 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
       ],
     },
     {
-      label: "יומן ופגישות",
+      label: "שעות ופגישות",
       sections: [
         { href: calendarSettingsPath(orgId), label: "שעות וימי מנוחה", description: "שעות העבודה של העסק, הימים שהוא לא עובד בהם והחגים", icon: CalendarIcon },
         // CAL-08: everyone reads the list; owners and admins edit it
