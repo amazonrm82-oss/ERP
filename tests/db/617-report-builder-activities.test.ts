@@ -174,14 +174,16 @@ describe("the timeline object counts what activities_select shows", () => {
     expect(Object.keys(seen[0]).sort()).toEqual(["company_id", "contact_id", "created_at", "created_by", "deal_id", "id", "lead_id", "organization_id", "type"]);
     expect(await rows(admin.id)).toHaveLength(11);
     expect((await pgError(rows(owner.id, 400))).code).toBe("22023");
-    // the body is pinned: a change needs a fresh independent review (a definer that reads activities without their policy)
+    // the body is pinned: a change needs a fresh independent review (a definer that reads activities without their policy).
+    // Review of a4c5e0a0: the planner's row estimate (`rows 5000`, prorows) is pinned beside it; the body (prosrc) did not
+    // change with it, so its md5 is the reviewed one
     const fn = await asAdmin(async (q) =>
-      one<{ md5: string; definer: boolean; config: string[] }>(
+      one<{ md5: string; definer: boolean; config: string[]; rows: number }>(
         q,
-        "select md5(p.prosrc) as md5, p.prosecdef as definer, p.proconfig as config from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname = 'report_builder_activity_rows'",
+        "select md5(p.prosrc) as md5, p.prosecdef as definer, p.proconfig as config, p.prorows::int as rows from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname = 'report_builder_activity_rows'",
       ),
     );
-    expect(fn).toEqual({ md5: "e126941528c9b5697cee7c836c7edd9f", definer: true, config: ['search_path=""'] });
+    expect(fn).toEqual({ md5: "e126941528c9b5697cee7c836c7edd9f", definer: true, config: ['search_path=""'], rows: 5000 });
     // never in the API: anon has no right to run it
     expect(
       (await pgError(asAdmin(async (q) => {
@@ -189,6 +191,85 @@ describe("the timeline object counts what activities_select shows", () => {
         await q("select * from app.report_builder_activity_rows($1, now() - interval '1 day', now())", [org]);
       }))).code,
     ).toBe("42501");
+  });
+});
+
+// Review of a4c5e0a0: the readers whose rights come from somewhere other than ownership and visibility get exactly what
+// public.activities shows them too: a viewer, a REC-12 share recipient, an HEB-08 deputy and a PRM-03 custom-role member.
+describe("the timeline object for viewers, shares, deputies and custom roles", () => {
+  let owner: U, other: U, viewer: U, sharee: U, deputy: U, limited: U;
+  let org: string;
+  let theirLead: string, theirContact: string, sharedContact: string;
+
+  beforeAll(async () => {
+    owner = await createUser("rbr-owner");
+    org = await createOrg(owner.id, "עסק הרשאות");
+    other = await addMember(org, owner.id, "member", "rbr-other");
+    viewer = await addMember(org, owner.id, "viewer", "rbr-viewer");
+    sharee = await addMember(org, owner.id, "member", "rbr-sharee");
+    deputy = await addMember(org, owner.id, "member", "rbr-deputy");
+    limited = await addMember(org, owner.id, "member", "rbr-limited");
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"record_sharing\": true, \"custom_roles\": true, \"granular_permissions\": true}' where organization_id = $1", [org]),
+    );
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    await asAdmin(async (q) => {
+      const status = (await one<{ id: string }>(q, "select id from public.lead_statuses where organization_id = $1 and is_default", [org])).id;
+      const lead = async (ownerId: string) =>
+        (await one<{ id: string }>(q, "insert into public.leads (organization_id, status_id, full_name, owner_id) values ($1, $2, 'ליד', $3) returning id", [org, status, ownerId])).id;
+      const contact = async (ownerId: string) =>
+        (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'איש', $2) returning id", [org, ownerId])).id;
+      theirLead = await lead(other.id);
+      theirContact = await contact(other.id);
+      sharedContact = await contact(other.id);
+      const limitedLead = await lead(limited.id);
+      const limitedContact = await contact(limited.id);
+      const add = (type: string, by: string, column: string, id: string, isPrivate = false) =>
+        q(`insert into public.activities (organization_id, type, body, created_by, is_private, created_at, occurred_at, ${column})
+           values ($1, $2, 'גוף', $3, $4, now() - interval '1 day', now() - interval '1 day', $5)`, [org, type, by, isPrivate, id]);
+      await add("call", other.id, "lead_id", theirLead);
+      await add("note", other.id, "lead_id", theirLead, true);
+      await add("email", other.id, "contact_id", theirContact);
+      await add("whatsapp", other.id, "contact_id", sharedContact);
+      await add("note", other.id, "contact_id", sharedContact);
+      await add("call", limited.id, "lead_id", limitedLead);
+      await add("sms", limited.id, "contact_id", limitedContact);
+    });
+    // REC-12: the contact shared with one member
+    await asUser(owner.id, (q) =>
+      q("insert into public.record_shares (organization_id, contact_id, user_id, level) values ($1, $2, $3, 'view')", [org, sharedContact, sharee.id]),
+    );
+    // HEB-08: the other member is away today; their open task on their lead makes it readable by the deputy
+    await asUser(owner.id, (q) =>
+      q(`insert into public.member_leaves (organization_id, user_id, starts_on, ends_on, kind, deputy_id)
+         values ($1, $2, (now() at time zone 'Asia/Jerusalem')::date - 1, (now() at time zone 'Asia/Jerusalem')::date + 2, 'vacation', $3)`, [org, other.id, deputy.id]),
+    );
+    await asUser(owner.id, (q) =>
+      q("insert into public.tasks (organization_id, title, owner_id, lead_id) values ($1, 'לחזור ללקוח', $2, $3)", [org, other.id, theirLead]),
+    );
+    // PRM-03: a member whose custom role hides every lead
+    const role = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'בלי לידים', 'member', $2, '{}') returning id", [org, JSON.stringify({ lead: { view: "none" } })])).id,
+    );
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, limited.id, role]));
+  });
+
+  it("each of them gets exactly what public.activities shows them", async () => {
+    const totals: Record<string, number> = {};
+    for (const [name, user] of [["owner", owner], ["viewer", viewer], ["sharee", sharee], ["deputy", deputy], ["limited", limited]] as const) {
+      const r = await run(user.id, org, { object: "activity", groups: ["type"] });
+      expect(r.allowed, name).toBe(true);
+      const expected = await direct(user.id, org, 30);
+      expect(byKey(r.rows), name).toEqual(expected);
+      totals[name] = Number(r.total);
+      expect(totals[name], name).toBe(Object.values(expected).reduce((a, b) => a + b, 0));
+    }
+    // the rule really made a difference: the viewer reads nothing of 'own' records, the share recipient only the shared
+    // contact's two entries, the deputy the away member's lead (not its private note), the custom role no lead entry
+    expect(totals).toEqual({ owner: 7, viewer: 0, sharee: 2, deputy: 1, limited: 1 });
+    expect(byKey((await run(deputy.id, org, { object: "activity", groups: ["type"] })).rows)).toEqual({ call: 1 });
+    expect(byKey((await run(limited.id, org, { object: "activity", groups: ["record"] })).rows)).toEqual({ contact: 1 });
+    expect(theirContact).toBeTruthy();
   });
 });
 

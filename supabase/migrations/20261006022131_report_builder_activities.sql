@@ -36,6 +36,9 @@ create or replace function app.report_builder_activity_rows(p_org uuid, p_from t
 returns table (organization_id uuid, id uuid, type text, created_by uuid, created_at timestamptz,
                lead_id uuid, contact_id uuid, company_id uuid, deal_id uuid)
 language plpgsql stable security definer
+-- the planner's estimate of the rows a call answers (a function scan defaults to 1,000): a busy business logs a few thousand
+-- entries in a report's range, so the record lookups of the invoker run are planned for that size
+rows 5000
 set search_path = ''
 as $$
 declare
@@ -469,6 +472,3 @@ end;
 $$;
 revoke all on function public.custom_report_records(uuid, jsonb, jsonb) from public, anon;
 grant execute on function public.custom_report_records(uuid, jsonb, jsonb) to authenticated;
-
--- ----------------------------------------------------------------------------
--- The audit entry of a saved report's file: records and PDF
