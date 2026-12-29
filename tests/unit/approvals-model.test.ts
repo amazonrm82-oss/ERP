@@ -60,6 +60,11 @@ describe("approvals model (APR-01, APR-02)", () => {
     expect(percentText(1234)).toBe("12.34%");
     expect(ruleConditionText({ kind: "quote_discount", thresholdBp: 1000, thresholdAgorot: null })).toBe("הנחה כוללת מעל 10%");
     expect(ruleConditionText({ kind: "quote_amount", thresholdBp: null, thresholdAgorot: 500000 })).toContain("סכום ההצעה מעל");
+    // owner (1062) ג: a credit rule counts the customer's earlier credits of the last 30 days
+    expect(ruleConditionText({ kind: "credit_amount", thresholdBp: null, thresholdAgorot: 100000 })).toContain(
+      "כולל זיכויים קודמים של אותו לקוח ב-30 הימים האחרונים",
+    );
+    expect(ruleConditionText({ kind: "credit_amount", thresholdBp: null, thresholdAgorot: 0 })).toBe("כל חשבונית זיכוי");
     expect(requesterRolesText(["member"])).toBe("עובדים");
     expect(requesterRolesText(["member", "manager"])).toBe("עובדים ומנהלים");
     const names = new Map([["u1", "דנה"]]);

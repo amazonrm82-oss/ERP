@@ -196,6 +196,8 @@ export type InboxItem = {
   note: string | null;
   discountBp: number | null;
   amountAgorot: number | null;
+  // owner (1062) ג: a credit request's 30-day total of the customer's credits, this one included
+  creditTotalAgorot: number | null;
   steps: ApprovalStep[];
 };
 
@@ -261,6 +263,7 @@ export function readInbox(value: unknown): { waiting: InboxItem[]; mine: MyReque
       note: text(item.note),
       discountBp: num(item.discount_bp),
       amountAgorot: num(item.amount_agorot),
+      creditTotalAgorot: num(record(item.credit)?.total_agorot),
       steps: readSteps(item.steps),
     }));
   const mine = (Array.isArray(row.mine) ? row.mine : [])
@@ -308,7 +311,9 @@ export function parseShekels(raw: string): number | null {
 export function ruleConditionText(rule: { kind: ApprovalKind; thresholdBp: number | null; thresholdAgorot: number | null }): string {
   if (rule.kind === "quote_discount") return `הנחה כוללת מעל ${percentText(rule.thresholdBp ?? 0)}`;
   if (rule.kind === "credit_amount") {
-    return (rule.thresholdAgorot ?? 0) === 0 ? "כל חשבונית זיכוי" : `זיכוי מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ)`;
+    return (rule.thresholdAgorot ?? 0) === 0
+      ? "כל חשבונית זיכוי"
+      : `זיכוי מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ), כולל זיכויים קודמים של אותו לקוח ב-30 הימים האחרונים`;
   }
   return `סכום ההצעה מעל ${formatMoney(rule.thresholdAgorot ?? 0)} (לפני מע"מ)`;
 }

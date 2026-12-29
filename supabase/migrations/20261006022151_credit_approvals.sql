@@ -30,6 +30,19 @@
 --     else its net/total ratio, half up) counts only when the server wrote the original (provider_document_id set) and only
 --     above the floor; a person-recorded original never counts.
 --
+-- Owner (1062) ג, 29 December 2026: the amount compared with the threshold is this credit TOGETHER with every active
+-- credit of the same customer (or of the same original) made in the last 30 days in the business zone, by any employee,
+-- each before VAT (app.credit_recent_total): active credit invoices (app.credit_net_amount) and person-made provider credit
+-- requests that may still exist at the provider and are not recorded (app.invoice_credit_reserves; a recorded request counts
+-- through its document only). "Same customer" = the credits' keys meet (app.credit_customer_keys: the deal, the contact and
+-- company, and the deal's contact and company, both sides kept; app.credit_scope_keys adds the original and its customer).
+-- The check takes one advisory lock per key of the new credit, in one order (app.credit_scope_lock), before it sums, so two
+-- credits of one customer at the same time are judged one after the other. An approved, used request is never reopened:
+-- its credit just counts in the next one's sum. The fingerprint stays the credit's own amount with its original or
+-- customer; the request keeps the total it was judged at (credit_total_agorot) for the approvers' notice and inbox
+-- ("סה"כ זיכויים ללקוח ב-30 יום"). Accepted: the requester reads that total on their own request (the table's select), and
+-- approval_credit_state's yes or no tells a person who credits that the customer has earlier credits.
+--
 -- The request (subject_type 'credit'): a credit does not exist before it is made, so the request is its own subject. It
 -- records the credit asked for: the original document (credit_document_id, a live tax invoice or invoice-receipt the caller
 -- reads) or, for a credit with no original, the customer (credit_deal_id / credit_contact_id / credit_company_id, at least
@@ -52,7 +65,7 @@
 --     nothing, so it is never judged twice.
 --   Both call app.credit_approval_take, which needs nothing when no rule applies to the caller's role (owners, admins,
 --   no key, no rule, amount at or under every threshold), else takes the caller's own approved, unused credit request of
---   that fingerprint whose steps cover every rule that applies now (row FOR UPDATE, so two credits never spend one
+--   that fingerprint whose steps cover every rule that applies now to the 30-day total (row FOR UPDATE, so two credits never spend one
 --   approval) and marks it used; otherwise P0001 hint approval:credit_required, DETAIL = a JSON object of the caller's own
 --   credit: status (the latest request of that fingerprint: none | pending | declined | withdrawn | voided | used), and the
 --   amount, original or customer ids public.approval_request_credit takes (the app asks with them).
@@ -102,6 +115,8 @@ alter table public.approval_requests add column if not exists credit_company_id 
 alter table public.approval_requests add column if not exists used_at timestamptz;
 alter table public.approval_requests add column if not exists used_document_id uuid;
 alter table public.approval_requests add column if not exists used_issue_request_id uuid;
+-- owner (1062) ג: the before-VAT total of the customer's credits of the last 30 days, this one included, when asked
+alter table public.approval_requests add column if not exists credit_total_agorot bigint;
 
 do $$
 begin
@@ -151,10 +166,12 @@ alter table public.approval_requests
     (subject_type = 'credit'
      and (credit_document_id is not null or credit_deal_id is not null or credit_contact_id is not null or credit_company_id is not null)
      and amount_agorot is not null and amount_agorot between 1 and 1000000000000
-     and (used_at is not null or (used_document_id is null and used_issue_request_id is null)))
+     and (used_at is not null or (used_document_id is null and used_issue_request_id is null))
+     and (credit_total_agorot is null or credit_total_agorot >= amount_agorot))
     or (subject_type <> 'credit'
         and credit_document_id is null and credit_deal_id is null and credit_contact_id is null and credit_company_id is null
-        and used_at is null and used_document_id is null and used_issue_request_id is null)) not valid;
+        and used_at is null and used_document_id is null and used_issue_request_id is null
+        and credit_total_agorot is null)) not valid;
 
 -- read: 021446's policy plus a credit request's approvers (the price-list rule; the requester and owners/admins as before)
 alter policy approval_requests_select on public.approval_requests
@@ -282,6 +299,96 @@ as $$
 $$;
 revoke all on function app.credit_approval_usable(uuid, uuid, text, jsonb) from public, anon, authenticated, service_role;
 
+-- ----------------------------------------------------------------------------
+-- Owner (1062) ג: the credit is judged with the customer's other credits of the last 30 days
+-- ----------------------------------------------------------------------------
+-- A credit's customer as tagged keys: its deal, its contact and company, and the deal's contact and company
+-- (app.approval_customer's rule, both sides kept so any shared one matches). Two credits are of the same customer when
+-- their keys meet, or when they credit the same original (key doc:<id>).
+create or replace function app.credit_customer_keys(p_org uuid, p_deal uuid, p_contact uuid, p_company uuid) returns text[]
+language sql stable security definer
+set search_path = ''
+as $$
+  select array_remove(array['deal:' || p_deal::text, 'contact:' || p_contact::text, 'company:' || p_company::text,
+                            'contact:' || d.contact_id::text, 'company:' || d.company_id::text], null)
+    from (select 1) one
+    left join public.deals d on p_deal is not null and d.organization_id = p_org and d.id = p_deal
+$$;
+revoke all on function app.credit_customer_keys(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- the keys of a new credit: its own customer, the original's customer and the original itself
+create or replace function app.credit_scope_keys(p_org uuid, p_document uuid, p_deal uuid, p_contact uuid, p_company uuid)
+returns text[]
+language sql stable security definer
+set search_path = ''
+as $$
+  select app.credit_customer_keys(p_org, p_deal, p_contact, p_company)
+         || app.credit_customer_keys(p_org, d.deal_id, d.contact_id, d.company_id)
+         || case when p_document is null then '{}'::text[] else array['doc:' || p_document::text] end
+    from (select 1) one
+    left join public.accounting_documents d on p_document is not null and d.organization_id = p_org and d.id = p_document
+$$;
+revoke all on function app.credit_scope_keys(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- one transaction-scoped advisory lock per key, in one order (no cycle): two credits that share any key judge one after the
+-- other, so the second sees the first once it committed
+create or replace function app.credit_scope_lock(p_org uuid, p_keys text[]) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_key bigint;
+begin
+  for v_key in
+    select distinct hashtextextended('credit_scope:' || p_org::text || ':' || k, 0) from unnest(p_keys) k where k is not null
+     order by 1
+  loop
+    perform pg_advisory_xact_lock(v_key);
+  end loop;
+end;
+$$;
+revoke all on function app.credit_scope_lock(uuid, text[]) from public, anon, authenticated, service_role;
+
+-- The before-VAT total of the business's credits of those keys made in the last 30 days (business zone, today included),
+-- by anyone: active credit invoices (each by app.credit_net_amount) and person-made provider credit requests that may still
+-- exist at the provider and are not recorded (app.invoice_credit_reserves, DOC-14's rule; a recorded request counts only
+-- through its document), each at its net. p_skip_document / p_skip_request leave out the credit being judged.
+create or replace function app.credit_recent_total(p_org uuid, p_keys text[], p_skip_document uuid, p_skip_request uuid)
+returns bigint
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_zone text;
+  v_since timestamptz;
+  v_docs bigint;
+  v_requests bigint;
+begin
+  if p_org is null or p_keys is null or cardinality(p_keys) = 0 then
+    return 0;
+  end if;
+  v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = p_org));
+  v_since := (((now() at time zone v_zone)::date - 29)::timestamp at time zone v_zone);
+  select coalesce(sum(app.credit_net_amount(p_org, d.amount_agorot, d.net_agorot, d.original_document_id)), 0) into v_docs
+    from public.accounting_documents d
+   where d.organization_id = p_org and d.doc_type = 'credit_invoice' and d.status = 'active' and d.created_at >= v_since
+     and d.id is distinct from p_skip_document
+     and (app.credit_customer_keys(p_org, d.deal_id, d.contact_id, d.company_id)
+          || array['doc:' || d.original_document_id::text]) && p_keys;
+  select coalesce(sum(coalesce((r.payload -> 'totals' ->> 'net_agorot')::bigint,
+                               (r.payload -> 'totals' ->> 'total_agorot')::bigint)), 0) into v_requests
+    from app.invoice_issue_requests r
+   where r.organization_id = p_org and r.payload ->> 'doc_type' = 'credit_invoice' and r.requested_by_server is null
+     and r.created_at >= v_since and r.id is distinct from p_skip_request
+     and app.invoice_credit_reserves(r)
+     and (app.credit_customer_keys(p_org, (r.source ->> 'deal_id')::uuid, (r.source ->> 'contact_id')::uuid,
+                                   (r.source ->> 'company_id')::uuid)
+          || array['doc:' || coalesce(r.source ->> 'original_document_id', r.payload ->> 'original_document_id')]) && p_keys;
+  return v_docs + v_requests;
+end;
+$$;
+revoke all on function app.credit_recent_total(uuid, text[], uuid, uuid) from public, anon, authenticated, service_role;
+
 -- The check at the moment a person credits: nothing when no rule binds the caller; else spends one approval or refuses
 create or replace function app.credit_approval_take(p_org uuid, p_amount bigint, p_document uuid, p_deal uuid, p_contact uuid,
                                                     p_company uuid, p_used_document uuid, p_used_issue_request uuid) returns void
@@ -290,6 +397,9 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
+  v_role text;
+  v_keys text[];
+  v_total bigint;
   v_steps jsonb;
   v_fingerprint text;
   v_id uuid;
@@ -298,7 +408,16 @@ begin
   if v_uid is null then
     return;
   end if;
-  v_steps := app.credit_approval_steps(p_org, app.membership_role(p_org)::text, p_amount);
+  v_role := app.membership_role(p_org)::text;
+  -- nothing to judge when no rule could bind this person at any amount (owners, admins, no key, no rule)
+  if jsonb_array_length(app.credit_approval_steps(p_org, v_role, 9223372036854775807)) = 0 then
+    return;
+  end if;
+  -- owner (1062) ג: this credit with the customer's other credits of the last 30 days, under the customer's locks
+  v_keys := app.credit_scope_keys(p_org, p_document, p_deal, p_contact, p_company);
+  perform app.credit_scope_lock(p_org, v_keys);
+  v_total := p_amount + app.credit_recent_total(p_org, v_keys, p_used_document, p_used_issue_request);
+  v_steps := app.credit_approval_steps(p_org, v_role, v_total);
   if jsonb_array_length(v_steps) = 0 then
     return;
   end if;
@@ -324,7 +443,8 @@ begin
   -- DETAIL: the caller's own facts of the credit (what public.approval_request_credit takes; amount_agorot before VAT), so
 -- the app can ask for it
   raise exception 'this credit needs an approval' using errcode = 'P0001', hint = 'approval:credit_required',
-    detail = jsonb_build_object('status', coalesce(v_last, 'none'), 'amount_agorot', p_amount, 'document_id', p_document,
+    detail = jsonb_build_object('status', coalesce(v_last, 'none'), 'amount_agorot', p_amount, 'total_agorot', v_total,
+                                'document_id', p_document,
                                 'deal_id', case when p_document is null then p_deal end,
                                 'contact_id', case when p_document is null then p_contact end,
                                 'company_id', case when p_document is null then p_company end)::text;
@@ -464,6 +584,7 @@ declare
   v_one uuid[];
   v_note text;
   v_id uuid;
+  v_total bigint;
 begin
   if v_uid is null or v_role is null or v_role = 'viewer' or not app.org_writable(p_org)
      or not (coalesce(app.can_record_documents(p_org), false) or coalesce(app.can_issue_credits(p_org), false)) then
@@ -511,7 +632,10 @@ begin
     end if;
   end if;
   v_note := app.approval_note(p_note);
-  v_steps := app.credit_approval_steps(p_org, v_role, p_amount);
+  -- owner (1062) ג: judged with the customer's other credits of the last 30 days
+  v_total := p_amount + app.credit_recent_total(p_org, app.credit_scope_keys(p_org, p_document, p_deal, p_contact, p_company),
+                                                null, null);
+  v_steps := app.credit_approval_steps(p_org, v_role, v_total);
   if jsonb_array_length(v_steps) = 0 then
     return jsonb_build_object('status', 'not_needed');
   end if;
@@ -537,14 +661,15 @@ begin
 
   insert into public.approval_requests (organization_id, subject_type, requested_by, requester_role, fingerprint, discount_bp,
                                         amount_agorot, steps, status, note, credit_document_id, credit_deal_id,
-                                        credit_contact_id, credit_company_id)
+                                        credit_contact_id, credit_company_id, credit_total_agorot)
   values (p_org, 'credit', v_uid, v_role, v_fingerprint, null, p_amount, v_steps, 'pending', v_note, p_document, v_deal,
-          v_contact, v_company)
+          v_contact, v_company, v_total)
   returning id into v_id;
 
   insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
   select distinct p_org, a.user_id, 'approval', 'בקשה לאשר זיכוי',
-         'סכום הזיכוי לפני מע"מ: ' || app.payment_amount_text(p_amount),
+         'סכום הזיכוי לפני מע"מ: ' || app.payment_amount_text(p_amount)
+           || ' · סה"כ זיכויים ללקוח ב-30 יום: ' || app.payment_amount_text(v_total),
          'approval_request', v_id
     from unnest(v_approvers) as a(user_id)
    where a.user_id is distinct from v_uid;
@@ -599,7 +724,10 @@ begin
      or not (coalesce(app.can_record_documents(p_org), false) or coalesce(app.can_issue_credits(p_org), false)) then
     return jsonb_build_object('allowed', false);
   end if;
-  v_steps := app.credit_approval_steps(p_org, v_role, p_amount);
+  -- owner (1062) ג: judged with the customer's other credits of the last 30 days (a yes or no only; no figure answered)
+  v_steps := app.credit_approval_steps(p_org, v_role,
+               coalesce(p_amount, 0) + app.credit_recent_total(p_org,
+                                         app.credit_scope_keys(p_org, p_document, p_deal, p_contact, p_company), null, null));
   v_fingerprint := app.credit_approval_fingerprint(p_amount, p_document, case when p_document is null then p_deal end,
                                                    case when p_document is null then p_contact end,
                                                    case when p_document is null then p_company end);
@@ -990,7 +1118,9 @@ begin
           -- APR-01 credits
           'credit', case when v_row.subject_type = 'credit' then jsonb_build_object(
                       'document_id', v_row.credit_document_id, 'deal_id', v_row.credit_deal_id,
-                      'contact_id', v_row.credit_contact_id, 'company_id', v_row.credit_company_id) end,
+                      'contact_id', v_row.credit_contact_id, 'company_id', v_row.credit_company_id,
+                      -- owner (1062) ג
+                      'total_agorot', v_row.credit_total_agorot) end,
           -- ANS-644: a customer-change request is compared with the deal's lines for the customer it asked for
           'changed', not coalesce((v_subject ->> 'open')::boolean, false)
                      or app.approval_current_fingerprint(v_row.customer_change, v_subject) is distinct from v_row.fingerprint
@@ -1018,7 +1148,9 @@ begin
            -- APR-01 credits
            'credit', case when x.subject_type = 'credit' then jsonb_build_object(
                        'document_id', x.credit_document_id, 'deal_id', x.credit_deal_id,
-                       'contact_id', x.credit_contact_id, 'company_id', x.credit_company_id, 'used_at', x.used_at) end,
+                       'contact_id', x.credit_contact_id, 'company_id', x.credit_company_id, 'used_at', x.used_at,
+                       -- owner (1062) ג
+                       'total_agorot', x.credit_total_agorot) end,
            'status', x.status,
            'created_at', x.created_at,
            'decided_at', x.decided_at,
@@ -1033,7 +1165,8 @@ begin
                  -- ANS-644
                  r.customer_change,
                  -- APR-01 credits
-                 r.credit_document_id, r.credit_deal_id, r.credit_contact_id, r.credit_company_id, r.used_at
+                 r.credit_document_id, r.credit_deal_id, r.credit_contact_id, r.credit_company_id, r.used_at,
+                 r.credit_total_agorot
             from public.approval_requests r
            where r.organization_id = p_org and r.requested_by = v_uid and r.created_at > now() - interval '30 days'
            order by r.created_at desc, r.id desc

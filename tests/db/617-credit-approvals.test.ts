@@ -32,7 +32,21 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
       const keys = Object.keys(row);
       return (await one<{ id: string }>(q, `insert into public.approval_rules (${keys.join(", ")}) values (${keys.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, Object.values(row))).id;
     });
-  const clearRules = () => asAdmin((q) => q("update public.approval_rules set is_active = false where organization_id = $1", [org]));
+  /**
+   * Owner (1062) ג: a credit is judged with the customer's other credits of the last 30 days, so each test starts from no
+   * active credit: earlier credit invoices are cancelled and earlier provider credit requests marked as never sent
+   * (provider_absent_at, which gives no approval back).
+   */
+  const resetCredits = async () => {
+    await asAdmin((q) =>
+      q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'בדיקה', cancelled_at = now() where organization_id = $1 and doc_type = 'credit_invoice' and status = 'active'", [org]),
+    );
+    await asAdmin((q) => q("update app.invoice_issue_requests set provider_absent_at = now() where organization_id = $1 and provider_absent_at is null", [org]));
+  };
+  const clearRules = async () => {
+    await asAdmin((q) => q("update public.approval_rules set is_active = false where organization_id = $1", [org]));
+    await resetCredits();
+  };
   /** A hand credit invoice the person records (DOC-01/DOC-02). */
   const handCredit = (u: U, amount: number, extra: { original?: string | null; contactId?: string } = {}) =>
     run(u, async (q) =>
@@ -66,7 +80,13 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
   const refusal = async (promise: Promise<unknown>) => {
     const error = (await pgError(promise)) as { hint?: string; detail?: string };
     expect(error.hint).toBe("approval:credit_required");
-    return JSON.parse(error.detail ?? "{}") as { status: string; amount_agorot: number; document_id: string | null; contact_id: string | null };
+    return JSON.parse(error.detail ?? "{}") as {
+      status: string;
+      amount_agorot: number;
+      total_agorot: number;
+      document_id: string | null;
+      contact_id: string | null;
+    };
   };
   /** A hand credit with its own net and VAT (DOC-02), no original. */
   const splitCredit = (u: U, net: number, vat: number) =>
@@ -137,6 +157,7 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     // owner (1060) ב: judged BEFORE VAT, split by the original's own rate (17%): a total of 1,170 is 1,000 before VAT, at
     // the threshold, so free although the total is above it; 1,171 is 1,001 (half up), above it
     expect(await handCredit(member, 1000)).toBeTruthy();
+    await resetCredits();
     expect(await handCredit(member, 1170)).toBeTruthy();
     expect((await refusal(handCredit(member, 1171))).amount_agorot).toBe(1001);
     // above it: refused, with the hint, the latest request's status and the amount before VAT
@@ -326,8 +347,11 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     expect(r.status).toBe("pending");
     expect(await requestRow(asked.id as string)).toMatchObject({ used_issue_request_id: r.request_id });
     expect((await pgError(begin(creditor, 5000))).hint).toBe("approval:credit_required");
-    // at or under the threshold no approval is asked: 1,170 with VAT is 1,000 before it
+    // at or under the threshold no approval is asked: 1,170 with VAT is 1,000 before it (the earlier credits set aside,
+    // owner (1062) ג)
+    await resetCredits();
     expect((await begin(creditor, 1170)).status).toBe("pending");
+    await resetCredits();
     expect((await begin(creditor, 900)).status).toBe("pending");
   });
 
@@ -413,5 +437,121 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
     expect(await asAdmin(async (q) => (await q("select 1 from public.approval_requests where id = $1", [asked.id])).rowCount)).toBe(0);
     const audit = await asAdmin(async (q) => (await q<{ c: Row }>("select changes as c from public.audit_log where entity_type = 'approval_requests' and entity_id = $1", [asked.id])).rows);
     expect(audit.every((a) => !JSON.stringify(a.c).includes("הערה"))).toBe(true);
+  });
+  describe("owner (1062) ג: the customer's credits of the last 30 days are judged together", () => {
+    const newContact = (name: string) =>
+      run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, $2, $3) returning id", [org, name, owner.id])).id);
+    /** A hand credit of 900 before VAT (900 + 162 VAT at 18%) on a contact, no original. */
+    const credit900 = (u: U, contactId: string, q0?: Query) => {
+      const sql = "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot) values ($1, $2, 'credit_invoice', $3, 1062, 900, 162) returning id";
+      const params = [org, contactId, `C-${++seq}`];
+      if (q0) return one<{ id: string }>(q0, sql, params).then((r) => r.id);
+      return run(u, async (q) => (await one<{ id: string }>(q, sql, params)).id);
+    };
+    const cancel = (id: string) =>
+      asAdmin((q) => q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'טעות', cancelled_at = now() where id = $1", [id]));
+
+    beforeAll(async () => {
+      await clearRules();
+      await rule(admin, { kind: "credit_amount", threshold_agorot: 1000, requester_roles: ["member"], approver_kind: "role", approver_role: "admin" });
+    });
+
+    it("two credits of 900 by two members against 1,000: the first passes, the second is refused with the 30-day total", async () => {
+      const c1 = await newContact("לקוח מצטבר");
+      const first = await credit900(member, c1);
+      expect(first).toBeTruthy();
+      const refused = await refusal(credit900(other, c1));
+      expect(refused).toMatchObject({ status: "none", amount_agorot: 900, total_agorot: 1800, contact_id: c1 });
+      // the form says an approval is needed for the second; asking records the total for the approver
+      expect(await run(other, async (q) => (await one<{ r: Row }>(q, "select public.approval_credit_state($1, null, null, $2, null, 900) as r", [org, c1])).r)).toMatchObject({ needed: true });
+      const asked = await ask(other, { document: null, contact: c1, amount: 900 });
+      expect(await requestRow(asked.id as string)).toMatchObject({ amount_agorot: "900", credit_total_agorot: "1800" });
+      const body = await asAdmin(async (q) => (await one<{ body: string }>(q, "select body from public.notifications where user_id = $1 and entity_id = $2", [admin.id, asked.id])).body);
+      expect(body).toContain('סה"כ זיכויים ללקוח ב-30 יום');
+      const inbox = await run(admin, async (q) => (await one<{ r: { waiting: Row[] } }>(q, "select public.approval_inbox($1) as r", [org])).r);
+      expect(inbox.waiting.find((w) => w.id === asked.id)).toMatchObject({ amount_agorot: 900, credit: { total_agorot: 1800, contact_id: c1 } });
+      // approved: the second credit is recorded; an approved, used credit is never reopened, it counts in the next one
+      await decide(admin, asked.id as string, "approve");
+      const second = await credit900(other, c1);
+      expect((await requestRow(asked.id as string)).used_document_id).toBe(second);
+      expect((await refusal(credit900(member, c1))).total_agorot).toBe(2700);
+      // the owner and admins stay exempt whatever the total
+      expect(await credit900(admin, c1)).toBeTruthy();
+      await cancel(first);
+      await cancel(second);
+    });
+
+    it("a cancelled credit, one older than 30 days and another customer's credits are not counted", async () => {
+      const c2 = await newContact("לקוח ישן");
+      const c3 = await newContact("לקוח אחר");
+      const first = await credit900(member, c2);
+      expect((await refusal(credit900(other, c2))).total_agorot).toBe(1800);
+      // another customer: free while c2 holds 900
+      expect(await credit900(other, c3)).toBeTruthy();
+      // cancelled: not counted
+      await cancel(first);
+      const second = await credit900(other, c2);
+      // older than 30 days: not counted
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.accounting_documents set created_at = now() - interval '31 days' where id = $1", [second]);
+      });
+      expect(await credit900(member, c2)).toBeTruthy();
+    });
+
+    it("a credit on the same original counts, and a provider credit request waiting at the provider counts at its net", async () => {
+      const c4 = await newContact("לקוח ספק");
+      const o4 = await asAdmin(async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot, vat_rate_bp, provider, provider_document_id) values ($1, $2, 'tax_invoice', $3, 590000, 500000, 90000, 1800, 'fake', $4) returning id",
+            [org, c4, `T-${++seq}`, `fake_doc_cap_${seq}`],
+          )
+        ).id,
+      );
+      // the creditor (member with the provider keys) asks the provider for 1,062 = 900 before VAT: under 1,000, free
+      const begun = await run(creditor, async (q) =>
+        (await one<{ r: Row }>(q, "select public.invoice_credit_begin($1, $2, $3, $4) as r", [org, randomUUID(), o4, JSON.stringify({ reason: "החזרה", amount_agorot: 1062 })])).r,
+      );
+      expect(begun.status).toBe("pending");
+      // a hand credit of the same original by another member: 900 + the waiting 900
+      const refused = await refusal(handCredit(member, 1062, { original: o4, contactId: c4 }));
+      expect(refused).toMatchObject({ amount_agorot: 900, total_agorot: 1800, document_id: o4 });
+      // once the request is surely not at the provider it stops counting
+      await asAdmin((q) => q("update app.invoice_issue_requests set provider_absent_at = now() where id = $1", [begun.request_id]));
+      expect(await handCredit(member, 1062, { original: o4, contactId: c4 })).toBeTruthy();
+    });
+
+    it("another business's credits are never read", async () => {
+      const foreign = await asAdmin(async (q) => {
+        const c = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'זר') returning id", [otherOrg])).id;
+        await q(
+          "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, net_agorot, vat_agorot) values ($1, $2, 'credit_invoice', 'XC-1', 1062, 900, 162)",
+          [otherOrg, c],
+        );
+        return c;
+      });
+      const total = (orgId: string) =>
+        asAdmin(async (q) => (await one<{ t: string }>(q, "select app.credit_recent_total($1, array['contact:' || $2::text], null, null) as t", [orgId, foreign])).t);
+      expect(await total(org)).toBe("0");
+      // in its own business it counts (at the total there: that business's VAT status is not set, fail closed)
+      expect(await total(otherOrg)).toBe("1062");
+    });
+
+    it("two credits of one customer at the same time: the second waits for the first and is refused", async () => {
+      const c5 = await newContact("לקוח במקביל");
+      const first = run(member, async (q) => {
+        const id = await credit900(member, c5, q);
+        await q("select pg_sleep(1)");
+        return id;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const second = run(other, (q) => credit900(other, c5, q));
+      const [a, b] = await Promise.allSettled([first, second]);
+      expect(a.status).toBe("fulfilled");
+      expect(b.status).toBe("rejected");
+      expect((b as PromiseRejectedResult).reason).toMatchObject({ hint: "approval:credit_required" });
+    });
   });
 });

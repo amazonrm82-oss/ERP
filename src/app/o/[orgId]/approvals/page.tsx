@@ -27,9 +27,15 @@ const SUBJECT_LABELS: Record<SubjectType, string> = {
   credit: "זיכוי",
 };
 
-/** The amounts line: a credit's amount before VAT (owner (1060) ב), else the discount and the net before VAT. */
-function amountsText(item: { subjectType: SubjectType; discountBp: number | null; amountAgorot: number | null }): string {
-  if (item.subjectType === "credit") return `סכום הזיכוי לפני מע"מ: ${formatMoney(item.amountAgorot ?? 0)}`;
+/**
+ * The amounts line: a credit's amount before VAT (owner (1060) ב) and, for an approver, the customer's 30-day total (owner
+ * (1062) ג); else the discount and the net before VAT.
+ */
+function amountsText(item: { subjectType: SubjectType; discountBp: number | null; amountAgorot: number | null; creditTotalAgorot?: number | null }): string {
+  if (item.subjectType === "credit") {
+    const total = item.creditTotalAgorot ?? null;
+    return `סכום הזיכוי לפני מע"מ: ${formatMoney(item.amountAgorot ?? 0)}${total !== null ? ` · סה"כ זיכויים ללקוח ב-30 יום: ${formatMoney(total)}` : ""}`;
+  }
   return `הנחה כוללת: ${percentText(item.discountBp ?? 0)} · סכום לפני מע"מ, כולל שורות רשות: ${formatMoney(item.amountAgorot ?? 0)}`;
 }
 

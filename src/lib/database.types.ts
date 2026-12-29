@@ -2244,6 +2244,7 @@ export type ApprovalRequestRow = {
   used_at: string | null;
   used_document_id: string | null;
   used_issue_request_id: string | null;
+  credit_total_agorot: number | null;
 };
 
 // PRJ-01: a stage of projects (the board's columns; migration projects). kind open | done; color a palette key or null.
