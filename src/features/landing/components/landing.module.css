@@ -197,6 +197,35 @@
 .navMenu a:hover {
   background: var(--color-ln-bg2);
 }
+/* issue 29 (2.3): the phone's bottom bar (sticky-bar.tsx); never on the computer, above the home indicator */
+.sticky {
+  display: none;
+}
+@media (max-width: 560px) {
+  .sticky:not([hidden]) {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 30;
+    display: flex;
+    gap: 8px;
+    padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    background: color-mix(in srgb, var(--color-ln-navy) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--color-ln-line);
+  }
+  .sticky .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+  /* the footer's last line is never under the bar */
+  .page:has(.sticky) {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+}
 /* issue 29 (2.1): on a phone the bar is one row of 56px at most: the logo, "הרשמה" and the menu */
 @media (max-width: 560px) {
   .navInner {

@@ -12,6 +12,7 @@ import { LANDING_ROOT_ID } from "@/features/landing/components/motion";
 import { PricingSection } from "@/features/landing/components/pricing-section";
 import { Cta, Faq, Hero, LandingFooter, LandingNav, Marquee, ProductBlocks, Quote, Steps } from "@/features/landing/components/sections";
 import { StandaloneRedirect } from "@/features/landing/components/standalone-redirect";
+import { StickyBar } from "@/features/landing/components/sticky-bar";
 import { INDUSTRY_PAGE_LINKS } from "@/features/landing/industries";
 import { landingSource, notAVisit, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
@@ -24,6 +25,7 @@ import { APP_DESCRIPTION, APP_NAME } from "@/lib/app";
 import { paths } from "@/lib/paths";
 import { configuredSiteUrl } from "@/lib/site-origin";
 import { SUPPORT } from "@/lib/support";
+import { SUPPORT_PHONE } from "@/lib/support-phone";
 
 // the one page search engines should find first (LND-11); WEB-03: canonical, Open Graph, Twitter
 export const metadata: Metadata = publicPageMetadata({
@@ -85,6 +87,8 @@ export default async function LandingPage({ searchParams }: Props) {
         <Cta signupHref={signupHref} />
       </main>
       <LandingFooter pauseControl />
+      {/* issue 29 (2.3): the phone's bottom bar, with the page's own sign-up link and the footer's WhatsApp link */}
+      <StickyBar signupHref={signupHref} whatsappHref={SUPPORT.whatsappHref} whatsappLabel={`WhatsApp ${SUPPORT_PHONE}`} />
     </div>
     </>
   );

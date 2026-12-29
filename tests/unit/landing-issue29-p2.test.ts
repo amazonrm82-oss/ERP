@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { stickyBarShown } from "@/features/landing/components/sticky-bar";
 import { pricingFootnote, pricingFootnoteParts, SOON_LINE } from "@/features/landing/pricing";
 
 // Issue 29 (the owner's homepage review), priorities 2 and 3: layout only, no new text.
@@ -93,5 +94,22 @@ describe("issue 29, priorities 2 and 3", () => {
     expect(phone).toMatch(/\.navMenu \{\s*display: block;/);
     expect(rule(sheet, ".navMenu")).toContain("display: none");
     expect(rule(sheet, ".navMenu a")).toContain("min-height: 44px");
+  });
+
+  it("2.3: the phone's bottom bar carries the page's own sign-up link and the footer's WhatsApp link, hidden near the hero and the form", () => {
+    expect(stickyBarShown(true, false)).toBe(false);
+    expect(stickyBarShown(false, true)).toBe(false);
+    expect(stickyBarShown(true, true)).toBe(false);
+    expect(stickyBarShown(false, false)).toBe(true);
+    const bar = read(`${LANDING}/sticky-bar.tsx`);
+    expect(bar).toContain("hidden={!shown}");
+    expect(bar).toMatch(/>\s*הרשמה\s*</);
+    const page = read("src/app/page.tsx");
+    expect(page).toContain("<StickyBar signupHref={signupHref} whatsappHref={SUPPORT.whatsappHref} whatsappLabel={`WhatsApp ${SUPPORT_PHONE}`} />");
+    // the same label as the footer's WhatsApp link
+    expect(read(`${LANDING}/sections.tsx`)).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr">\s*WhatsApp \{SUPPORT_PHONE\}/);
+    const sheet = css();
+    expect(rule(sheet, ".sticky")).toContain("display: none");
+    expect(sheet).toMatch(/\.sticky:not\(\[hidden\]\) \{[^}]*position: fixed;[^}]*env\(safe-area-inset-bottom/);
   });
 });
