@@ -12,6 +12,7 @@ export function Table({
   hideCaption,
   className,
   tableClassName,
+  inCard,
   children,
 }: {
   caption: string;
@@ -19,11 +20,13 @@ export function Table({
   className?: string;
   // on the table itself: a minimum width so many columns scroll sideways instead of squeezing (min-w-[36rem])
   tableClassName?: string;
+  // inside a Card under its CardHeader: the card is the box, so the table draws no border of its own
+  inCard?: boolean;
   children: ReactNode;
 }) {
   return (
     // FXA-09: the box that scrolls sideways is reachable and named, so a keyboard can scroll it
-    <div role="region" aria-label={caption} tabIndex={0} className={cn("overflow-x-auto rounded-lg border border-line bg-surface", className)}>
+    <div role="region" aria-label={caption} tabIndex={0} className={cn("overflow-x-auto", inCard ? "rounded-b-lg" : "rounded-lg border border-line bg-surface", className)}>
       <table className={cn("w-full border-collapse text-md", tableClassName)}>
         <caption className={cn("px-4 py-3 text-start font-semibold", hideCaption && "sr-only")}>{caption}</caption>
         {children}
@@ -47,7 +50,8 @@ export function Td({ className, ...props }: ComponentProps<"td">) {
 }
 
 export function Tr({ className, ...props }: ComponentProps<"tr">) {
-  return <tr className={cn("last:[&>td]:border-b-0 last:[&>th]:border-b-0 hover:bg-canvas", className)} {...props} />;
+  // the last body row drops its line (the box has a border); a row header there too, never a header row in <thead>
+  return <tr className={cn("last:[&>td]:border-b-0 [tbody>&:last-child>th]:border-b-0 [tbody>&]:hover:bg-canvas", className)} {...props} />;
 }
 
 /** The cell that names its row (a person's name in a per-rep report): read by screen readers before each value. */

@@ -84,51 +84,51 @@ export default async function LeaderboardPage({ params, searchParams }: Props) {
           הלוח מציג רק עסקאות שיש לכם הרשאה לראות.
         </p>
       ) : null}
-      {board.rows.length === 0 ? (
-        <Card aria-labelledby="leaderboard-title">
-          <CardHeader id="leaderboard-title" title="נציגים" />
+      <Card aria-labelledby="leaderboard-title">
+        <CardHeader id="leaderboard-title" title="נציגים" />
+        {board.rows.length === 0 ? (
           <EmptyState compact title="עוד אין תוצאות בתקופה" description="עסקאות שנסגרו בזכייה, ועסקאות פתוחות עם קטגוריית תחזית, יופיעו כאן." />
-        </Card>
-      ) : (
-        // the office screen (tv) reads from across the room: larger type for every cell
-        <Table caption="נציגים" tableClassName="min-w-[36rem]" className={tv ? "[&_table]:text-xl [&_thead_th]:text-lg" : undefined}>
-          <thead>
-            <tr>
-              <Th>#</Th>
-              <Th>נציג</Th>
-              <Th>נסגרו בזכייה</Th>
-              <Th>סכום שנסגר</Th>
-              <Th>{FORECAST_CATEGORY_LABELS.commit}</Th>
-              <Th>{FORECAST_CATEGORY_LABELS.likely}</Th>
-              <Th>{FORECAST_CATEGORY_LABELS.possible}</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {board.rows.map((row, index) => (
-              <Tr key={row.owner_id ?? "none"}>
-                <Td className="font-semibold">{index + 1}</Td>
-                <RowHeader>{row.owner_id ? row.name || "משתמש" : "ללא אחראי"}</RowHeader>
-                <Td>{row.won_deals}</Td>
-                <Td className="font-semibold">{formatMoney(row.won_amount)}</Td>
-                <Td>{formatMoney(row.commit_amount)}</Td>
-                <Td>{formatMoney(row.likely_amount)}</Td>
-                <Td>{formatMoney(row.possible_amount)}</Td>
-              </Tr>
-            ))}
-          </tbody>
-          <TableFoot>
-            <tr>
-              <Td />
-              <RowHeader className="font-semibold">סך הכול</RowHeader>
-              <Td>{totals.won_deals}</Td>
-              <Td>{formatMoney(totals.won_amount)}</Td>
-              <Td>{formatMoney(totals.commit_amount)}</Td>
-              <Td>{formatMoney(totals.likely_amount)}</Td>
-              <Td>{formatMoney(totals.possible_amount)}</Td>
-            </tr>
-          </TableFoot>
-        </Table>
-      )}
+        ) : (
+          // the office screen (tv) reads from across the room: larger type for every cell
+          <Table caption="נציגים" hideCaption inCard tableClassName="min-w-[36rem]" className={tv ? "[&_table]:text-xl [&_thead_th]:text-lg" : undefined}>
+            <thead>
+              <tr>
+                <Th>#</Th>
+                <Th>נציג</Th>
+                <Th>נסגרו בזכייה</Th>
+                <Th>סכום שנסגר</Th>
+                <Th>{FORECAST_CATEGORY_LABELS.commit}</Th>
+                <Th>{FORECAST_CATEGORY_LABELS.likely}</Th>
+                <Th>{FORECAST_CATEGORY_LABELS.possible}</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {board.rows.map((row, index) => (
+                <Tr key={row.owner_id ?? "none"}>
+                  <Td className="font-semibold">{index + 1}</Td>
+                  <RowHeader>{row.owner_id ? row.name || "משתמש" : "ללא אחראי"}</RowHeader>
+                  <Td>{row.won_deals}</Td>
+                  <Td className="font-semibold">{formatMoney(row.won_amount)}</Td>
+                  <Td>{formatMoney(row.commit_amount)}</Td>
+                  <Td>{formatMoney(row.likely_amount)}</Td>
+                  <Td>{formatMoney(row.possible_amount)}</Td>
+                </Tr>
+              ))}
+            </tbody>
+            <TableFoot>
+              <tr>
+                <Td />
+                <RowHeader className="font-semibold">סך הכול</RowHeader>
+                <Td>{totals.won_deals}</Td>
+                <Td>{formatMoney(totals.won_amount)}</Td>
+                <Td>{formatMoney(totals.commit_amount)}</Td>
+                <Td>{formatMoney(totals.likely_amount)}</Td>
+                <Td>{formatMoney(totals.possible_amount)}</Td>
+              </tr>
+            </TableFoot>
+          </Table>
+        )}
+      </Card>
       <p className="mt-3 text-sm text-ink-soft">בטוח, סביר ואפשרי: סכום העסקאות הפתוחות שהנציג סימן בקטגוריה, שתאריך הסגירה הצפוי שלהן עד סוף התקופה או שלא נקבע.</p>
     </>
   );

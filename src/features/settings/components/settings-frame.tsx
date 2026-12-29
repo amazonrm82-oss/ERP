@@ -39,7 +39,7 @@ export function SettingsFrame({ orgId, access, children }: Props) {
         {/* the list is longer than a screen: it scrolls inside itself, so the last groups stay reachable while it sticks */}
         <div className="sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col gap-4 overflow-y-auto p-1 pb-4">
           <SettingsSearch value={query} onChange={setQuery} size="sm" />
-          {shown.length === 0 ? <p className="px-3 text-sm text-ink-soft">{settingsNoMatchText(query)}</p> : null}
+          {shown.length === 0 ? <p role="status" className="px-3 text-sm text-ink-soft">{settingsNoMatchText(query)}</p> : null}
           {shown.map((group) => (
             <div key={group.label}>
               <p className="mb-1 px-3 text-caption font-medium text-ink-soft">{group.label}</p>
