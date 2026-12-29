@@ -11,7 +11,8 @@ type Answer = { ok: boolean; message: string; field?: string };
 
 /**
  * LND-20 v2 (8): "נחזור אליכם". Posts to /api/forms/contact, which checks Turnstile and hands the inquiry to the public intake of
- * Mexuz's own lead form. The consent box starts unticked (DRAFT wording, its version travels with the inquiry); a hidden
+ * Mexuz's own lead form. The consent box starts unticked (DRAFT wording, its version travels with the inquiry; owner (1066) ב: the
+ * draft mark is internal only and never shown on the public page); a hidden
  * honeypot and the fill time catch bots. No newsletter.
  */
 export function ContactForm({ siteKey, privacyHref }: { siteKey: string | null; privacyHref: string }) {
@@ -88,9 +89,7 @@ export function ContactForm({ siteKey, privacyHref }: { siteKey: string | null; 
       </label>
       <label className={styles.consent}>
         <input type="checkbox" name="consent" required {...fieldError("consent")} />
-        <span>
-          {CONTACT_CONSENT_TEXT} <span className={styles.tiny}>(נוסח טיוטה, עד אישור עורך הדין)</span>
-        </span>
+       <span>{CONTACT_CONSENT_TEXT}</span>
       </label>
       <div className={styles.hp} aria-hidden="true">
         <label>

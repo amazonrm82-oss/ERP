@@ -6,7 +6,7 @@ import { formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
 
 import { SIGNUP_CLICK_PATH, signupHrefWithPlan } from "../measure";
-import type { PlanCardData, PlanLine } from "../pricing";
+import { annualSavingLabel, planSignupLabel, type PlanCardData, type PlanLine } from "../pricing";
 import { WAITLIST_CONSENT_TEXT, WAITLIST_HONEYPOT, WAITLIST_TEXTS } from "../waitlist";
 import styles from "./landing.module.css";
 
@@ -79,9 +79,8 @@ function NotifyForm({ planKey, planName }: { planKey: string; planName: string }
       <input ref={emailRef} id={`${id}-email`} name="email" type="email" dir="ltr" autoComplete="email" required {...fieldError("email")} />
       <label className={styles.consent}>
         <input ref={consentRef} type="checkbox" name="consent" required {...fieldError("consent")} />
-        <span>
-          {WAITLIST_CONSENT_TEXT} <span className={styles.tiny}>(נוסח טיוטה)</span>
-        </span>
+        {/* owner (1066) ב: the wording stays an internal DRAFT (its version is saved), the mark is not shown */}
+        <span>{WAITLIST_CONSENT_TEXT}</span>
       </label>
       <div className={styles.hp} aria-hidden="true">
         <label>
@@ -151,7 +150,7 @@ function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; s
             )
           ) : (
             <a href={signupHrefWithPlan(signupHref, plan.key)} rel={signupHref.startsWith(SIGNUP_CLICK_PATH) ? "nofollow" : undefined} className={`${styles.btn} ${plan.highlighted ? styles.primary : styles.ghost}`}>
-              {plan.highlighted ? "הרשמה לתקופת ניסיון" : "הרשמה"}
+              {planSignupLabel(plan)}
               <span className="sr-only"> לחבילה {plan.name}</span>
             </a>
           )}
@@ -178,6 +177,8 @@ function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; s
 /** LND-20 v2 (6): the monthly/annual switch (both prices from the plans table, owner (338) ב) and the four flip cards. */
 export function PriceCards({ cards, signupHref = paths.signup }: { cards: PlanCardData[]; signupHref?: string }) {
   const [cycle, setCycle] = useState<Cycle>("monthly");
+  // owner (1071) א: computed from the cards' own prices, never a typed number
+  const saving = annualSavingLabel(cards);
   return (
     <>
       <div className={styles.toggle} role="group" aria-label="תקופת חיוב">
@@ -186,6 +187,7 @@ export function PriceCards({ cards, signupHref = paths.signup }: { cards: PlanCa
         </button>
         <button type="button" aria-pressed={cycle === "annual"} onClick={() => setCycle("annual")}>
           שנתי
+          {saving ? <span className={styles.saving}>{saving}</span> : null}
         </button>
       </div>
       <ul className={styles.plans}>

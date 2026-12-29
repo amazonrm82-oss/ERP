@@ -16,7 +16,12 @@ export function nextRotIndex(index: number): number {
 }
 
 /**
- * The swapping word. It loops for as long as the page is open, so (WCAG 2.2.2) it stops with the page's one pause
+ * The swapping word. Every word sits in the same grid cell, so the cell is as wide as the widest word and the sentence never
+ * moves; only the current word is visible (the others are `visibility: hidden`, never a fading copy over it), and it comes in
+ * with a short fade that starts at a readable opacity, so the sentence is whole at every moment (issue 29, 1.2). The page's
+ * pause and prefers-reduced-motion drop the fade (landing.module.css); under reduced motion the hero shows a fixed sentence
+ * instead (owner (1067) א, `HERO_STILL_LEAD` in sections.tsx).
+ * It loops for as long as the page is open, so (WCAG 2.2.2) it stops with the page's one pause
  * button (`PauseButton`, through LANDING_MOTION_EVENT) and resumes with it. The server and prefers-reduced-motion
  * show the first word; screen readers get every word once.
  */

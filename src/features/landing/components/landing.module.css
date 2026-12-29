@@ -290,19 +290,40 @@
 .rot {
   display: inline-grid;
   grid-template-areas: "w";
-  vertical-align: bottom;
+  vertical-align: baseline;
   color: var(--color-ln-link);
   font-weight: 900;
-  min-width: 5.2ch;
-  text-align: right;
+  text-align: start;
+  white-space: nowrap;
 }
+/* issue 29 (1.2): one word visible at a time; the others keep the cell's width and are never painted, so two words never
+   overlap and the place is never empty */
 .rot span {
   grid-area: w;
-  transition: opacity 0.4s, transform 0.4s;
 }
 .rot span[data-on="false"] {
-  opacity: 0;
-  transform: translateY(-60%);
+  visibility: hidden;
+}
+.rot span[data-on="true"] {
+  animation: rotIn 0.35s ease-out;
+}
+@keyframes rotIn {
+  from {
+    opacity: 0.35;
+    transform: translateY(0.15em);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page[data-paused="true"] .rot span[data-on="true"] {
+  animation: none;
+}
+/* owner (1067) א: under reduced motion the fixed sentence replaces the swapping one (CSS, so there is no flash; the rule is in
+   the reduced-motion block at the end) */
+.leadStill {
+  display: none;
 }
 .ctas {
   display: flex;
@@ -709,6 +730,23 @@
   padding: 10px;
   overflow: hidden;
 }
+.adsSoon {
+  margin-top: 14px;
+  text-align: center;
+  color: var(--color-ln-muted);
+  font-size: 0.9375rem;
+}
+/* issue 29 (1.4, 3.3): a target of 44px at least */
+.adsSoonLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: 6px;
+  color: var(--color-ln-link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .flowbox svg {
   width: 100%;
   height: auto;
@@ -1104,6 +1142,41 @@
   background: var(--color-ln-card);
   color: var(--color-ln-fg);
   box-shadow: var(--ln-shadow);
+}
+.saving {
+  margin-inline-start: 8px;
+  color: var(--color-ln-ok);
+  font-size: 0.8125rem;
+}
+/* issue 29 (2.5): the price list's footnote as a short line and a list */
+.footnote {
+  margin: 28px auto 0;
+  max-width: 62ch;
+  font-size: 0.875rem;
+  color: var(--color-ln-muted);
+}
+.footnote p + p,
+.footnote ul + p {
+  margin-top: 8px;
+}
+.footnoteTitle {
+  margin-top: 10px;
+  font-weight: 700;
+  color: var(--color-ln-fg);
+}
+.footnote ul {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  list-style: none;
+  padding: 0;
+}
+.footnote li {
+  padding: 2px 10px;
+  border: 1px solid var(--color-ln-line);
+  border-radius: 999px;
 }
 .plans {
   display: grid;
@@ -1594,6 +1667,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* owner (1067) א: the fixed sentence instead of the swapping word */
+  .leadMoving {
+    display: none;
+  }
+  .leadStill {
+    display: inline;
+  }
+  .rot span[data-on="true"] {
+    animation: none;
+  }
   .orb,
   .track,
   .cta,
@@ -1751,6 +1834,11 @@
   color: var(--color-ln-white);
   font-weight: 700;
   text-decoration: underline;
+}
+.indNote {
+  margin-top: 18px;
+  color: var(--color-ln-muted);
+  font-size: 0.9375rem;
 }
 .indLinks {
   margin-top: 32px;

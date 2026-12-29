@@ -1,4 +1,4 @@
-import { adSourceNode, type AdSourcesReady } from "../ad-sources";
+import { adSourceNode, adSourcesSoon, hebrewList, type AdSourcesReady } from "../ad-sources";
 import styles from "./landing.module.css";
 
 // LND-20 v2 (4) "מאיפה שלא יגיע": the prototype's diagram, five sources into Mexuz and out to four people. Names and places
@@ -6,18 +6,20 @@ import styles from "./landing.module.css";
 // (pause-button.tsx, landing.module.css). One picture for screen readers (role img with a label).
 const LABEL = "פניות מכל המקורות נכנסות ל-Mexuz ומחולקות לצוות";
 
-// `phone` is the one-word label of the phone's picture; `shortSub` is a second line under it. The first node's lines come from the lead-ad
+// `phone` is the one-word label of the phone's picture; `shortSub` is a second line under it. The last node's lines come from the lead-ad
 // platforms' readiness (1052): "בקרוב" only while their provider is not ready.
 type Source = { y: number; title: string; sub: string; dur: number; begin: number; phone: string; shortSub?: string };
 function sources(ads: AdSourcesReady): Source[] {
   const node = adSourceNode(ads);
-  return [
-    { y: 50, title: "פייסבוק, Google, TikTok", sub: node.sub, dur: 2.2, begin: 0, phone: "פרסום", shortSub: node.phoneSub || undefined },
-    { y: 130, title: "טופס באתר", sub: "וכפתור צף", dur: 2.55, begin: 0.5, phone: "אתר" },
-    { y: 210, title: "קוד QR", sub: "שלט, פלייר, רכב", dur: 2.9, begin: 1, phone: "QR" },
-    { y: 290, title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", dur: 3.25, begin: 1.5, phone: "כרטיס" },
-    { y: 370, title: "דף קביעת תור", sub: "הלקוח בוחר שעה", dur: 3.6, begin: 2, phone: "תורים" },
+  // issue 29 (1.4): what works today first, the lead-ad platforms (often "בקרוב") last, on the computer and on the phone
+  const list = [
+    { title: "טופס באתר", sub: "וכפתור צף", phone: "אתר" },
+    { title: "קוד QR", sub: "שלט, פלייר, רכב", phone: "QR" },
+    { title: "כרטיס ביקור דיגיטלי", sub: "וואטסאפ וחיוג", phone: "כרטיס" },
+    { title: "דף קביעת תור", sub: "הלקוח בוחר שעה", phone: "תורים" },
+    { title: "פייסבוק, Google, TikTok", sub: node.sub, phone: "פרסום", shortSub: node.phoneSub || undefined },
   ];
+  return list.map((s, i) => ({ ...s, y: 50 + i * 80, dur: 2.2 + i * 0.35, begin: i * 0.5 }));
 }
 const PEOPLE = [
   { y: 70, name: "רונית", role: 'מכירות · ראשל"צ', dur: 2.0, begin: 1.0 },
@@ -135,6 +137,21 @@ function Phone({ ads }: { ads: AdSourcesReady }) {
   );
 }
 
+/** Issue 29 (1.4): while any lead-ad platform is "בקרוב", one line under the diagram names them and leads to the contact
+ * form. Nothing while every platform is ready. */
+export function AdsSoonNote({ ads }: { ads: AdSourcesReady }) {
+  const soon = adSourcesSoon(ads);
+  if (soon.length === 0) return null;
+  return (
+    <p className={styles.adsSoon}>
+      {hebrewList(soon)}: בקרוב.{" "}
+      <a href="#contact" className={styles.adsSoonLink}>
+        עדכנו אותי כשזה עולה
+      </a>
+    </p>
+  );
+}
+
 export function FlowSection({ ads }: { ads: AdSourcesReady }) {
   return (
     <section aria-labelledby="flow-title" className={styles.flow}>
@@ -149,6 +166,7 @@ export function FlowSection({ ads }: { ads: AdSourcesReady }) {
           <Desktop ads={ads} />
           <Phone ads={ads} />
         </div>
+        <AdsSoonNote ads={ads} />
       </div>
     </section>
   );
