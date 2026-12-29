@@ -48,13 +48,17 @@ export const CAMPAIGNS_NOT_IN_PLAN = "קמפיינים אינם כלולים ב�
 
 /**
  * Who sees and drafts campaigns and sequences: owners, admins and managers, and a manager or member holding the PRM-01
- * key `mass_send` (app.campaigns_readable / _writable). `granted` comes from getMyPermissions().
+ * key `mass_send`, unless the caller's custom role denies it (app.campaigns_readable / _writable). `granted` comes from
+ * getMyPermissions().
  */
-export function canReadCampaigns(role: MembershipRole, granted: readonly string[] = []): boolean {
+export function canReadCampaigns(role: MembershipRole, granted: readonly string[] = [], denied: readonly string[] = []): boolean {
+  // PRM-03 (1032) א: a custom role that denies the key takes it away, also from a manager by role (= app.role_denies,
+  // which never applies to an owner); `denied` comes from getMyDeniedPermissions()
+  if (role !== "owner" && denied.includes("mass_send")) return false;
   return role === "owner" || role === "admin" || role === "manager" || (canReceivePermissions(role) && granted.includes("mass_send"));
 }
-export function canWriteCampaigns(role: MembershipRole, canWrite: boolean, granted: readonly string[] = []): boolean {
-  return canWrite && canReadCampaigns(role, granted);
+export function canWriteCampaigns(role: MembershipRole, canWrite: boolean, granted: readonly string[] = [], denied: readonly string[] = []): boolean {
+  return canWrite && canReadCampaigns(role, granted, denied);
 }
 /** Who approves and cancels: owners and admins only. */
 export function canApproveCampaigns(role: MembershipRole): boolean {

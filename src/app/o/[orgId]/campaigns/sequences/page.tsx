@@ -14,6 +14,7 @@ import { SEQUENCE_STATUS_LABELS, SEQUENCE_STATUS_TONES, SEQUENCES_NOT_IN_PLAN } 
 import { sequencePath } from "@/features/sequences/paths";
 import { listSequences } from "@/features/sequences/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { getMyDeniedPermissions } from "@/features/custom-roles/queries";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
@@ -27,17 +28,17 @@ type Props = { params: Promise<{ orgId: string }> };
 /** CMP-04: the business's sequences. Owners, admins and managers read and draft them; owners and admins start them. */
 export default async function SequencesPage({ params }: Props) {
   const { orgId } = await params;
-  const [{ role, canWrite }, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
-  if (!canReadCampaigns(role, granted)) {
+  const [{ role, canWrite }, granted, denied] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId), getMyDeniedPermissions(orgId)]);
+  if (!canReadCampaigns(role, granted, denied)) {
     return (
       <>
         <PageHeader title="רצפים" />
-        <EmptyState icon={<MailIcon />} title="אין גישה לרצפים" description="רצפים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית." />
+        <EmptyState icon={<MailIcon />} title="אין גישה לרצפים" description={denied.includes("mass_send") ? "התפקיד המותאם שלכם בעסק לא כולל שליחה המונית." : "רצפים רואים בעלי העסק, מנהלי מערכת, מנהלים ומי שקיבל הרשאת שליחה המונית."} />
       </>
     );
   }
   const [sequences, inPlan, terms] = await Promise.all([listSequences(orgId), orgHasFeature(orgId, "campaigns"), getOrgTerms(orgId)]);
-  const writer = canWriteCampaigns(role, canWrite, granted) && inPlan;
+  const writer = canWriteCampaigns(role, canWrite, granted, denied) && inPlan;
   const templates = writer ? await campaignTemplateOptions(orgId) : [];
   const objectLabels = { lead: recordTypeNames("lead", terms).plural, contact: recordTypeNames("contact", terms).plural };
 

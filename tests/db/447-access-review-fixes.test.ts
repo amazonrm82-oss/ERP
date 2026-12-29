@@ -276,7 +276,9 @@ describe("custom roles reach the definer paths (review of PRM-03 / PRM-04)", () 
 
   it("M3, M4: an admin-based role is the owner's, and denies only the keys every path asks", async () => {
     expect((await pgError(makeRole("מנהל בלי תשלומים", "admin", {}, ["record_payments"]))).hint).toBe("custom_role:admin_denied");
-    expect((await pgError(makeRole("מנהל צוות בלי דיוור", "manager", {}, ["mass_send"]))).code).toBe("23514");
+    // owner (1032) א: a manager-based role may deny mass_send now (test 617); an admin-based role still may not
+    expect((await pgError(makeRole("מנהל בלי דיוור", "admin", {}, ["mass_send"]))).hint).toBe("custom_role:admin_denied");
+    expect((await pgError(makeRole("מנהל צוות עם מפתח לא קיים", "manager", {}, ["no_such_key"]))).code).toBe("23514");
     expect((await pgError(makeRole("של מנהל", "admin", {}, ["export"], admin))).code).toBe("42501");
     const role = await makeRole("מנהל בלי ייצוא", "admin", {}, ["export"]);
     expect((await pgError(asUser(admin.id, (q) => q("update public.custom_roles set denied = '{}' where id = $1", [role])))).code).toBe("42501");

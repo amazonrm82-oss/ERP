@@ -1692,6 +1692,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_conversation_auto_reply_skip_validate.sql",
       // TKT-05 follow-up (1042) ב redefines public.ticket_survey_public_submit() of _ticket_satisfaction_survey.sql last
       "_ticket_survey_low_score_notice.sql",
+      // PRM-03 (1032) א redefines app.custom_role_denied_ok() of _custom_roles.sql and app.campaigns_readable|_writable() of
+      // _mass_send_permission.sql last (a custom role may deny mass_send)
+      "_custom_role_deny_mass_send.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

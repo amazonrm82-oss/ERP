@@ -851,6 +851,8 @@ const RERUN = [
   migrationFile("_conversation_auto_reply_skip_validate.sql"),
   // TKT-05 follow-up (1042) ב: public.ticket_survey_public_submit() last
   migrationFile("_ticket_survey_low_score_notice.sql"),
+  // PRM-03 (1032) א: app.custom_role_denied_ok() and app.campaigns_readable|_writable() last (a custom role may deny mass_send)
+  migrationFile("_custom_role_deny_mass_send.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
