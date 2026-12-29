@@ -16,7 +16,7 @@ import { INDUSTRY_PAGE_LINKS } from "@/features/landing/industries";
 import { landingSource, notAVisit, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { readPublicPlans } from "@/features/landing/price-list-server";
-import { providerReadiness, waitingForProvider } from "@/features/landing/provider-readiness";
+import { providerReadiness, sendingReady, waitingForProvider } from "@/features/landing/provider-readiness";
 import { jsonLdText, landingJsonLd } from "@/features/seo/json-ld";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
 import { cspNonce } from "@/features/theme/theme";
@@ -74,7 +74,7 @@ export default async function LandingPage({ searchParams }: Props) {
         <Marquee />
         <FlowSection ads={ads} />
         <Steps ads={ads} />
-        <ProductBlocks />
+        <ProductBlocks sending={sendingReady(readiness)} />
         {/* VRT-02: the industry pages */}
         <IndustryLinks pages={INDUSTRY_PAGE_LINKS} />
         <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />

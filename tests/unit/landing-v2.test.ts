@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { CONTACT_BUSINESS_TYPES, CONTACT_CONSENT_VERSION, CONTACT_HONEYPOT_FIELD, CONTACT_STARTED_FIELD, contactBusinessTypeField, contactFormHosts, contactFormToken, contactMessage } from "@/features/landing/contact";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
 import { ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
-import { FAQ, SMS_PACKS_SOON_LINE, smsPacksAnswer } from "@/features/landing/components/sections";
+import { FAQ, moreChips, SMS_PACKS_SOON_LINE, smsPacksAnswer } from "@/features/landing/components/sections";
 import { SMS_PACKS } from "@/features/sms-balance/packs";
 import { comparisonRows, FRONT_LINES, HIGHLIGHTED_PLAN_KEY, shortCapabilityLabel, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
 import { honeypotFilled, WAITLIST_CONSENT_VERSION } from "@/features/landing/waitlist";
@@ -103,6 +103,13 @@ describe("LND-20 v2 price cards", () => {
     expect(SOON_LINE).toBe('"בקרוב" = נפתח בשבועות הקרובים, בלי תוספת מחיר.');
   });
 
+  it("1056 ב: the extra chips name NPS only while a customer message can go out, never as soon", () => {
+    expect(moreChips(true)).toContain("סקר המלצה (NPS)");
+    expect(moreChips(false)).not.toContain("סקר המלצה (NPS)");
+    for (const chip of ["אזור אישי ללקוח", "שיעורים קבוצתיים", "רשימת המתנה לתורים", "חבר מביא חבר"]) expect(moreChips(false)).toContain(chip);
+    expect(moreChips(false).join(" ")).not.toContain("בקרוב");
+  });
+
   it("1051: the top bar links the capabilities and the price list beside sign-in", () => {
     const src = read("src/features/landing/components/sections.tsx");
     const nav = src.slice(src.indexOf("export function LandingNav"), src.indexOf("function ProductMock"));
@@ -126,7 +133,7 @@ describe("LND-20 v2 page", () => {
   it("follows the prototype's order, with no invented numbers strip", () => {
     const page = read("src/app/page.tsx");
     // LND-14: the sign-up buttons carry the counting link
-    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<ProductBlocks />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter />"];
+    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<ProductBlocks sending={sendingReady(readiness)} />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter />"];
     const at = order.map((part) => page.indexOf(part));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -212,7 +219,7 @@ describe("LND-20 v2 page", () => {
 
   it("links to /features, a public static page in the sitemap", () => {
     expect(read("src/features/landing/components/sections.tsx")).toContain("paths.features");
-    expect(read("src/app/features/page.tsx")).toContain("LIVE_FEATURES");
+    expect(read("src/app/features/page.tsx")).toContain("shownFeatures(sendingReady(providerReadiness()))");
     expect(read("src/app/sitemap.ts")).toContain("paths.features");
     expect(read("src/lib/supabase/proxy.ts")).toMatch(/PUBLIC_EXACT = \[[^\]]*"\/features"/);
   });

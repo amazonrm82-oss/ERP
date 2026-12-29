@@ -63,6 +63,12 @@ export function providerReadiness(env: Env = process.env): ProviderReadiness {
   };
 }
 
+/** 1056 ב: whether a customer message can go out at all (a real SMS or email provider): a capability that only works by
+ * sending (NPS surveys) is named on the landing page and /features only then, never as "בקרוב". */
+export function sendingReady(ready: ProviderReadiness): boolean {
+  return ready.sms || ready.email;
+}
+
 /** The plan capabilities (PLAN_CAPABILITIES feature keys) that are built but wait for a provider, from the readiness. */
 export function waitingForProvider(ready: ProviderReadiness): string[] {
   const out: string[] = [];

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { MAIN_CONTENT_ID } from "@/components/skip-link";
-import { LIVE_FEATURES } from "@/features/landing/catalog";
+import { shownFeatures } from "@/features/landing/catalog";
+import { providerReadiness, sendingReady } from "@/features/landing/provider-readiness";
 import styles from "@/features/landing/components/landing.module.css";
 import { LandingFooter, LandingNav } from "@/features/landing/components/sections";
 import { APP_NAME } from "@/lib/app";
@@ -20,6 +21,8 @@ export const metadata: Metadata = publicPageMetadata({
 
 /** LND-20 v2 (5): every capability that works today, from the landing catalog (texts unchanged), in the landing page's dark style. */
 export default function FeaturesPage() {
+  // 1056 ב: a capability that only works by sending is listed only while a sending provider is ready (booleans only)
+  const features = shownFeatures(sendingReady(providerReadiness()));
   return (
     <div className={styles.page}>
       <LandingNav />
@@ -29,7 +32,7 @@ export default function FeaturesPage() {
           <h1 className="mt-3 text-ln-h2">כל מה שיש במערכת</h1>
           <p className={`${styles.lead} mt-4 text-ln-lead`}>כל מה שברשימה הזו עובד היום.</p>
           <ul className={styles.featureList}>
-            {LIVE_FEATURES.map((feature) => (
+            {features.map((feature) => (
               <li key={feature.key}>
                 <h2 className="text-lead font-bold">{feature.title}</h2>
                 <p>{feature.text}</p>

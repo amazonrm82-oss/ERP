@@ -211,8 +211,15 @@ export function Steps({ ads }: { ads: AdSourcesReady }) {
 }
 
 const MORE = ["הצעות מחיר", "הזמנות", "תשלומים וגבייה", "דף קביעת תור", "מסמכים לחתימה", "כרטיסיות", "כרטיס ביקור וקוד QR", "אוטומציות", "דוחות", "ייבוא מאקסל", "צוותים והרשאות", "אימות דו-שלבי"];
+/** 1056 ב (owner): capabilities a plan holds and a customer uses today; NPS only while a customer message can go out. */
+const MORE_NOW = ["אזור אישי ללקוח", "שיעורים קבוצתיים", "רשימת המתנה לתורים", "חבר מביא חבר"];
+const MORE_SENDING = ["סקר המלצה (NPS)"];
 
-export function ProductBlocks() {
+export function moreChips(sending: boolean): string[] {
+  return [...MORE, ...MORE_NOW, ...(sending ? MORE_SENDING : [])];
+}
+
+export function ProductBlocks({ sending }: { sending: boolean }) {
   return (
     <section aria-labelledby="blocks-title" className={`${styles.sec} ${styles.alt}`}>
       <div className={styles.wrap}>
@@ -339,7 +346,7 @@ export function ProductBlocks() {
         </div>
 
         <div className={styles.more}>
-          {MORE.map((item) => (
+          {moreChips(sending).map((item) => (
             <span key={item}>{item}</span>
           ))}
           <Link href={paths.features}>כל היכולות ←</Link>
