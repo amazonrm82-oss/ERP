@@ -46,7 +46,7 @@ export default async function CampaignPage({ params }: Props) {
   return (
     <>
       <PageHeader title={campaign.name} back={{ href: campaignsPath(orgId), label: "קמפיינים" }} description={`${CAMPAIGN_CHANNEL_LABELS[campaign.channel]}`} />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card aria-labelledby="campaign-state">
           <CardHeader id="campaign-state" title="מצב" />
           <CardBody className="space-y-3">

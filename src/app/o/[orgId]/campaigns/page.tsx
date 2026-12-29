@@ -57,7 +57,7 @@ export default async function CampaignsPage({ params }: Props) {
           </ButtonLink>
         }
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         {!inPlan ? (
           <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
             {CAMPAIGNS_NOT_IN_PLAN}

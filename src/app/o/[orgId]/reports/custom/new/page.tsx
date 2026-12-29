@@ -61,7 +61,7 @@ export default async function ReportBuilderPage({ params, searchParams }: { para
         description="בחרו מה סופרים, סננו, קבצו לפי שדה אחד או שניים ובחרו איך להציג. הדוח מציג רק רשומות שמותר לכם לראות."
         back={saved ? { href: customReportPath(orgId, saved.id), label: saved.name } : back}
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card>
           <CardHeader title="הגדרות הדוח" />
           <CardBody className="space-y-4">

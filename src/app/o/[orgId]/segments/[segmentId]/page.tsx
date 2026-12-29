@@ -53,7 +53,7 @@ export default async function SegmentPage({ params, searchParams }: Props) {
         description={`סגמנט של ${plural} · ${SEGMENT_KIND_LABELS[segment.kind]}`}
         back={{ href: segmentsPath(orgId), label: "סגמנטים" }}
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         {segment.kind === "dynamic" ? (
           <Card aria-labelledby="segment-filter">
             <CardHeader id="segment-filter" title="לפי סינון" />

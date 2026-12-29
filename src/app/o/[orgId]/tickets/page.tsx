@@ -67,7 +67,7 @@ export default async function TicketsPage({ params, searchParams }: Props) {
           </>
         }
       />
-      <div className="space-y-4">
+      <div className="space-y-5">
         <Tabs label="תצוגת פניות" items={TICKET_SCOPES.map((s) => ({ href: href(s), label: TICKET_SCOPE_LABELS[s], current: s === scope }))} />
         <form method="get" className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="scope" value={scope} />

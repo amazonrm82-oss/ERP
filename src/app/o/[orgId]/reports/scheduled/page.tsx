@@ -63,7 +63,7 @@ export default async function ScheduledReportsPage({ params }: { params: Promise
         description="דוח שנשלח במייל ביום ובשעה שבחרתם. המייל כולל רק את שם הדוח, התקופה וקישור לדוח."
         back={{ href: paths.reports(orgId), label: "כל הדוחות" }}
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card>
           <CardHeader title={canManage ? "הדוחות המתוזמנים של העסק" : "דוחות שאתם מקבלים"} />
           {items.length > 0 ? (

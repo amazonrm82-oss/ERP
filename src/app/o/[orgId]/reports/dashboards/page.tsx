@@ -32,7 +32,7 @@ export default async function DashboardsPage({ params }: { params: Promise<{ org
   return (
     <>
       <PageHeader title="דשבורדים" description="כמה דוחות שמורים במסך אחד, עם סינון משותף של תקופה, צוות ותהליך מכירה." back={back} />
-      <div className="space-y-6">
+      <div className="space-y-5">
         {dashboards.length === 0 ? (
           <EmptyState title="אין עדיין דשבורדים" description={canManage ? "צרו דשבורד והוסיפו אליו דוחות שמורים." : "כשבעלי העסק ישתפו איתכם דשבורד, הוא יופיע כאן."} />
         ) : (

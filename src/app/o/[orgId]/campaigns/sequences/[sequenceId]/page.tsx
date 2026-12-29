@@ -53,7 +53,7 @@ export default async function SequencePage({ params }: Props) {
   return (
     <>
       <PageHeader title={sequence.name} back={{ href: sequencesPath(orgId), label: "רצפים" }} description={objectLabels[sequence.objectType]} />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card aria-labelledby="sequence-state">
           <CardHeader id="sequence-state" title="מצב" />
           <CardBody className="space-y-3">

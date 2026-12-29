@@ -116,7 +116,7 @@ export default async function DashboardPage({ params, searchParams }: { params: 
           ) : null
         }
       />
-      <div className="space-y-6">
+      <div className="space-y-5">
         <form method="get" action={dashboardPath(orgId, dashboard.id)} className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4" aria-label="סינון הדשבורד">
           <div>
             <Label htmlFor="db-from">מתאריך</Label>

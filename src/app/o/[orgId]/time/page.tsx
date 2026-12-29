@@ -49,7 +49,7 @@ export default async function TimePage({ params }: Props) {
   return (
     <>
       <PageHeader title="השעות שלי" description={`30 הימים האחרונים: ${formatMinutes(total)}, מתוכן לחיוב ${formatMinutes(billable)}.`} />
-      <div className="space-y-4">
+      <div className="space-y-5">
         {running ? (
           <Card aria-labelledby="time-running">
             <CardHeader id="time-running" title="שעון עצר" />
