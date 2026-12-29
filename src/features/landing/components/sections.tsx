@@ -48,6 +48,11 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
         <Link href={paths.landing} aria-label="Mexuz, לדף הבית" className="rounded-md">
           <Image src={logoDark} alt="" priority className={styles.logo} sizes="160px" />
         </Link>
+        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they take their own row */}
+        <nav aria-label="ניווט באתר" className={styles.navLinks}>
+          <Link href={paths.features}>יכולות</Link>
+          <Link href={paths.pricing}>מחירון</Link>
+        </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
           <Link href={paths.login} className={`${styles.btn} ${styles.ghost}`}>
             כניסה

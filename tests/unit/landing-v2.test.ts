@@ -86,6 +86,14 @@ describe("LND-20 v2 price cards", () => {
     expect(SOON_LINE).toBe('"בקרוב" = נפתח בשבועות הקרובים, בלי תוספת מחיר.');
   });
 
+  it("1051: the top bar links the capabilities and the price list beside sign-in", () => {
+    const src = read("src/features/landing/components/sections.tsx");
+    const nav = src.slice(src.indexOf("export function LandingNav"), src.indexOf("function ProductMock"));
+    expect(nav).toContain("<Link href={paths.features}>יכולות</Link>");
+    expect(nav).toContain("<Link href={paths.pricing}>מחירון</Link>");
+    expect(nav.indexOf("navLinks")).toBeLessThan(nav.indexOf("navActions"));
+  });
+
   it("the FAQ's SMS answer names the prepaid packs (SMS-06), never a monthly quota", () => {
     const sms = FAQ.find((item) => item.q.includes("SMS"));
     expect(sms?.a).toBe(smsPacksAnswer());

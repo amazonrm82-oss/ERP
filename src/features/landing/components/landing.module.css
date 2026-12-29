@@ -133,6 +133,45 @@
   padding: 0 18px;
   font-size: 0.9375rem;
 }
+.navLinks {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-inline-start: auto;
+}
+.navLinks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--color-ln-fg);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.navLinks a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 560px) {
+  .navInner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+    column-gap: 8px;
+  }
+  .navLinks {
+    order: 3;
+    grid-column: 1 / -1;
+    justify-content: center;
+    margin-inline-start: 0;
+    border-top: 1px solid var(--color-ln-line);
+  }
+  /* the bar is a row taller here: an anchor (#pricing, #contact) still lands below it */
+  .page [id] {
+    scroll-margin-top: 3rem;
+  }
+}
 
 /* hero */
 .hero {
