@@ -8,7 +8,7 @@ import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
 import { ROT_SWAP_MS, ROT_WORDS } from "@/features/landing/components/rot-word";
 import { FAQ, SMS_PACKS_SOON_LINE, smsPacksAnswer } from "@/features/landing/components/sections";
 import { SMS_PACKS } from "@/features/sms-balance/packs";
-import { comparisonRows, HIGHLIGHTED_PLAN_KEY, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
+import { comparisonRows, FRONT_LINES, HIGHLIGHTED_PLAN_KEY, shortCapabilityLabel, planCards, PRICE_UNITS, pricingFootnote, pricingShowsSoon, SOON_LINE } from "@/features/landing/pricing";
 import { honeypotFilled, WAITLIST_CONSENT_VERSION } from "@/features/landing/waitlist";
 import { PLAN_CAPABILITIES } from "@/features/plans/capabilities";
 import type { PublicPlan } from "@/features/plans/public-plans";
@@ -73,6 +73,23 @@ describe("LND-20 v2 price cards", () => {
     expect(waited.flatMap((c) => c.full).filter((l) => l.label === smsLabel).every((l) => l.soon)).toBe(true);
     expect(comparisonRows(PLANS, new Set(["sms"])).find((r) => r.key === "sms")?.soon).toBe(true);
     expect(cards[1].full[0]).toMatchObject({ label: "כל מה שבאישית, ועוד:", intro: true });
+  });
+
+  it("1055: the front shows at most 4 short lines, and the back still holds every full label", () => {
+    expect(shortCapabilityLabel("סניפים: סניף על לידים, עסקאות")).toBe("סניפים");
+    expect(shortCapabilityLabel("קטלוג מוצרים, מחירונים, מוצר מבוקש בליד")).toBe("קטלוג מוצרים");
+    expect(shortCapabilityLabel("תיבת WhatsApp (ההודעות מהארנק)")).toBe("תיבת WhatsApp");
+    expect(shortCapabilityLabel("הצעות מחיר וחתימה")).toBe("הצעות מחיר וחתימה");
+    expect(shortCapabilityLabel("עד 250,000 רשומות")).toBe("עד 250,000 רשומות");
+    for (const card of planCards(PLANS)) {
+      expect(card.highlights.length).toBeLessThanOrEqual(FRONT_LINES);
+      for (const line of card.highlights) {
+        if (line.intro || line.label.startsWith("כל מה שב")) continue;
+        expect(line.label, line.label).not.toMatch(/[:(]|,\s/);
+        const full = card.full.find((f) => shortCapabilityLabel(f.label) === line.label);
+        expect(full, line.label).toBeDefined();
+      }
+    }
   });
 
   it("the comparison table has a cell per plan, the SMS row says prepaid packs (SMS-06), and the footnote keeps the owner's lines", () => {
