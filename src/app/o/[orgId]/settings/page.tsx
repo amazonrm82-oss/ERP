@@ -53,9 +53,9 @@ export default async function SettingsPage({ params }: Props) {
       ) : null}
       {/* columns, not a grid: the groups differ in length, so each one follows the one above it without a gap */}
       <div className="gap-6 lg:columns-2">
-        {groups.map((group) => (
-          <section key={group.label} aria-labelledby={`group-${group.label}`} className="mb-6 break-inside-avoid">
-            <h2 id={`group-${group.label}`} className="mb-2 text-lead font-semibold">
+        {groups.map((group, index) => (
+          <section key={group.label} aria-labelledby={`settings-group-${index}`} className="mb-6 break-inside-avoid">
+            <h2 id={`settings-group-${index}`} className="mb-2 text-lead font-semibold">
               {group.label}
             </h2>
             <ul className="divide-y divide-line rounded-lg border border-line bg-surface">

@@ -15,7 +15,7 @@ export function PageHeader({ title, description, back, actions }: PageHeaderProp
   return (
     <header className="mb-5 sm:mb-6">
       {back ? (
-        <Link href={back.href} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
+        <Link href={back.href} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink print:hidden">
           {/* "back" points against the reading direction: right in RTL */}
           <BackIcon className="size-4" />
           {back.label}

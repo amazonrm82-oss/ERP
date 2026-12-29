@@ -26,9 +26,15 @@ export default async function AgencyReportPage({ params }: Props) {
     return (
       <>
         <PageHeader title="דוח חודשי" back={back} />
-        <Card>
-          <EmptyState kind={preview.reason === "costs" ? "locked" : "search"} title={text} />
-        </Card>
+        {preview.reason === "error" ? (
+          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+            {text}
+          </p>
+        ) : (
+          <Card>
+            <EmptyState kind={preview.reason === "costs" ? "locked" : "search"} title={text} />
+          </Card>
+        )}
       </>
     );
   }
