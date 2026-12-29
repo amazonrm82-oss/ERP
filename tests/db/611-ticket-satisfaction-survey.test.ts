@@ -136,6 +136,13 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     // the ticket's page tells staff what happened; an outsider gets nothing
     expect(await status(owner, t)).toMatchObject({ state: "queued", channel: "email" });
     expect(await status(outsider, t)).toBeNull();
+    // RVW-261: the door itself answers nothing to a member who does not read the ticket (a direct call, past the wrapper)
+    const door = (u: U) => asUser(u.id, async (q) => (await q<{ r: R | null }>("select app.ticket_survey_status_of($1, $2) as r", [org, t])).rows[0].r);
+    expect(await door(member)).toMatchObject({ state: "queued" });
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    expect(await door(member)).toBeNull();
+    expect(await door(owner)).toMatchObject({ state: "queued" });
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     // a person never makes a template of the type
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'ticket_survey', 'שלום {קישור לסקר}')", [org])))).code).toBe("23514");
   });

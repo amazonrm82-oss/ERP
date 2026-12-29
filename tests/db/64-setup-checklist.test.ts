@@ -1704,6 +1704,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       // weekly review of 29 December 2026: RVW-256/257/260 (the merge and conversion movers), RVW-261 (the two doors),
       // RVW-259 (app.run_old_rows_purge) and RVW-264 (ד) (nps_responses_delete, referral_links_update) last
       "_review_1229_customer_moves.sql",
+      "_review_1229_definer_reads.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

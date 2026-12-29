@@ -294,6 +294,13 @@ describe("quote alternatives (QUO-21)", () => {
     expect(await floor(member)).toEqual({ net_total_agorot: expect.any(Number), total_agorot: cheapest });
     const stranger = await createUser("qalt-stranger");
     expect(await floor(stranger)).toBeNull();
+    // RVW-261: a member of the business who does not read the quote's deal gets nothing either
+    const colleague = await addMember(org, owner.id, "member", "qalt-colleague");
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    expect(await floor(colleague)).toBeNull();
+    expect(await floor(owner)).toEqual({ net_total_agorot: expect.any(Number), total_agorot: cheapest });
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    expect(await floor(colleague)).toEqual({ net_total_agorot: expect.any(Number), total_agorot: cheapest });
     await asAdmin((q) => q("update public.quotes set status = 'accepted' where id = $1", [quote]));
     expect(await floor(member)).toBeNull();
   });
