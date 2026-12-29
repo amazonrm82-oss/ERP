@@ -1689,6 +1689,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // HEB-07 wave 4 completion item 16 redefines both composers (the customer's language at send time) and
       // app.pdf_kept_locale_of() of _pdf_locale_stored.sql last
       "_customer_locale_send_time.sql",
+      // EML-06 owner (1058) ב redefines app.email_tracking_mint() of _campaign_click_links.sql last (card emails' clicks)
+      "_card_email_click_links.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

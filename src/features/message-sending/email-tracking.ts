@@ -1,5 +1,6 @@
 // EML-06, owner's answer (782) א (16 December 2026): open and click counts of the emails the business sends its customers.
-// Owner (810) ב (21 December 2026): from the basic plan up (plan key `email_tracking`); (809) א: in practice opens only.
+// Owner (810) ב (21 December 2026): from the basic plan up (plan key `email_tracking`); (809) א was opens only; owner (1058) ב
+// (29 December 2026): card emails count clicks by the campaign rule (the same closed list and own-site switch).
 // Off by default, counts only, no IP; a business that switches it on is told it processes personal data. DRAFT wording until
 // the lawyer edits it.
 
@@ -13,7 +14,7 @@ export const EMAIL_TRACKING_TEXTS = {
   // emails are counted too (and the subject test decides by their opens); owner (1028) א: and a campaign's clicks on the
   // business's closed list of links
   intro:
-    "כשהמעקב פעיל, המערכת מוסיפה לכל אימייל ללקוח מכרטיס הרשומה, ולכל אימייל של קמפיין, תמונה שקופה קטנה. כך מופיע ברשימת האימיילים שבכרטיס אם האימייל נפתח ומתי, ובקמפיין עם בדיקת נושא הנושא שזוכה נבחר לפי הפתיחות. הקישורים שכתבתם באימייל נשארים כמו שהם, חוץ מקישורים מהרשימה של הקמפיינים (בכרטיס שלמטה), שבאימייל של קמפיין עוברים דרך המערכת. נשמרים רק מספרים וזמנים: בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
+    "כשהמעקב פעיל, המערכת מוסיפה לכל אימייל ללקוח מכרטיס הרשומה, ולכל אימייל של קמפיין, תמונה שקופה קטנה. כך מופיע ברשימת האימיילים שבכרטיס אם האימייל נפתח ומתי, ובקמפיין עם בדיקת נושא הנושא שזוכה נבחר לפי הפתיחות. הקישורים שכתבתם באימייל נשארים כמו שהם, חוץ מקישורים מהרשימה שבכרטיס שלמטה, שעוברים דרך המערכת גם באימייל מכרטיס הרשומה וגם באימייל של קמפיין. נשמרים רק מספרים וזמנים: בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
   privacy:
     "שימו לב: זה עיבוד של מידע אישי על הלקוחות שלכם (מתי הם פתחו אימייל). לפני שמפעילים, עדכנו את מדיניות הפרטיות של העסק שלכם ותארו בה את המעקב.",
   accuracy:
@@ -40,11 +41,11 @@ export function lastTrackedAt(lastOpenedAt: string | null, lastClickedAt: string
   return Date.parse(lastClickedAt) > Date.parse(lastOpenedAt) ? lastClickedAt : lastOpenedAt;
 }
 
-/** CMP-03, owner (1028) א: the links whose clicks a campaign email counts (DRAFT wording). */
+/** CMP-03, owner (1028) א, and owner (1058) ב (card emails by the same rule): the links whose clicks are counted (DRAFT wording). */
 export const CAMPAIGN_CLICK_TEXTS = {
-  title: "הקלקות בקמפיינים",
+  title: "הקלקות על קישורים",
   intro:
-    "באימייל של קמפיין נספרות הקלקות רק על קישורים שברשימה הזו. הקישור עובר דרך המערכת ומוביל תמיד לכתובת השמורה. נשמרים רק מספרים: כמה נמענים הקליקו, בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
+    "באימייל של קמפיין ובאימייל מכרטיס הרשומה נספרות הקלקות רק על קישורים שברשימה הזו. הקישור עובר דרך המערכת ומוביל תמיד לכתובת השמורה. דף תשלום ודף עדכון כרטיס לא נספרים לעולם. נשמרים רק מספרים: כמה פעמים הקליקו, בלי כתובת IP, בלי פרטי המכשיר ובלי עוגיות.",
   trackingOff: "מעקב הפתיחות באימייל כבוי, ולכן כרגע לא נספרות גם הקלקות.",
   site: "לספור הקלקות על קישורים לאתר של העסק",
   siteHint: "לפי כתובת האתר בפרטי העסק, כולל כל העמודים שבו.",

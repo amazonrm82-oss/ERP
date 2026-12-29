@@ -848,6 +848,8 @@ const RERUN = [
   migrationFile("_booking_branch_one_write.sql"),
   // HEB-07 wave 4 completion item 16: both composers and app.pdf_kept_locale_of() last
   migrationFile("_customer_locale_send_time.sql"),
+  // EML-06 owner (1058) ב: app.email_tracking_mint() last
+  migrationFile("_card_email_click_links.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
