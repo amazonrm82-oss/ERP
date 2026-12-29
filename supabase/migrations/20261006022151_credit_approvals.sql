@@ -41,7 +41,13 @@
 -- its credit just counts in the next one's sum. The fingerprint stays the credit's own amount with its original or
 -- customer; the request keeps the total it was judged at (credit_total_agorot) for the approvers' notice and inbox
 -- ("סה"כ זיכויים ללקוח ב-30 יום"). Accepted: the requester reads that total on their own request (the table's select), and
--- approval_credit_state's yes or no tells a person who credits that the customer has earlier credits.
+-- approval_credit_state's yes or no (asked only of a target the caller reads, app.credit_target_readable) tells a person who
+-- credits that the customer has earlier credits; the refusal DETAIL gives total_agorot to the person trying the credit.
+-- A DOC-12 history import (imported_at) is not counted. Accepted (delta review of aa2c8ec4): an owner's or admin's credit
+-- takes no scope lock (they are never judged), so a member's credit at the same moment may not see it; an unrecorded
+-- provider request whose document was also recorded by hand under another number counts twice (the safe side); a
+-- multi-row insert of credit invoices takes the scope locks row by row and can meet another such insert in 40P01 (a
+-- person's path inserts one row).
 --
 -- The request (subject_type 'credit'): a credit does not exist before it is made, so the request is its own subject. It
 -- records the credit asked for: the original document (credit_document_id, a live tax invoice or invoice-receipt the caller
@@ -302,27 +308,34 @@ revoke all on function app.credit_approval_usable(uuid, uuid, text, jsonb) from 
 -- ----------------------------------------------------------------------------
 -- Owner (1062) ג: the credit is judged with the customer's other credits of the last 30 days
 -- ----------------------------------------------------------------------------
--- A credit's customer as tagged keys: its deal, its contact and company, and the deal's contact and company
--- (app.approval_customer's rule, both sides kept so any shared one matches). Two credits are of the same customer when
--- their keys meet, or when they credit the same original (key doc:<id>).
+-- A credit's customer as tagged keys: its deal, its contact and company, the deal's contact and company
+-- (app.approval_customer's rule, both sides kept so any shared one matches), and (delta review of aa2c8ec4) the company of
+-- its contact and of the deal's contact (contacts.company_id: a company is the customer of its contacts, BAL-02/PAY-02's
+-- scope, as app.invoice_credit_open's source.company_id). Two credits are of the same customer when their keys meet, or
+-- when they credit the same original (key doc:<id>); so a credit to company X meets a credit to its contact C and credits
+-- to two contacts of X meet.
 create or replace function app.credit_customer_keys(p_org uuid, p_deal uuid, p_contact uuid, p_company uuid) returns text[]
 language sql stable security definer
 set search_path = ''
 as $$
   select array_remove(array['deal:' || p_deal::text, 'contact:' || p_contact::text, 'company:' || p_company::text,
-                            'contact:' || d.contact_id::text, 'company:' || d.company_id::text], null)
+                            'contact:' || d.contact_id::text, 'company:' || d.company_id::text,
+                            'company:' || c.company_id::text, 'company:' || dc.company_id::text], null)
     from (select 1) one
     left join public.deals d on p_deal is not null and d.organization_id = p_org and d.id = p_deal
+    left join public.contacts c on p_contact is not null and c.organization_id = p_org and c.id = p_contact
+    left join public.contacts dc on d.contact_id is not null and dc.organization_id = p_org and dc.id = d.contact_id
 $$;
 revoke all on function app.credit_customer_keys(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- the keys of a new credit: its own customer, the original's customer and the original itself
+-- the keys of a new credit: with an original, the original's own customer and the original itself (delta review of
+-- aa2c8ec4: never the caller's ids then); with none, the customer named
 create or replace function app.credit_scope_keys(p_org uuid, p_document uuid, p_deal uuid, p_contact uuid, p_company uuid)
 returns text[]
 language sql stable security definer
 set search_path = ''
 as $$
-  select app.credit_customer_keys(p_org, p_deal, p_contact, p_company)
+  select case when p_document is null then app.credit_customer_keys(p_org, p_deal, p_contact, p_company) else '{}'::text[] end
          || app.credit_customer_keys(p_org, d.deal_id, d.contact_id, d.company_id)
          || case when p_document is null then '{}'::text[] else array['doc:' || p_document::text] end
     from (select 1) one
@@ -372,6 +385,8 @@ begin
   select coalesce(sum(app.credit_net_amount(p_org, d.amount_agorot, d.net_agorot, d.original_document_id)), 0) into v_docs
     from public.accounting_documents d
    where d.organization_id = p_org and d.doc_type = 'credit_invoice' and d.status = 'active' and d.created_at >= v_since
+     -- delta review of aa2c8ec4: a DOC-12 history import is not a credit made now
+     and d.imported_at is null
      and d.id is distinct from p_skip_document
      and (app.credit_customer_keys(p_org, d.deal_id, d.contact_id, d.company_id)
           || array['doc:' || d.original_document_id::text]) && p_keys;
@@ -388,6 +403,9 @@ begin
 end;
 $$;
 revoke all on function app.credit_recent_total(uuid, text[], uuid, uuid) from public, anon, authenticated, service_role;
+-- the sum's read goes by the existing index accounting_documents_org_created_idx (organization_id, created_at) (delta review of
+-- aa2c8ec4 asked for a partial index of credit invoices by time: the planner chose the existing one over it, test 617, so a
+-- second index would only cost writes)
 
 -- The check at the moment a person credits: nothing when no rule binds the caller; else spends one approval or refuses
 create or replace function app.credit_approval_take(p_org uuid, p_amount bigint, p_document uuid, p_deal uuid, p_contact uuid,
@@ -563,6 +581,35 @@ end;
 $$;
 revoke all on function app.credit_record_readable(uuid, text, uuid) from public, anon, authenticated, service_role;
 
+-- Whether the caller reads the credit's target as app.approval_credit_open judges it (delta review of aa2c8ec4: also
+-- public.approval_credit_state, so its yes or no is never asked of a record the caller does not read): the original by
+-- accounting_documents_select's parent order, else each customer named (at least one).
+create or replace function app.credit_target_readable(p_org uuid, p_document uuid, p_deal uuid, p_contact uuid, p_company uuid)
+returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_doc public.accounting_documents;
+begin
+  if p_document is not null then
+    select * into v_doc from public.accounting_documents d where d.organization_id = p_org and d.id = p_document;
+    if not found then
+      return false;
+    end if;
+    return (case when v_doc.deal_id is not null then app.credit_record_readable(p_org, 'deal', v_doc.deal_id)
+                 when v_doc.contact_id is not null then app.credit_record_readable(p_org, 'contact', v_doc.contact_id)
+                 when v_doc.company_id is not null then app.credit_record_readable(p_org, 'company', v_doc.company_id)
+                 else coalesce(app.role_in(p_org)::text in ('owner', 'admin', 'manager'), false) end);
+  end if;
+  return num_nonnulls(p_deal, p_contact, p_company) > 0
+     and (p_contact is null or app.credit_record_readable(p_org, 'contact', p_contact))
+     and (p_company is null or app.credit_record_readable(p_org, 'company', p_company))
+     and (p_deal is null or app.credit_record_readable(p_org, 'deal', p_deal));
+end;
+$$;
+revoke all on function app.credit_target_readable(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
 -- The asking itself (definer, granted to authenticated only for public.approval_request_credit, which reads the original
 -- or the customer under the caller's RLS first). The ids are judged here by business and life only.
 create or replace function app.approval_credit_open(p_org uuid, p_document uuid, p_deal uuid, p_contact uuid, p_company uuid,
@@ -722,6 +769,10 @@ declare
 begin
   if v_uid is null or v_role is null or v_role = 'viewer'
      or not (coalesce(app.can_record_documents(p_org), false) or coalesce(app.can_issue_credits(p_org), false)) then
+    return jsonb_build_object('allowed', false);
+  end if;
+  -- delta review of aa2c8ec4: nothing is answered about a credit target the caller does not read
+  if not app.credit_target_readable(p_org, p_document, p_deal, p_contact, p_company) then
     return jsonb_build_object('allowed', false);
   end if;
   -- owner (1062) ג: judged with the customer's other credits of the last 30 days (a yes or no only; no figure answered)

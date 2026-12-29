@@ -523,6 +523,73 @@ describe("approvals for credit invoices (APR-01, owner (570))", () => {
       expect(await handCredit(member, 1062, { original: o4, contactId: c4 })).toBeTruthy();
     });
 
+    it("delta review: a company and its contacts are one customer; a history import is not counted", async () => {
+      const company = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, 'חברת זיכויים', $2) returning id", [org, owner.id])).id);
+      const [cA, cB] = await run(owner, async (q) => [
+        (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id, company_id) values ($1, 'עובדת א', $2, $3) returning id", [org, owner.id, company])).id,
+        (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id, company_id) values ($1, 'עובד ב', $2, $3) returning id", [org, owner.id, company])).id,
+      ]);
+      const companyCredit = (u: U) =>
+        run(u, async (q) =>
+          (await one<{ id: string }>(q, "insert into public.accounting_documents (organization_id, company_id, doc_type, number, amount_agorot, net_agorot, vat_agorot) values ($1, $2, 'credit_invoice', $3, 1062, 900, 162) returning id", [org, company, `C-${++seq}`])).id,
+        );
+      // a credit to the company, then one to its contact: they meet
+      const onCompany = await companyCredit(member);
+      expect((await refusal(credit900(other, cA))).total_agorot).toBe(1800);
+      await cancel(onCompany);
+      // two contacts of one company meet
+      const onA = await credit900(member, cA);
+      expect((await refusal(credit900(other, cB))).total_agorot).toBe(1800);
+      // ... and a credit to the company meets them too
+      expect((await refusal(companyCredit(other))).total_agorot).toBe(1800);
+      // a DOC-12 history import is not a credit made now
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.accounting_documents set imported_at = now() where id = $1", [onA]);
+      });
+      expect(await credit900(other, cB)).toBeTruthy();
+    });
+
+    it("delta review: the form state answers nothing about a target the caller does not read", async () => {
+      const hidden = await newContact("לקוח נסתר");
+      await credit900(member, hidden);
+      await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+      try {
+        const probe = (contactId: string | null, document: string | null) =>
+          run(other, async (q) => (await one<{ r: Row }>(q, "select public.approval_credit_state($1, $2, null, $3, null, 1) as r", [org, document, contactId])).r);
+        expect(await probe(hidden, null)).toEqual({ allowed: false });
+        expect(await probe(null, original)).toEqual({ allowed: false });
+      } finally {
+        await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+      }
+    });
+
+    it("delta review: the 30-day sum reads by an index bounded by the window (organization, created_at)", async () => {
+      const plans = await asAdmin(async (q) => {
+        const c = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'רבים') returning id", [otherOrg])).id;
+        // years of credit invoices: the 30-day window is what narrows the read
+        await q(
+          "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot) select $1, $2, 'credit_invoice', 'PC-' || g, 100 from generate_series(1, 2000) g",
+          [otherOrg, c],
+        );
+        await q("set local session_replication_role = replica");
+        await q("update public.accounting_documents set created_at = now() - (interval '1 hour' * (number_part)) from (select id as did, substr(number, 4)::int as number_part from public.accounting_documents where organization_id = $1 and number like 'PC-%') x where id = x.did", [otherOrg]);
+        await q("set local session_replication_role = origin");
+        await q("analyze public.accounting_documents");
+        // a test database is small enough to read whole; with that path off the planner chooses between the indexes
+        await q("set local enable_seqscan = off");
+        const explain = async () =>
+          (
+            await q<{ "QUERY PLAN": string }>(
+              "explain select 1 from public.accounting_documents d where d.organization_id = $1 and d.doc_type = 'credit_invoice' and d.status = 'active' and d.imported_at is null and d.created_at >= now() - interval '30 days'",
+              [otherOrg],
+            )
+          ).rows.map((r) => r["QUERY PLAN"]).join("\n");
+        return explain();
+      });
+      expect(plans).toMatch(/Index Cond: \(\(organization_id = [^\n]*created_at >= /);
+    });
+
     it("another business's credits are never read", async () => {
       const foreign = await asAdmin(async (q) => {
         const c = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'זר') returning id", [otherOrg])).id;
