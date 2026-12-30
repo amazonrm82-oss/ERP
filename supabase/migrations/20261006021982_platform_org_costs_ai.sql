@@ -125,3 +125,9 @@ end;
 $$;
 revoke all on function app.platform_org_cost_row(uuid, timestamptz, timestamptz, date, date, numeric, numeric, numeric, numeric)
   from public, anon, authenticated, service_role;
+
+-- Review (performance): the bought-credit window above reads a business's charges by time; without this index every cost row
+-- walked all of the business's movements through (organization_id, seq).
+create index if not exists ai_credit_movements_org_charge_time_idx
+  on app.ai_credit_movements (organization_id, created_at)
+  where kind = 'charge';
