@@ -65,7 +65,9 @@ describe("industry pages (VRT-02)", () => {
     const ui = read("src/features/landing/components/industry-page.tsx");
     expect(ui).not.toMatch(/price_agorot|amount_agorot|₪/);
     expect(ui).toContain("paths.pricing");
-    expect(paths.pricing).toBe("/#pricing");
+    // issue 31 (1.3): the price list's own page; the home page keeps its short section at /#pricing
+    expect(paths.pricing).toBe("/pricing");
+    expect(ui).not.toContain("המחירים בדף הבית");
     expect(read("src/features/landing/components/pricing-section.tsx")).toContain('id="pricing"');
   });
 

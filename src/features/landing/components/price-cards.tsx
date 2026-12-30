@@ -99,7 +99,7 @@ function NotifyForm({ planKey, planName }: { planKey: string; planName: string }
   );
 }
 
-function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; signupHref: string }) {
+function Card({ plan, cycle, signupHref, fullHref }: { plan: PlanCardData; cycle: Cycle; signupHref: string; fullHref?: string }) {
   const [flipped, setFlipped] = useState(false);
   const [notify, setNotify] = useState(false);
   const backId = useId();
@@ -136,9 +136,16 @@ function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; s
           </ul>
         )}
         <div className={styles.faceActions}>
-          <button ref={openRef} type="button" className={styles.flipbtn} aria-expanded={flipped} aria-controls={backId} onClick={() => turn(true)}>
-            מה כלול? ←
-          </button>
+          {/* issue 31 (1.3): the home page's short card leads to the price list's page, where the card turns */}
+          {fullHref ? (
+            <a href={`${fullHref}#${titleId}`} className={styles.flipbtn}>
+              מה כלול? ←<span className="sr-only"> בחבילה {plan.name}</span>
+            </a>
+          ) : (
+            <button ref={openRef} type="button" className={styles.flipbtn} aria-expanded={flipped} aria-controls={backId} onClick={() => turn(true)}>
+              מה כלול? ←
+            </button>
+          )}
           <p className={styles.flipHint} aria-hidden="true">
             לחיצה מציגה את כל מה שבחבילה
           </p>
@@ -156,42 +163,48 @@ function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; s
           )}
         </div>
       </div>
-      <div id={backId} className={`${styles.face} ${styles.back}`} inert={flipped ? undefined : true}>
-        <h3 className={styles.planName}>{plan.name} · הכול</h3>
-        <p className={styles.priceNote}>
-          {shekels(price)} ₪ {plan.unit.month} · {priceNote(plan, cycle)}
-        </p>
-        <ul className={styles.full} tabIndex={0} aria-label={`מה כלול בחבילה ${plan.name}`}>
-          {plan.full.map((line) => (
-            <Line key={line.label} line={line} />
-          ))}
-        </ul>
-        <button ref={backRef} type="button" className={styles.flipbtn} onClick={() => turn(false)}>
-          → חזרה
-        </button>
-      </div>
+      {fullHref ? null : (
+        <div id={backId} className={`${styles.face} ${styles.back}`} inert={flipped ? undefined : true}>
+          <h3 className={styles.planName}>{plan.name} · הכול</h3>
+          <p className={styles.priceNote}>
+            {shekels(price)} ₪ {plan.unit.month} · {priceNote(plan, cycle)}
+          </p>
+          <ul className={styles.full} tabIndex={0} aria-label={`מה כלול בחבילה ${plan.name}`}>
+            {plan.full.map((line) => (
+              <Line key={line.label} line={line} />
+            ))}
+          </ul>
+          <button ref={backRef} type="button" className={styles.flipbtn} onClick={() => turn(false)}>
+            → חזרה
+          </button>
+        </div>
+      )}
     </li>
   );
 }
 
-/** LND-20 v2 (6): the monthly/annual switch (both prices from the plans table, owner (338) ב) and the four flip cards. */
-export function PriceCards({ cards, signupHref = paths.signup }: { cards: PlanCardData[]; signupHref?: string }) {
+/** LND-20 v2 (6): the monthly/annual switch (both prices from the plans table, owner (338) ב) and the four flip cards.
+ * Issue 31 (1.3, owner (1089) א): with `fullHref` (the home page) the short version: no switch (monthly prices), the front of
+ * each card only, and "מה כלול?" leads to the price list's page. */
+export function PriceCards({ cards, signupHref = paths.signup, fullHref }: { cards: PlanCardData[]; signupHref?: string; fullHref?: string }) {
   const [cycle, setCycle] = useState<Cycle>("monthly");
   const saving = annualSavingLabel(annualSavingPercent(cards));
   return (
     <>
-      <div className={styles.toggle} role="group" aria-label="תקופת חיוב">
-        <button type="button" aria-pressed={cycle === "monthly"} onClick={() => setCycle("monthly")}>
-          חודשי
-        </button>
-        <button type="button" aria-pressed={cycle === "annual"} onClick={() => setCycle("annual")}>
-          שנתי
-          {saving ? <span className={styles.saving}>{saving}</span> : null}
-        </button>
-      </div>
+      {fullHref ? null : (
+        <div className={styles.toggle} role="group" aria-label="תקופת חיוב">
+          <button type="button" aria-pressed={cycle === "monthly"} onClick={() => setCycle("monthly")}>
+            חודשי
+          </button>
+          <button type="button" aria-pressed={cycle === "annual"} onClick={() => setCycle("annual")}>
+            שנתי
+            {saving ? <span className={styles.saving}>{saving}</span> : null}
+          </button>
+        </div>
+      )}
       <ul className={styles.plans}>
         {cards.map((plan) => (
-          <Card key={plan.key} plan={plan} cycle={cycle} signupHref={signupHref} />
+          <Card key={plan.key} plan={plan} cycle={cycle} signupHref={signupHref} fullHref={fullHref} />
         ))}
       </ul>
     </>

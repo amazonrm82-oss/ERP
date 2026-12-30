@@ -134,7 +134,7 @@ describe("LND-20 v2 page", () => {
   it("follows the prototype's order, with no invented numbers strip", () => {
     const page = read("src/app/page.tsx");
     // LND-14: the sign-up buttons carry the counting link
-    const order = ["<LandingNav signupHref={signupHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<ProductBlocks sending={sendingReady(readiness)} />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />", "<Quote />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter pauseControl />"];
+    const order = ["<LandingNav signupHref={signupHref} pricingHref={pricingHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<ProductBlocks sending={sendingReady(readiness)} />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />", "<Quote />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter pauseControl />"];
     const at = order.map((part) => page.indexOf(part));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

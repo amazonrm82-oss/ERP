@@ -44,7 +44,8 @@ function SignupLink({ href, className, children }: { href: string; className: st
   );
 }
 
-export function LandingNav({ signupHref = paths.signup }: { signupHref?: string } = {}) {
+/** `pricingHref`: the home page carries its visit's source to the price list's page (issue 31, 1.3). */
+export function LandingNav({ signupHref = paths.signup, pricingHref = NAV_PRICING.href }: { signupHref?: string; pricingHref?: string } = {}) {
   return (
     <header className={styles.nav}>
       {/* WEB-04: the first stop of the keyboard on every page with this bar */}
@@ -67,7 +68,7 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
               ))}
             </ul>
           </details>
-          <CurrentLink href={NAV_PRICING.href}>{NAV_PRICING.label}</CurrentLink>
+          <CurrentLink href={pricingHref}>{NAV_PRICING.label}</CurrentLink>
           <CurrentLink href={NAV_HELP.href}>{NAV_HELP.label}</CurrentLink>
         </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
@@ -98,7 +99,7 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
                 </ul>
               </li>
               <li>
-                <CurrentLink href={NAV_PRICING.href}>{NAV_PRICING.label}</CurrentLink>
+                <CurrentLink href={pricingHref}>{NAV_PRICING.label}</CurrentLink>
               </li>
               <li>
                 <CurrentLink href={NAV_HELP.href}>{NAV_HELP.label}</CurrentLink>

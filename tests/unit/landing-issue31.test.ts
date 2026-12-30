@@ -57,3 +57,37 @@ describe("issue 31 (1.2)", () => {
     expect(read(`${LANDING}/landing.module.css`)).toMatch(/\.navLinks a\[aria-current\],[^{]*\{[^}]*text-decoration: underline;/);
   });
 });
+
+describe("issue 31 (1.3)", () => {
+  it("the price list has its own page with the full content; the home page keeps a short version and /#pricing", async () => {
+    const { landingPageHref, signupClickHref } = await import("@/features/landing/measure");
+    expect(paths.pricing).toBe("/pricing");
+    expect(paths.pricingSection).toBe("/#pricing");
+    // the home page carries its visit's source on, so /pricing's /go/signup links count the same source (LND-14)
+    expect(landingPageHref("/pricing", "direct")).toBe("/pricing");
+    expect(landingPageHref("/pricing", "facebook", "0123456789abcdef")).toBe("/pricing?utm_source=facebook&ref=0123456789abcdef");
+    expect(landingPageHref("/pricing", "other", "bad")).toBe("/pricing?utm_source=other");
+    const page = read("src/app/pricing/page.tsx");
+    expect(page).toContain("signupClickHref(landingSource(query.utm_source), signupPartnerCode(query.ref))");
+    expect(page).toContain("readPublicPlans()");
+    expect(page).not.toContain("recordLandingEvent");
+    expect(page).toContain('<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} heading="h1" />');
+    expect(signupClickHref("facebook")).toBe("/go/signup?src=facebook");
+    const home = read("src/app/page.tsx");
+    expect(home).toContain("const pricingHref = landingPageHref(paths.pricing, source, partner);");
+    expect(home).toContain("fullHref={pricingHref}");
+    expect(home).toContain("pricingHref={pricingHref}");
+    const section = read(`${LANDING}/pricing-section.tsx`);
+    expect(section).toContain('id="pricing"');
+    // the short version: no table and no "בכל החבילות" note, a link to the full one instead
+    expect(section).toMatch(/\{fullHref \? \([^]*<a href=\{fullHref\}>טבלת השוואה מלאה<\/a>[^]*\) : \([^]*<details className=\{styles\.all\}>[^]*<PricingFootnote/);
+    const cards = read(`${LANDING}/price-cards.tsx`);
+    expect(cards).toMatch(/\{fullHref \? null : \(\s*<div className=\{styles\.toggle\}/);
+    expect(cards).toMatch(/\{fullHref \? null : \(\s*<div id=\{backId\}/);
+    expect(cards).toContain("href={`${fullHref}#${titleId}`}");
+    // every sign-up button keeps the counted link with the plan (unchanged)
+    expect(cards).toContain("signupHrefWithPlan(signupHref, plan.key)");
+    for (const file of ["src/lib/supabase/proxy.ts"]) expect(read(file)).toContain('"/pricing",');
+    expect(read("src/app/robots.ts")).toContain('"/pricing$"');
+  });
+});

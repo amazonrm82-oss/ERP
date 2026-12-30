@@ -71,6 +71,8 @@ const TEXT_PAIRS: Array<[string, string]> = [
   ["ln-hero-muted", "ln-navy"],
   ["ln-tag", "ln-navy"],
   ["ln-link", "ln-accent-soft"],
+  // issue 31 (1.2): the current page's link in the site's bar
+  ["ln-fg", "ln-accent-soft"],
   ["ln-on-accent", "ln-accent"],
   ["ln-warn", "ln-card"],
   ["ln-white", "ln-blue"],

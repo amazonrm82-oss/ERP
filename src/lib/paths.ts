@@ -14,8 +14,9 @@ export const paths = {
   developersOpenApi: "/developers/openapi.json",
   // VRT-02: a marketing page per industry kit (public)
   industry: (kit: string) => `/industries/${kit}`,
-  // the landing page's price list (LND-13)
-  pricing: "/#pricing",
+  // the price list's own page (issue 31, 1.3, owner (1089) א); the home page keeps a short one at /#pricing
+  pricing: "/pricing",
+  pricingSection: "/#pricing",
   home: "/app",
   login: "/login",
   loginMfa: "/login/mfa",

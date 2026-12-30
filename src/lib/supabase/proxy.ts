@@ -33,6 +33,8 @@ const PUBLIC_EXACT = [
   "/go/signup",
   "/features",
   "/about",
+  // issue 31 (1.3): the price list's own page
+  "/pricing",
   "/industries/clinic",
   "/industries/studio",
   "/developers",

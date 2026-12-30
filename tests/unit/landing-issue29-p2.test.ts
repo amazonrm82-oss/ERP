@@ -87,7 +87,9 @@ describe("issue 29, priorities 2 and 3", () => {
     const menu = nav.slice(nav.indexOf('<details className={styles.navMenu} data-nav-disclosure="">'));
     expect(menu).toContain(">תפריט</summary>");
     // issue 31 (1.1): the menu holds the bar's links from site-nav.ts, and sign-in
-    for (const link of ["NAV_FEATURES", "NAV_PRICING", "NAV_HELP"]) expect(menu).toContain(`<CurrentLink href={${link}.href}>{${link}.label}</CurrentLink>`);
+    for (const link of ["NAV_FEATURES", "NAV_HELP"]) expect(menu).toContain(`<CurrentLink href={${link}.href}>{${link}.label}</CurrentLink>`);
+    // issue 31 (1.3): the price list's link carries the home page's source (pricingHref)
+    expect(menu).toContain("<CurrentLink href={pricingHref}>{NAV_PRICING.label}</CurrentLink>");
     expect(menu).toContain("<Link href={paths.login}>כניסה</Link>");
     const sheet = css();
     const phone = sheet.slice(sheet.indexOf("/* issue 29 (2.1)"));

@@ -15,6 +15,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: url(paths.landing), changeFrequency: "weekly", priority: 1 },
     { url: url(paths.features), changeFrequency: "monthly" },
+    // issue 31 (1.3): the price list's own page
+    { url: url(paths.pricing), changeFrequency: "weekly" },
     // WEB-01: the about page
     { url: url(paths.about), changeFrequency: "monthly" },
     // VRT-02: the industry pages

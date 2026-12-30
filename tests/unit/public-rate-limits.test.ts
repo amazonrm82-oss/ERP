@@ -100,6 +100,13 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   // API-06: the developer documentation and its OpenAPI document, built from the API's own lists in code
   "/developers": { guard: "static", limit: "developer documentation from code (src/features/developers/openapi.ts)", refusal: "none" },
   "/developers/openapi.json": { guard: "static", limit: "the same OpenAPI document for everyone, from code, cached an hour", refusal: "none" },
+  // issue 31 (1.3): the price list's own page, the same one cached read as "/" (its sign-up links go through /go/signup)
+  "/pricing": {
+    guard: "anon-cached",
+    functions: ["plans_public"],
+    limit: "no visitor input: the same cached price list read as the home page (LND-13, an hour in unstable_cache); a failed read is not cached and backs off a minute; its one form posts to /api/forms/plan-notify",
+    refusal: "the price section without prices",
+  },
   // WEB-01: the about page, texts from code
   "/about": { guard: "static", limit: "about page from code (src/features/landing/about.ts)", refusal: "none" },
   // VRT-02: the industry pages, from the kits in the code

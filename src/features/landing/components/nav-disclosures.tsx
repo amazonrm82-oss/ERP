@@ -14,7 +14,7 @@ export function NavDisclosures() {
     document.querySelectorAll<HTMLDetailsElement>(`details[${NAV_DISCLOSURE_ATTR}][open]`).forEach((d) => (d.open = false));
   }, [pathname]);
   useEffect(() => {
-    const opened = () => Array.from(document.querySelectorAll<HTMLDetailsElement>(`details[${NAV_DISCLOSURE_ATTR}][open]`));
+    const opened = () => [...document.querySelectorAll<HTMLDetailsElement>(`details[${NAV_DISCLOSURE_ATTR}][open]`)];
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       for (const d of opened()) {

@@ -14,7 +14,7 @@ import { Cta, Faq, Hero, LandingFooter, LandingNav, Marquee, ProductBlocks, Quot
 import { StandaloneRedirect } from "@/features/landing/components/standalone-redirect";
 import { StickyBar } from "@/features/landing/components/sticky-bar";
 import { INDUSTRY_PAGE_LINKS } from "@/features/landing/industries";
-import { landingSource, notAVisit, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
+import { landingPageHref, landingSource, notAVisit, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { readPublicPlans } from "@/features/landing/price-list-server";
 import { providerReadiness, sendingReady, waitingForProvider } from "@/features/landing/provider-readiness";
@@ -54,6 +54,8 @@ export default async function LandingPage({ searchParams }: Props) {
   const requestHeaders = new Headers(await headers());
   if (!notAVisit(requestHeaders)) after(() => recordLandingEvent("visit", source, requestHeaders));
   const signupHref = signupClickHref(source, partner);
+  // issue 31 (1.3): the price list's page, with this visit's source carried on for its own sign-up links
+  const pricingHref = landingPageHref(paths.pricing, source, partner);
   const plans = await readPublicPlans();
   // owner (339) ב: read from the provider configuration on the server; only feature keys go on
   const readiness = providerReadiness();
@@ -70,7 +72,7 @@ export default async function LandingPage({ searchParams }: Props) {
     />
     <div id={LANDING_ROOT_ID} className={styles.page} data-paused="false">
       <StandaloneRedirect />
-      <LandingNav signupHref={signupHref} />
+      <LandingNav signupHref={signupHref} pricingHref={pricingHref} />
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <Hero signupHref={signupHref} />
         <Marquee />
@@ -79,7 +81,7 @@ export default async function LandingPage({ searchParams }: Props) {
         <ProductBlocks sending={sendingReady(readiness)} />
         {/* VRT-02: the industry pages */}
         <IndustryLinks pages={INDUSTRY_PAGE_LINKS} />
-        <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />
+        <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />
         <Quote />
         <Faq smsPacksOpen={readiness.billing !== false} />
         {/* RVW-99: the widget only while the server checks it (both keys set) */}

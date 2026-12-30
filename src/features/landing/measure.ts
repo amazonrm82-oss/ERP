@@ -68,6 +68,17 @@ export function signupHrefWithSource(source: string | null, plan: string | null 
  * form's hidden field. Only its shape is judged here; the sign-up page shows it only while the plan is available, and the
  * database honours it at business creation only while the plan is available (public.create_organization).
  */
+/** Issue 31 (1.3, owner's condition on (1089) א): a link from the home page to another marketing page that has sign-up buttons
+ * (the price list) carries the visit's utm_source and partner code on, so that page's /go/signup links count the same source. */
+export function landingPageHref(path: string, source: string, partner: string | null = null): string {
+  const params = new URLSearchParams();
+  if (source !== "direct") params.set("utm_source", source);
+  const code = signupPartnerCode(partner);
+  if (code) params.set(SIGNUP_PARTNER_PARAM, code);
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
+
 export const SIGNUP_PLAN_PARAM = "plan";
 export const SIGNUP_PLAN_FIELD = "signup_plan";
 
