@@ -13,12 +13,13 @@ import { paths } from "@/lib/paths";
 
 // Issue 31 (1.3, owner (1089) א): the price list's own page. The same content as the home page's section always had (the cards
 // with "מה כלול?", the monthly/annual switch, the comparison table and the "בכל החבילות" note), read through the same cached
-// reader (LND-13: public.plans_public, an hour in unstable_cache); the home page keeps a short version at /#pricing. The texts
-// of the title and the description are the section's own heading and lead line.
+// reader (LND-13: public.plans_public, an hour in unstable_cache); the home page keeps a short version at /#pricing. The
+// description is the section's own heading, word for word (its lead line asks to click a card, which reads oddly in a search
+// result).
 export const metadata: Metadata = publicPageMetadata({
   title: `מחירון | ${APP_NAME}`,
   absoluteTitle: true,
-  description: 'מחיר ברור לחודש. בלי הפתעות. המחירים לחודש, לפני מע"מ.',
+  description: "מחיר ברור לחודש. בלי הפתעות.",
   path: paths.pricing,
   index: true,
 });

@@ -73,6 +73,9 @@ describe("issue 31 (1.3)", () => {
     expect(page).toContain("const signupHref = signupClickHref(source, partner);");
     expect(page).toContain("<LandingFooter pricingHref={pricingHref} />");
     expect(page).toContain("readPublicPlans()");
+    // the description is the section's existing heading, word for word
+    expect(page).toContain('description: "מחיר ברור לחודש. בלי הפתעות.",');
+    expect(read(`${LANDING}/pricing-section.tsx`)).toContain("מחיר ברור לחודש. בלי הפתעות.");
     expect(page).not.toContain("recordLandingEvent");
     expect(page).toContain('<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} heading="h1" />');
     expect(signupClickHref("facebook")).toBe("/go/signup?src=facebook");
