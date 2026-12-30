@@ -226,7 +226,7 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
             </div>
             <p>
               <Link href={paths.pricing} className={styles.indCtaLink}>
-                למחירון
+                המחירים בדף הבית
               </Link>
             </p>
           </div>

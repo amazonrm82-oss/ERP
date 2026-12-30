@@ -67,7 +67,8 @@ describe("industry pages (VRT-02)", () => {
     expect(ui).toContain("paths.pricing");
     // issue 31 (1.3): the price list's own page; the home page keeps its short section at /#pricing
     expect(paths.pricing).toBe("/pricing");
-    expect(ui).not.toContain("המחירים בדף הבית");
+    // the text stays until the owner approves a new one (review); the link leads to /pricing
+    expect(ui).toMatch(/<Link href=\{paths\.pricing\} className=\{styles\.indCtaLink\}>\s*המחירים בדף הבית/);
     expect(read("src/features/landing/components/pricing-section.tsx")).toContain('id="pricing"');
   });
 
