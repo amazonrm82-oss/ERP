@@ -50,6 +50,15 @@ const TEXT_PAIRS: Array<[string, string]> = [
   ["warning", "canvas"],
   ["success", "success-soft"],
   ["on-brand", "brand"],
+  // issue #30: the computer sidebar (night blue in light, as before in dark) and the highlighted card
+  ["nav-ink", "nav"],
+  ["nav-ink", "nav-hover"],
+  ["nav-heading", "nav"],
+  ["nav-active-ink", "nav-active"],
+  ["nav-ink", "nav-active"],
+  ["on-feature", "feature"],
+  ["on-feature-soft", "feature"],
+  ["urgent-reason", "surface"],
   // LND-20 v2: the landing pages (always dark, the same values in both themes)
   ...["ln-navy", "ln-bg", "ln-bg2", "ln-card"].flatMap((ground) => [
     ["ln-fg", ground] as [string, string],
@@ -86,9 +95,41 @@ describe.each([
     expect(contrast(resolve(vars, `--color-${mark}`), resolve(vars, `--color-${ground}`))).toBeGreaterThanOrEqual(3);
   });
 
+  it("issue #30: sidebar icons, the focus ring and the counter's fill stand out from the sidebar (3:1)", () => {
+    for (const [mark, ground] of [
+      ["nav-icon", "nav"],
+      ["nav-icon", "nav-hover"],
+      ["nav-active-icon", "nav-active"],
+      ["accent", "nav"],
+      ["accent", "nav-hover"],
+    ]) expect(contrast(resolve(vars, `--color-${mark}`), resolve(vars, `--color-${ground}`))).toBeGreaterThanOrEqual(3);
+  });
+
   it("control borders stand out from the surface (3:1, WCAG 1.4.11)", () => {
     expect(contrast(resolve(vars, "--color-line-control"), resolve(vars, "--color-surface"))).toBeGreaterThanOrEqual(3);
   });
+});
+
+// Issue #30 (owner (1078) ב): only the light theme changes. In dark mode the sidebar and the highlighted card take
+// exactly the values they had before (the sidebar was a surface card with ink text and accent-soft for the active entry).
+it("issue #30: dark mode's sidebar and highlighted card resolve to the colours they had before", () => {
+  const same: Array<[string, string]> = [
+    ["nav", "surface"],
+    ["nav-line", "line"],
+    ["nav-hover", "canvas"],
+    ["nav-active", "accent-soft"],
+    ["nav-ink", "ink"],
+    ["nav-icon", "ink-soft"],
+    ["nav-active-ink", "accent-strong"],
+    ["nav-active-icon", "accent"],
+    ["feature", "surface"],
+    ["feature-line", "line"],
+    ["on-feature", "ink"],
+    ["on-feature-soft", "ink-soft"],
+    // My day's urgent reason kept the danger red in dark mode
+    ["urgent-reason", "danger"],
+  ];
+  for (const [role, before] of same) expect(resolve(dark, `--color-${role}`)).toBe(resolve(dark, `--color-${before}`));
 });
 
 // Owner's answers 240 and 251: the logo is two SVGs (src/assets/mexuz-logo.svg, -dark.svg), the dark one shown under
@@ -105,6 +146,12 @@ describe("logo", () => {
     expect(fills.length).toBeGreaterThanOrEqual(1);
     for (const fill of fills)
       for (const ground of ["surface", "canvas"]) expect(contrast(fill, resolve(vars, `--color-${ground}`))).toBeGreaterThanOrEqual(3);
+  });
+  it.each([
+    ["light", light],
+    ["dark", dark],
+  ] as const)("issue #30: the sidebar's logo (always the dark file) stands out 3:1 from the sidebar, %s", (_theme, vars) => {
+    for (const fill of svgFills("mexuz-logo-dark.svg")) expect(contrast(fill, resolve(vars, "--color-nav"))).toBeGreaterThanOrEqual(3);
   });
   it("the dark logo's light part is the dark ink", () => {
     expect(svgFills("mexuz-logo-dark.svg")).toContain(resolve(dark, "--color-ink"));

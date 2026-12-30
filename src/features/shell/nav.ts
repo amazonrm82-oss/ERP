@@ -43,7 +43,28 @@ export type NavItem = {
   mobile: boolean;
   // paths below `href` that belong to another entry, so this one does not light up there
   except?: string[];
+  // issue #30 (owner (1074) ג): the computer sidebar's group; the phone bottom bar ignores it
+  group: NavGroup;
 };
+
+/** Issue #30 (owner (1074) ג, (1075) א): the computer sidebar shows the entries in three groups, in this order. */
+export type NavGroup = "daily" | "sales" | "admin";
+
+export const NAV_GROUPS: ReadonlyArray<{ key: NavGroup; label: string }> = [
+  { key: "daily", label: "יומיומי" },
+  { key: "sales", label: "מכירות" },
+  { key: "admin", label: "ניהול" },
+];
+
+const DAILY_KEYS = new Set(["home", "leads", "waiting", "inbox", "tasks", "calendar"]);
+const SALES_KEYS = new Set(["contacts", "companies", "deals", "quotes", "approvals", "products", "orders"]);
+
+/** The group of a menu entry: every entry not named here (expenses, reports, settings, any new one) is "ניהול". */
+export function navGroup(key: string): NavGroup {
+  if (DAILY_KEYS.has(key)) return "daily";
+  if (SALES_KEYS.has(key)) return "sales";
+  return "admin";
+}
 
 /**
  * FLD-10: leads, contacts and deals carry the business's own words (today's words by default).
@@ -57,7 +78,7 @@ export function navItems(
   // APR-02 (owner (571) ב): "אישורים" for owners, admins and managers
   options: { viewer?: boolean; approvals?: boolean } = {},
 ): NavItem[] {
-  const items: NavItem[] = [
+  const items: Array<Omit<NavItem, "group">> = [
     { key: "home", label: "בית", href: paths.org(orgId), icon: HomeIcon, exact: true, mobile: true },
     { key: "leads", label: terms.lead.plural, href: paths.leads(orgId), icon: InboxIcon, mobile: true, except: [paths.leadsWaiting(orgId)] },
     // SPD-01 (owner, 9 November 2026): the leads nobody answered yet, with the count of those nobody owns; under "עוד" on a phone
@@ -86,7 +107,9 @@ export function navItems(
     { key: "reports", label: "דוחות", href: paths.reports(orgId), icon: ChartIcon, mobile: false },
     { key: "settings", label: "הגדרות", href: paths.settings(orgId), icon: SettingsIcon, mobile: false },
   ];
-  return items.filter((item) => moduleOn(item.key, modules) && !(options.viewer && (item.key === "waiting" || item.key === "inbox")));
+  return items
+    .filter((item) => moduleOn(item.key, modules) && !(options.viewer && (item.key === "waiting" || item.key === "inbox")))
+    .map((item) => ({ ...item, group: navGroup(item.key) }));
 }
 
 /** LEAD-08: whether a menu or "+" entry belongs to a module the business switched off (ORD-01: orders also need the plan). */

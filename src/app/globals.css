@@ -29,7 +29,8 @@
   --mx-blue-50: #eaf0fd;
   --mx-blue-200: #bcd0ff;
   --mx-blue-300: #8cb0ff;
-  --mx-blue-600: #1e56d6;
+  /* issue #30 (owner (1073) א): the one primary blue of the system (was #1e56d6). Light theme only: dark mode's accent is blue-300 */
+  --mx-blue-600: #2a5be0;
   --mx-blue-700: #173f9e;
   --mx-blue-900: #0e1c36;
   --mx-blue-950: #1b2a47;
@@ -47,6 +48,14 @@
   --mx-green-300: #7fd49b;
   --mx-green-800: #1b6e3f;
   --mx-green-950: #13301f;
+
+  /* issue #30 (owner's redesign, 29 December 2026): the light theme's sidebar and its highlighted card are the
+     landing page's night blue. Their own values, so the landing tokens (--mx-ln-*) stay the landing's. */
+  --mx-side-900: #070c1a;
+  --mx-side-800: #111a33;
+  --mx-side-700: #1b2a57;
+  --mx-side-200: #c9d1e6;
+  --mx-side-400: #8f9bb8;
 
   /* LND-20 v2 (owner's approved prototype, 12 November 2026): the public landing pages ("/" and "/features") are always
      dark navy, in both device modes. Their own palette; the app, the /f/ pages and their themes never use it. */
@@ -138,6 +147,34 @@
   --color-ln-laptop: var(--mx-ln-laptop);
   --color-ln-laptop-base: var(--mx-ln-laptop-base);
 
+  /* issue #30: the computer sidebar (src/features/shell/components/nav.tsx). In the light theme it is night blue with light
+     text; dark mode maps every one of these back to the values the sidebar had before (surface, line, ink, accent-soft). */
+  --color-nav: var(--mx-side-900);
+  --color-nav-line: var(--mx-side-900);
+  --color-nav-hover: var(--mx-side-800);
+  --color-nav-active: var(--mx-side-700);
+  --color-nav-ink: var(--mx-side-200);
+  --color-nav-icon: var(--mx-side-200);
+  --color-nav-heading: var(--mx-side-400);
+  --color-nav-active-ink: var(--mx-white);
+  --color-nav-active-icon: var(--mx-white);
+  /* issue #30: a highlighted card (My day's "הסגירות שלי"): night blue in light, an ordinary card in dark */
+  --color-feature: var(--mx-side-900);
+  --color-feature-line: var(--mx-side-900);
+  --color-on-feature: var(--mx-white);
+  --color-on-feature-soft: var(--mx-side-200);
+
+  /* issue #30: an urgent reason in My day's "מה הלאה": the normal grey in the light theme (no red rows), the danger red it always
+     had in dark mode */
+  --color-urgent-reason: var(--mx-grey-600);
+
+  /* issue #30: type and shape roles the signed-in frame retunes in the light theme only (.mx-app below);
+     elsewhere (customer pages, admin, dark mode) they keep today's values */
+  --font-weight-title: 600;
+  --text-section: 1rem;
+  --text-section--line-height: 1.5;
+  --font-weight-section: 600;
+
   /* the logo's navy: the sign-in side panel; the same in both themes */
   --color-brand: var(--mx-blue-900);
   --color-on-brand: var(--mx-white);
@@ -186,6 +223,35 @@
   --color-chart-bar: var(--mx-blue-300);
   --color-chart-done: var(--mx-green-300);
   --color-chart-alert: var(--mx-red-300);
+  /* issue #30 (owner (1078) ב): dark mode keeps the sidebar and cards exactly as they were */
+  --color-nav: var(--mx-night-800);
+  --color-nav-line: var(--mx-night-700);
+  --color-nav-hover: var(--mx-night-900);
+  --color-nav-active: var(--mx-blue-950);
+  --color-nav-ink: var(--mx-night-50);
+  --color-nav-icon: var(--mx-night-200);
+  --color-nav-heading: var(--mx-night-200);
+  --color-nav-active-ink: var(--mx-blue-200);
+  --color-nav-active-icon: var(--mx-blue-300);
+  --color-feature: var(--mx-night-800);
+  --color-feature-line: var(--mx-night-700);
+  --color-on-feature: var(--mx-night-50);
+  --color-on-feature-soft: var(--mx-night-200);
+  --color-urgent-reason: var(--mx-red-300);
+}
+
+/* Issue #30 (owner's redesign, answer (1078) ב: the light theme only): inside the signed-in business frame
+   (src/app/o/[orgId]/layout.tsx carries .mx-app) the type and shape follow the new scale: body text 14px (text-md),
+   fields and buttons 8px corners, cards 12px, page titles 700, card and section titles 20/700. Customer pages, the
+   admin panel and dark mode are not inside it and keep today's values. */
+:root:not([data-theme="dark"]) .mx-app {
+  --text-md: 0.875rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --font-weight-title: 700;
+  --text-section: 1.25rem;
+  --text-section--line-height: 1.4;
+  --font-weight-section: 700;
 }
 
 :root {

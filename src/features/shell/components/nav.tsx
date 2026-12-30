@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Sheet } from "@/components/ui/sheet";
 import { MoreIcon } from "@/components/ui/icons";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 import type { OrgModules } from "@/features/modules/modules";
 import type { OrgTerms } from "@/features/terminology/terms";
 
-import { isActive, navCountText, navItems } from "../nav";
+import { isActive, NAV_GROUPS, navCountText, navItems } from "../nav";
 
 // SPD-01: counters next to menu entries, by entry key (the waiting leads nobody owns)
 type NavCounts = Partial<Record<string, number | null>>;
@@ -39,6 +39,7 @@ export function SidebarNav({
   counts = {},
   viewer = false,
   approvals = false,
+  label = "ניווט ראשי",
 }: {
   orgId: string;
   terms?: OrgTerms;
@@ -47,31 +48,46 @@ export function SidebarNav({
   viewer?: boolean;
   // APR-02 (owner (571) ב): owners, admins and managers see "אישורים"
   approvals?: boolean;
+  // the design gallery shows the sidebar twice (light and dark) and names each copy apart
+  label?: string;
 }) {
   const pathname = usePathname();
+  const id = useId();
+  const items = navItems(orgId, terms, modules, { viewer, approvals });
+  // issue #30 (owner (1074) ג): three groups with a small heading; labels, links and conditions are navItems' own
+  const groups = NAV_GROUPS.map((group) => ({ ...group, items: items.filter((item) => item.group === group.key) })).filter(
+    (group) => group.items.length > 0,
+  );
   return (
-    <nav aria-label="ניווט ראשי">
-      <ul className="space-y-0.5">
-        {navItems(orgId, terms, modules, { viewer, approvals }).map((item) => {
-          const active = isActive(pathname, item);
-          return (
-            <li key={item.key}>
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex min-h-10 items-center gap-3 rounded-md px-3 text-md",
-                  active ? "bg-accent-soft font-semibold text-accent-strong" : "text-ink hover:bg-canvas",
-                )}
-              >
-                <item.icon className={cn("size-5 shrink-0", active ? "text-accent" : "text-ink-soft")} />
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                <NavCount count={counts[item.key]} entry={item.key} />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+    <nav aria-label={label} className="space-y-5">
+      {groups.map((group) => (
+        <div key={group.key}>
+          <p id={`${id}-${group.key}`} className="mb-1 px-3 text-caption font-semibold text-nav-heading">
+            {group.label}
+          </p>
+          <ul aria-labelledby={`${id}-${group.key}`} className="space-y-0.5">
+            {group.items.map((item) => {
+              const active = isActive(pathname, item);
+              return (
+                <li key={item.key}>
+                  <Link
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-10 items-center gap-3 rounded-md px-3 text-md",
+                      active ? "bg-nav-active font-semibold text-nav-active-ink" : "text-nav-ink hover:bg-nav-hover",
+                    )}
+                  >
+                    <item.icon className={cn("size-5 shrink-0", active ? "text-nav-active-icon" : "text-nav-icon")} />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    <NavCount count={counts[item.key]} entry={item.key} />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
     </nav>
   );
 }

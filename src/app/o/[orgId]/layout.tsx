@@ -148,7 +148,8 @@ export default async function OrgLayout({ children, params }: Props) {
   const notice = trialEnd ? trialEndBannerText(trialEnd) : ORG_STATUS_NOTICES[org.status];
 
   return (
-    <div className="min-h-dvh md:ps-60">
+    // issue #30: .mx-app gives the signed-in frame the new type and shape scale in the light theme (globals.css)
+    <div className="mx-app min-h-dvh md:ps-58">
       {syncTheme ? <ThemeSync choice={syncTheme} /> : null}
       {/* USR-08: the app's shortcuts open in this business next time */}
       <RememberOrg orgId={org.id} />
@@ -165,10 +166,11 @@ export default async function OrgLayout({ children, params }: Props) {
       </a>
 
       {/* Sidebar: fixed on the start side (right in RTL) */}
-      <aside className="fixed inset-y-0 start-0 z-20 hidden w-60 flex-col border-e border-line bg-surface md:flex">
+      {/* issue #30 (owner's redesign): 232px, night blue in the light theme, as before in dark mode (the --color-nav roles) */}
+      <aside className="fixed inset-y-0 start-0 z-20 hidden w-58 flex-col border-e border-nav-line bg-nav md:flex">
         <div className="flex h-14 items-center px-5">
-          <Link href={paths.org(org.id)} className="rounded-md">
-            <Wordmark />
+          <Link href={paths.org(org.id)} className="rounded-md focus-visible:outline-nav-ink">
+            <Wordmark onNav />
           </Link>
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-2">

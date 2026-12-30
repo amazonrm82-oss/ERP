@@ -37,6 +37,7 @@ import { HolidayLegend, HolidayMarks } from "@/features/calendar-days/components
 import { holidaysOn } from "@/features/calendar-days/holidays";
 import { FlowCard, FlowConnector, FlowEnd, FlowSection } from "@/features/automations/components/flow-parts";
 import { FlowView } from "@/features/automations/components/flow-view";
+import { SidebarNav } from "@/features/shell/components/nav";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -50,6 +51,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Row({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center gap-3">{children}</div>;
 }
+
+// a business id for the sidebar sample: its links lead nowhere real
+const GALLERY_ORG = "00000000-0000-4000-8000-000000000000";
 
 // a colour that passes, one too light for white text, one too dark for the dark theme
 const BRAND_SAMPLES = ["#0f7b6c", "#ffd400", "#5b2a86"];
@@ -110,6 +114,13 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
             </li>
           ))}
         </ul>
+      </Section>
+
+      {/* issue #30: the computer sidebar in its three groups (night blue in light, as before in dark) */}
+      <Section title="תפריט צד">
+        <div className="w-58 rounded-lg border border-nav-line bg-nav p-3">
+          <SidebarNav orgId={GALLERY_ORG} counts={{ waiting: 7 }} approvals label={`תפריט צד (${theme})`} />
+        </div>
       </Section>
 
       <Section title="כפתורים">
