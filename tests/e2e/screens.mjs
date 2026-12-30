@@ -55,6 +55,11 @@ for (const width of [360, 1280]) {
     await page.goto(`${APP}${path}`);
     await page.waitForLoadState("networkidle");
     if (process.env.E2E_SHOTS_VIEWPORT) {
+      const hideChecklist = page.getByRole("button", { name: "הסתרה", exact: true });
+      if (await hideChecklist.count()) {
+        await hideChecklist.first().click();
+        await page.waitForLoadState("networkidle");
+      }
       const close = page.getByRole("button", { name: "סגירת ההודעה במכשיר הזה" });
       if (await close.count()) {
         await close.first().click();
