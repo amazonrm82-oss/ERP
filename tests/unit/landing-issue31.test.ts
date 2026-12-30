@@ -120,3 +120,14 @@ describe("issue 31 (1.4)", () => {
     expect(css).toMatch(/@media \(max-width: 760px\) \{\s*\.footerCols \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   });
 });
+
+describe("issue 31 (1.5)", () => {
+  it("the help center, legal and developer pages carry the site's own top bar; their reading area stays light", () => {
+    const shell = read("src/components/public-shell.tsx");
+    expect(shell).toContain("<LandingNav />");
+    expect(shell).not.toMatch(/כניסה למערכת|Wordmark|<SkipLink/);
+    expect(shell).toContain('<main id={MAIN_CONTENT_ID} className="mx-auto w-full max-w-5xl flex-1');
+    expect(read("src/components/public-shell.tsx")).toContain('className="flex min-h-dvh flex-col bg-surface"');
+    for (const layout of ["src/app/help/layout.tsx", "src/app/legal/layout.tsx", "src/app/developers/page.tsx"]) expect(read(layout)).toContain("<PublicShell>");
+  });
+});

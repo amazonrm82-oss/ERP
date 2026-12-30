@@ -29,6 +29,12 @@
   font-size: 1.0625rem;
   line-height: 1.55;
 }
+/* the bar stays in view while the reading area scrolls, as on the landing pages */
+.chromeBar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
 .chrome :focus-visible {
   outline: 3px solid var(--color-ln-mark);
   outline-offset: 3px;
