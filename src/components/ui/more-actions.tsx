@@ -42,15 +42,28 @@ export function MoreActions({ children, srLabel, align = "end", size = "sm", qui
 
   useEffect(() => {
     if (!open) return;
-    // an action's own window is open inside the panel: leave everything to it
-    const windowOpen = () => Boolean(panelRef.current?.querySelector("dialog[open]"));
+    // an action's own window is open inside the panel (a native <dialog>, or a Popover's role="dialog" panel):
+    // leave everything to it, so its Escape or outside click closes only that window
+    const nestedOpen = () => {
+      const panel = panelRef.current;
+      if (!panel) return false;
+      return Boolean(panel.querySelector('dialog[open], [role="dialog"]:not([hidden])'));
+    };
+    // the event comes from inside such a window (one that is not this panel itself)
+    const fromNested = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      if (target.closest("dialog")) return true;
+      const holder = target.closest('[role="dialog"]');
+      return holder !== null && holder !== panelRef.current;
+    };
     function onPointer(event: PointerEvent) {
-      if (windowOpen()) return;
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (nestedOpen() || fromNested(event.target)) return;
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape" || windowOpen()) return;
-      if (event.target instanceof Element && event.target.closest("dialog")) return;
+      if (event.key !== "Escape" || nestedOpen() || fromNested(event.target)) return;
       buttonRef.current?.focus();
       setOpen(false);
     }
