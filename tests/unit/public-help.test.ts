@@ -110,7 +110,9 @@ describe("UX-06 public help center: static and public", () => {
     expect(read("src/components/public-shell.tsx")).toMatch(/href=\{paths\.help\}/);
     // LND-20 v2: the landing page's own footer (the prototype's), with the help center link
     expect(read("src/app/page.tsx")).toContain("<LandingFooter");
-    expect(read("src/features/landing/components/sections.tsx")).toMatch(/href=\{paths\.help\}/);
+    // issue 31 (1.1, 1.4): the bar's "עזרה" and the footer's "מרכז עזרה", from site-nav.ts
+    expect(read("src/features/landing/site-nav.ts")).toContain('{ href: paths.help, label: "מרכז עזרה" }');
+    expect(read("src/features/landing/site-nav.ts")).toContain('{ href: paths.help, label: "עזרה" }');
     expect(read("src/app/o/[orgId]/help/page.tsx")).toContain("paths.help}");
   });
 

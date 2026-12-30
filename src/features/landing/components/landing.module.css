@@ -21,6 +21,18 @@
 .page[data-paused="true"] *::after {
   animation-play-state: paused !important;
 }
+/* issue 31 (1.4, 1.5): the site's dark bar and footer around the help center's and the legal pages' own light reading area */
+.chrome {
+  color-scheme: dark;
+  background: var(--color-ln-bg);
+  color: var(--color-ln-fg);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+}
+.chrome :focus-visible {
+  outline: 3px solid var(--color-ln-mark);
+  outline-offset: 3px;
+}
 .page :focus-visible {
   outline: 3px solid var(--color-ln-mark);
   outline-offset: 3px;
@@ -1786,17 +1798,17 @@
   outline-color: var(--color-ln-white);
 }
 
-/* footer */
+/* footer: issue 31 (1.4), one footer for the whole site in four columns (two on a phone) */
 .footer {
-  padding-block: 28px;
+  padding-block: 40px 28px;
   font-size: 0.875rem;
   color: var(--color-ln-muted);
+  border-top: 1px solid var(--color-ln-line);
 }
 .footerInner {
   display: flex;
-  flex-wrap: wrap;
-  gap: 16px 24px;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 16px;
 }
 .footer a {
   text-decoration: none;
@@ -1813,39 +1825,37 @@
   color: var(--color-ln-fg);
   text-decoration: underline;
 }
+/* issue 31 (1.2): the current page's link in the footer */
+.footer a[aria-current] {
+  color: var(--color-ln-fg);
+  text-decoration: underline;
+}
+.footerCols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
 .footer ul {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 0;
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.footer li + li::before {
-  content: "·";
-  margin-inline: 8px;
+.page .footerTitle,
+.footerTitle {
+  margin: 0 0 4px;
+  color: var(--color-ln-fg);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0;
 }
-/* 1054 (owner): on a phone the links are a two-column list, without the dots */
-@media (max-width: 560px) {
-  .footerInner {
-    flex-direction: column;
-  }
-  .footer nav {
-    width: 100%;
-  }
-  .footer ul {
-    display: grid;
+.footerBrand {
+  margin: 0;
+}
+/* 1054 (owner): on a phone two columns */
+@media (max-width: 760px) {
+  .footerCols {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 16px;
-  }
-  .footer li + li::before {
-    content: none;
-  }
-  .footer li a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
+    gap: 20px 16px;
   }
 }
 

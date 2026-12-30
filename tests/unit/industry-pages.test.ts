@@ -94,7 +94,9 @@ describe("industry pages (VRT-02)", () => {
     expect(isPublicPath("/industries/other")).toBe(false);
     expect(read("src/app/sitemap.ts")).toMatch(/INDUSTRY_PAGE_KEYS\.map\(\(key\) => \(\{ url: url\(paths\.industry\(key\)\)/);
     expect(read("src/app/page.tsx")).toContain("<IndustryLinks pages={INDUSTRY_PAGE_LINKS} />");
-    expect(read("src/features/landing/components/sections.tsx")).toContain("paths.industry(page.key)");
+    // issue 31 (1.1, 1.4): the bar's menu and the footer list them through site-nav.ts
+    expect(read("src/features/landing/site-nav.ts")).toContain("paths.industry(page.key)");
+    expect(read("src/features/landing/components/sections.tsx")).toContain("NAV_INDUSTRIES.map");
     expect(INDUSTRY_PAGE_LINKS.map((l) => l.key)).toEqual([...INDUSTRY_PAGE_KEYS]);
   });
 });

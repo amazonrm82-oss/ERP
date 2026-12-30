@@ -91,3 +91,32 @@ describe("issue 31 (1.3)", () => {
     expect(read("src/app/robots.ts")).toContain('"/pricing$"');
   });
 });
+
+describe("issue 31 (1.4)", () => {
+  it("one footer for the whole site, in four columns that join both old footers' links", async () => {
+    const { FOOTER_COLUMN_TITLES, FOOTER_PRODUCT, FOOTER_COMPANY } = await import("@/features/landing/site-nav");
+    const { LEGAL_DOCUMENTS } = await import("@/features/legal/documents");
+    expect(FOOTER_COLUMN_TITLES).toEqual({ product: "מוצר", industries: "ענפים", company: "חברה", legal: "משפטי" });
+    expect(FOOTER_PRODUCT.map((l) => l.label)).toEqual(["יכולות", "מחירון", "מפת דרכים", "מצב המערכת", "למפתחים"]);
+    expect(FOOTER_PRODUCT.map((l) => l.href)).toEqual([paths.features, paths.pricing, paths.roadmap, paths.status, paths.developers]);
+    expect(FOOTER_COMPANY.map((l) => l.label)).toEqual(["אודות", "מרכז עזרה"]);
+    expect(LEGAL_DOCUMENTS.map((d) => d.title)).toEqual(["תנאי שימוש", "מדיניות פרטיות", "הסכם עיבוד מידע", "קבלני משנה", "ביטול והחזרים", "הצהרת נגישות"]);
+    const src = read(`${LANDING}/sections.tsx`);
+    const footer = src.slice(src.indexOf("export function LandingFooter("));
+    for (const id of ["footer-product", "footer-industries", "footer-company", "footer-legal"]) expect(footer).toContain(`aria-labelledby="${id}"`);
+    expect(footer).toContain("NAV_INDUSTRIES.map");
+    expect(footer).toContain("<a href={SUPPORT.telHref} dir=\"ltr\">");
+    // every legal document, not the four the landing footer used to pick
+    expect(footer).toContain("{LEGAL_DOCUMENTS.map((doc) => (");
+    expect(footer).not.toContain("LEGAL_DOCUMENTS.filter");
+    // the pause control is the legal column's last item, beside the accessibility statement
+    expect(footer.indexOf("LEGAL_DOCUMENTS.map")).toBeLessThan(footer.indexOf("<PauseButton />"));
+    // the help center, the legal pages and the developers' page show the same footer
+    const shell = read("src/components/public-shell.tsx");
+    expect(shell).toMatch(/<div className=\{styles\.chrome\}>\s*<LandingFooter \/>/);
+    expect(shell).not.toContain("SiteFooter");
+    const css = read(`${LANDING}/landing.module.css`);
+    expect(css).toMatch(/\.footerCols \{\s*display: grid;\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/@media \(max-width: 760px\) \{\s*\.footerCols \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  });
+});

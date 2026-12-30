@@ -14,8 +14,7 @@ import { SUPPORT_PHONE } from "@/lib/support-phone";
 import logoDark from "@/assets/mexuz-logo-dark.png";
 
 import { adSourcesSoon, leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
-import { INDUSTRY_PAGE_LINKS } from "../industries";
-import { NAV_FEATURES, NAV_HELP, NAV_INDUSTRIES, NAV_INDUSTRIES_LABEL, NAV_PRICING } from "../site-nav";
+import { FOOTER_COLUMN_TITLES, FOOTER_COMPANY, FOOTER_PRODUCT, NAV_FEATURES, NAV_HELP, NAV_INDUSTRIES, NAV_INDUSTRIES_LABEL, NAV_PRICING } from "../site-nav";
 import { TRIAL_DAYS } from "../pricing";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { CurrentLink, IndustriesSummary } from "./current-link";
@@ -497,58 +496,86 @@ export function Cta({ signupHref = paths.signup }: { signupHref?: string } = {})
   );
 }
 
-/** `pauseControl`: the home page's one pause control for its moving parts (issue 29, 3.1: in the footer beside the legal links). */
+/** Issue 31 (1.4, owner (1090) א): the one footer of the marketing site and the help center, in four columns. `pauseControl`:
+ * the page's one pause control for its moving parts, beside the accessibility statement (issue 29, 3.1). */
 export function LandingFooter({ pauseControl = false }: { pauseControl?: boolean } = {}) {
-  const legal = LEGAL_DOCUMENTS.filter((doc) => ["terms", "privacy", "dpa", "accessibility"].includes(doc.slug));
+  const t = FOOTER_COLUMN_TITLES;
   return (
     <footer className={styles.footer}>
       <div className={`${styles.wrap} ${styles.footerInner}`}>
-        <span>
-          Mexuz ·{" "}
-          <a href={SUPPORT.whatsappHref} dir="ltr">
-            WhatsApp {SUPPORT_PHONE}
-          </a>
-        </span>
-        <nav aria-label="מידע ומסמכים">
-          <ul>
-            <li>
-              <Link href={paths.about}>אודות</Link>
-            </li>
-            <li>
-              <Link href={paths.help}>מרכז עזרה</Link>
-            </li>
-            {/* WEB-07: only once a post is published (an empty index is noindex and says "בדרך") */}
-            {PUBLISHED_BLOG_POSTS.length > 0 ? (
+        <nav aria-label="מידע ומסמכים" className={styles.footerCols}>
+          <div>
+            <h2 id="footer-product" className={styles.footerTitle}>
+              {t.product}
+            </h2>
+            <ul aria-labelledby="footer-product">
+              {FOOTER_PRODUCT.map((link) => (
+                <li key={link.href}>
+                  <CurrentLink href={link.href}>{link.label}</CurrentLink>
+                </li>
+              ))}
+              {/* WEB-07: only once a post is published (an empty index is noindex and says "בדרך") */}
+              {PUBLISHED_BLOG_POSTS.length > 0 ? (
+                <li>
+                  <CurrentLink href={paths.blog}>בלוג ומדריכים</CurrentLink>
+                </li>
+              ) : null}
+            </ul>
+          </div>
+          <div>
+            <h2 id="footer-industries" className={styles.footerTitle}>
+              {t.industries}
+            </h2>
+            <ul aria-labelledby="footer-industries">
+              {NAV_INDUSTRIES.map((link) => (
+                <li key={link.href}>
+                  <CurrentLink href={link.href}>{link.label}</CurrentLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h2 id="footer-company" className={styles.footerTitle}>
+              {t.company}
+            </h2>
+            <ul aria-labelledby="footer-company">
+              {FOOTER_COMPANY.map((link) => (
+                <li key={link.href}>
+                  <CurrentLink href={link.href}>{link.label}</CurrentLink>
+                </li>
+              ))}
+              {/* a way to reach us from every public page (LND-09): the phone (the help center's footer) and WhatsApp */}
               <li>
-                <Link href={paths.blog}>בלוג ומדריכים</Link>
+                <a href={SUPPORT.telHref} dir="ltr">
+                  {SUPPORT_PHONE}
+                </a>
               </li>
-            ) : null}
-            <li>
-              <Link href={paths.roadmap}>מפת דרכים</Link>
-            </li>
-            <li>
-              <Link href={paths.status}>מצב המערכת</Link>
-            </li>
-            <li>
-              <Link href={paths.developers}>למפתחים</Link>
-            </li>
-            {INDUSTRY_PAGE_LINKS.map((page) => (
-              <li key={page.key}>
-                <Link href={paths.industry(page.key)}>{page.label}</Link>
+              <li>
+                <a href={SUPPORT.whatsappHref} dir="ltr">
+                  WhatsApp {SUPPORT_PHONE}
+                </a>
               </li>
-            ))}
-            {(legal.length ? legal : LEGAL_DOCUMENTS).map((doc) => (
-              <li key={doc.slug}>
-                <Link href={paths.legal(doc.slug)}>{doc.title}</Link>
-              </li>
-            ))}
-            {pauseControl ? (
-              <li className={styles.pauseItem}>
-                <PauseButton />
-              </li>
-            ) : null}
-          </ul>
+            </ul>
+          </div>
+          <div>
+            <h2 id="footer-legal" className={styles.footerTitle}>
+              {t.legal}
+            </h2>
+            <ul aria-labelledby="footer-legal">
+              {LEGAL_DOCUMENTS.map((doc) => (
+                <li key={doc.slug}>
+                  <CurrentLink href={paths.legal(doc.slug)}>{doc.title}</CurrentLink>
+                </li>
+              ))}
+              {pauseControl ? (
+                <li className={styles.pauseItem}>
+                  <PauseButton />
+                </li>
+              ) : null}
+            </ul>
+          </div>
         </nav>
+        <p className={styles.footerBrand}>Mexuz</p>
       </div>
     </footer>
   );

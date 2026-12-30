@@ -32,3 +32,23 @@ export function linkCurrent(pathname: string | null | undefined, href: string): 
 export function onIndustryPage(pathname: string | null | undefined): boolean {
   return NAV_INDUSTRIES.some((item) => linkCurrent(pathname, item.href) !== undefined);
 }
+
+// Issue 31 (1.4): the one footer of the whole marketing site, in four columns (owner (1090) א: "מוצר", "ענפים", "חברה",
+// "משפטי"), joining every link of the landing footer and the help center's footer. The links' own texts are the existing ones.
+
+export const FOOTER_COLUMN_TITLES = { product: "מוצר", industries: "ענפים", company: "חברה", legal: "משפטי" } as const;
+
+/** "מוצר": the capabilities, the price list, the roadmap, the status page and the developers' page. */
+export const FOOTER_PRODUCT: readonly SiteLink[] = [
+  NAV_FEATURES,
+  NAV_PRICING,
+  { href: paths.roadmap, label: "מפת דרכים" },
+  { href: paths.status, label: "מצב המערכת" },
+  { href: paths.developers, label: "למפתחים" },
+];
+
+/** "חברה": about and the help center; the phone and WhatsApp links follow them in the component. */
+export const FOOTER_COMPANY: readonly SiteLink[] = [
+  { href: paths.about, label: "אודות" },
+  { href: paths.help, label: "מרכז עזרה" },
+];
