@@ -14,6 +14,10 @@ on:
         type: choice
         options: [compare, update]
         default: compare
+      landing_shots:
+        description: "LND-02 (owner 1068): also photograph My day and the deals board with sample data, unmasked, for the landing page"
+        type: boolean
+        default: false
 
 # FXS-06: the job only reads the code
 permissions:
@@ -160,6 +164,20 @@ jobs:
           path: e2e-artifacts/visual/
           retention-days: 14
           if-no-files-found: ignore
+      # LND-02 (owner (1068) ב): by hand only, real screens with the flow's sample data, not masked, for the landing page
+      - name: Landing page screenshots
+        id: landing_shots
+        if: inputs.landing_shots == true
+        env:
+          E2E_SHOTS_VIEWPORT: "1"
+        run: node tests/e2e/screens.mjs "$E2E_ARTIFACTS/landing-shots" home deals
+      - name: Upload the landing page screenshots
+        if: always() && steps.landing_shots.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: landing-shots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/landing-shots/
+          retention-days: 14
       - name: Collect the stack's logs
         if: failure()
         run: |
