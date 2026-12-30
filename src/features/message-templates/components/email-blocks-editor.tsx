@@ -74,7 +74,14 @@ export function EmailBlocksEditor({ blocks, onChange }: { blocks: EmailBlock[]; 
       <input type="hidden" name="email_blocks" value={JSON.stringify(blocks)} />
       <input type="hidden" name="body" value={emailBlocksText(blocks)} />
       {blocks.length === 0 ? <p className="text-sm text-ink-soft">עוד אין בלוקים. הוסיפו כותרת, טקסט או כפתור.</p> : null}
-      <ol className="space-y-3">
+      <ol
+        className="space-y-3"
+        onDragLeave={(event) => {
+          // the pointer left the list: no drop line until it comes back
+          const next = event.relatedTarget;
+          if (!(next instanceof Node) || !event.currentTarget.contains(next)) setGap(null);
+        }}
+      >
         {blocks.map((block, index) => (
           <li
             key={index}
@@ -89,8 +96,7 @@ export function EmailBlocksEditor({ blocks, onChange }: { blocks: EmailBlock[]; 
             <div className="mb-2 flex items-center gap-2">
               {blocks.length > 1 ? (
                 <span
-                  role="img"
-                  aria-label={DRAG_HANDLE_LABEL}
+                  aria-hidden="true"
                   title={DRAG_HANDLE_LABEL}
                   draggable
                   className="flex size-8 cursor-grab items-center justify-center rounded-md text-ink-soft hover:bg-canvas active:cursor-grabbing pointer-coarse:hidden"
