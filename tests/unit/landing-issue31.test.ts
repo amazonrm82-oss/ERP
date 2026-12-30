@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -153,5 +153,15 @@ describe("issue 31 (2.2)", () => {
     expect(page.indexOf("<Faq ")).toBeLessThan(page.indexOf("<Closing "));
     const css = read(`${LANDING}/landing.module.css`);
     expect(css).toMatch(/@media \(max-width: 820px\) \{\s*\.closingGrid \{\s*grid-template-columns: 1fr;/);
+  });
+});
+
+describe("issue 31 (2.3)", () => {
+  it("no page shows the pause control in its hero: it is only the footer's, on the pages that move", () => {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(`${dir}/${f}`).isDirectory() ? walk(`${dir}/${f}`) : [`${dir}/${f}`]));
+    const users = [...walk("src/app"), ...walk("src/features")].filter((f) => /\.tsx$/.test(f) && read(f).includes("<PauseButton"));
+    expect(users).toEqual([`${LANDING}/sections.tsx`]);
+    expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl />");
+    expect(read(`${LANDING}/industry-page.tsx`)).toContain("<LandingFooter pauseControl />");
   });
 });

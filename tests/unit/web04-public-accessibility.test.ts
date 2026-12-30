@@ -71,9 +71,10 @@ describe("motion (WCAG 2.2.2, prefers-reduced-motion)", () => {
     expect(read(`${LANDING}/rot-word.tsx`)).toContain("prefers-reduced-motion: reduce");
   });
 
-  it("the industry pages, whose closing section moves, carry the pause button and the root it stops", () => {
+  it("the industry pages, whose closing section moves, carry the pause button (in the footer, issue 31 2.3) and the root it stops", () => {
     const page = read(`${LANDING}/industry-page.tsx`);
-    expect(page).toContain("<PauseButton />");
+    expect(page).toContain("<LandingFooter pauseControl />");
+    expect(page).not.toContain("<PauseButton");
     expect(page).toMatch(/<div id=\{LANDING_ROOT_ID\} className=\{styles\.page\} data-paused="false">/);
   });
 });

@@ -6,7 +6,6 @@ import { paths } from "@/lib/paths";
 import type { IndustryPage } from "../industries";
 import styles from "./landing.module.css";
 import { LANDING_ROOT_ID } from "./motion";
-import { PauseButton } from "./pause-button";
 import { LandingFooter, LandingNav } from "./sections";
 
 // VRT-02: an industry's marketing page, in the landing page's dark look. The pictures are drawn panels (not screenshots made on
@@ -136,8 +135,6 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
                 למחירון
               </Link>
             </div>
-            {/* WEB-04: not shown under prefers-reduced-motion, where nothing moves */}
-            <PauseButton />
           </div>
         </section>
 
@@ -217,7 +214,9 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
           </div>
         </section>
       </main>
-      <LandingFooter />
+      {/* issue 31 (2.3): the pause control is in the footer beside the accessibility statement, as on the home page; not shown
+          under prefers-reduced-motion, where nothing moves */}
+      <LandingFooter pauseControl />
     </div>
   );
 }
