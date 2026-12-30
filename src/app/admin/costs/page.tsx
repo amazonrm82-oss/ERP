@@ -110,7 +110,9 @@ export default async function AdminCostsPage({ searchParams }: Props) {
                       <td className="px-4 py-2.5">
                         <Usage text={quantityText("whatsapp_message", row.whatsapp.quantity)} cost={costText(row.whatsapp, priceSet("whatsapp_message"))} />
                       </td>
-                      <td className="px-4 py-2.5 text-ink-soft">{quantityText("ai_credit", row.ai.quantity)}</td>
+                      <td className="px-4 py-2.5">
+                        <Usage text={quantityText("ai_credit", row.ai.quantity)} cost={costText(row.ai, priceSet("ai_credit"))} />
+                      </td>
                       <td className="px-4 py-2.5">
                         <Usage text={quantityText("storage_gb_month", row.storage.quantity)} cost={costText(row.storage, priceSet("storage_gb_month"))} />
                       </td>

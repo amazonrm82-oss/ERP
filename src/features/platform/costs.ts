@@ -134,7 +134,7 @@ export function rowCostText(row: OrgCostRow): string {
   return row.missingPrices.length > 0 ? "חסר מחיר" : formatMoney(row.costAgorot);
 }
 
-/** The usage of one unit in words: "1,200 מקטעים", "0.4 GB", or "אין נתונים" (AI has no usage count yet). */
+/** The usage of one unit in words: "1,200 מקטעים", "0.4 GB", or "אין נתונים" (a month without a storage snapshot). */
 export function quantityText(key: UnitKey, quantity: number | null): string {
   if (quantity === null) return "אין נתונים";
   switch (key) {

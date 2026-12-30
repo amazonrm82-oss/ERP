@@ -128,7 +128,8 @@ describe("ADM-07: cost against payment", () => {
       id: orgA,
       sms: { quantity: 4, cost_agorot: 22 },
       whatsapp: { quantity: 1, cost_agorot: 30 },
-      ai: { quantity: null, cost_agorot: null },
+      // 021982: AI credits from app.ai_usage_months; none used = 0, and the unset price is not named while nothing was used
+      ai: { quantity: 0, cost_agorot: null },
       storage: { quantity: 0, cost_agorot: 0 },
       cost_agorot: 52,
       missing_prices: [],
@@ -194,6 +195,37 @@ describe("ADM-07: cost against payment", () => {
     expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and organization_id = $1", [orgC]))).toBe(before + 1);
     expect((await pgError(asMfaUser(finance.id, (q) => q("select public.platform_org_costs($1::date, null, 100, 0, 2)", [month]))))).toMatchObject({ hint: "costs:months" });
     expect((await pgError(asMfaUser(finance.id, (q) => q("select public.platform_org_costs($1::date, $2, 100, 0, 4)", [month, orgC]))))).toMatchObject({ hint: "costs:months" });
+  });
+
+  it("021982: the AI line counts the month's credits (persons' and automations'), priced by ai_credit, named when unpriced", async () => {
+    const month = await thisMonth();
+    const dana = await createUser("adm07-dana");
+    const orgD = await createOrg(dana.id, "עסק AI");
+    await asAdmin(async (q) => {
+      await q(
+        `insert into app.ai_usage_months (organization_id, month, credits, automation_credits)
+         values ($1, date_trunc('month', $2::date)::date, 7, 4),
+                ($1, (date_trunc('month', $2::date) - interval '1 month')::date, 50, 50)`,
+        [orgD, month],
+      );
+    });
+    const setAi = (price: number | null) => asMfaUser(owner.id, (q) => q("select public.platform_set_unit_price('ai_credit', $1)", [price]));
+    const rowOf = async () => (await costs(finance.id, month, orgD)).rows[0];
+
+    // 11 credits x 2.5 agorot = 27.5 -> 28 (half up), in the row's cost and margin; last month's credits are not this month's
+    await setAi(2.5);
+    const priced = await rowOf();
+    expect(priced.ai).toEqual({ quantity: 11, cost_agorot: 28 });
+    expect(priced.missing_prices).not.toContain("ai_credit");
+    expect(priced.cost_agorot).toBe(28);
+    expect(priced.margin_agorot).toBe(-28);
+
+    // no price: the cost is not counted and the row names the missing price, like the SMS line
+    await setAi(null);
+    const unpriced = await rowOf();
+    expect(unpriced.ai).toEqual({ quantity: 11, cost_agorot: null });
+    expect(unpriced.missing_prices).toContain("ai_credit");
+    expect(unpriced.cost_agorot).toBe(0);
   });
 
   it("pages the business list", async () => {
