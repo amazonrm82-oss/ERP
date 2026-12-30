@@ -60,6 +60,8 @@ type Props = {
   customerLanguage?: TemplateLanguage;
   // EML-06: the person's own signature, added at the end of the email (null = none)
   signature?: string | null;
+  // issue #30: the trigger as the screen's main (filled) button
+  primary?: boolean;
 };
 
 const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
@@ -75,7 +77,7 @@ export function SendEmailDialog(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+      <Button variant={props.primary ? "primary" : "secondary"} size="sm" onClick={() => setOpen(true)}>
         <MailIcon className="size-4" />
         שליחת אימייל
       </Button>

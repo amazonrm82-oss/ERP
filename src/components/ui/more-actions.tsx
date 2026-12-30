@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+import { buttonClasses } from "@/components/ui/button";
+import { ChevronDownIcon } from "@/components/ui/icons";
+import { cn } from "@/lib/cn";
+
+// issue #30 (owner (1076) ב): the one label of every menu that gathers a screen's secondary actions
+export const MORE_ACTIONS_LABEL = "עוד פעולות";
+
+type Props = {
+  // the actions themselves (buttons, links, buttons that open their own window); they keep working exactly as before
+  children: ReactNode;
+  // which edge of the button the panel lines up with on a computer
+  align?: "start" | "end";
+  // the trigger's size: "sm" beside small buttons (a record's header), "md" in a page header
+  size?: "sm" | "md";
+  // a quiet trigger with no frame, for a row of a list (tasks)
+  quiet?: boolean;
+  className?: string;
+  panelClassName?: string;
+};
+
+/**
+ * "עוד פעולות" (issue #30): a button that opens a panel holding a screen's secondary actions. Opens on a click, Enter or
+ * Space; Escape and a click outside close it, and focus goes back to the button.
+ *
+ * Unlike Popover, the actions stay mounted while the panel is closed (hidden), so an action that opens its own window
+ * (a native <dialog> inside the panel) keeps its state, and the panel never closes while such a window is open: the
+ * window's own Escape closes the window only. On a phone the panel is pinned to both edges of the screen.
+ */
+export function MoreActions({ children, align = "end", size = "sm", quiet = false, className, panelClassName }: Props) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    // an action's own window is open inside the panel: leave everything to it
+    const windowOpen = () => Boolean(panelRef.current?.querySelector("dialog[open]"));
+    function onPointer(event: PointerEvent) {
+      if (windowOpen()) return;
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || windowOpen()) return;
+      if (event.target instanceof Element && event.target.closest("dialog")) return;
+      buttonRef.current?.focus();
+      setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  // when the panel closes with focus inside it, focus goes back to the button
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (wasOpen.current && !open && (active === document.body || panelRef.current?.contains(active))) buttonRef.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className={cn("relative inline-block print:hidden", className)}>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+        className={quiet ? buttonClasses("ghost", "sm", "text-ink-soft") : buttonClasses("secondary", size)}
+      >
+        {MORE_ACTIONS_LABEL}
+        <ChevronDownIcon className={cn("size-4 transition-transform", open && "rotate-180")} />
+      </button>
+      <div
+        ref={panelRef}
+        id={panelId}
+        role="dialog"
+        aria-label={MORE_ACTIONS_LABEL}
+        hidden={!open}
+        className={cn(
+          "z-40 flex flex-col items-stretch gap-1 rounded-lg border border-line bg-surface p-2 text-ink shadow-lg",
+          // phone: pinned to the screen edges, under the top bar, scrolling inside
+          "max-sm:fixed max-sm:inset-x-2 max-sm:top-16 max-sm:max-h-[calc(100dvh-10rem)] max-sm:overflow-y-auto",
+          // computer: under the button
+          "sm:absolute sm:top-full sm:mt-2 sm:w-max sm:max-w-80 sm:min-w-56",
+          align === "end" ? "sm:end-0" : "sm:start-0",
+          // each action fills the row, its text at the start, like a menu
+          // (an action's own <dialog> is left alone)
+          "[&>:not(dialog)]:w-full [&>:not(dialog)>a]:w-full [&>:not(dialog)>button]:w-full",
+          "[&>a]:justify-start [&>button]:justify-start [&>:not(dialog)>a]:justify-start [&>:not(dialog)>button]:justify-start",
+          panelClassName,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
