@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { MAIN_CONTENT_ID } from "@/components/skip-link";
 import { shownFeatures } from "@/features/landing/catalog";
+import { featureHelpHref, groupedFeatures } from "@/features/landing/feature-groups";
 import { providerReadiness, sendingReady } from "@/features/landing/provider-readiness";
 import styles from "@/features/landing/components/landing.module.css";
 import { LandingFooter, LandingNav } from "@/features/landing/components/sections";
@@ -27,6 +28,7 @@ export const dynamic = "force-dynamic";
 export default function FeaturesPage() {
   // 1056 ב: a capability that only works by sending is listed only while a sending provider is ready (booleans only)
   const features = shownFeatures(sendingReady(providerReadiness()));
+  const groups = groupedFeatures(features);
   return (
     <div className={styles.page}>
       <LandingNav />
@@ -35,14 +37,35 @@ export default function FeaturesPage() {
           <span className={styles.eyebrow}>כל היכולות</span>
           <h1 className="mt-3 text-ln-h2">כל מה שיש במערכת</h1>
           <p className={`${styles.lead} mt-4 text-ln-lead`}>כל מה שברשימה הזו עובד היום.</p>
-          <ul className={styles.featureList}>
-            {features.map((feature) => (
-              <li key={feature.key}>
-                <h2 className="text-lead font-bold">{feature.title}</h2>
-                <p>{feature.text}</p>
-              </li>
-            ))}
-          </ul>
+          {/* issue 31 (3.1, owner (1093) א): six groups with a jump row; the cards and their texts are the catalog's */}
+          <nav aria-label="כל היכולות" className={styles.jump}>
+            <ul>
+              {groups.map((group) => (
+                <li key={group.id}>
+                  <a href={`#${group.id}`}>{group.title}</a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          {groups.map((group) => (
+            <section key={group.id} aria-labelledby={group.id} className={styles.featureGroup}>
+              <h2 id={group.id} className="text-ln-h3">
+                {group.title}
+              </h2>
+              <ul className={styles.featureList}>
+                {group.features.map((feature) => {
+                  const help = featureHelpHref(feature.key);
+                  return (
+                    <li key={feature.key}>
+                      {/* a card links its help center guide only where a published one exists */}
+                      <h3 className="text-lead font-bold">{help ? <Link href={help}>{feature.title}</Link> : feature.title}</h3>
+                      <p>{feature.text}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
           <div className={styles.ctas}>
             <Link href={paths.signup} className={`${styles.btn} ${styles.primary}`}>
               הרשמה לתקופת ניסיון

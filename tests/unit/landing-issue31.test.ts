@@ -165,3 +165,31 @@ describe("issue 31 (2.3)", () => {
     expect(read(`${LANDING}/industry-page.tsx`)).toContain("<LandingFooter pauseControl />");
   });
 });
+
+describe("issue 31 (3.1)", () => {
+  it("the capabilities page shows six groups, the brief's names and assignment, every card exactly once", async () => {
+    const { FEATURE_GROUPS, featureHelpHref, groupedFeatures } = await import("@/features/landing/feature-groups");
+    const { FEATURES, shownFeatures } = await import("@/features/landing/catalog");
+    const title = (key: string) => FEATURES.find((f) => f.key === key)?.title;
+    expect(FEATURE_GROUPS.map((g) => [g.title, g.keys.map(title)])).toEqual([
+      ["לידים וקליטה", ["לידים", "טפסים לקליטת לידים", "כרטיס ביקור וקוד QR", "ייבוא מאקסל", "חבר מביא חבר"]],
+      ["מכירה", ["אנשי קשר וחברות", "עסקאות ותהליך מכירה", "הצעות מחיר", "הזמנות", "מסמכים לחתימה", "יעדים"]],
+      ["כסף", ["תשלומים וגבייה", "כמה כסף מחכה לכם", "כרטיסיות"]],
+      ["תורים ושירות", ["דף קביעת תור", "רשימת המתנה לתורים", "יומן ופגישות", "שיעורים קבוצתיים", "פניות שירות", "אזור אישי ללקוח", "סקר המלצה (NPS)"]],
+      ["עבודה יומיומית וצוות", ["משימות ותזכורות", "אוטומציות", "דוחות", "בונה דוחות ודשבורדים", "פרויקטים ורישום שעות", "קבצים", "חיפוש", "אפליקציה לטלפון עם התראות", "צוותים והרשאות"]],
+      ["אבטחה וחיבורים", ["אבטחה ואימות דו-שלבי", "API למפתחים"]],
+    ]);
+    const grouped = FEATURE_GROUPS.flatMap((g) => g.keys);
+    expect([...grouped].sort()).toEqual(FEATURES.map((f) => f.key).sort());
+    // a capability the page leaves out (NPS without a sending provider) is left out of its group too
+    expect(groupedFeatures(shownFeatures(false)).flatMap((g) => g.features.map((f) => f.key))).not.toContain("nps_surveys");
+    // only a published guide is linked: drafts never are
+    expect(featureHelpHref("leads")).toBe("/help/leads");
+    expect(featureHelpHref("mobile")).toBe("/help/install-app");
+    expect(featureHelpHref("booking")).toBeNull();
+    for (const key of ["quotes", "orders", "payments", "calendar", "tickets", "projects"]) expect(featureHelpHref(key), key).toBeNull();
+    const page = read("src/app/features/page.tsx");
+    expect(page).toContain("groupedFeatures(features)");
+    expect(page).toContain('<a href={`#${group.id}`}>{group.title}</a>');
+  });
+});
