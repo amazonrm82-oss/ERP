@@ -49,7 +49,7 @@ export default async function InboxPage({ params, searchParams }: Props) {
         title="שיחות"
         description={`ההודעות של ${terms.lead.plural} ו${terms.contact.plural} בכל הערוצים, ההודעה החדשה ביותר למעלה.`}
       />
-      {/* issue #30: one tab row (whose conversations); the status and the channel as two selects with the same choices */}
+      {/* issue #30: one tab row (whose conversations); the status and the channel as two dropdowns of the same links */}
       <Tabs
         label="של מי השיחות"
         className="mb-3"

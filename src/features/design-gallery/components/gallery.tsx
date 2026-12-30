@@ -375,7 +375,7 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
             <Input type="date" name="from" className="w-40" />
           </FilterField>
         </FilterBar>
-        {/* issue #30: tabs drawn as one select (the conversations' status and channel); a choice opens its link */}
+        {/* issue #30: tabs drawn as one dropdown of the same links (the conversations' status and channel); works without script */}
         <div className="mt-3">
           <LinkSelect
             label="מצב השיחה"
