@@ -59,6 +59,8 @@ const TEXT_PAIRS: Array<[string, string]> = [
   ["on-feature", "feature"],
   ["on-feature-soft", "feature"],
   ["urgent-reason", "surface"],
+  // issue #30: today in the calendar's day headings
+  ["on-today", "today"],
   // LND-20 v2: the landing pages (always dark, the same values in both themes)
   ...["ln-navy", "ln-bg", "ln-bg2", "ln-card"].flatMap((ground) => [
     ["ln-fg", ground] as [string, string],
@@ -128,6 +130,9 @@ it("issue #30: dark mode's sidebar and highlighted card resolve to the colours t
     ["on-feature-soft", "ink-soft"],
     // My day's urgent reason kept the danger red in dark mode
     ["urgent-reason", "danger"],
+    // the calendar's today heading kept accent-soft with accent-strong text in dark mode
+    ["today", "accent-soft"],
+    ["on-today", "accent-strong"],
   ];
   for (const [role, before] of same) expect(resolve(dark, `--color-${role}`)).toBe(resolve(dark, `--color-${before}`));
 });

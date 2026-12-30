@@ -502,9 +502,10 @@ function DayHeading({ day, today, href, short }: { day: string; today: string; h
       href={href}
       aria-label={longDay(day)}
       aria-current={day === today ? "date" : undefined}
-      className={cn("flex flex-col items-center rounded-md px-1 py-1.5 text-sm hover:bg-canvas", day === today && "bg-accent-soft text-accent-strong")}
+      // issue #30: today stands out dark (night blue in light; dark mode as before)
+      className={cn("flex flex-col items-center rounded-md px-1 py-1.5 text-sm", day === today ? "bg-today text-on-today" : "hover:bg-canvas")}
     >
-      <span className={cn(day === today ? "text-accent-strong" : "text-ink-soft")}>{names[weekday(day)]}</span>
+      <span className={cn(day === today ? "text-on-today" : "text-ink-soft")}>{names[weekday(day)]}</span>
       <span className="text-lead font-semibold tabular-nums">{Number(day.slice(8, 10))}</span>
     </IntentLink>
   );

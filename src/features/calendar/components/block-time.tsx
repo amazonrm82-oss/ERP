@@ -23,11 +23,12 @@ const NO_SPAN = { startsAt: "1970-01-01T00:00:00.000Z", endsAt: "1970-01-01T00:0
 type BlockValues = { title: string; date: string; start_time: string; end_time: string };
 
 /** GAP-07: a calendar header button that blocks time (the person's own). */
-export function BlockTimeButton({ orgId, today, timeZone }: { orgId: string; today: string; timeZone: string }) {
+// issue #30: `primary` makes it the calendar header's one main (filled) button
+export function BlockTimeButton({ orgId, today, timeZone, primary = false }: { orgId: string; today: string; timeZone: string; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="secondary" className="print:hidden" onClick={() => setOpen(true)}>
+      <Button variant={primary ? "primary" : "secondary"} className="print:hidden" onClick={() => setOpen(true)}>
         <PlusIcon className="size-5" aria-hidden="true" />
         חסימת זמן
       </Button>

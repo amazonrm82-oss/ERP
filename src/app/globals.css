@@ -163,6 +163,9 @@
   --color-feature-line: var(--mx-side-900);
   --color-on-feature: var(--mx-white);
   --color-on-feature-soft: var(--mx-side-200);
+  /* issue #30: today in the calendar's day headings: night blue in light; dark mode keeps today's accent-soft look */
+  --color-today: var(--mx-side-900);
+  --color-on-today: var(--mx-white);
 
   /* issue #30: an urgent reason in My day's "מה הלאה": the normal grey in the light theme (no red rows), the danger red it always
      had in dark mode */
@@ -237,6 +240,8 @@
   --color-feature-line: var(--mx-night-700);
   --color-on-feature: var(--mx-night-50);
   --color-on-feature-soft: var(--mx-night-200);
+  --color-today: var(--mx-blue-950);
+  --color-on-today: var(--mx-blue-200);
   --color-urgent-reason: var(--mx-red-300);
 }
 
