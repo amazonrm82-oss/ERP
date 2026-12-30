@@ -299,17 +299,53 @@ export default async function LeadPage({ params, searchParams }: Props) {
         </div>
 
         <div className="order-1 space-y-5 lg:order-2">
+          {/* issue #32 1.1 (owner 30 December 2026): the lead's details, its status, tasks and meetings first; then the rest in its old order */}
+          <LeadDetailsCard
+            layout={cardLayout}
+            key={focus ?? "view"}
+            focus={focus}
+            orgId={orgId}
+            canWrite={canWrite}
+            sources={lookups.sources}
+            lead={{
+              id: lead.id,
+              fullName: lead.full_name,
+              phone: lead.phone,
+              email: lead.email,
+              companyName: lead.company_name,
+              sourceId: lead.source_id,
+              message: lead.message,
+              // an old reason left on a lead that is no longer "not relevant" is not shown (RVW-9)
+              disqualifyReason: status?.kind === "disqualified" ? lead.disqualify_reason : null,
+              ownerName: lead.owner_id ? (owners.get(lead.owner_id) ?? null) : null,
+              // GAP-12: an imported record shows its original creation day first
+              createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
+              lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
+              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...computed[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
+              attribution: attributionRows(lead),
+              campaign: lead.campaign,
+              budgetAgorot: lead.budget_agorot,
+              utm: utmValues(lead.utm),
+              requestedProduct: { enabled: productsEnabled, product: requestedProduct },
+              preferredChannel: lead.preferred_channel,
+              preferredChannelSource: lead.preferred_channel_source,
+              preferredLocale: lead.preferred_locale,
+              gender: lead.gender,
+              branch: { id: lead.branch_id, name: branchName(branchPicker.options, lead.branch_id), pick: branchPicker.pick, options: branchPicker.options },
+              // SEG-02 / DQL-04
+              lastSource: lead.last_source_at
+                ? sourceRows({
+                    name: lead.last_source_id ? (lookups.sources.find((source) => source.id === lead.last_source_id)?.name ?? null) : null,
+                    campaign: lead.last_campaign,
+                    utm: lead.last_utm,
+                    atText: formatDateTime(lead.last_source_at),
+                  })
+                : [],
+              firstSourceLock: mayChangeFirstSource(context.role) ? null : lockedFirstSource({ sourceId: lead.source_id, campaign: lead.campaign, utm: lead.utm }),
+            }}
+            terms={terms}
+          />
 
-          {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
-          <Suspense fallback={null}>
-            <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
-          </Suspense>
-          <Suspense fallback={null}>
-            <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
-          </Suspense>
-          <Suspense fallback={null}>
-            <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
-          </Suspense>
           {isConverted ? (
             <Card aria-labelledby="converted-title">
               <CardHeader id="converted-title" title={`${terms.lead.theSingular} ${byGender(terms.lead, "הומר", "הומרה")}`} />
@@ -363,6 +399,17 @@ export default async function LeadPage({ params, searchParams }: Props) {
             </Card>
           ) : null}
 
+          <Suspense fallback={null}>
+            <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+          </Suspense>
+          {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
+          <Suspense fallback={null}>
+            <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
+          </Suspense>
+
           {/* DQL-01: a converted lead lives on as its contact and deal */}
           {!isConverted ? (
             <div className="print:hidden empty:hidden">
@@ -378,52 +425,6 @@ export default async function LeadPage({ params, searchParams }: Props) {
               <LeadScoreCard orgId={orgId} leadId={lead.id} />
             </Suspense>
           </div>
-
-          <LeadDetailsCard
-            layout={cardLayout}
-            key={focus ?? "view"}
-            focus={focus}
-            orgId={orgId}
-            canWrite={canWrite}
-            sources={lookups.sources}
-            lead={{
-              id: lead.id,
-              fullName: lead.full_name,
-              phone: lead.phone,
-              email: lead.email,
-              companyName: lead.company_name,
-              sourceId: lead.source_id,
-              message: lead.message,
-              // an old reason left on a lead that is no longer "not relevant" is not shown (RVW-9)
-              disqualifyReason: status?.kind === "disqualified" ? lead.disqualify_reason : null,
-              ownerName: lead.owner_id ? (owners.get(lead.owner_id) ?? null) : null,
-              // GAP-12: an imported record shows its original creation day first
-              createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
-              lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
-              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...computed[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
-              attribution: attributionRows(lead),
-              campaign: lead.campaign,
-              budgetAgorot: lead.budget_agorot,
-              utm: utmValues(lead.utm),
-              requestedProduct: { enabled: productsEnabled, product: requestedProduct },
-              preferredChannel: lead.preferred_channel,
-              preferredChannelSource: lead.preferred_channel_source,
-              preferredLocale: lead.preferred_locale,
-              gender: lead.gender,
-              branch: { id: lead.branch_id, name: branchName(branchPicker.options, lead.branch_id), pick: branchPicker.pick, options: branchPicker.options },
-              // SEG-02 / DQL-04
-              lastSource: lead.last_source_at
-                ? sourceRows({
-                    name: lead.last_source_id ? (lookups.sources.find((source) => source.id === lead.last_source_id)?.name ?? null) : null,
-                    campaign: lead.last_campaign,
-                    utm: lead.last_utm,
-                    atText: formatDateTime(lead.last_source_at),
-                  })
-                : [],
-              firstSourceLock: mayChangeFirstSource(context.role) ? null : lockedFirstSource({ sourceId: lead.source_id, campaign: lead.campaign, utm: lead.utm }),
-            }}
-            terms={terms}
-          />
 
           {!isConverted || referrals.length > 0 ? (
             <LeadReferralsCard
