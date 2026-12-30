@@ -30,11 +30,12 @@ import { QuickNote } from "@/features/activities/components/quick-note";
 import { TrashRecordButton } from "@/components/trash-record-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
 import { PrintButton } from "@/features/print/components/print-button";
 import { buttonClasses } from "@/components/ui/button";
-import { UsersIcon } from "@/components/ui/icons";
+import { BackIcon, UsersIcon } from "@/components/ui/icons";
 import { MoreActions } from "@/components/ui/more-actions";
+import { RecordStickyBar } from "@/features/record-card/components/record-sticky-bar";
+import { LEAD_JUMP_LINKS, LEAD_SECTION_IDS } from "@/features/leads/jump-links";
 import { PersonExportLink } from "@/features/privacy-export/components/person-export-link";
 import { PersonEraseButton } from "@/features/privacy-erase/components/person-erase-button";
 import { PrintHeader } from "@/features/print/components/print-header";
@@ -181,11 +182,18 @@ export default async function LeadPage({ params, searchParams }: Props) {
     <>
       {/* GAP-11: the card on paper (business name, printed at; the screen tools are left out) */}
       <PrintHeader orgName={context.org.name} timeZone={context.org.timeZone} />
-      <PageHeader
-        title={name}
-        back={{ href: paths.leads(orgId), label: terms.lead.plural }}
-        actions={
-          <>
+      {/* the link back to the list, as PageHeader draws it (left out of the sticky part, to keep it small) */}
+      <Link href={paths.leads(orgId)} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink print:hidden">
+        <BackIcon className="size-4" />
+        {terms.lead.plural}
+      </Link>
+      {/* issue #32 1.2 / 1.7 (owner 30 December 2026): the name, the status badge, the actions and the contact details (call,
+          WhatsApp, and the "אימייל" link to the person's own mail program, before alone in a row under the header) stay in place
+          while the page scrolls; 1.3: the jump links under them */}
+      <RecordStickyBar links={LEAD_JUMP_LINKS}>
+        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h1 className="min-w-0 text-2xl font-title leading-tight text-balance break-words">{name}</h1>
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone={statusTone(status)}>{status?.name ?? "ללא סטטוס"}</Badge>
             {/* issue #30: one main action ("שליחת אימייל"), one secondary ("מעקב"), and every other action of the card in
                 "עוד פעולות" (the same components; an action that opens a window opens it from there) */}
@@ -251,43 +259,49 @@ export default async function LeadPage({ params, searchParams }: Props) {
               />
               <PrintButton />
             </MoreActions>
-          </>
-        }
-      />
-      <div className="mb-5 print:hidden">
-        {/* SPD-01: a lead nobody has goes to the first one who takes it */}
-        {takeOffered({ ownerId: lead.owner_id, statusKind: status?.kind }, canWrite) ? (
-          <div className="mb-4 flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-ink-soft">אין אחראי עדיין. מי שלוקח ראשון הופך לאחראי.</p>
-            <TakeLeadButton orgId={orgId} leadId={lead.id} leadName={name} size="sm" className="sm:items-end" />
           </div>
-        ) : null}
-        <ContactActions phone={lead.phone} phoneE164={lead.phone_e164} email={lead.email}
-          callLog={context.canWrite ? { orgId, subject: { kind: "lead", id: lead.id }, name } : undefined}
-          whatsappLog={
-            context.canWrite
-              ? {
-                  orgId,
-                  subject: { kind: "lead", id: lead.id },
-                  name,
-                  values: recordTemplateValues({ fullName: lead.full_name, gender: lead.gender }, context),
-                  ai: aiDraftOn ? { kind: "lead", recordId: lead.id, tone: aiDraftOn.tone } : undefined,
-                }
-              : undefined
-          }
-          preferred={preferredContactChannel(lead.preferred_channel)}
-        />
-        {context.canWrite ? <QuickNote orgId={orgId} subject={{ kind: "lead", id: lead.id }} className="mt-4 lg:hidden" /> : null}
-      </div>
+        </header>
+        <div className="mt-2 empty:hidden print:hidden">
+          <ContactActions phone={lead.phone} phoneE164={lead.phone_e164} email={lead.email}
+            callLog={context.canWrite ? { orgId, subject: { kind: "lead", id: lead.id }, name } : undefined}
+            whatsappLog={
+              context.canWrite
+                ? {
+                    orgId,
+                    subject: { kind: "lead", id: lead.id },
+                    name,
+                    values: recordTemplateValues({ fullName: lead.full_name, gender: lead.gender }, context),
+                    ai: aiDraftOn ? { kind: "lead", recordId: lead.id, tone: aiDraftOn.tone } : undefined,
+                  }
+                : undefined
+            }
+            preferred={preferredContactChannel(lead.preferred_channel)}
+          />
+        </div>
+      </RecordStickyBar>
+      {/* SPD-01: a lead nobody has goes to the first one who takes it */}
+      {takeOffered({ ownerId: lead.owner_id, statusKind: status?.kind }, canWrite) ? (
+        <div className="mb-5 flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
+          <p className="text-sm text-ink-soft">אין אחראי עדיין. מי שלוקח ראשון הופך לאחראי.</p>
+          <TakeLeadButton orgId={orgId} leadId={lead.id} leadName={name} size="sm" className="sm:items-end" />
+        </div>
+      ) : null}
+      {context.canWrite ? <QuickNote orgId={orgId} subject={{ kind: "lead", id: lead.id }} className="mb-5 lg:hidden print:hidden" /> : null}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* On phones the record's own details come before its history. */}
         <div className="order-2 space-y-5 lg:order-1">
-          <Timeline orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={canWrite} filter={tl} chatImport={canEditRecordHint(context, lead.owner_id)} />
+          {/* issue #32 1.3: "פעילות" */}
+          <div id={LEAD_SECTION_IDS.activity}>
+            <Timeline orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={canWrite} filter={tl} chatImport={canEditRecordHint(context, lead.owner_id)} />
+          </div>
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}
-          <Suspense fallback={null}>
-            <RecordFiles orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
-          </Suspense>
+          {/* issue #32 1.3: "מסמכים" */}
+          <div id={LEAD_SECTION_IDS.documents} className="empty:hidden">
+            <Suspense fallback={null}>
+              <RecordFiles orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+            </Suspense>
+          </div>
           <div className="space-y-5 print:hidden empty:hidden">
             <Suspense fallback={null}>
               <DuplicatesCard orgId={orgId} type="lead" id={lead.id} canMerge={context.canDelete} />
@@ -300,51 +314,54 @@ export default async function LeadPage({ params, searchParams }: Props) {
 
         <div className="order-1 space-y-5 lg:order-2">
           {/* issue #32 1.1 (owner 30 December 2026): the lead's details, its status, tasks and meetings first; then the rest in its old order */}
-          <LeadDetailsCard
-            layout={cardLayout}
-            key={focus ?? "view"}
-            focus={focus}
-            orgId={orgId}
-            canWrite={canWrite}
-            sources={lookups.sources}
-            lead={{
-              id: lead.id,
-              fullName: lead.full_name,
-              phone: lead.phone,
-              email: lead.email,
-              companyName: lead.company_name,
-              sourceId: lead.source_id,
-              message: lead.message,
-              // an old reason left on a lead that is no longer "not relevant" is not shown (RVW-9)
-              disqualifyReason: status?.kind === "disqualified" ? lead.disqualify_reason : null,
-              ownerName: lead.owner_id ? (owners.get(lead.owner_id) ?? null) : null,
-              // GAP-12: an imported record shows its original creation day first
-              createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
-              lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
-              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...computed[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
-              attribution: attributionRows(lead),
-              campaign: lead.campaign,
-              budgetAgorot: lead.budget_agorot,
-              utm: utmValues(lead.utm),
-              requestedProduct: { enabled: productsEnabled, product: requestedProduct },
-              preferredChannel: lead.preferred_channel,
-              preferredChannelSource: lead.preferred_channel_source,
-              preferredLocale: lead.preferred_locale,
-              gender: lead.gender,
-              branch: { id: lead.branch_id, name: branchName(branchPicker.options, lead.branch_id), pick: branchPicker.pick, options: branchPicker.options },
-              // SEG-02 / DQL-04
-              lastSource: lead.last_source_at
-                ? sourceRows({
-                    name: lead.last_source_id ? (lookups.sources.find((source) => source.id === lead.last_source_id)?.name ?? null) : null,
-                    campaign: lead.last_campaign,
-                    utm: lead.last_utm,
-                    atText: formatDateTime(lead.last_source_at),
-                  })
-                : [],
-              firstSourceLock: mayChangeFirstSource(context.role) ? null : lockedFirstSource({ sourceId: lead.source_id, campaign: lead.campaign, utm: lead.utm }),
-            }}
-            terms={terms}
-          />
+          {/* issue #32 1.3: "פרטים" */}
+          <div id={LEAD_SECTION_IDS.details}>
+            <LeadDetailsCard
+              layout={cardLayout}
+              key={focus ?? "view"}
+              focus={focus}
+              orgId={orgId}
+              canWrite={canWrite}
+              sources={lookups.sources}
+              lead={{
+                id: lead.id,
+                fullName: lead.full_name,
+                phone: lead.phone,
+                email: lead.email,
+                companyName: lead.company_name,
+                sourceId: lead.source_id,
+                message: lead.message,
+                // an old reason left on a lead that is no longer "not relevant" is not shown (RVW-9)
+                disqualifyReason: status?.kind === "disqualified" ? lead.disqualify_reason : null,
+                ownerName: lead.owner_id ? (owners.get(lead.owner_id) ?? null) : null,
+                // GAP-12: an imported record shows its original creation day first
+                createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
+                lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
+                custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...computed[lead.id] }, hebrewDates, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
+                attribution: attributionRows(lead),
+                campaign: lead.campaign,
+                budgetAgorot: lead.budget_agorot,
+                utm: utmValues(lead.utm),
+                requestedProduct: { enabled: productsEnabled, product: requestedProduct },
+                preferredChannel: lead.preferred_channel,
+                preferredChannelSource: lead.preferred_channel_source,
+                preferredLocale: lead.preferred_locale,
+                gender: lead.gender,
+                branch: { id: lead.branch_id, name: branchName(branchPicker.options, lead.branch_id), pick: branchPicker.pick, options: branchPicker.options },
+                // SEG-02 / DQL-04
+                lastSource: lead.last_source_at
+                  ? sourceRows({
+                      name: lead.last_source_id ? (lookups.sources.find((source) => source.id === lead.last_source_id)?.name ?? null) : null,
+                      campaign: lead.last_campaign,
+                      utm: lead.last_utm,
+                      atText: formatDateTime(lead.last_source_at),
+                    })
+                  : [],
+                firstSourceLock: mayChangeFirstSource(context.role) ? null : lockedFirstSource({ sourceId: lead.source_id, campaign: lead.campaign, utm: lead.utm }),
+              }}
+              terms={terms}
+            />
+          </div>
 
           {isConverted ? (
             <Card aria-labelledby="converted-title">
@@ -399,78 +416,83 @@ export default async function LeadPage({ params, searchParams }: Props) {
             </Card>
           ) : null}
 
-          <Suspense fallback={null}>
-            <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
-          </Suspense>
-          <Suspense fallback={null}>
-            <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
-          </Suspense>
-          {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
-          <Suspense fallback={null}>
-            <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
-          </Suspense>
+          {/* issue #32 1.3: "משימות ופגישות" */}
+          <div id={LEAD_SECTION_IDS.tasks} className="space-y-5 empty:hidden">
+            <Suspense fallback={null}>
+              <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
+            </Suspense>
+            <Suspense fallback={null}>
+              <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
+            </Suspense>
+          </div>
+          {/* issue #32 1.3: "עוד", the side column's other sections */}
+          <div id={LEAD_SECTION_IDS.more} className="space-y-5 empty:hidden">
+            {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
+            <Suspense fallback={null}>
+              <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
+            </Suspense>
 
-          {/* DQL-01: a converted lead lives on as its contact and deal */}
-          {!isConverted ? (
-            <div className="print:hidden empty:hidden">
+            {/* DQL-01: a converted lead lives on as its contact and deal */}
+            {!isConverted ? (
+              <div className="print:hidden empty:hidden">
+                <Suspense fallback={null}>
+                  <CompletenessCard orgId={orgId} type="lead" id={lead.id} editBase={canWrite && canEditRecordHint(context, lead.owner_id) ? paths.lead(orgId, lead.id) : null} />
+                </Suspense>
+              </div>
+            ) : null}
+
+            {/* LEAD-05: shown only while the business has an active score rule */}
+            <div className="empty:hidden">
               <Suspense fallback={null}>
-                <CompletenessCard orgId={orgId} type="lead" id={lead.id} editBase={canWrite && canEditRecordHint(context, lead.owner_id) ? paths.lead(orgId, lead.id) : null} />
+                <LeadScoreCard orgId={orgId} leadId={lead.id} />
               </Suspense>
             </div>
-          ) : null}
 
-          {/* LEAD-05: shown only while the business has an active score rule */}
-          <div className="empty:hidden">
-            <Suspense fallback={null}>
-              <LeadScoreCard orgId={orgId} leadId={lead.id} />
-            </Suspense>
-          </div>
-
-          {!isConverted || referrals.length > 0 ? (
-            <LeadReferralsCard
-              orgId={orgId}
-              leadId={lead.id}
-              canEdit={canRefer}
-              items={referrals}
-              phrase={referralType?.name ?? null}
-            />
-          ) : null}
-
-          <TagPicker
-            orgId={orgId}
-            kind="lead"
-            recordId={lead.id}
-            allTags={tags}
-            selectedIds={lead.tag_ids}
-            canEdit={canEditRecordHint(context, lead.owner_id)}
-          />
-
-          {/* SGN-02: documents sent from this lead for signature, and the signed PDFs */}
-          <Suspense fallback={null}>
-            <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
-          </Suspense>
-          {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
-          <Suspense fallback={null}>
-            <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
-          </Suspense>
-          {/* BIZ-05 */}
-          <Suspense fallback={null}>
-            <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
-          </Suspense>
-
-          <div className="print:hidden">
-            <Suspense fallback={null}>
-              <RecordConsents
+            {!isConverted || referrals.length > 0 ? (
+              <LeadReferralsCard
                 orgId={orgId}
-                subject={{ kind: "lead", id: lead.id }}
-                canEdit={canEditRecordHint(context, lead.owner_id)}
-                hasPhone={Boolean(lead.phone_e164)}
-                hasEmail={Boolean(lead.email?.trim())}
-                canLift={isAdminRole(context.role)}
+                leadId={lead.id}
+                canEdit={canRefer}
+                items={referrals}
+                phrase={referralType?.name ?? null}
               />
-            </Suspense>
-          </div>
+            ) : null}
 
+            <TagPicker
+              orgId={orgId}
+              kind="lead"
+              recordId={lead.id}
+              allTags={tags}
+              selectedIds={lead.tag_ids}
+              canEdit={canEditRecordHint(context, lead.owner_id)}
+            />
+
+            {/* SGN-02: documents sent from this lead for signature, and the signed PDFs */}
+            <Suspense fallback={null}>
+              <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
+            </Suspense>
+            {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
+            <Suspense fallback={null}>
+              <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+            </Suspense>
+            {/* BIZ-05 */}
+            <Suspense fallback={null}>
+              <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+            </Suspense>
+
+            <div className="print:hidden">
+              <Suspense fallback={null}>
+                <RecordConsents
+                  orgId={orgId}
+                  subject={{ kind: "lead", id: lead.id }}
+                  canEdit={canEditRecordHint(context, lead.owner_id)}
+                  hasPhone={Boolean(lead.phone_e164)}
+                  hasEmail={Boolean(lead.email?.trim())}
+                  canLift={isAdminRole(context.role)}
+                />
+              </Suspense>
+            </div>
+          </div>
         </div>
       </div>
       {/* FXU-03: out of the way of the daily work, at the very end */}
