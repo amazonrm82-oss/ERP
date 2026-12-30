@@ -496,9 +496,10 @@ export function Cta({ signupHref = paths.signup }: { signupHref?: string } = {})
   );
 }
 
-/** Issue 31 (1.4, owner (1090) א): the one footer of the marketing site and the help center, in four columns. `pauseControl`:
+/** Issue 31 (1.4, owner (1090) א): the one footer of the marketing site and the help center, in four columns. `pricingHref`: the
+ * home page carries its visit's source to the price list's page. `pauseControl`:
  * the page's one pause control for its moving parts, beside the accessibility statement (issue 29, 3.1). */
-export function LandingFooter({ pauseControl = false }: { pauseControl?: boolean } = {}) {
+export function LandingFooter({ pauseControl = false, pricingHref = NAV_PRICING.href }: { pauseControl?: boolean; pricingHref?: string } = {}) {
   const t = FOOTER_COLUMN_TITLES;
   return (
     <footer className={styles.footer}>
@@ -509,9 +510,10 @@ export function LandingFooter({ pauseControl = false }: { pauseControl?: boolean
               {t.product}
             </h2>
             <ul aria-labelledby="footer-product">
+              {/* the price list's link carries the home page's source on, as the bar's (issue 31, 1.3) */}
               {FOOTER_PRODUCT.map((link) => (
                 <li key={link.href}>
-                  <CurrentLink href={link.href}>{link.label}</CurrentLink>
+                  <CurrentLink href={link === NAV_PRICING ? pricingHref : link.href}>{link.label}</CurrentLink>
                 </li>
               ))}
               {/* WEB-07: only once a post is published (an empty index is noindex and says "בדרך") */}

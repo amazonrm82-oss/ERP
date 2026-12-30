@@ -22,7 +22,7 @@ describe("issue 29, priorities 2 and 3", () => {
     expect(hero).not.toContain("<PauseButton");
     const footer = sections.slice(sections.indexOf("export function LandingFooter("));
     expect(footer).toMatch(/pauseControl \? \(\s*<li className=\{styles\.pauseItem\}>\s*<PauseButton \/>/);
-    expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl />");
+    expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl pricingHref={pricingHref} />");
     expect(rule(css(), ".pause")).toContain("min-height: 44px");
     expect(rule(css(), ".pauseItem:empty")).toContain("display: none");
     const pause = read(`${LANDING}/pause-button.tsx`);

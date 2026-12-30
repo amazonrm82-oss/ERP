@@ -68,7 +68,10 @@ describe("issue 31 (1.3)", () => {
     expect(landingPageHref("/pricing", "facebook", "0123456789abcdef")).toBe("/pricing?utm_source=facebook&ref=0123456789abcdef");
     expect(landingPageHref("/pricing", "other", "bad")).toBe("/pricing?utm_source=other");
     const page = read("src/app/pricing/page.tsx");
-    expect(page).toContain("signupClickHref(landingSource(query.utm_source), signupPartnerCode(query.ref))");
+    expect(page).toContain("const source = landingSource(query.utm_source);");
+    expect(page).toContain("const partner = signupPartnerCode(query.ref);");
+    expect(page).toContain("const signupHref = signupClickHref(source, partner);");
+    expect(page).toContain("<LandingFooter pricingHref={pricingHref} />");
     expect(page).toContain("readPublicPlans()");
     expect(page).not.toContain("recordLandingEvent");
     expect(page).toContain('<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} heading="h1" />');
@@ -161,7 +164,7 @@ describe("issue 31 (2.3)", () => {
     const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(`${dir}/${f}`).isDirectory() ? walk(`${dir}/${f}`) : [`${dir}/${f}`]));
     const users = [...walk("src/app"), ...walk("src/features")].filter((f) => /\.tsx$/.test(f) && read(f).includes("<PauseButton"));
     expect(users).toEqual([`${LANDING}/sections.tsx`]);
-    expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl />");
+    expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl pricingHref={pricingHref} />");
     expect(read(`${LANDING}/industry-page.tsx`)).toContain("<LandingFooter pauseControl />");
   });
 });
@@ -231,5 +234,14 @@ describe("issue 31 (review)", () => {
     expect(1024 <= width).toBe(false);
     expect(block).toMatch(/\.navLinks,\s*\.navLogin \{\s*display: none;/);
     expect(block).toMatch(/\.navMenu \{\s*display: block;/);
+  });
+});
+
+describe("issue 31 (review 2)", () => {
+  it("the footer's price list link carries the home page's source too", () => {
+    const src = read(`${LANDING}/sections.tsx`);
+    const footer = src.slice(src.indexOf("export function LandingFooter("));
+    expect(footer).toContain("<CurrentLink href={link === NAV_PRICING ? pricingHref : link.href}>{link.label}</CurrentLink>");
+    expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl pricingHref={pricingHref} />");
   });
 });

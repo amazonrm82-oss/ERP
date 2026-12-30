@@ -89,7 +89,7 @@ export default async function LandingPage({ searchParams }: Props) {
             checks it (both keys set) */}
         <Closing signupHref={signupHref} whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
       </main>
-      <LandingFooter pauseControl />
+      <LandingFooter pauseControl pricingHref={pricingHref} />
       {/* issue 29 (2.3): the phone's bottom bar, with the page's own sign-up link and the footer's WhatsApp link */}
       <StickyBar signupHref={signupHref} whatsappHref={SUPPORT.whatsappHref} whatsappLabel={`WhatsApp ${SUPPORT_PHONE}`} />
     </div>
