@@ -17,6 +17,7 @@ import { assignableMembers, conversationMessages, getConversation } from "@/feat
 import { emailEntryText, messageEntryLabel, messageEntryText, siteChatEntryText, whatsappEntryText, whatsappLocationUrl } from "@/features/messaging/timeline-entry";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
+import { SendWhatsAppButton } from "@/features/record-whatsapp/components/send-whatsapp-button";
 import { logRecordView } from "@/features/record-views/log-server";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
@@ -35,7 +36,7 @@ const linkClass = "font-medium text-accent-strong underline-offset-4 hover:under
 /**
  * MSG-07: one conversation: the record's messages in every channel (oldest first, the newest 100), its status and
  * assignee, an internal note (a private note on the record) and the replies the record card already offers: WhatsApp with
- * its templates (the ready replies), and the email and SMS sends with their templates. Everything with the user's session.
+ * its templates (the ready replies), the WhatsApp Cloud send, and the email and SMS sends with their templates. Everything with the user's session.
  */
 export default async function ConversationPage({ params }: Props) {
   const { orgId, kind, recordId } = await params;
@@ -85,6 +86,10 @@ export default async function ConversationPage({ params }: Props) {
                   timeZone={context.org.timeZone}
                   canManageTemplates={isAdminRole(context.role)}
                 />
+              </Suspense>
+              {/* WA-03 outbound: a WhatsApp message from the business's number, as the record pages offer it */}
+              <Suspense fallback={null}>
+                <SendWhatsAppButton orgId={orgId} kind={kind} recordId={recordId} timeZone={context.org.timeZone} />
               </Suspense>
             </>
           ) : null
