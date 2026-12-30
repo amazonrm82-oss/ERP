@@ -135,8 +135,22 @@ describe("a project's status link for the customer (PRJ-07)", () => {
     const hashA = "a".repeat(64);
     for (let i = 0; i < 60; i++) await page(token, hashA);
     expect(await page(token, hashA)).toEqual({ rate_limited: true });
-    // another sender still passes, until the link's own 120
-    for (let i = 0; i < 59; i++) expect(await page(token, `${i}`.padStart(64, "b"))).toHaveProperty("project");
+    // another sender still passes, until the link's own 120. Senders share 1,024 buckets per link, so pick 59 whose bucket
+    // is not sender A's (else a 1-in-1,024 collision per sender made this test fail now and then, RVW-258)
+    const others = await asAdmin(async (q) =>
+      (
+        await q<{ h: string }>(
+          `with l as (select id from app.project_status_links where organization_id = $1 and project_id = $2),
+                b as (select h, ((hashtextextended(app.project_status_sender(l.id, h), 0) % 1024) + 1024) % 1024 as bucket
+                        from l, generate_series(0, 199) g, lpad(g::text, 64, 'b') h)
+           select h from b where bucket <> (select ((hashtextextended(app.project_status_sender(l.id, $3), 0) % 1024) + 1024) % 1024 from l)
+           order by h limit 59`,
+          [org, project, hashA],
+        )
+      ).rows.map((r) => r.h),
+    );
+    expect(others).toHaveLength(59);
+    for (const h of others) expect(await page(token, h)).toHaveProperty("project");
     expect(await page(token, "c".repeat(64))).toEqual({ rate_limited: true });
   });
 
