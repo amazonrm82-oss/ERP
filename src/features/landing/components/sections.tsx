@@ -18,6 +18,7 @@ import { INDUSTRY_PAGE_LINKS } from "../industries";
 import { NAV_FEATURES, NAV_HELP, NAV_INDUSTRIES, NAV_INDUSTRIES_LABEL, NAV_PRICING } from "../site-nav";
 import { TRIAL_DAYS } from "../pricing";
 import { SIGNUP_CLICK_PATH } from "../measure";
+import { CurrentLink, IndustriesSummary } from "./current-link";
 import { HeroCanvas } from "./hero-canvas";
 import { NavDisclosures } from "./nav-disclosures";
 import styles from "./landing.module.css";
@@ -55,19 +56,19 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
         {/* 1051 (owner): the capabilities and the price list beside sign-in; issue 31 (1.1), owner (1088) א: the industries menu
             and the help center too. Below 560px they are all in the one menu (issue 29, 2.1). */}
         <nav aria-label="ניווט באתר" className={styles.navLinks}>
-          <Link href={NAV_FEATURES.href}>{NAV_FEATURES.label}</Link>
+          <CurrentLink href={NAV_FEATURES.href}>{NAV_FEATURES.label}</CurrentLink>
           <details className={styles.navDrop} data-nav-disclosure="">
-            <summary>{NAV_INDUSTRIES_LABEL}</summary>
+            <IndustriesSummary>{NAV_INDUSTRIES_LABEL}</IndustriesSummary>
             <ul>
               {NAV_INDUSTRIES.map((item) => (
                 <li key={item.href}>
-                  <Link href={item.href}>{item.label}</Link>
+                  <CurrentLink href={item.href}>{item.label}</CurrentLink>
                 </li>
               ))}
             </ul>
           </details>
-          <Link href={NAV_PRICING.href}>{NAV_PRICING.label}</Link>
-          <Link href={NAV_HELP.href}>{NAV_HELP.label}</Link>
+          <CurrentLink href={NAV_PRICING.href}>{NAV_PRICING.label}</CurrentLink>
+          <CurrentLink href={NAV_HELP.href}>{NAV_HELP.label}</CurrentLink>
         </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
           <Link href={paths.login} className={`${styles.btn} ${styles.ghost} ${styles.navLogin}`}>
@@ -82,7 +83,7 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
             <summary className={`${styles.btn} ${styles.ghost}`}>תפריט</summary>
             <ul>
               <li>
-                <Link href={NAV_FEATURES.href}>{NAV_FEATURES.label}</Link>
+                <CurrentLink href={NAV_FEATURES.href}>{NAV_FEATURES.label}</CurrentLink>
               </li>
               <li>
                 <span className={styles.navGroup} id="nav-menu-industries">
@@ -91,16 +92,16 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
                 <ul aria-labelledby="nav-menu-industries">
                   {NAV_INDUSTRIES.map((item) => (
                     <li key={item.href}>
-                      <Link href={item.href}>{item.label}</Link>
+                      <CurrentLink href={item.href}>{item.label}</CurrentLink>
                     </li>
                   ))}
                 </ul>
               </li>
               <li>
-                <Link href={NAV_PRICING.href}>{NAV_PRICING.label}</Link>
+                <CurrentLink href={NAV_PRICING.href}>{NAV_PRICING.label}</CurrentLink>
               </li>
               <li>
-                <Link href={NAV_HELP.href}>{NAV_HELP.label}</Link>
+                <CurrentLink href={NAV_HELP.href}>{NAV_HELP.label}</CurrentLink>
               </li>
               <li>
                 <Link href={paths.login}>כניסה</Link>

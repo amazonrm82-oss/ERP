@@ -37,3 +37,23 @@ describe("issue 31", () => {
     expect(closer).toContain("usePathname()");
   });
 });
+
+describe("issue 31 (1.2)", () => {
+  it("marks the current page's link with aria-current, a page below it with true, and never an anchor", async () => {
+    const { linkCurrent, onIndustryPage } = await import("@/features/landing/site-nav");
+    expect(linkCurrent("/features", "/features")).toBe("page");
+    expect(linkCurrent("/help/import", "/help")).toBe("true");
+    expect(linkCurrent("/help", "/help")).toBe("page");
+    expect(linkCurrent("/", "/#pricing")).toBeUndefined();
+    expect(linkCurrent("/features", "/")).toBeUndefined();
+    expect(linkCurrent("/helpers", "/help")).toBeUndefined();
+    expect(linkCurrent(null, "/help")).toBeUndefined();
+    expect(onIndustryPage("/industries/clinic")).toBe(true);
+    expect(onIndustryPage("/features")).toBe(false);
+    const nav = navSource();
+    expect(nav).not.toMatch(/<Link href=\{NAV_/);
+    expect(nav).toContain("<CurrentLink href={NAV_FEATURES.href}>{NAV_FEATURES.label}</CurrentLink>");
+    expect(read(`${LANDING}/current-link.tsx`)).toContain("aria-current={current}");
+    expect(read(`${LANDING}/landing.module.css`)).toMatch(/\.navLinks a\[aria-current\],[^{]*\{[^}]*text-decoration: underline;/);
+  });
+});

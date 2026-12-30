@@ -17,3 +17,18 @@ export const NAV_HELP: SiteLink = { href: paths.help, label: "עזרה" };
 
 /** The industry pages under "ענפים", by the pages' own labels ("קליניקות", "סטודיו וקורסים"). */
 export const NAV_INDUSTRIES: readonly SiteLink[] = INDUSTRY_PAGE_LINKS.map((page) => ({ href: paths.industry(page.key), label: page.label }));
+
+/** Issue 31 (1.2): `aria-current` of a site link on `pathname`: "page" on the link's own page, "true" on a page below it (a help
+ * article under "עזרה"), none for the home page's anchors (/#pricing, /#contact) or elsewhere. */
+export function linkCurrent(pathname: string | null | undefined, href: string): "page" | "true" | undefined {
+  if (!pathname || href.includes("#")) return undefined;
+  const path = href.split("?")[0];
+  if (pathname === path) return "page";
+  if (path !== "/" && pathname.startsWith(`${path}/`)) return "true";
+  return undefined;
+}
+
+/** Whether the visitor is on one of the industry pages (the "ענפים" menu is marked then). */
+export function onIndustryPage(pathname: string | null | undefined): boolean {
+  return NAV_INDUSTRIES.some((item) => linkCurrent(pathname, item.href) !== undefined);
+}

@@ -273,6 +273,15 @@
   background: var(--color-ln-bg2);
   text-decoration: none;
 }
+/* issue 31 (1.2): the current page's link in the bar and the menus: a filled pill and an underline (never colour alone) */
+.navLinks a[aria-current],
+.navDrop summary[data-current],
+.navMenu a[aria-current] {
+  background: var(--color-ln-accent-soft);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
 /* issue 29 (2.3): the phone's bottom bar (sticky-bar.tsx); never on the computer, above the home indicator */
 .sticky {
   display: none;
