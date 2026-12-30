@@ -30,6 +30,7 @@ import { QuickNote } from "@/features/activities/components/quick-note";
 import { TrashRecordButton } from "@/components/trash-record-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { CollapsibleCard } from "@/components/ui/collapsible-card";
 import { PrintButton } from "@/features/print/components/print-button";
 import { buttonClasses } from "@/components/ui/button";
 import { BackIcon, UsersIcon } from "@/components/ui/icons";
@@ -425,12 +426,15 @@ export default async function LeadPage({ params, searchParams }: Props) {
               <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
             </Suspense>
           </div>
-          {/* issue #32 1.3: "עוד", the side column's other sections */}
+          {/* issue #32 1.3: "עוד", the side column's other sections; 1.4: the secondary ones collapsed (CollapsibleCard), open
+              by themselves while they hold something */}
           <div id={LEAD_SECTION_IDS.more} className="space-y-5 empty:hidden">
             {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
-            <Suspense fallback={null}>
-              <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
-            </Suspense>
+            <CollapsibleCard titleId="ai-card-title">
+              <Suspense fallback={null}>
+                <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} canEdit={canEditRecordHint(context, lead.owner_id)} timeZone={context.org.timeZone} />
+              </Suspense>
+            </CollapsibleCard>
 
             {/* DQL-01: a converted lead lives on as its contact and deal */}
             {!isConverted ? (
@@ -448,39 +452,49 @@ export default async function LeadPage({ params, searchParams }: Props) {
               </Suspense>
             </div>
 
-            {!isConverted || referrals.length > 0 ? (
-              <LeadReferralsCard
-                orgId={orgId}
-                leadId={lead.id}
-                canEdit={canRefer}
-                items={referrals}
-                phrase={referralType?.name ?? null}
-              />
-            ) : null}
+            <CollapsibleCard titleId="lead-referrals-title" hasContent={referrals.length > 0}>
+              {!isConverted || referrals.length > 0 ? (
+                <LeadReferralsCard
+                  orgId={orgId}
+                  leadId={lead.id}
+                  canEdit={canRefer}
+                  items={referrals}
+                  phrase={referralType?.name ?? null}
+                />
+              ) : null}
+            </CollapsibleCard>
 
-            <TagPicker
-              orgId={orgId}
-              kind="lead"
-              recordId={lead.id}
-              allTags={tags}
-              selectedIds={lead.tag_ids}
-              canEdit={canEditRecordHint(context, lead.owner_id)}
-            />
+            <CollapsibleCard titleId={`tags-${lead.id}`} hasContent={lead.tag_ids.length > 0}>
+              <TagPicker
+                orgId={orgId}
+                kind="lead"
+                recordId={lead.id}
+                allTags={tags}
+                selectedIds={lead.tag_ids}
+                canEdit={canEditRecordHint(context, lead.owner_id)}
+              />
+            </CollapsibleCard>
 
             {/* SGN-02: documents sent from this lead for signature, and the signed PDFs */}
-            <Suspense fallback={null}>
-              <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
-            </Suspense>
+            <CollapsibleCard titleId={`signatures-${lead.id}`}>
+              <Suspense fallback={null}>
+                <RecordSignaturesCard orgId={orgId} kind="lead" recordId={lead.id} canEdit={canEditRecordHint(context, lead.owner_id)} phoneE164={lead.phone_e164} />
+              </Suspense>
+            </CollapsibleCard>
             {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
-            <Suspense fallback={null}>
-              <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
-            </Suspense>
+            <CollapsibleCard titleId={`library-links-${lead.id}`}>
+              <Suspense fallback={null}>
+                <LibraryLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164, email: lead.email }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+              </Suspense>
+            </CollapsibleCard>
             {/* BIZ-05 */}
-            <Suspense fallback={null}>
-              <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
-            </Suspense>
+            <CollapsibleCard titleId={`prefill-links-${lead.id}`}>
+              <Suspense fallback={null}>
+                <PrefillLinksCard orgId={orgId} record={{ kind: "lead", id: lead.id }} recipient={{ name, phoneE164: lead.phone_e164 }} canEditRecord={canEditRecordHint(context, lead.owner_id)} />
+              </Suspense>
+            </CollapsibleCard>
 
-            <div className="print:hidden">
+            <CollapsibleCard titleId="record-consents-title" className="print:hidden">
               <Suspense fallback={null}>
                 <RecordConsents
                   orgId={orgId}
@@ -491,7 +505,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
                   canLift={isAdminRole(context.role)}
                 />
               </Suspense>
-            </div>
+            </CollapsibleCard>
           </div>
         </div>
       </div>

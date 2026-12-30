@@ -31,7 +31,8 @@ export async function PrefillLinksCard({ orgId, record, recipient, canEditRecord
   ]);
   const titleId = `prefill-links-${record.id}`;
   return (
-    <Card aria-labelledby={titleId} className="print:hidden">
+    // issue #32 1.4: data-has-content tells a collapsed section around the card (the lead card) to show it open
+    <Card aria-labelledby={titleId} className="print:hidden" data-has-content={links.length > 0 ? "" : undefined}>
       <CardHeader id={titleId} title={T.title} />
       <CardBody>
         <PrefillLinksPanel
