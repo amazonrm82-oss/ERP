@@ -145,7 +145,7 @@ export function GlobalSearch({ orgId }: { orgId: string }) {
         ref={buttonRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-10 items-center gap-2 rounded-md px-2 text-ink-soft hover:bg-canvas sm:min-w-56 sm:border sm:border-line sm:px-3"
+        className="flex min-h-10 items-center gap-2 rounded-md px-2 text-ink-soft hover:bg-canvas sm:min-w-56 lg:w-80 sm:border sm:border-line sm:px-3"
         aria-keyshortcuts="Control+K Meta+K"
       >
         <SearchIcon className="size-5 shrink-0" />

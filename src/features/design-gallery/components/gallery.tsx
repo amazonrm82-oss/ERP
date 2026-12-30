@@ -224,6 +224,8 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
           <Popover
             label="התראות"
             triggerLabel="התראות"
+            // issue #30 (2.9): an icon-only trigger may show its name on hover
+            triggerTooltip
             trigger={<BellIcon className="size-5" />}
             triggerClassName={iconButtonClasses("ghost")}
           >

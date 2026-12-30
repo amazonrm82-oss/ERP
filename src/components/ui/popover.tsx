@@ -10,6 +10,8 @@ type PopoverProps = {
   // the accessible name of the trigger when it is only an icon
   triggerLabel?: string;
   triggerClassName?: string;
+  // issue #30 (2.9): an icon-only trigger may also show its name as a tooltip on hover (the same words as triggerLabel)
+  triggerTooltip?: boolean;
   // the panel's name for screen readers
   label: string;
   // which edge of the trigger the panel lines up with on a computer
@@ -23,7 +25,7 @@ type PopoverProps = {
  * pinned to both sides of the screen, so it never runs off the edge (FXA-01).
  * Escape and a click outside close it; focus goes back to the button.
  */
-export function Popover({ trigger, triggerLabel, triggerClassName, label, align = "end", children, className }: PopoverProps) {
+export function Popover({ trigger, triggerLabel, triggerClassName, triggerTooltip = false, label, align = "end", children, className }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -70,6 +72,7 @@ export function Popover({ trigger, triggerLabel, triggerClassName, label, align 
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={triggerLabel}
+        title={triggerTooltip ? triggerLabel : undefined}
         onClick={() => setOpen((v) => !v)}
         className={triggerClassName}
       >

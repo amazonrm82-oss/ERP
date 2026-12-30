@@ -34,6 +34,8 @@ export function CreateMenu({
     <Popover
       label="יצירה"
       triggerLabel="יצירה"
+      // issue #30 (2.9): the round "+" shows its name on hover too
+      triggerTooltip
       trigger={<PlusIcon className="size-5" />}
       triggerClassName="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent hover:bg-accent-strong"
       className="sm:w-60"
