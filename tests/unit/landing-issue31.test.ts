@@ -270,3 +270,10 @@ describe("issue 31 (review 7)", () => {
     expect(closer).toContain("if (!(to instanceof Node)) return;");
   });
 });
+
+describe("issue 31 (review 8)", () => {
+  it("the phone's bottom bar hides while any part of the closing section is on screen", () => {
+    expect(read(`${LANDING}/sticky-bar.tsx`)).toContain('const contact = document.getElementById("contact")?.closest("section") ?? null;');
+    expect(read(`${LANDING}/contact-section.tsx`)).toMatch(/<section aria-labelledby="cta-title contact-title"/);
+  });
+});

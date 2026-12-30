@@ -21,7 +21,8 @@ export function StickyBar({ signupHref, whatsappHref, whatsappLabel }: { signupH
 
   useEffect(() => {
     const hero = document.getElementById("hero-title")?.closest("section") ?? null;
-    const contact = document.getElementById("contact");
+    // issue 31 (2.2): the whole closing section (its sign-up half beside the form), not the form alone
+    const contact = document.getElementById("contact")?.closest("section") ?? null;
     if (!hero || !contact || typeof IntersectionObserver === "undefined") return;
     const visible = new Map<Element, boolean>([
       [hero, true],
