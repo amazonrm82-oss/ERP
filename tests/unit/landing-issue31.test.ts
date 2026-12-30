@@ -88,6 +88,8 @@ describe("issue 31 (1.3)", () => {
     expect(cards).toMatch(/\{fullHref \? null : \(\s*<div className=\{styles\.toggle\}/);
     expect(cards).toMatch(/\{fullHref \? null : \(\s*<div id=\{backId\}/);
     expect(cards).toContain("href={`${fullHref}#${titleId}`}");
+    // the screen-reader words the sign-up button already uses
+    expect(cards).toContain('מה כלול? ←<span className="sr-only"> לחבילה {plan.name}</span>');
     // every sign-up button keeps the counted link with the plan (unchanged)
     expect(cards).toContain("signupHrefWithPlan(signupHref, plan.key)");
     for (const file of ["src/lib/supabase/proxy.ts"]) expect(read(file)).toContain('"/pricing",');

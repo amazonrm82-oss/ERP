@@ -139,7 +139,7 @@ function Card({ plan, cycle, signupHref, fullHref }: { plan: PlanCardData; cycle
           {/* issue 31 (1.3): the home page's short card leads to the price list's page, where the card turns */}
           {fullHref ? (
             <a href={`${fullHref}#${titleId}`} className={styles.flipbtn}>
-              מה כלול? ←<span className="sr-only"> בחבילה {plan.name}</span>
+              מה כלול? ←<span className="sr-only"> לחבילה {plan.name}</span>
             </a>
           ) : (
             <button ref={openRef} type="button" className={styles.flipbtn} aria-expanded={flipped} aria-controls={backId} onClick={() => turn(true)}>
