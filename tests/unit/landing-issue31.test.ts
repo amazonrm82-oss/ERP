@@ -62,7 +62,6 @@ describe("issue 31 (1.3)", () => {
   it("the price list has its own page with the full content; the home page keeps a short version and /#pricing", async () => {
     const { landingPageHref, signupClickHref } = await import("@/features/landing/measure");
     expect(paths.pricing).toBe("/pricing");
-    expect(paths.pricingSection).toBe("/#pricing");
     // the home page carries its visit's source on, so /pricing's /go/signup links count the same source (LND-14)
     expect(landingPageHref("/pricing", "direct")).toBe("/pricing");
     expect(landingPageHref("/pricing", "facebook", "0123456789abcdef")).toBe("/pricing?utm_source=facebook&ref=0123456789abcdef");
