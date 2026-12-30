@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { ChatIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { LinkSelect } from "@/components/ui/link-select";
 import { Tabs } from "@/components/ui/tabs";
 import {
   CHANNEL_LABELS,
@@ -48,6 +49,7 @@ export default async function InboxPage({ params, searchParams }: Props) {
         title="שיחות"
         description={`ההודעות של ${terms.lead.plural} ו${terms.contact.plural} בכל הערוצים, ההודעה החדשה ביותר למעלה.`}
       />
+      {/* issue #30: one tab row (whose conversations); the status and the channel as two selects with the same choices */}
       <Tabs
         label="של מי השיחות"
         className="mb-3"
@@ -57,26 +59,26 @@ export default async function InboxPage({ params, searchParams }: Props) {
           { href: inboxHref(base, filters, { who: "unassigned" }), label: "לא מוקצות", current: filters.who === "unassigned" },
         ]}
       />
-      <Tabs
-        label="מצב השיחה"
-        className="mb-3"
-        items={[
-          ...CONVERSATION_STATUSES.map((s) => ({
-            href: inboxHref(base, filters, { status: s }),
-            label: s === "open" ? "פתוחות" : s === "waiting" ? "ממתינות" : "סגורות",
-            current: filters.status === s,
-          })),
-          { href: inboxHref(base, filters, { status: null }), label: "כל המצבים", current: filters.status === null },
-        ]}
-      />
-      <Tabs
-        label="ערוץ"
-        className="mb-5"
-        items={[
-          { href: inboxHref(base, filters, { channel: null }), label: "כל הערוצים", current: filters.channel === null },
-          ...CONVERSATION_CHANNELS.map((c) => ({ href: inboxHref(base, filters, { channel: c }), label: CHANNEL_LABELS[c], current: filters.channel === c })),
-        ]}
-      />
+      <div className="mb-5 flex flex-wrap gap-2">
+        <LinkSelect
+          label="מצב השיחה"
+          items={[
+            ...CONVERSATION_STATUSES.map((s) => ({
+              href: inboxHref(base, filters, { status: s }),
+              label: s === "open" ? "פתוחות" : s === "waiting" ? "ממתינות" : "סגורות",
+              current: filters.status === s,
+            })),
+            { href: inboxHref(base, filters, { status: null }), label: "כל המצבים", current: filters.status === null },
+          ]}
+        />
+        <LinkSelect
+          label="ערוץ"
+          items={[
+            { href: inboxHref(base, filters, { channel: null }), label: "כל הערוצים", current: filters.channel === null },
+            ...CONVERSATION_CHANNELS.map((c) => ({ href: inboxHref(base, filters, { channel: c }), label: CHANNEL_LABELS[c], current: filters.channel === c })),
+          ]}
+        />
+      </div>
       {items.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface">
           <EmptyState

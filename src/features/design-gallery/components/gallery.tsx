@@ -19,6 +19,7 @@ import * as Icons from "@/components/ui/icons";
 import { BellIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { LinkSelect } from "@/components/ui/link-select";
 import { MoreActions } from "@/components/ui/more-actions";
 import { Popover } from "@/components/ui/popover";
 import { SearchPicker, type SearchPickerResult } from "@/components/ui/search-picker";
@@ -374,6 +375,16 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
             <Input type="date" name="from" className="w-40" />
           </FilterField>
         </FilterBar>
+        {/* issue #30: tabs drawn as one select (the conversations' status and channel); a choice opens its link */}
+        <div className="mt-3">
+          <LinkSelect
+            label="מצב השיחה"
+            items={[
+              { href: "/admin/design", label: "הכול", current: true },
+              { href: "/admin/design?tab=mine", label: "שלי", current: false },
+            ]}
+          />
+        </div>
       </Section>
 
       <Section title="כרטיס, טבלה וכרטיסי רשימה">
