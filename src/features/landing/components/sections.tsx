@@ -480,19 +480,19 @@ export function Faq({ smsPacksOpen = true }: { smsPacksOpen?: boolean } = {}) {
   );
 }
 
+/** Issue 31 (2.2): the self sign-up half of the home page's one closing section (contact-section.tsx `Closing`), with the old
+ * closing strip's text and button. */
 export function Cta({ signupHref = paths.signup }: { signupHref?: string } = {}) {
   return (
-    <section aria-labelledby="cta-title" className={`${styles.sec} ${styles.cta}`}>
-      <div className={styles.wrap}>
-        <h2 id="cta-title" className="text-ln-h2">
-          מתחילים בכמה דקות
-        </h2>
-        <p>נרשמים, נותנים שם לעסק, ומוסיפים את הליד הראשון. אפשר לייבא את מה שיש לכם באקסל.</p>
-        <SignupLink href={signupHref} className={`${styles.btn} ${styles.ctaBtn}`}>
-          הרשמה לתקופת ניסיון
-        </SignupLink>
-      </div>
-    </section>
+    <div className={`${styles.cta} ${styles.closingPart}`}>
+      <h2 id="cta-title" className="text-ln-h2">
+        מתחילים בכמה דקות
+      </h2>
+      <p>נרשמים, נותנים שם לעסק, ומוסיפים את הליד הראשון. אפשר לייבא את מה שיש לכם באקסל.</p>
+      <SignupLink href={signupHref} className={`${styles.btn} ${styles.ctaBtn}`}>
+        הרשמה לתקופת ניסיון
+      </SignupLink>
+    </div>
   );
 }
 

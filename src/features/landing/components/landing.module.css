@@ -1754,6 +1754,40 @@
   }
 }
 
+/* issue 31 (2.2): the home page's one closing: the self sign-up beside the contact form, one above the other on a phone */
+.closingGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: stretch;
+}
+.closingPart {
+  border-radius: var(--ln-r);
+  padding: clamp(24px, 4vw, 40px);
+}
+.closingPart.cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.closingPart.cta > * {
+  position: relative;
+}
+.closingForm {
+  display: grid;
+  gap: 24px;
+  align-content: center;
+  background: var(--color-ln-bg);
+  border: 1px solid var(--color-ln-line);
+}
+@media (max-width: 820px) {
+  .closingGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* cta */
 .cta {
   background: linear-gradient(120deg, var(--color-ln-blue), var(--color-ln-violet), var(--color-ln-cyan), var(--color-ln-blue));

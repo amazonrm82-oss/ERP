@@ -140,3 +140,18 @@ describe("issue 31 (1.6)", () => {
     expect(read(`${LANDING}/contact-section.tsx`)).toContain('id="contact"');
   });
 });
+
+describe("issue 31 (2.2)", () => {
+  it("one closing section: the self sign-up beside the existing form, #contact on the form, stacked on a phone", () => {
+    const closing = read(`${LANDING}/contact-section.tsx`);
+    expect(closing).toMatch(/<section aria-labelledby="cta-title contact-title"[^>]*>\s*<div className=\{`\$\{styles\.wrap\} \$\{styles\.closingGrid\}`\}>\s*<Cta signupHref=\{signupHref\} \/>\s*<ContactSection /);
+    expect(closing).toContain('<div id="contact" className={`${styles.closingPart} ${styles.closingForm}`}>');
+    const cta = read(`${LANDING}/sections.tsx`);
+    expect(cta).toMatch(/<div className=\{`\$\{styles\.cta\} \$\{styles\.closingPart\}`\}>\s*<h2 id="cta-title"/);
+    const page = read("src/app/page.tsx");
+    expect(page).not.toMatch(/<Cta |<ContactSection /);
+    expect(page.indexOf("<Faq ")).toBeLessThan(page.indexOf("<Closing "));
+    const css = read(`${LANDING}/landing.module.css`);
+    expect(css).toMatch(/@media \(max-width: 820px\) \{\s*\.closingGrid \{\s*grid-template-columns: 1fr;/);
+  });
+});

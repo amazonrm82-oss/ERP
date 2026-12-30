@@ -4,13 +4,13 @@ import { after } from "next/server";
 
 import { MAIN_CONTENT_ID } from "@/components/skip-link";
 import { turnstileSiteKey } from "@/features/auth/turnstile-server";
-import { ContactSection } from "@/features/landing/components/contact-section";
+import { Closing } from "@/features/landing/components/contact-section";
 import { FlowSection } from "@/features/landing/components/flow";
 import { IndustryLinks } from "@/features/landing/components/industry-page";
 import styles from "@/features/landing/components/landing.module.css";
 import { LANDING_ROOT_ID } from "@/features/landing/components/motion";
 import { PricingSection } from "@/features/landing/components/pricing-section";
-import { Cta, Faq, Hero, LandingFooter, LandingNav, Marquee, ProductBlocks, Quote, Steps } from "@/features/landing/components/sections";
+import { Faq, Hero, LandingFooter, LandingNav, Marquee, ProductBlocks, Quote, Steps } from "@/features/landing/components/sections";
 import { StandaloneRedirect } from "@/features/landing/components/standalone-redirect";
 import { StickyBar } from "@/features/landing/components/sticky-bar";
 import { INDUSTRY_PAGE_LINKS } from "@/features/landing/industries";
@@ -85,9 +85,9 @@ export default async function LandingPage({ searchParams }: Props) {
         <Quote />
         <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />
         <Faq smsPacksOpen={readiness.billing !== false} />
-        {/* RVW-99: the widget only while the server checks it (both keys set) */}
-        <ContactSection whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
-        <Cta signupHref={signupHref} />
+        {/* issue 31 (2.2): one closing, the self sign-up beside the contact form; RVW-99: the widget only while the server
+            checks it (both keys set) */}
+        <Closing signupHref={signupHref} whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
       </main>
       <LandingFooter pauseControl />
       {/* issue 29 (2.3): the phone's bottom bar, with the page's own sign-up link and the footer's WhatsApp link */}

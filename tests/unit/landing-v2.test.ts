@@ -135,7 +135,7 @@ describe("LND-20 v2 page", () => {
   it("follows the approved order, with no invented numbers strip", () => {
     const page = read("src/app/page.tsx");
     // LND-14: the sign-up buttons carry the counting link
-    const order = ["<LandingNav signupHref={signupHref} pricingHref={pricingHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<ProductBlocks sending={sendingReady(readiness)} />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<IndustryLinks ", "<Quote />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />", "<Faq ", "<ContactSection", "<Cta signupHref={signupHref} />", "<LandingFooter pauseControl />"];
+    const order = ["<LandingNav signupHref={signupHref} pricingHref={pricingHref} />", "<Hero signupHref={signupHref} />", "<Marquee />", "<ProductBlocks sending={sendingReady(readiness)} />", "<FlowSection ads={ads} />", "<Steps ads={ads} />", "<IndustryLinks ", "<Quote />", "<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />", "<Faq ", "<Closing signupHref={signupHref}", "<LandingFooter pauseControl />"];
     const at = order.map((part) => page.indexOf(part));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -192,7 +192,7 @@ describe("LND-20 v2 page", () => {
     expect(section).toContain("contactFormToken(SUPPORT.formUrl)");
     // RVW-99: the widget's site key comes from the server's turnstileSiteKey() (both keys set), never read here alone
     expect(section).not.toContain("NEXT_PUBLIC_TURNSTILE_SITE_KEY");
-    expect(read("src/app/page.tsx")).toMatch(/<ContactSection[^>]*turnstileSiteKey=\{turnstileSiteKey\(\)\}/);
+    expect(read("src/app/page.tsx")).toMatch(/<Closing[^>]*turnstileSiteKey=\{turnstileSiteKey\(\)\}/);
     expect(read("src/app/page.tsx")).toContain('from "@/features/auth/turnstile-server"');
     expect(CONTACT_BUSINESS_TYPES).toHaveLength(6);
     expect([CONTACT_HONEYPOT_FIELD, CONTACT_STARTED_FIELD]).toEqual([HONEYPOT_FIELD, STARTED_AT_FIELD]);
