@@ -95,6 +95,23 @@ const PIPEDRIVE_PEOPLE: readonly Entry[] = [
   ["skip", ["Person - ID", "Person - Label"]],
 ];
 
+// monday.com "Export board to Excel": the item's name is the first column, "Name". Every other column title is chosen by
+// the board's owner, so only the default titles of monday's own column types and of its CRM templates are named, in
+// English and in their usual Hebrew, and never a column a business named itself. The file has rows above the header
+// (the board's name, each group's name, a "Powered by monday.com" line), which the wizard does not skip: the note says
+// to delete them. The shape is the lead's reading of monday.com's help pages and has not been checked against a file.
+// monday's own columns that have no place here: its item id, sub-items, the board's log columns and a date range.
+const MONDAY_SKIP = ["Item ID", "מזהה פריט", "Subitems", "פריטי משנה", "Last updated", "עודכן לאחרונה", "Creation log", "יומן יצירה", "Timeline", "ציר זמן"];
+
+const MONDAY_PEOPLE: readonly Entry[] = [
+  ["full_name", ["Name", "שם", "שם מלא"]],
+  ["phone", ["Phone", "טלפון", "נייד"]],
+  ["email", ["Email", "E-mail", "אימייל", "מייל", 'דוא"ל', "דוא״ל"]],
+  ["job_title", ["Title", "Job title", "תפקיד"]],
+  ["owner", ["Owner", "Person", "People", "אחראי", "בעלים"]],
+  ["skip", MONDAY_SKIP],
+];
+
 /** The systems offered, in the order of the choice. */
 export const SOURCE_SYSTEMS: readonly SourceSystem[] = [
   {
@@ -237,6 +254,34 @@ export const SOURCE_SYSTEMS: readonly SourceSystem[] = [
         ["pipeline", ["Deal - Pipeline"]],
         ["stage", ["Deal - Stage"]],
         ["skip", ["Deal - ID", "Deal - Contact person", "Deal - Currency", "Deal - Status"]],
+      ],
+    },
+  },
+  {
+    key: "monday",
+    label: "monday.com",
+    checked: false,
+    note: 'בקובץ שיוצא מ-monday.com יש שורות מעל הכותרות (שם הלוח, שם הקבוצה ו-"Powered by monday.com"). מחקו אותן לפני הייבוא, כך שהשורה הראשונה תהיה שורת הכותרות שמתחילה ב-"Name". בלוח עם כמה קבוצות מחקו גם את שורות שם הקבוצה ואת שורות הכותרות שחוזרות. עמודות שקראתם להן בשם משלכם לא ממופות מראש.',
+    preset: {
+      lead: [...MONDAY_PEOPLE, ["company_name", ["Company", "חברה"]], ["status", ["Status", "סטטוס"]], ["source", ["Source", "Lead source", "מקור"]]],
+      contact: [...MONDAY_PEOPLE, ["company", ["Company", "Account", "Accounts", "חברה"]], ["skip", ["Status", "סטטוס"]]],
+      company: [
+        ["name", ["Name", "שם", "שם החברה"]],
+        ["phone", ["Phone", "טלפון"]],
+        ["email", ["Email", "אימייל", 'דוא"ל', "דוא״ל"]],
+        ["website", ["Domain", "Website", "דומיין", "אתר"]],
+        ["owner", ["Owner", "Person", "אחראי", "בעלים"]],
+        ["skip", ["Contacts", "Deals", "אנשי קשר", "עסקאות", ...MONDAY_SKIP]],
+      ],
+      deal: [
+        ["name", ["Name", "שם", "שם העסקה"]],
+        ["amount", ["Deal value", "Value", "Amount", "ערך העסקה", "ערך עסקה", "ערך", "סכום"]],
+        ["stage", ["Stage", "Deal stage", "שלב", "Status", "סטטוס"]],
+        ["expected_close_date", ["Expected close date", "Close date", "תאריך סגירה צפוי"]],
+        ["owner", ["Owner", "Person", "אחראי", "בעלים"]],
+        ["contact", ["Contacts", "Contact", "אנשי קשר", "איש קשר"]],
+        ["company", ["Accounts", "Account", "Company", "חברה"]],
+        ["skip", ["Close probability", "סיכויי סגירה", ...MONDAY_SKIP]],
       ],
     },
   },

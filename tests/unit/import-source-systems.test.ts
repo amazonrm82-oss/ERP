@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { IMPORT_TARGETS, suggestMapping, type ImportEntityKey } from "@/features/imports/fields";
 import { OPENING_KEYS } from "@/features/imports/opening-balance";
-import { normalizeHeader, presetFor, presetMapping, presetMarkText, SOURCE_SYSTEMS } from "@/features/imports/source-systems";
+import { normalizeHeader, presetFor, presetMapping, presetMarkText, sourceSystem, SOURCE_SYSTEMS } from "@/features/imports/source-systems";
 
 // CHN-05: ready mappings for other systems' export files.
 
@@ -86,6 +86,34 @@ describe("CHN-05 presets", () => {
     const zoho = presetMapping(zohoContacts, "zoho", "contact", IMPORT_TARGETS.contact);
     expect(zoho.mapping).toEqual(["first_name", "", "", "owner"]);
     expect(zoho.marks).toEqual(["preset", "skip", "skip", "preset"]);
+  });
+
+  it("monday.com: the item name and the default column titles, in English and in Hebrew", () => {
+    const english = ["Name", "Subitems", "Person", "Status", "Date", "Phone", "Email", "Company", "Text", "Numbers", "Item ID", "Last updated"];
+    const lead = presetMapping(english, "monday", "lead", IMPORT_TARGETS.lead);
+    expect(lead.mapping).toEqual(["full_name", "", "owner", "status", "", "phone", "email", "company_name", "", "", "", ""]);
+    expect(lead.marks).toEqual(["preset", "skip", "preset", "preset", null, "preset", "preset", "preset", null, null, "skip", "skip"]);
+
+    const hebrew = ["שם", "אחראי", "סטטוס", "טלפון", 'דוא"ל', "חברה", "תפקיד", "מזהה פריט"];
+    const contact = presetMapping(hebrew, "monday", "contact", IMPORT_TARGETS.contact);
+    // a contact has no status: kept away from the synonym match
+    expect(contact.mapping).toEqual(["full_name", "owner", "", "phone", "email", "company", "job_title", ""]);
+    expect(contact.marks).toEqual(["preset", "preset", "skip", "preset", "preset", "preset", "preset", "skip"]);
+    expect(presetMapping(["אימייל", "מייל"], "monday", "lead", IMPORT_TARGETS.lead).mapping).toEqual(["email", ""]);
+
+    const deals = ["Name", "Stage", "Owner", "Deal value", "Expected close date", "Contacts", "Accounts", "Close probability"];
+    expect(presetMapping(deals, "monday", "deal", IMPORT_TARGETS.deal).mapping).toEqual(["name", "stage", "owner", "amount", "expected_close_date", "contact", "company", ""]);
+    expect(presetMapping(["שם", "שלב", "ערך העסקה"], "monday", "deal", IMPORT_TARGETS.deal).mapping).toEqual(["name", "stage", "amount"]);
+    expect(presetMapping(["Name", "Domain", "Phone", "Deals"], "monday", "company", IMPORT_TARGETS.company).mapping).toEqual(["name", "website", "phone", ""]);
+  });
+
+  it("monday.com: a board's own column titles are never filled by the preset", () => {
+    const headers = ["Name", "Budget Q3", "תאריך פגישה", "Numbers", "עמודה שלי"];
+    const { mapping, marks } = presetMapping(headers, "monday", "lead", IMPORT_TARGETS.lead);
+    expect(marks).toEqual(["preset", null, null, null, null]);
+    expect(mapping.slice(1)).toEqual(suggestMapping(headers.slice(1), IMPORT_TARGETS.lead.filter((t) => t.key !== "full_name")));
+    expect(presetFor("monday", "task")).toBeNull();
+    expect(sourceSystem("monday")?.note).toContain('"Name"');
   });
 
   it("takes the first header of an entry the file has (mobile before work)", () => {
