@@ -422,8 +422,16 @@ describe("prefill links (BIZ-05)", () => {
     const ip = sender(9999);
     for (let i = 0; i < 60; i++) expect((await page(token, ip)).status).toBe("open");
     expect(await page(token, ip)).toEqual({ rate_limited: true });
-    // another sender still gets the page
-    expect((await page(token)).status).toBe("open");
+    // another sender still gets the page; it must not share sender 9999's (full) bucket of this link, else it is refused
+    // about once in 1,024 runs
+    const bucketOf = (h: string) =>
+      asAdmin(async (q) => (await one<{ b: number }>(q,
+        "select ((hashtextextended(app.prefill_link_sender(l.id, $2), 0) % 1024) + 1024) % 1024 as b from app.prefill_links l where l.token_hash = $1",
+        [sha256(token), h])).b);
+    const fullBucket = await bucketOf(ip);
+    let other = 7000;
+    while ((await bucketOf(sender(other))) === fullBucket) other++;
+    expect((await page(token, sender(other))).status).toBe("open");
     // submissions: 10 tries (an invalid one counts), then refused
     const t2 = await create(member, form, "contact", await contact(member.id));
     for (let i = 0; i < 10; i++) expect((await submit(t2, { "cf:diet": "x" })).status).toBe("invalid");
