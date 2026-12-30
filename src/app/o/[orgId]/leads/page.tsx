@@ -178,27 +178,35 @@ export default async function LeadsPage({ params, searchParams }: Props) {
           </>
         }
       />
-      <ListTools active={(filter.tree ? 1 : 0) + (statusId ? 1 : 0) + (tagId ? 1 : 0)}>
+      <OwnerSortNote show={list?.ownerSortFellBack ?? false} />
+
+      {/* issue #30: one toolbar row on a computer (search and filters, then the advanced filter, columns, export and the
+          table/board switch), the top of the table's card; the saved views sit in the same card under it */}
+      <ListTools
+        active={(filter.tree ? 1 : 0) + (statusId ? 1 : 0) + (tagId ? 1 : 0)}
+        search={<LeadFilters orgId={orgId} statuses={lookups.statuses} tags={tags} search={search} statusId={statusId ?? ""} tagId={tagId ?? ""} board={boardView} />}
+      >
         {/* the phone's status and tag filter and the segments link (hidden from md up, where they stay where they were) */}
         <LeadPhoneFilters orgId={orgId} statuses={lookups.statuses} tags={tags} search={search} statusId={statusId ?? ""} tagId={tagId ?? ""} board={boardView} />
         <ButtonLink href={segmentsPath(orgId)} variant="secondary" className="self-start md:hidden">
           סגמנטים
         </ButtonLink>
-        <SavedViewsBar
-          orgId={orgId}
-          objectType="lead"
-          listPath={paths.leads(orgId)}
-          views={views}
-          activeViewId={activeView?.id ?? null}
-          current={{ q: search || undefined, f: filterParam ?? undefined, status: statusId ?? undefined, tag: tagId ?? undefined }}
-          currentSort={sortValue(sort)}
-          currentColumns={shownColumns}
-          teams={viewData.teams}
-          canSave={context.role !== "viewer"}
-          canShare={context.role === "owner" || context.role === "admin"}
-        />
-        <div className="flex flex-wrap items-start gap-2 md:justify-end">
-          {canExport(context.role, granted) ? <ExportMenu href={exportHref(paths.leads(orgId), listHref(1, sortValue(sort)))} /> : null}
+        <div className="md:order-last md:basis-full [&>div]:mb-0">
+          <SavedViewsBar
+            orgId={orgId}
+            objectType="lead"
+            listPath={paths.leads(orgId)}
+            views={views}
+            activeViewId={activeView?.id ?? null}
+            current={{ q: search || undefined, f: filterParam ?? undefined, status: statusId ?? undefined, tag: tagId ?? undefined }}
+            currentSort={sortValue(sort)}
+            currentColumns={shownColumns}
+            teams={viewData.teams}
+            canSave={context.role !== "viewer"}
+            canShare={context.role === "owner" || context.role === "admin"}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-2 md:ms-auto md:justify-end">
           <AdvancedFilter
             fields={filter.fields}
             current={filter.tree}
@@ -215,6 +223,7 @@ export default async function LeadsPage({ params, searchParams }: Props) {
           ) : (
             <ColumnsPanel orgId={orgId} object="lead" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
           )}
+          {canExport(context.role, granted) ? <ExportMenu href={exportHref(paths.leads(orgId), listHref(1, sortValue(sort)))} /> : null}
           <nav aria-label="תצוגה" className="flex gap-1 rounded-md border border-line bg-surface p-1">
             {(
               [
@@ -241,16 +250,12 @@ export default async function LeadsPage({ params, searchParams }: Props) {
         </div>
       </ListTools>
 
-      <LeadFilters orgId={orgId} statuses={lookups.statuses} tags={tags} search={search} statusId={statusId ?? ""} tagId={tagId ?? ""} board={boardView} />
-
-      <OwnerSortNote show={list?.ownerSortFellBack ?? false} />
-
       {board ? (
         <LeadsBoard orgId={orgId} board={board} canWrite={canWrite} reasons={reasons} peek={peek.rows} />
       ) : leads.length > 0 ? (
         <>
           <LeadCards orgId={orgId} hrefFor={peekFor} leads={leads} statuses={lookups.statuses} showScore={shownColumns.some((c) => c.key === "score")} className="md:hidden" whatsapp={whatsappListContext(context)} canWrite={canWrite} timeZone={context.org.timeZone} />
-          <div className="hidden md:block">
+          <div data-list-body="" className="hidden md:block">
             <LeadsTable
               orgId={orgId}
               leads={leads}

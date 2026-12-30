@@ -148,23 +148,55 @@ export default async function ContactsPage({ params, searchParams }: Props) {
         }
       />
 
-      <ListTools active={(filter.tree ? 1 : 0) + (tagId ? 1 : 0)}>
-        <SavedViewsBar
-          orgId={orgId}
-          objectType="contact"
-          listPath={paths.contacts(orgId)}
-          views={views}
-          activeViewId={activeView?.id ?? null}
-          current={{ q: search || undefined, f: filterParam ?? undefined, tag: tagId ?? undefined }}
-          currentSort={sortValue(sort)}
-          currentColumns={shownColumns}
-          teams={viewData.teams}
-          canSave={context.role !== "viewer"}
-          canShare={context.role === "owner" || context.role === "admin"}
-        />
-
-        <div className="flex flex-wrap items-start gap-2 md:justify-end">
-          {canExport(context.role, granted) ? <ExportMenu href={exportHref(paths.contacts(orgId), listHref(1, sortValue(sort)))} /> : null}
+      <OwnerSortNote show={ownerSortFellBack} />
+      {/* issue #30: one toolbar row on a computer (search and filter, then the advanced filter, columns and export), the
+          top of the table's card; the saved views in the same card under it */}
+      <ListTools
+        active={(filter.tree ? 1 : 0) + (tagId ? 1 : 0)}
+        search={
+          <Form action={paths.contacts(orgId)} role="search" className="flex flex-wrap items-end gap-2">
+            <TextField
+              label={`חיפוש ${term.plural}`}
+              hideLabel
+              name="q"
+              type="search"
+              placeholder="חיפוש לפי שם, טלפון או אימייל"
+              defaultValue={search}
+              className="min-w-0 flex-[1_1_14rem] sm:max-w-md"
+            />
+            {tags.length > 0 ? (
+              <SelectField label="תגית" hideLabel name="tag" defaultValue={tagId ?? ""} className="flex-[1_1_9rem] sm:max-w-52">
+                <option value="">כל התגיות</option>
+                {tags.map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name}
+                  </option>
+                ))}
+              </SelectField>
+            ) : null}
+            <button type="submit" className={buttonClasses("secondary")}>
+              <SearchIcon className="size-4.5" />
+              חיפוש
+            </button>
+          </Form>
+        }
+      >
+        <div className="md:order-last md:basis-full [&>div]:mb-0">
+          <SavedViewsBar
+            orgId={orgId}
+            objectType="contact"
+            listPath={paths.contacts(orgId)}
+            views={views}
+            activeViewId={activeView?.id ?? null}
+            current={{ q: search || undefined, f: filterParam ?? undefined, tag: tagId ?? undefined }}
+            currentSort={sortValue(sort)}
+            currentColumns={shownColumns}
+            teams={viewData.teams}
+            canSave={context.role !== "viewer"}
+            canShare={context.role === "owner" || context.role === "admin"}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-2 md:ms-auto md:justify-end">
           <AdvancedFilter
             fields={filter.fields}
             current={filter.tree}
@@ -179,35 +211,10 @@ export default async function ContactsPage({ params, searchParams }: Props) {
           ) : (
             <ColumnsPanel orgId={orgId} object="contact" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
           )}
+          {canExport(context.role, granted) ? <ExportMenu href={exportHref(paths.contacts(orgId), listHref(1, sortValue(sort)))} /> : null}
         </div>
       </ListTools>
-      <Form action={paths.contacts(orgId)} role="search" className="mb-4 flex flex-wrap items-end gap-2">
-        <TextField
-          label={`חיפוש ${term.plural}`}
-          hideLabel
-          name="q"
-          type="search"
-          placeholder="חיפוש לפי שם, טלפון או אימייל"
-          defaultValue={search}
-          className="min-w-0 flex-[1_1_14rem] sm:max-w-md"
-        />
-        {tags.length > 0 ? (
-          <SelectField label="תגית" hideLabel name="tag" defaultValue={tagId ?? ""} className="flex-[1_1_9rem] sm:max-w-52">
-            <option value="">כל התגיות</option>
-            {tags.map((tag) => (
-              <option key={tag.id} value={tag.id}>
-                {tag.name}
-              </option>
-            ))}
-          </SelectField>
-        ) : null}
-        <button type="submit" className={buttonClasses("secondary")}>
-          <SearchIcon className="size-4.5" />
-          חיפוש
-        </button>
-      </Form>
 
-      <OwnerSortNote show={ownerSortFellBack} />
       {contacts.length > 0 ? (
         <>
           <RecordCards
@@ -230,7 +237,7 @@ export default async function ContactsPage({ params, searchParams }: Props) {
               }),
             }))}
           />
-          <div className="hidden md:block">
+          <div data-list-body="" className="hidden md:block">
             <ContactsTable
               orgId={orgId}
               contacts={contacts}

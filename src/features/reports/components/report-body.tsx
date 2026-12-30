@@ -20,7 +20,8 @@ export function ReportBody({ view, replace = {} }: { view: ReportView; replace?:
           {view.kpis.map((kpi) => (
             <div key={kpi.label} className="rounded-lg border border-line bg-surface p-4">
               <dt className="text-sm text-ink-soft">{kpi.label}</dt>
-              <dd className="mt-1 text-2xl font-semibold tabular-nums">{kpi.value}</dd>
+              {/* issue #30: a big number */}
+            <dd className="mt-1.5 text-3xl font-bold tabular-nums">{kpi.value}</dd>
               {kpi.hint ? <dd className="mt-0.5 text-sm text-ink-soft">{kpi.hint}</dd> : null}
             </div>
           ))}

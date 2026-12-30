@@ -26,7 +26,7 @@ type Props = {
  */
 export function LeadFilters({ orgId, statuses, tags, search, statusId, tagId, board = false }: Props) {
   return (
-    <Form action={paths.leads(orgId)} role="search" className="mb-4 flex items-end gap-2 max-md:flex-nowrap md:flex-wrap">
+    <Form action={paths.leads(orgId)} role="search" className="flex items-end gap-2 max-md:flex-nowrap md:flex-wrap">
       {board ? <input type="hidden" name="view" value="board" /> : null}
       <TextField
         label="חיפוש לידים"

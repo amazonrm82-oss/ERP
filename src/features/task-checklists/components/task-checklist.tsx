@@ -17,6 +17,10 @@ type Props = {
   taskTitle: string;
   steps: ChecklistStep[];
   canEdit: boolean;
+  // issue #30: the task row holds the open state, so its "עוד פעולות" can open the panel; while there is nothing yet
+  // (no line of progress to show) the row's menu is the only way in, and this component draws no button of its own
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   templates: ChecklistTemplateOption[];
 };
 
@@ -24,9 +28,11 @@ type Props = {
  * The steps inside a task (TASK-06): a line with the progress that opens the list, each step ticked in place, a new
  * step typed in, or a template's steps added at the end.
  */
-export function TaskChecklist({ orgId, taskId, taskTitle, steps, canEdit, templates }: Props) {
+export function TaskChecklist({ orgId, taskId, taskTitle, steps, canEdit, templates, open: openProp, onOpenChange }: Props) {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => (onOpenChange ?? setOwnOpen)(next);
   const [title, setTitle] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +43,9 @@ export function TaskChecklist({ orgId, taskId, taskTitle, steps, canEdit, templa
   const progress = checklistProgress(shown);
 
   if (!progress && !canEdit) return null;
+  // issue #30: nothing to show yet, and the row's menu opens it
+  const menuOnly = onOpenChange !== undefined && !progress;
+  if (menuOnly && !open) return null;
 
   function run(action: () => Promise<{ ok: boolean; message?: string }>, after?: () => void) {
     setError(null);
@@ -58,17 +67,19 @@ export function TaskChecklist({ orgId, taskId, taskTitle, steps, canEdit, templa
 
   return (
     <div className="mt-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
-        className={cn(progress && progress.done === progress.total && "text-success")}
-      >
-        {progress ? `רשימת תיוג: ${progress.text}` : "הוספת רשימת תיוג"}
-        <span className="sr-only">: {taskTitle}</span>
-      </Button>
+      {menuOnly ? null : (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen(!open)}
+          className={cn(progress && progress.done === progress.total && "text-success")}
+        >
+          {progress ? `רשימת תיוג: ${progress.text}` : "הוספת רשימת תיוג"}
+          <span className="sr-only">: {taskTitle}</span>
+        </Button>
+      )}
       {open ? (
         <div id={panelId} className="mt-2 space-y-3 rounded-md border border-line bg-canvas p-3">
           {shown.length > 0 ? (

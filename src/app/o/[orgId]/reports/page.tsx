@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { ButtonLink } from "@/components/ui/button";
+import { Tabs } from "@/components/ui/tabs";
 import { agencyReportsPath } from "@/features/agency-reports/public";
 import { FormError } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -86,64 +86,30 @@ export default async function ReportsPage({
       <PageHeader
         title="דוחות"
         description="כל דוח מציג רק את הרשומות שמותר לכם לראות."
-        actions={
-          <span className="flex flex-wrap gap-2">
-            {hasCustomReports ? (
-              <ButtonLink href={customReportsPath(orgId)} variant="secondary" size="sm">
-                דוחות מותאמים
-              </ButtonLink>
-            ) : null}
-            {/* MNY-01 */}
-            <ButtonLink href={paths.moneyWaiting(orgId)} variant="secondary" size="sm">
-              כסף שמחכה
-            </ButtonLink>
-            <ButtonLink href={paths.goals(orgId)} variant="secondary" size="sm">
-              יעדים
-            </ButtonLink>
-            {hasLeaderboard ? (
-              <ButtonLink href={leaderboardPath(orgId)} variant="secondary" size="sm">
-                לוח תוצאות
-              </ButtonLink>
-            ) : null}
-            {hasAgencyReports ? (
-              <ButtonLink href={agencyReportsPath(orgId)} variant="secondary" size="sm">
-                דוח חודשי ללקוח
-              </ButtonLink>
-            ) : null}
-            {/* RPT-03 */}
-            <ButtonLink href={reportSchedulesPath(orgId)} variant="secondary" size="sm">
-              דוחות מתוזמנים
-            </ButtonLink>
-            {/* DQL-01 */}
-            <ButtonLink href={toCompletePath(orgId)} variant="secondary" size="sm">
-              רשומות להשלמה
-            </ButtonLink>
-            {/* DQL-03 */}
-            {canSeeCleanup(role) ? (
-              <ButtonLink href={cleanupPath(orgId)} variant="secondary" size="sm">
-                הצעות ניקוי
-              </ButtonLink>
-            ) : null}
-            {hasDocuments ? (
-              <ButtonLink href={documentsPath(orgId)} variant="secondary" size="sm">
-                מסמכים חשבונאיים
-              </ButtonLink>
-            ) : null}
-            {hasPayments ? (
-              <ButtonLink href={paymentsPath(orgId)} variant="secondary" size="sm">
-                תשלומים
-              </ButtonLink>
-            ) : null}
-            {/* EXP-01: the expenses, while the plan holds them, the module is on and the person sees costs (the menu entry
-                waits for the app shell) */}
-            {expenses.on && expenses.seesCosts ? (
-              <ButtonLink href={expensesPath(orgId)} variant="secondary" size="sm">
-                הוצאות
-              </ButtonLink>
-            ) : null}
-            <ScreenHelp orgId={orgId} screen="reports" />
-          </span>
-        }
+        actions={<ScreenHelp orgId={orgId} screen="reports" />}
+      />
+      {/* issue #30: the report pages as one row of tabs that scrolls sideways (the same links, in the same order) */}
+      <Tabs
+        label="דוחות"
+        className="mb-5"
+        items={[
+          ...(hasCustomReports ? [{ href: customReportsPath(orgId), label: "דוחות מותאמים", current: false }] : []),
+          // MNY-01
+          { href: paths.moneyWaiting(orgId), label: "כסף שמחכה", current: false },
+          { href: paths.goals(orgId), label: "יעדים", current: false },
+          ...(hasLeaderboard ? [{ href: leaderboardPath(orgId), label: "לוח תוצאות", current: false }] : []),
+          ...(hasAgencyReports ? [{ href: agencyReportsPath(orgId), label: "דוח חודשי ללקוח", current: false }] : []),
+          // RPT-03
+          { href: reportSchedulesPath(orgId), label: "דוחות מתוזמנים", current: false },
+          // DQL-01
+          { href: toCompletePath(orgId), label: "רשומות להשלמה", current: false },
+          // DQL-03
+          ...(canSeeCleanup(role) ? [{ href: cleanupPath(orgId), label: "הצעות ניקוי", current: false }] : []),
+          ...(hasDocuments ? [{ href: documentsPath(orgId), label: "מסמכים חשבונאיים", current: false }] : []),
+          ...(hasPayments ? [{ href: paymentsPath(orgId), label: "תשלומים", current: false }] : []),
+          // EXP-01: the expenses, while the plan holds them, the module is on and the person sees costs
+          ...(expenses.on && expenses.seesCosts ? [{ href: expensesPath(orgId), label: "הוצאות", current: false }] : []),
+        ]}
       />
       {summary?.ok && summary.value ? <MonthlySummaryCard data={summary.value} terms={terms} today={today} basePath={paths.reports(orgId)} /> : null}
       {/* a failed read never breaks the page: one short line, the rest of the reports still open */}

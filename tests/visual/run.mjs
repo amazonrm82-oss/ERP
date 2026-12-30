@@ -53,7 +53,8 @@ export const NEW_SCREENS = [
   { name: "custom-roles", as: "access" }, // PRM-03: the list of custom roles
   { name: "custom-role", as: "access" }, // PRM-03: one role's matrix
   { name: "pipeline-access", as: "access" }, // PRM-04: a sales process given to one member
-  { name: "record-share", as: "access", click: /^שיתוף( \(\d+\))?$/, element: "dialog[open]" }, // REC-12: a lead's share window
+  // REC-12: a lead's share window (since issue #30 the button waits in the card's "עוד פעולות", opened first)
+  { name: "record-share", as: "access", menu: "עוד פעולות", click: /^שיתוף( \(\d+\))?$/, element: "dialog[open]" },
   { name: "developers", as: "anon", path: "/developers", element: "#developers-top" }, // API-06: the public developer docs (top part)
   // RVW-242 (weekly review 2026-12-27): wave 5's main screens, on a FOURTH sample business (seedWave5Screens) with the wave 5
   // plan keys on, so no older shot changes.
@@ -253,6 +254,7 @@ for (const width of WIDTHS) {
     if (!path) throw new Error(`no path for screen ${screen.name}`);
     const take = async () => {
       await page.goto(`${APP}${path}`);
+      if (screen.menu) await page.getByRole("button", { name: screen.menu, exact: true }).click();
       if (screen.click) await page.getByRole("button", { name: screen.click }).click();
       if (screen.element) await page.locator(screen.element).waitFor();
       return photograph(page, screen.name, width, { element: screen.element });

@@ -11,6 +11,7 @@ import { askedFieldsFor } from "@/features/custom-fields/required-move";
 import { LossFields } from "@/features/deal-loss-reasons/components/loss-fields";
 import type { LossReasonOption } from "@/features/deal-loss-reasons/queries";
 import type { FormState } from "@/lib/action-result";
+import { cn } from "@/lib/cn";
 import { submitWith } from "@/lib/use-submit";
 
 import { moveDealAction } from "../actions";
@@ -33,6 +34,8 @@ type Props = {
   closeWindow?: CloseWindowSetup | null;
   amountAgorot?: number;
   ownerId?: string | null;
+  // issue #30: the board card's quieter look (a line above, a light select); the same form and behaviour
+  quiet?: boolean;
 };
 
 /**
@@ -43,7 +46,7 @@ type Props = {
  * stage opens the close window instead of moving (DEAL-04). Fields the chosen stage makes required
  * and are empty are added to the menu after the first try and saved with the stage (FLD-09).
  */
-export function DealStageForm({ orgId, dealId, dealName, currentStageId, stages, lossReasons, competitor, lossReason, closeWindow, amountAgorot = 0, ownerId = null }: Props) {
+export function DealStageForm({ orgId, dealId, dealName, currentStageId, stages, lossReasons, competitor, lossReason, closeWindow, amountAgorot = 0, ownerId = null, quiet = false }: Props) {
   const [selected, setSelected] = useState(currentStageId);
   const [state, dispatch, pending] = useActionState<FormState, FormData>(moveDealAction.bind(null, orgId, dealId), null);
   const failure = state && !state.ok ? state : null;
@@ -74,7 +77,7 @@ export function DealStageForm({ orgId, dealId, dealName, currentStageId, stages,
             submit(event);
           }
         }}
-        className="mt-3 space-y-2"
+        className={cn("mt-3 space-y-2", quiet && "border-t border-line pt-2.5 [&_select]:border-line [&_select]:bg-canvas [&_select]:text-ink-soft")}
         noValidate
       >
         <div className="flex items-end gap-2">

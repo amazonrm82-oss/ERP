@@ -1067,6 +1067,8 @@ try {
       [taskOrg],
     );
   await ownerDesk.goto(`${orgUrl}/tasks?who=all`);
+  // issue #30: putting a task off waits in its row's "עוד פעולות"
+  await ownerDesk.getByRole("button", { name: /^עוד פעולות.*לשלוח הצעת מחיר למשה/ }).click();
   await ownerDesk.getByRole("button", { name: /^לעוד שבוע.*לשלוח הצעת מחיר למשה/ }).click();
   let snoozed;
   for (let i = 0; i < 60; i++) {
@@ -2700,7 +2702,8 @@ try {
   };
   const firstDupUrl = await makeLead("כפול ראשון", false);
   const secondDupUrl = await makeLead("כפול שני", true);
-  // the record page offers the person's card for the phone's contacts (GAP-02)
+  // the record page offers the person's card for the phone's contacts (GAP-02), in "עוד פעולות" since issue #30
+  await lost.getByRole("button", { name: "עוד פעולות", exact: true }).click();
   const vcardHref = await lost.getByRole("link", { name: "שמירה באנשי הקשר בטלפון" }).getAttribute("href");
   const vcard = await lost.request.get(`${APP}${vcardHref}`);
   if (!vcard.ok() || !(vcard.headers()["content-type"] ?? "").startsWith("text/vcard")) throw new Error(`vcard: ${vcard.status()}`);
@@ -2729,7 +2732,8 @@ try {
   await lost.getByRole("heading", { name: "לידים שמחכים", level: 1 }).waitFor();
   if (await lost.getByRole("link", { name: "כפול שני", exact: true }).count()) throw new Error("an answered lead still waits");
   await lost.goto(secondDupUrl);
-  // a summary to send outside the system: text only, no link into it (GAP-04)
+  // a summary to send outside the system: text only, no link into it (GAP-04); in "עוד פעולות" since issue #30
+  await lost.getByRole("button", { name: "עוד פעולות", exact: true }).click();
   const summaryHref = await lost.getByRole("link", { name: /שליחת הסיכום ב-WhatsApp/ }).getAttribute("href");
   const summaryText = decodeURIComponent(new URL(summaryHref).searchParams.get("text") ?? "");
   if (summaryText !== "*כפול שני*\nטלפון: 054-9998877" || summaryText.includes("http")) throw new Error(`summary: ${summaryText}`);
@@ -2914,6 +2918,8 @@ try {
     [orgId, ronitId],
   );
   await lost.goto(`${orgUrl}/leads/${sharedLeadId}`);
+  // issue #30: the lead card's share is in "עוד פעולות"
+  await lost.getByRole("button", { name: "עוד פעולות", exact: true }).click();
   await lost.getByRole("button", { name: /^שיתוף$/ }).click();
   const shareWindow = lost.getByRole("dialog", { name: "שיתוף הרשומה" });
   await shareWindow.getByText("הרשומה לא משותפת עם אף אחד.").waitFor();
@@ -2928,6 +2934,7 @@ try {
   }
   // the page counts the share on its button, and the window lists it
   await lost.reload();
+  await lost.getByRole("button", { name: "עוד פעולות", exact: true }).click();
   await lost.getByRole("button", { name: "שיתוף (1)", exact: true }).click();
   await shareWindow.getByText(/דנה חברה · צפייה/).waitFor();
   await shot(lost, "122-record-share-360");
@@ -2958,6 +2965,7 @@ try {
   }
   if (sharesLeft !== 0) throw new Error("the share was not removed");
   await lost.reload();
+  await lost.getByRole("button", { name: "עוד פעולות", exact: true }).click();
   await lost.getByRole("button", { name: "שיתוף", exact: true }).waitFor();
 
   step("webhooks: the settings page opens with an existing address and shows its actions (owner's 21 December report)");

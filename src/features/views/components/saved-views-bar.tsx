@@ -76,7 +76,7 @@ export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId
           );
         })}
         {canSave && !saving ? (
-          <Button variant="ghost" size="sm" onClick={() => setSaving(true)}>
+          <Button variant="secondary" size="sm" onClick={() => setSaving(true)}>
             שמירת התצוגה
           </Button>
         ) : null}

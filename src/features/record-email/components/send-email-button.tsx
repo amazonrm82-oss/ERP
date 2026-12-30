@@ -14,6 +14,8 @@ type Props = {
   businessName: string;
   timeZone: string;
   canManageTemplates: boolean;
+  // issue #30: the screen's one main action (a filled button); the default stays the quiet secondary look
+  primary?: boolean;
 };
 
 /**
@@ -21,7 +23,7 @@ type Props = {
  * both again). Nothing when the record has no email address to send to (a deal: its contact's). The page wraps it in
  * <Suspense>, so the card renders first.
  */
-export async function SendEmailButton({ orgId, kind, recordId, userName, businessName, timeZone, canManageTemplates }: Props) {
+export async function SendEmailButton({ orgId, kind, recordId, userName, businessName, timeZone, canManageTemplates, primary = false }: Props) {
   // AI-04 (704) ב: a draft to copy beside the template-only send, while AI is on and for a person who may write
   const [setup, aiDraft] = await Promise.all([getRecordEmailSetup(orgId, kind, recordId), aiDraftDefaults(orgId)]);
   if (!setup) return null;
@@ -43,6 +45,7 @@ export async function SendEmailButton({ orgId, kind, recordId, userName, busines
       aiTone={aiDraft?.tone ?? null}
       repliesToSystem={inboundEmailReady()}
       signature={setup.signature}
+      primary={primary}
     />
   );
 }

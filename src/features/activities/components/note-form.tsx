@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useId, useRef, useState } from "react";
 
 import { FormError } from "@/components/ui/feedback";
+import { UploadIcon } from "@/components/ui/icons";
 import { Checkbox, SelectField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { MentionCandidate } from "@/features/mentions/token";
@@ -89,18 +90,33 @@ export function NoteForm({ orgId, subject, mentions, choices = BASE_CHOICES }: P
       {failure?.fieldErrors?.private ? <FormError message={failure.fieldErrors.private} /> : null}
       {/* REC-07: files on the entry, seen by whoever sees the entry */}
       <div>
-        <label htmlFor={fileInputId} className="text-sm font-medium">
+        {/* issue #30 (owner (1077) א): a styled "צירוף קבצים" button instead of the browser's own file field; the input
+            itself stays (hidden to the eye, reached by the keyboard), and the chosen files' names are listed under it */}
+        <label
+          htmlFor={fileInputId}
+          className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-canvas has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent"
+        >
+          <UploadIcon className="size-4 text-accent" />
           צירוף קבצים
+          <input
+            ref={fileInput}
+            id={fileInputId}
+            type="file"
+            multiple
+            accept={ACCEPT}
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            className="sr-only"
+          />
         </label>
-        <input
-          ref={fileInput}
-          id={fileInputId}
-          type="file"
-          multiple
-          accept={ACCEPT}
-          onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-          className="mt-1 block w-full text-sm text-ink-soft file:me-3 file:rounded-md file:border file:border-line-strong file:bg-surface file:px-3 file:py-1.5 file:text-sm"
-        />
+        {files.length > 0 ? (
+          <ul className="mt-1.5 space-y-0.5 text-sm text-ink-soft">
+            {files.map((file, index) => (
+              <li key={`${index}-${file.name}`} dir="auto" className="break-all">
+                {file.name}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <p className="mt-1 text-xs text-ink-soft">עד 25 MB לקובץ. הקבצים מוצגים גם בכרטיס הקבצים של הרשומה.</p>
       </div>
       {failure && !failure.fieldErrors ? <FormError message={failure.message} /> : null}

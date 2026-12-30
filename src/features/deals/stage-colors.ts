@@ -35,6 +35,24 @@ export const STAGE_RULE: Record<StageColor, string> = {
   neutral: "border-t-line-strong",
 };
 
+// issue #30: the board's column header is neutral, with a dot. A stage's own colour stays; without one the dot says the
+// kind with a fixed meaning: neutral for an open stage, green for won, red for lost (the kind is written next to it too).
+const BOARD_KIND_TONE: Record<StageKind, StageColor> = { open: "neutral", won: "success", lost: "danger" };
+
+/** The tone of a board column's dot: the stage's own colour, else its kind's fixed meaning. */
+export function boardStageTone(stage: { kind: StageKind; color?: string | null }): StageColor {
+  return stageColor(stage.color) ?? BOARD_KIND_TONE[stage.kind];
+}
+
+// The dot by a board column's name. Full class names, so Tailwind sees them; text colours, so each passes on a card.
+export const STAGE_DOT: Record<StageColor, string> = {
+  accent: "bg-accent",
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-danger",
+  neutral: "bg-ink-soft",
+};
+
 /** Days a deal may stay in a stage before it counts as stuck (time in stage, not idle time), when the stage sets none (spec 22.9). */
 export const DEFAULT_ROT_DAYS = 14;
 export const MAX_ROT_DAYS = 365;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { stageSchema } from "@/features/customization/schema";
-import { MAX_ROT_DAYS, STAGE_COLOR_VALUES, STAGE_RULE, stageColor, stageTone } from "@/features/deals/stage-colors";
+import { boardStageTone, MAX_ROT_DAYS, STAGE_COLOR_VALUES, STAGE_DOT, STAGE_RULE, stageColor, stageTone } from "@/features/deals/stage-colors";
 import { latestMigrationText } from "./helpers/migrations";
 
 const base = { name: "הצעת מחיר", kind: "open", probability: "50" };
@@ -17,6 +17,14 @@ describe("stage settings (DEAL-01)", () => {
     expect(keys).toEqual([...STAGE_COLOR_VALUES]);
     expect(sql).toContain(`rot_days <= ${MAX_ROT_DAYS}`);
     expect(Object.keys(STAGE_RULE).sort()).toEqual([...STAGE_COLOR_VALUES].sort());
+  });
+
+  it("issue #30: a board column's dot keeps a stage's own colour, else neutral open, green won, red lost", () => {
+    expect(Object.keys(STAGE_DOT).sort()).toEqual([...STAGE_COLOR_VALUES].sort());
+    expect(boardStageTone({ kind: "open", color: null })).toBe("neutral");
+    expect(boardStageTone({ kind: "won", color: null })).toBe("success");
+    expect(boardStageTone({ kind: "lost", color: null })).toBe("danger");
+    expect(boardStageTone({ kind: "open", color: "warning" })).toBe("warning");
   });
 
   it("an empty colour means by kind; an unknown one is refused", () => {

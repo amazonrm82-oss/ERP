@@ -37,6 +37,8 @@ import type { MeetingTypeChoice } from "@/features/meeting-types/schema";
 import { MEETING_STATUS_LABEL, MEETING_TYPE_LABEL } from "@/features/meetings/schema";
 import { PrintAgenda } from "@/features/print/components/print-agenda";
 import { PrintButton } from "@/features/print/components/print-button";
+import { MoreActions } from "@/components/ui/more-actions";
+import { WidePage } from "@/components/wide-page";
 import { PrintHeader } from "@/features/print/components/print-header";
 import { listMembers, orgHasFeature } from "@/features/settings/queries";
 import { visibleTeamOptions } from "@/features/settings/team-tree";
@@ -217,15 +219,15 @@ export default async function CalendarPage({ params, searchParams }: Props) {
 
   return (
     <>
+      <WidePage />
       <PrintHeader orgName={context.org.name} timeZone={timeZone} />
       <PageHeader
         title="יומן"
         description={`פגישות ומשימות עם מועד${whose}${whereText}.`}
         actions={
           <>
-            {/* GAP-11: the shown days as a plain list on paper */}
-            <PrintButton />
-            {context.canWrite ? <BlockTimeButton orgId={orgId} today={today} timeZone={timeZone} /> : null}
+            {/* issue #30: one main action; "תזכורות למחר" and "הדפסה" wait in "עוד פעולות" */}
+            {context.canWrite ? <BlockTimeButton orgId={orgId} today={today} timeZone={timeZone} primary /> : null}
             {classesOn ? (
               // PKG-05: classes and group sessions
               <Link href={classesPath(orgId)} className={buttonClasses("secondary", "md", "print:hidden")}>
@@ -233,10 +235,14 @@ export default async function CalendarPage({ params, searchParams }: Props) {
                 שיעורים
               </Link>
             ) : null}
-            <Link href={tomorrowPath(orgId)} className={buttonClasses("secondary", "md", "print:hidden")}>
-              <ChatIcon className="size-5 text-accent" />
-              תזכורות למחר
-            </Link>
+            <MoreActions size="md">
+              <Link href={tomorrowPath(orgId)} className={buttonClasses("secondary", "md", "print:hidden")}>
+                <ChatIcon className="size-5 text-accent" />
+                תזכורות למחר
+              </Link>
+              {/* GAP-11: the shown days as a plain list on paper */}
+              <PrintButton />
+            </MoreActions>
             <span className="contents print:hidden">
               <ScreenHelp orgId={orgId} screen="calendar" />
             </span>

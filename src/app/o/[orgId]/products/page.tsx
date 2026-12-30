@@ -11,6 +11,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { CUSTOM_PREFIX, resolveColumns } from "@/features/list-columns/columns";
 import { sortableField } from "@/features/custom-fields/types";
 import { readProductImages } from "@/features/products/image-server";
+import { ListTools } from "@/components/list-tools";
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
 import { getListColumns } from "@/features/list-columns/queries";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
@@ -160,24 +161,23 @@ export default async function ProductsPage({ params, searchParams }: Props) {
         actions={
           <>
             {/* LIB-01: the content library (catalogs, price lists, presentations), in every plan */}
-            <ButtonLink href={libraryPath(orgId)} variant="ghost">
+            <ButtonLink href={libraryPath(orgId)} variant="secondary">
               ספריית תוכן
             </ButtonLink>
             {/* PL-01: the further price lists, readable by everyone, when the plan holds them */}
             {hasPriceLists ? (
-              <ButtonLink href={priceListsPath(orgId)} variant="ghost">
+              <ButtonLink href={priceListsPath(orgId)} variant="secondary">
                 מחירונים
               </ButtonLink>
             ) : null}
             {showBulkPrices ? (
-              <ButtonLink href={`${productsPath(orgId)}/bulk-prices`} variant="ghost">
+              <ButtonLink href={`${productsPath(orgId)}/bulk-prices`} variant="secondary">
                 עדכון מחירים גורף
               </ButtonLink>
             ) : null}
             {newButton || exportAllowed ? (
               <>
-              {/* PRD-05: export with the list's filters; import through the import wizard */}
-              {exportAllowed ? <ExportMenu href={exportHref(productsPath(orgId), listHref(1, sortValue(sort)))} /> : null}
+              {/* PRD-05: import through the import wizard (the export with the list's filters is in the toolbar, issue #30) */}
               {canImportProducts ? (
                 <ButtonLink href={`${paths.importNew(orgId)}?entity=product`} variant="secondary">
                   ייבוא
@@ -190,71 +190,81 @@ export default async function ProductsPage({ params, searchParams }: Props) {
         }
       />
 
-      <SavedViewsBar
-        orgId={orgId}
-        objectType="product"
-        listPath={productsPath(orgId)}
-        views={views}
-        activeViewId={activeView?.id ?? null}
-        current={{ ...kept, f: filterParam ?? undefined }}
-        currentSort={sortValue(sort)}
-        currentColumns={shownColumns}
-        teams={viewData.teams}
-        canSave={context.role !== "viewer"}
-        canShare={context.role === "owner" || context.role === "admin"}
-      />
-      <div className="mb-3 flex flex-wrap items-start justify-end gap-2">
-        <AdvancedFilter fields={filter.fields} current={filter.tree} skipped={filter.skipped} listPath={productsPath(orgId)} keep={kept} />
-        {activeView?.config.columns ? (
-          <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
-        ) : (
-          <ColumnsPanel orgId={orgId} object="product" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
-        )}
-      </div>
-
-      <Form action={productsPath(orgId)} role="search" className="mb-4 flex flex-wrap items-end gap-2">
-        {/* the advanced filter stays when the search or a select changes */}
-        {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
-        <TextField
-          label="חיפוש מוצרים"
-          hideLabel
-          name="q"
-          type="search"
-          placeholder='חיפוש לפי שם, מק"ט או ברקוד'
-          defaultValue={search}
-          className="min-w-0 flex-[1_1_14rem] sm:max-w-md"
-        />
-        {categories.length > 0 ? (
-          <SelectField label="קטגוריה" hideLabel name="category" defaultValue={categoryId ?? ""} className="flex-[1_1_9rem] sm:max-w-56">
-            <option value="">כל הקטגוריות</option>
-            {categoryOptions(categories).map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </SelectField>
-        ) : null}
-        <SelectField label="סוג" hideLabel name="kind" defaultValue={kind ?? ""} className="flex-[1_1_8rem] sm:max-w-44">
-          <option value="">כל הסוגים</option>
-          {PRODUCT_KINDS.map((value) => (
-            <option key={value} value={value}>
-              {PRODUCT_KIND_LABELS[value]}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField label="מצב" hideLabel name="status" defaultValue={status} className="flex-[1_1_8rem] sm:max-w-44">
-          <option value="">פעילים ולא פעילים</option>
-          {PRODUCT_STATUS_FILTERS.map((value) => (
-            <option key={value} value={value}>
-              {STATUS_LABELS[value]}
-            </option>
-          ))}
-        </SelectField>
-        <button type="submit" className={buttonClasses("secondary")}>
-          <SearchIcon className="size-4.5" />
-          חיפוש
-        </button>
-      </Form>
+      {/* issue #30: one toolbar row on a computer (search and filters, then the advanced filter, columns and export), the
+          top of the table's card; the saved views in the same card under it */}
+      <ListTools
+        active={[categoryId, kind, status, filter.tree].filter(Boolean).length}
+        search={
+          <Form action={productsPath(orgId)} role="search" className="flex flex-wrap items-end gap-2">
+            {/* the advanced filter stays when the search or a select changes */}
+            {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
+            <TextField
+              label="חיפוש מוצרים"
+              hideLabel
+              name="q"
+              type="search"
+              placeholder='חיפוש לפי שם, מק"ט או ברקוד'
+              defaultValue={search}
+              className="min-w-0 flex-[1_1_14rem] sm:max-w-md"
+            />
+            {categories.length > 0 ? (
+              <SelectField label="קטגוריה" hideLabel name="category" defaultValue={categoryId ?? ""} className="flex-[1_1_9rem] sm:max-w-56">
+                <option value="">כל הקטגוריות</option>
+                {categoryOptions(categories).map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </SelectField>
+            ) : null}
+            <SelectField label="סוג" hideLabel name="kind" defaultValue={kind ?? ""} className="flex-[1_1_8rem] sm:max-w-44">
+              <option value="">כל הסוגים</option>
+              {PRODUCT_KINDS.map((value) => (
+                <option key={value} value={value}>
+                  {PRODUCT_KIND_LABELS[value]}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField label="מצב" hideLabel name="status" defaultValue={status} className="flex-[1_1_8rem] sm:max-w-44">
+              <option value="">פעילים ולא פעילים</option>
+              {PRODUCT_STATUS_FILTERS.map((value) => (
+                <option key={value} value={value}>
+                  {STATUS_LABELS[value]}
+                </option>
+              ))}
+            </SelectField>
+            <button type="submit" className={buttonClasses("secondary")}>
+              <SearchIcon className="size-4.5" />
+              חיפוש
+            </button>
+          </Form>
+        }
+      >
+        <div className="md:order-last md:basis-full [&>div]:mb-0">
+          <SavedViewsBar
+            orgId={orgId}
+            objectType="product"
+            listPath={productsPath(orgId)}
+            views={views}
+            activeViewId={activeView?.id ?? null}
+            current={{ ...kept, f: filterParam ?? undefined }}
+            currentSort={sortValue(sort)}
+            currentColumns={shownColumns}
+            teams={viewData.teams}
+            canSave={context.role !== "viewer"}
+            canShare={context.role === "owner" || context.role === "admin"}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-2 md:ms-auto md:justify-end">
+          <AdvancedFilter fields={filter.fields} current={filter.tree} skipped={filter.skipped} listPath={productsPath(orgId)} keep={kept} />
+          {activeView?.config.columns ? (
+            <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
+          ) : (
+            <ColumnsPanel orgId={orgId} object="product" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
+          )}
+          {exportAllowed ? <ExportMenu href={exportHref(productsPath(orgId), listHref(1, sortValue(sort)))} /> : null}
+        </div>
+      </ListTools>
 
       {products.length > 0 ? (
         <>
@@ -285,7 +295,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
               );
             })}
           </ul>
-          <div className="hidden md:block">
+          <div data-list-body="" className="hidden md:block">
             <ProductsTable
               orgId={orgId}
               products={products}

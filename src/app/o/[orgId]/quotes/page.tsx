@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { ListTools } from "@/components/list-tools";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
@@ -86,68 +87,74 @@ export default async function QuotesPage({ params, searchParams }: Props) {
       <PageHeader
         title="הצעות מחיר"
         description="כל הצעות המחיר של העסקאות ואנשי הקשר שאתם רואים. הצעה חדשה יוצרים מתוך עסקה או איש קשר."
-        actions={
-          <>
-            {exportAllowed ? <ExportMenu href={exportHref(quotesPath(orgId), quoteListHref(orgId, shownFilters, 1, { f: filterParam }))} /> : null}
-            <ScreenHelp orgId={orgId} screen="quotes" />
-          </>
-        }
+        actions={<ScreenHelp orgId={orgId} screen="quotes" />}
       />
-      <SavedViewsBar
-        orgId={orgId}
-        objectType="quote"
-        listPath={quotesPath(orgId)}
-        views={views}
-        activeViewId={activeView?.id ?? null}
-        current={{ ...kept, f: filterParam ?? undefined }}
-        currentSort={sortValue(sort)}
-        currentColumns={shownColumns}
-        teams={viewData.teams}
-        canSave={context.role !== "viewer"}
-        canShare={context.role === "owner" || context.role === "admin"}
-      />
-      <div className="mb-3 flex flex-wrap items-start justify-end gap-2">
-        <AdvancedFilter fields={filter.fields} current={filter.tree} skipped={filter.skipped} listPath={quotesPath(orgId)} keep={kept} />
-        {activeView?.config.columns ? (
-          <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
-        ) : (
-          <ColumnsPanel orgId={orgId} object="quote" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
-        )}
-      </div>
-      <FilterBar label="סינון הצעות" action={quotesPath(orgId)} clearHref={filtered ? quotesPath(orgId) : null}>
-        {/* the advanced filter and the sort stay when a select changes */}
-        {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
-        {sortValue(sort) !== sortValue(QUOTE_DEFAULT_SORT) ? <input type="hidden" name="sort" value={sortValue(sort)} /> : null}
-        <FilterField label="מצב">
-          <Select name="status" defaultValue={filters.status ?? ""} className="w-36">
-            <option value="">הכול</option>
-            {QUOTE_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {QUOTE_STATUS_LABELS[status]}
-              </option>
-            ))}
-          </Select>
-        </FilterField>
-        <FilterField label="אחראי">
-          <Select name="owner" defaultValue={filters.ownerId ?? ""} className="w-44">
-            <option value="">כולם</option>
-            {members
-              .filter((member) => member.status === "active" || member.userId === filters.ownerId)
-              .map((member) => (
-                <option key={member.userId} value={member.userId}>
-                  {member.name}
-                </option>
-              ))}
-          </Select>
-        </FilterField>
-        <FilterField label="מתאריך">
-          <Input type="date" name="from" defaultValue={filters.from ?? ""} className="w-40" />
-        </FilterField>
-        <FilterField label="עד תאריך">
-          <Input type="date" name="to" defaultValue={filters.to ?? ""} className="w-40" />
-        </FilterField>
-      </FilterBar>
       <OwnerSortNote show={ownerSortFellBack} />
+      {/* issue #30: one toolbar row on a computer (the filters, then the advanced filter, columns and export), the top of
+          the table's card; the saved views in the same card under it. "ייצוא" moved here from the header */}
+      <ListTools
+        active={[filters.status, filters.ownerId, filters.from, filters.to, filter.tree].filter(Boolean).length}
+        search={
+          <FilterBar label="סינון הצעות" action={quotesPath(orgId)} clearHref={filtered ? quotesPath(orgId) : null} spaced={false}>
+            {/* the advanced filter and the sort stay when a select changes */}
+            {filterParam ? <input type="hidden" name="f" value={filterParam} /> : null}
+            {sortValue(sort) !== sortValue(QUOTE_DEFAULT_SORT) ? <input type="hidden" name="sort" value={sortValue(sort)} /> : null}
+            <FilterField label="מצב">
+              <Select name="status" defaultValue={filters.status ?? ""} className="w-36">
+                <option value="">הכול</option>
+                {QUOTE_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {QUOTE_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+            <FilterField label="אחראי">
+              <Select name="owner" defaultValue={filters.ownerId ?? ""} className="w-44">
+                <option value="">כולם</option>
+                {members
+                  .filter((member) => member.status === "active" || member.userId === filters.ownerId)
+                  .map((member) => (
+                    <option key={member.userId} value={member.userId}>
+                      {member.name}
+                    </option>
+                  ))}
+              </Select>
+            </FilterField>
+            <FilterField label="מתאריך">
+              <Input type="date" name="from" defaultValue={filters.from ?? ""} className="w-40" />
+            </FilterField>
+            <FilterField label="עד תאריך">
+              <Input type="date" name="to" defaultValue={filters.to ?? ""} className="w-40" />
+            </FilterField>
+          </FilterBar>
+        }
+      >
+        <div className="md:order-last md:basis-full [&>div]:mb-0">
+          <SavedViewsBar
+            orgId={orgId}
+            objectType="quote"
+            listPath={quotesPath(orgId)}
+            views={views}
+            activeViewId={activeView?.id ?? null}
+            current={{ ...kept, f: filterParam ?? undefined }}
+            currentSort={sortValue(sort)}
+            currentColumns={shownColumns}
+            teams={viewData.teams}
+            canSave={context.role !== "viewer"}
+            canShare={context.role === "owner" || context.role === "admin"}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-2 md:ms-auto md:self-end md:justify-end">
+          <AdvancedFilter fields={filter.fields} current={filter.tree} skipped={filter.skipped} listPath={quotesPath(orgId)} keep={kept} />
+          {activeView?.config.columns ? (
+            <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
+          ) : (
+            <ColumnsPanel orgId={orgId} object="quote" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
+          )}
+          {exportAllowed ? <ExportMenu href={exportHref(quotesPath(orgId), quoteListHref(orgId, shownFilters, 1, { f: filterParam }))} /> : null}
+        </div>
+      </ListTools>
       {quotes.length === 0 ? (
         <Card>
           <EmptyState
@@ -183,7 +190,7 @@ export default async function QuotesPage({ params, searchParams }: Props) {
               </li>
             ))}
           </ul>
-          <div className="hidden md:block">
+          <div data-list-body="" className="hidden md:block">
             <QuotesTable
               orgId={orgId}
               quotes={quotes}
