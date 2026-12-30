@@ -81,6 +81,8 @@ describe("WEB-06 status view", () => {
     expect(isPublicPath("/status/x")).toBe(false);
     expect(read("src/app/robots.ts")).toContain('"/status$"');
     expect(read("src/app/sitemap.ts")).toContain("paths.status");
-    expect(read("src/features/landing/components/sections.tsx")).toContain("paths.status");
+    // issue 31 (1.4): the footer's "מוצר" column, from site-nav.ts
+    expect(read("src/features/landing/site-nav.ts")).toContain('{ href: paths.status, label: "מצב המערכת" }');
+    expect(read("src/features/landing/components/sections.tsx")).toContain("FOOTER_PRODUCT.map");
   });
 });

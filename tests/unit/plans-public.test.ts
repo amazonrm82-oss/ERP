@@ -118,6 +118,8 @@ describe("LND-13: the landing page's price list", () => {
     expect(server).toMatch(/tags: \[PLANS_PUBLIC_CACHE_TAG\]/);
     expect(server).toMatch(/revalidate: 3600/);
     expect(server).not.toMatch(/supabase\/service|createServiceClient/);
-    expect(read("src/app/page.tsx")).toContain("<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} />");
+    expect(read("src/app/page.tsx")).toContain("<PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />");
+    // issue 31 (1.3): the price list's own page reads through the same cached reader
+    expect(read("src/app/pricing/page.tsx")).toContain("const plans = await readPublicPlans();");
   });
 });

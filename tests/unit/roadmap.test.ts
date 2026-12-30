@@ -62,7 +62,9 @@ describe("TRU-01 roadmap", () => {
   it("the public page is published as approved (answer 192): in the sitemap and the footer, indexable, the note under it", () => {
     const read = (f: string) => readFileSync(f, "utf8");
     expect(read("src/app/sitemap.ts")).toContain("paths.roadmap");
-    expect(read("src/components/public-shell.tsx")).toContain("paths.roadmap");
+    // issue 31 (1.4): the one footer of the site (the help center's too), from site-nav.ts
+    expect(read("src/components/public-shell.tsx")).toContain("<LandingFooter />");
+    expect(read("src/features/landing/site-nav.ts")).toContain('{ href: paths.roadmap, label: "מפת דרכים" }');
     const page = read("src/app/help/roadmap/page.tsx");
     expect(page).not.toContain("robots");
     expect(page).toContain("PUBLIC_ROADMAP_NOTE");
