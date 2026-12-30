@@ -16,6 +16,8 @@ import {
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/feedback";
+import { BoardIcon } from "@/components/ui/icons";
 import { LONG_PRESS_MS, pressDistance, pressOutcome } from "@/features/calendar/long-press";
 import { STAGE_KIND_LABELS } from "@/features/customization/labels";
 
@@ -528,17 +530,17 @@ export function DealsBoard({ orgId, board, canWrite, hrefs, stuck, lossReasons, 
                     )}
                   >
                     {!loaded && stageDeals.length === 0 ? (
-                      <p className="px-2 py-4 text-center text-sm text-ink-soft">
-                        {count === 0 ? (
-                          "אין עסקאות בשלב הזה"
-                        ) : (
+                      count === 0 ? (
+                        <EmptyState compact icon={<BoardIcon />} title="אין עסקאות בשלב הזה" />
+                      ) : (
+                        <p className="px-2 py-4 text-center text-sm text-ink-soft">
                           <Link href={hrefs.showClosed} className="text-accent-strong underline underline-offset-4">
                             הצגת {formatNumber(count)} העסקאות
                           </Link>
-                        )}
-                      </p>
+                        </p>
+                      )
                     ) : stageDeals.length === 0 ? (
-                      <p className="px-2 py-4 text-center text-sm text-ink-soft">אין עסקאות בשלב הזה</p>
+                      <EmptyState compact icon={<BoardIcon />} title="אין עסקאות בשלב הזה" />
                     ) : (
                       <ul className="space-y-2">
                         {stageDeals.map((deal) => (

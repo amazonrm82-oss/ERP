@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { DateField } from "@/components/ui/date-picker";
 import { Dialog } from "@/components/ui/dialog";
-import { FormError } from "@/components/ui/feedback";
+import { EmptyState, FormError } from "@/components/ui/feedback";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { LossFields } from "@/features/deal-loss-reasons/components/loss-fields";
 import { AskedFields } from "@/features/custom-fields/components/asked-fields";
@@ -56,7 +56,7 @@ export function ForecastOverdueDeals({ orgId, deals, total, setup }: Props) {
     <Card aria-labelledby="overdue-deals-title" id="overdue-deals" className="scroll-mt-20">
       <CardHeader id="overdue-deals-title" title="עסקאות שתאריך הסגירה שלהן עבר" />
       {deals.length === 0 ? (
-        <p className="px-4 py-6 text-md text-ink-soft sm:px-5">אין עסקאות פתוחות שתאריך הסגירה שלהן עבר.</p>
+        <EmptyState compact kind="done" title="אין עסקאות פתוחות שתאריך הסגירה שלהן עבר." />
       ) : (
         <ul className="divide-y divide-line">
           {deals.map((deal) => {

@@ -319,7 +319,7 @@ export default async function TasksPage({ params, searchParams }: Props) {
                 {group.truncated ? " מוצגות 300 המשימות הראשונות." : null}
               </p>
               {group.tasks.length === 0 ? (
-                <p className="px-4 py-3 text-sm text-ink-soft sm:px-5">אין משימות פתוחות.</p>
+                <EmptyState compact kind="done" title="אין משימות פתוחות." />
               ) : (
                 <ul className="divide-y divide-line">
                   {group.tasks.map((task) => (

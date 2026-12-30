@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
+import { QuoteIcon } from "@/components/ui/icons";
 import { ListTools } from "@/components/list-tools";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/ui/page-header";
@@ -158,6 +159,8 @@ export default async function QuotesPage({ params, searchParams }: Props) {
       {quotes.length === 0 ? (
         <Card>
           <EmptyState
+            kind={filtered ? "search" : "start"}
+            icon={<QuoteIcon />}
             title={filtered ? "אין הצעות לפי הסינון" : "עוד אין הצעות מחיר"}
             description={filtered ? "נסו סינון אחר, או נקו אותו." : "הצעת מחיר יוצרים מתוך עסקה או איש קשר, בכרטיס \"הצעות מחיר\"."}
           />
