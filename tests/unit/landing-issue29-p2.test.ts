@@ -84,9 +84,11 @@ describe("issue 29, priorities 2 and 3", () => {
   it("2.1: on a phone the bar is one row of 56px at most: logo, הרשמה and a menu holding יכולות, מחירון and כניסה", () => {
     const sections = read(`${LANDING}/sections.tsx`);
     const nav = sections.slice(sections.indexOf("export function LandingNav("), sections.indexOf("function ProductMock("));
-    const menu = nav.slice(nav.indexOf("<details className={styles.navMenu}>"));
+    const menu = nav.slice(nav.indexOf('<details className={styles.navMenu} data-nav-disclosure="">'));
     expect(menu).toContain(">תפריט</summary>");
-    for (const href of ["paths.features", "paths.pricing", "paths.login"]) expect(menu).toContain(`<Link href={${href}}>`);
+    // issue 31 (1.1): the menu holds the bar's links from site-nav.ts, and sign-in
+    for (const link of ["NAV_FEATURES", "NAV_PRICING", "NAV_HELP"]) expect(menu).toContain(`<Link href={${link}.href}>{${link}.label}</Link>`);
+    expect(menu).toContain("<Link href={paths.login}>כניסה</Link>");
     const sheet = css();
     const phone = sheet.slice(sheet.indexOf("/* issue 29 (2.1)"));
     expect(phone).toMatch(/\.navInner \{\s*min-height: 56px;/);

@@ -113,8 +113,9 @@ describe("LND-20 v2 price cards", () => {
   it("1051: the top bar links the capabilities and the price list beside sign-in", () => {
     const src = read("src/features/landing/components/sections.tsx");
     const nav = src.slice(src.indexOf("export function LandingNav"), src.indexOf("function ProductMock"));
-    expect(nav).toContain("<Link href={paths.features}>יכולות</Link>");
-    expect(nav).toContain("<Link href={paths.pricing}>מחירון</Link>");
+    // issue 31 (1.1): the labels live in site-nav.ts
+    expect(nav).toContain("{NAV_FEATURES.label}");
+    expect(nav).toContain("{NAV_PRICING.label}");
     expect(nav.indexOf("navLinks")).toBeLessThan(nav.indexOf("navActions"));
   });
 

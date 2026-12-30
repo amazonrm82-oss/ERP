@@ -197,6 +197,82 @@
 .navMenu a:hover {
   background: var(--color-ln-bg2);
 }
+/* issue 31 (1.1): the industries group inside the phone's menu (a heading line, its two links under it) */
+.navMenu ul ul {
+  position: static;
+  min-width: 0;
+  padding: 0 0 0 0;
+  padding-inline-start: 12px;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+.navGroup {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--color-ln-muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+/* issue 31 (1.1): "ענפים" on the computer, a small menu under the bar's link */
+.navDrop {
+  position: relative;
+}
+.navDrop summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--color-ln-fg);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  list-style: none;
+}
+.navDrop summary::-webkit-details-marker {
+  display: none;
+}
+.navDrop summary::after {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-inline-end: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.navDrop[open] summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.navDrop summary:hover {
+  text-decoration: underline;
+}
+.navDrop ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 25;
+  min-width: 12rem;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--color-ln-card);
+  border: 1px solid var(--color-ln-line);
+  border-radius: 12px;
+  box-shadow: var(--ln-shadow);
+}
+.navDrop ul a {
+  display: flex;
+  width: 100%;
+  border-radius: 8px;
+}
+.navDrop ul a:hover {
+  background: var(--color-ln-bg2);
+  text-decoration: none;
+}
 /* issue 29 (2.3): the phone's bottom bar (sticky-bar.tsx); never on the computer, above the home indicator */
 .sticky {
   display: none;

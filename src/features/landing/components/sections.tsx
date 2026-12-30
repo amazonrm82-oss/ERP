@@ -15,9 +15,11 @@ import logoDark from "@/assets/mexuz-logo-dark.png";
 
 import { adSourcesSoon, leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
 import { INDUSTRY_PAGE_LINKS } from "../industries";
+import { NAV_FEATURES, NAV_HELP, NAV_INDUSTRIES, NAV_INDUSTRIES_LABEL, NAV_PRICING } from "../site-nav";
 import { TRIAL_DAYS } from "../pricing";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { HeroCanvas } from "./hero-canvas";
+import { NavDisclosures } from "./nav-disclosures";
 import styles from "./landing.module.css";
 import { PauseButton } from "./pause-button";
 import { RotWord } from "./rot-word";
@@ -50,10 +52,22 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
         <Link href={paths.landing} aria-label="Mexuz, לדף הבית" className="rounded-md">
           <Image src={logoDark} alt="" priority className={styles.logo} sizes="160px" />
         </Link>
-        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they are in the menu (issue 29, 2.1) */}
+        {/* 1051 (owner): the capabilities and the price list beside sign-in; issue 31 (1.1), owner (1088) א: the industries menu
+            and the help center too. Below 560px they are all in the one menu (issue 29, 2.1). */}
         <nav aria-label="ניווט באתר" className={styles.navLinks}>
-          <Link href={paths.features}>יכולות</Link>
-          <Link href={paths.pricing}>מחירון</Link>
+          <Link href={NAV_FEATURES.href}>{NAV_FEATURES.label}</Link>
+          <details className={styles.navDrop} data-nav-disclosure="">
+            <summary>{NAV_INDUSTRIES_LABEL}</summary>
+            <ul>
+              {NAV_INDUSTRIES.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href}>{item.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+          <Link href={NAV_PRICING.href}>{NAV_PRICING.label}</Link>
+          <Link href={NAV_HELP.href}>{NAV_HELP.label}</Link>
         </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
           <Link href={paths.login} className={`${styles.btn} ${styles.ghost} ${styles.navLogin}`}>
@@ -62,16 +76,31 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
           <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
             הרשמה
           </SignupLink>
-          {/* issue 29 (2.1): below 560px the bar is one row; the capabilities, the price list and sign-in move into this menu
+          {/* issue 29 (2.1): below 560px the bar is one row; the site's links and sign-in move into this menu
               (owner (1085) ב: "תפריט", the word a first-time visitor looks for) */}
-          <details className={styles.navMenu}>
+          <details className={styles.navMenu} data-nav-disclosure="">
             <summary className={`${styles.btn} ${styles.ghost}`}>תפריט</summary>
             <ul>
               <li>
-                <Link href={paths.features}>יכולות</Link>
+                <Link href={NAV_FEATURES.href}>{NAV_FEATURES.label}</Link>
               </li>
               <li>
-                <Link href={paths.pricing}>מחירון</Link>
+                <span className={styles.navGroup} id="nav-menu-industries">
+                  {NAV_INDUSTRIES_LABEL}
+                </span>
+                <ul aria-labelledby="nav-menu-industries">
+                  {NAV_INDUSTRIES.map((item) => (
+                    <li key={item.href}>
+                      <Link href={item.href}>{item.label}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+              <li>
+                <Link href={NAV_PRICING.href}>{NAV_PRICING.label}</Link>
+              </li>
+              <li>
+                <Link href={NAV_HELP.href}>{NAV_HELP.label}</Link>
               </li>
               <li>
                 <Link href={paths.login}>כניסה</Link>
@@ -79,6 +108,7 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
             </ul>
           </details>
         </nav>
+        <NavDisclosures />
       </div>
     </header>
   );

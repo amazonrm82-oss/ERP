@@ -1,0 +1,19 @@
+import { paths } from "@/lib/paths";
+
+import { INDUSTRY_PAGE_LINKS } from "./industries";
+
+// Issue 31 (1.1): the marketing site's top bar, in one place, so the bar on the computer and the phone's menu list the same
+// links. Owner's answer (1088) א: the new labels "ענפים" and "עזרה" are approved; every other label is an existing one.
+
+export type SiteLink = { href: string; label: string };
+
+/** The industries menu's own label (1088 א). */
+export const NAV_INDUSTRIES_LABEL = "ענפים";
+
+export const NAV_FEATURES: SiteLink = { href: paths.features, label: "יכולות" };
+export const NAV_PRICING: SiteLink = { href: paths.pricing, label: "מחירון" };
+/** 1088 א: "עזרה", to the public help center. */
+export const NAV_HELP: SiteLink = { href: paths.help, label: "עזרה" };
+
+/** The industry pages under "ענפים", by the pages' own labels ("קליניקות", "סטודיו וקורסים"). */
+export const NAV_INDUSTRIES: readonly SiteLink[] = INDUSTRY_PAGE_LINKS.map((page) => ({ href: paths.industry(page.key), label: page.label }));
