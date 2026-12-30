@@ -553,8 +553,10 @@ export function LandingFooter({ pauseControl = false, pricingHref = NAV_PRICING.
                 </a>
               </li>
               <li>
-                <a href={SUPPORT.whatsappHref} dir="ltr">
+                {/* as the help center's footer had it: a new tab, said to screen readers */}
+                <a href={SUPPORT.whatsappHref} dir="ltr" target="_blank" rel="noopener noreferrer">
                   WhatsApp {SUPPORT_PHONE}
+                  <span className="sr-only">(נפתח בחלון חדש)</span>
                 </a>
               </li>
             </ul>

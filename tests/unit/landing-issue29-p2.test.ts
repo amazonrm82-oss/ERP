@@ -111,7 +111,7 @@ describe("issue 29, priorities 2 and 3", () => {
     const page = read("src/app/page.tsx");
     expect(page).toContain("<StickyBar signupHref={signupHref} whatsappHref={SUPPORT.whatsappHref} whatsappLabel={`WhatsApp ${SUPPORT_PHONE}`} />");
     // the same label as the footer's WhatsApp link
-    expect(read(`${LANDING}/sections.tsx`)).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr">\s*WhatsApp \{SUPPORT_PHONE\}/);
+    expect(read(`${LANDING}/sections.tsx`)).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr" target="_blank" rel="noopener noreferrer">\s*WhatsApp \{SUPPORT_PHONE\}/);
     const sheet = css();
     expect(rule(sheet, ".sticky")).toContain("display: none");
     expect(sheet).toMatch(/\.sticky:not\(\[hidden\]\) \{[^}]*position: fixed;[^}]*env\(safe-area-inset-bottom/);

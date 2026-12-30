@@ -222,7 +222,7 @@ describe("issue 31 (3.3)", () => {
     expect(page).toContain("<Quote />");
     expect(page).toContain("{FOOTER_CONTACT.label}");
     expect(page).toContain("<a href={SUPPORT.telHref} dir=\"ltr\">");
-    expect(page).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr">\s*WhatsApp \{SUPPORT_PHONE\}/);
+    expect(page).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr" target="_blank" rel="noopener noreferrer">\s*WhatsApp \{SUPPORT_PHONE\}\s*<span className="sr-only">\(נפתח בחלון חדש\)<\/span>/);
     // (1095) ב: no photo
     expect(page).not.toMatch(/<Image|<img/);
   });
@@ -274,5 +274,14 @@ describe("issue 31 (review 8)", () => {
   it("the phone's bottom bar hides while any part of the closing section is on screen", () => {
     expect(read(`${LANDING}/sticky-bar.tsx`)).toContain('const contact = document.getElementById("contact")?.closest("section") ?? null;');
     expect(read(`${LANDING}/contact-section.tsx`)).toMatch(/<section aria-labelledby="cta-title contact-title"/);
+  });
+});
+
+describe("issue 31 (review 11)", () => {
+  it("the footer's WhatsApp link opens a new tab and says so, as the help center's footer did; the nav keeps its label", () => {
+    const src = read(`${LANDING}/sections.tsx`);
+    const footer = src.slice(src.indexOf("export function LandingFooter("));
+    expect(footer).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr" target="_blank" rel="noopener noreferrer">\s*WhatsApp \{SUPPORT_PHONE\}\s*<span className="sr-only">\(נפתח בחלון חדש\)<\/span>/);
+    expect(footer).toContain('<nav aria-label="מידע ומסמכים" className={styles.footerCols}>');
   });
 });
