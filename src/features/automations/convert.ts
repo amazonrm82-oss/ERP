@@ -8,7 +8,7 @@ import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, docTypesProblem, isPr
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
 import { aiStepAction, aiStepDraft } from "./ai-step";
-import { createDealAction, createDealDraft, createQuoteAction, createQuoteDraft } from "./create-records";
+import { createDealAction, createDealDraft, createProjectAction, createProjectDraft, createQuoteAction, createQuoteDraft } from "./create-records";
 import { dateTriggerConfig, dateTriggerDraft } from "./date-trigger";
 import { fieldTriggerConfig } from "./field-trigger";
 import { scheduleTriggerConfig, scheduleTriggerDraft } from "./schedule-trigger";
@@ -213,6 +213,10 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       const built = createQuoteAction(entity, action, lookups);
       if (typeof built === "string") return built;
       actions.push(built);
+    } else if (action.type === "create_project") {
+      const built = createProjectAction(entity, action, lookups);
+      if (typeof built === "string") return built;
+      actions.push(built);
     } else if (action.type === "send_sms") {
       const built = sendSmsAction(entity, action, lookups);
       if (typeof built === "string") return built;
@@ -399,6 +403,8 @@ export function fromDbRule(
         return [{ type: "create_note", body: str(a.body) }];
       case "create_quote":
         return [createQuoteDraft(a)];
+      case "create_project":
+        return [createProjectDraft(a)];
       case "send_sms":
         return [sendSmsDraft(a)];
       case "send_email":

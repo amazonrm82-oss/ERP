@@ -4,7 +4,7 @@ import { ACTION_LABELS, isPrepareDocumentType, triggerOf, type ActionType, type 
 import type { Lookups } from "./queries";
 import { describeConditions } from "./conditions";
 import { FLOW_STEP_LABELS, waitText } from "./flow";
-import { describeCreateDeal, describeCreateQuote } from "./create-records";
+import { describeCreateDeal, describeCreateProject, describeCreateQuote } from "./create-records";
 import { describeDateTrigger } from "./date-trigger";
 import { describeFieldTrigger } from "./field-trigger";
 import { describeScheduleTrigger } from "./schedule-trigger";
@@ -106,6 +106,8 @@ export function describeRule(
         return `${label}: "${String(a.body ?? "")}"`;
       case "create_quote":
         return `${label}: ${describeCreateQuote(a, lookups)}`;
+      case "create_project":
+        return `${label}: ${describeCreateProject(a, lookups)}`;
       case "send_sms":
         return `${label}: ${describeSendSms(a, lookups)}`;
       case "send_email":
@@ -178,6 +180,12 @@ export const STEP_ERRORS: Record<string, string> = {
   "the record is in the recycle bin": "הרשומה בסל המחזור",
   "quotes are not in the plan": "הצעות מחיר אינן כלולות בתוכנית של העסק",
   "the quote template no longer exists": "תבנית הצעת המחיר נמחקה",
+  // AUT-02 (rest): a create_project step (app.automation_create_project)
+  "a project is made on a deal or a contact": "פרויקט נוצר רק לעסקה או לאיש קשר",
+  "projects are not in the plan": "פרויקטים אינם כלולים בתוכנית של העסק",
+  "the projects module is off": "מודול הפרויקטים כבוי",
+  "the project template no longer exists": "תבנית הפרויקט נמחקה או כובתה",
+  "the business cannot write": "העסק לקריאה בלבד",
   // AUT-03: a scheduled run on one record raised; the record is skipped for that scheduled time
   "the run stopped with an error": "ההרצה נעצרה בשגיאה ודולגה במועד הזה",
   // SMS-02: a send_sms step (app.automation_send_sms)
@@ -290,6 +298,9 @@ export const STEP_WARNINGS: Record<string, string> = {
   // the runs logged before it.
   "the chosen owner is not usable, the quote has no owner": "הצעת המחיר נוצרה בלי אחראי: המשתמש שנבחר לא פעיל או צופה בלבד",
   "the record owner is not usable, the quote has no owner": "הצעת המחיר נוצרה בלי אחראי: לרשומה אין אחראי פעיל, ואין גיבוי פעיל שנבחר בצעד",
+  // AUT-02 (rest): a create_project step
+  "the record owner is not usable, the project has no owner": "הפרויקט נוצר בלי אחראי: לרשומה אין אחראי פעיל, ואין גיבוי פעיל שנבחר בצעד",
+  "a project from this rule already exists for this record": "לא נוצר פרויקט: האוטומציה הזו כבר יצרה פרויקט לרשומה",
   "the customer is on hold": "הצעת המחיר נוצרה, אבל הלקוח מסומן \"לא למכור עד הסדרת חוב\"",
   "the customer's company is on hold": "הצעת המחיר נוצרה, אבל החברה של הלקוח מסומנת \"לא למכור עד הסדרת חוב\"",
   // SEG-02 / DQL-04 (owner, 26 October 2026): an automation fills only an empty first source of a lead or contact

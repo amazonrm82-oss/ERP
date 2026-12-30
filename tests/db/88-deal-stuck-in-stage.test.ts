@@ -884,6 +884,8 @@ const RERUN = [
   migrationFile("_product_custom_fields_validate.sql"),
   // MSG-07 follow-ups: app.conversation_fold_quietly last
   migrationFile("_merge_followups.sql"),
+  // AUT-02 (rest): app.run_automation_actions() last (the create_project step)
+  migrationFile("_automation_create_project.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

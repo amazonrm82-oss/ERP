@@ -129,6 +129,13 @@ function prepareDocumentStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+// AUT-02 (rest): app.automation_create_project answers its step entry, with a warning when it makes nothing or no owner
+function createProjectStepSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_create_project(")!;
+  const start = sql.indexOf("create or replace function app.automation_create_project(");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 // AUT-14: app.automation_ai_step answers its step entry with a warning when it queues nothing
 function aiStepSql(): string {
   const sql = latestMigrationText("create or replace function app.automation_ai_step(")!;
@@ -174,6 +181,9 @@ describe("run log warnings", () => {
       ...[...whatsappStepSql().matchAll(/return (?:case when [^\n]* then )?'((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // backlog 19: the service-only rule's warnings (own trigger or the run's chain)
       ...[...serviceOnlyWarningSql().matchAll(/then '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // AUT-02 (rest): app.automation_create_project's warnings (nothing made, or no usable owner)
+      ...[...createProjectStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      ...[...createProjectStepSql().matchAll(/v_warning := '([^']+)'/g)].map((m) => m[1]),
       // AUT-14 (719) ב: a later step of a run with a session after a queued AI step is logged as not run
       ...[...aiStepSkipsSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
@@ -188,6 +198,8 @@ describe("run log warnings", () => {
       "a call to this destination is already waiting",
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
       "a payment link rule sends a service template only",
+      // AUT-02 (rest): a create_project step made nothing (this rule's project for the record still exists)
+      "a project from this rule already exists for this record",
       // owner (836) ד: a recurring charge rule's template is judged again at send time, the same way
       "a recurring charge rule sends a service template only",
       // backlog 19: a rule its chain's payment rule started, the same way
@@ -225,6 +237,7 @@ describe("run log warnings", () => {
       "the first source is already set",
       "the owner is away, the lead has no owner",
       "the reason no longer exists",
+      "the record owner is not usable, the project has no owner",
       "the record owner is not usable, the quote has no owner",
       // AUT-01 part B: a set_field step's relative date
       "the relative date is invalid",

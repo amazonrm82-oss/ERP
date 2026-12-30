@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 
 import { AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODES } from "./ai-step";
-import { DEAL_NAME_MAX, NOTE_BODY_MAX } from "./create-records";
+import { DEAL_NAME_MAX, NOTE_BODY_MAX, PROJECT_NAME_MAX } from "./create-records";
 import { DATE_DIRECTIONS, DATE_TRIGGER_MAX_DAYS } from "./date-trigger";
 import { CF_ALL_OPS, CF_NO_VALUE_OPS, isCfKey, isCfOp } from "./cf-conditions";
 import { LINKS } from "./condition-match";
@@ -100,6 +100,13 @@ const actionSchema = z.discriminatedUnion("type", [
   // AUT-02 (rest): a draft quote from a quote template (checked against the business's templates and plan in toDbRule)
   // follow-up (owner, 26 October 2026): an optional owner of the quote (empty = the record's owner)
   z.object({ type: z.literal("create_quote"), template_id: z.guid({ error: "יש לבחור תבנית הצעת מחיר." }), owner_id: id.optional() }),
+  // AUT-02 (rest): a project, plain or from a project template (checked against the business's templates and plan in toDbRule)
+  z.object({
+    type: z.literal("create_project"),
+    template_id: id.optional(),
+    name: z.string().trim().max(PROJECT_NAME_MAX, { error: "שם הפרויקט ארוך מדי." }).optional(),
+    owner_id: id.optional(),
+  }),
   // SMS-02: one SMS of an SMS template (checked against the business's templates in toDbRule)
   z.object({ type: z.literal("send_sms"), template_id: z.guid({ error: "יש לבחור תבנית SMS." }) }),
   // AUT-08: one email of an email template (checked against the business's templates in toDbRule)

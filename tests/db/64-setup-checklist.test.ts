@@ -1737,6 +1737,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_product_custom_fields_validate.sql",
       // MSG-07 follow-ups: app.conversation_fold_quietly of _conversation_inbox.sql last
       "_merge_followups.sql",
+      // AUT-02 (rest): app.run_automation_actions() of _customer_price_stamp_backfill.sql last (the create_project step)
+      "_automation_create_project.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

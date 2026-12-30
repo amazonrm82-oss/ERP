@@ -50,6 +50,10 @@ export type Lookups = {
   documents?: boolean;
   // AUT-02 (rest): the business's quote templates, for a "create quote" step (read only with the quotes flag)
   quoteTemplates?: Array<{ id: string; name: string }>;
+  // AUT-02 (rest): whether the plan has projects, and the business's project templates (inactive ones too, so a saved rule
+  // still names its template; the builder offers active ones), for a "create project" step
+  projects?: boolean;
+  projectTemplates?: Array<{ id: string; name: string; isActive: boolean }>;
   // AUT-03: the business's public forms, for an optional form on a "form submitted" trigger
   forms?: Array<{ id: string; name: string }>;
   // SMS-02: the business's SMS templates of a type an automation may send (marketing, requested_document, collection), for a
@@ -102,6 +106,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let fields: Lookups["fields"];
   let payments: boolean;
   let quotes: boolean;
+  let projects: boolean;
   let documents: boolean;
   let paymentLinks: boolean;
   let recurringBilling: boolean;
@@ -117,7 +122,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let callWebhook: boolean;
   let callWebhookAdmin: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp, hasCollection, hasHebrewDates] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge, hasWhatsapp, hasCollection, hasHebrewDates, hasProjects] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -133,6 +138,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       orgHasFeature(orgId, "whatsapp_inbox"),
       orgHasFeature(orgId, "collection"),
       orgHasFeature(orgId, "hebrew_dates"),
+      orgHasFeature(orgId, "projects"),
     ]);
     // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
     callWebhookAdmin = context.role === "owner" || context.role === "admin";
@@ -143,6 +149,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     recurringAutoCharge = hasAutoCharge;
     payments = hasPayments;
     quotes = hasQuotes;
+    projects = hasProjects;
     documents = hasDocuments;
     sms = hasSms;
     whatsapp = hasWhatsapp;
@@ -155,7 +162,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   } catch (error) {
     return { data: null, error: { message: error instanceof Error ? error.message : "field definitions query failed" } };
   }
-  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules, webhooks, waTemplates] = await Promise.all([
+  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules, webhooks, waTemplates, projectTemplates] = await Promise.all([
     supabase.from("lead_statuses").select("id, name, kind").eq("organization_id", orgId).order("position"),
     supabase.from("lead_sources").select("id, name").eq("organization_id", orgId).eq("is_active", true).order("name"),
     supabase.from("pipelines").select("id, name").eq("organization_id", orgId).is("deleted_at", null).order("position"),
@@ -222,6 +229,10 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
           }>,
           error: null,
         }),
+    // AUT-02 (rest): the templates a "create project" step may name (at most 50 a business)
+    projects
+      ? supabase.from("project_templates").select("id, name, is_active").eq("organization_id", orgId).order("name").order("id").limit(200)
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string; is_active: boolean }>, error: null }),
   ]);
   if (reasons.error) {
     return { data: null, error: reasons.error };
@@ -247,6 +258,9 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   if (waTemplates.error) {
     return { data: null, error: waTemplates.error };
   }
+  if (projectTemplates.error) {
+    return { data: null, error: projectTemplates.error };
+  }
   return {
     data: {
       statuses: statuses.data ?? [],
@@ -271,6 +285,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       sms,
       canRecordPayments: recordsPayments,
       quoteTemplates: templates.data ?? [],
+      projects,
+      projectTemplates: (projectTemplates.data ?? []).map((t) => ({ id: t.id, name: t.name, isActive: t.is_active })),
       forms: forms.data ?? [],
       smsTemplates: (smsTemplates.data ?? []).map((t) => ({
         id: t.id,

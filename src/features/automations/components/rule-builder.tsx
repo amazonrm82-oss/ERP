@@ -19,7 +19,7 @@ import { paths } from "@/lib/paths";
 
 import { createAutomationAction, updateAutomationAction } from "../actions";
 import type { BuilderInitial } from "../convert";
-import { DEAL_NAME_MAX, defaultDealName, NOTE_BODY_MAX, openStagesOf } from "../create-records";
+import { DEAL_NAME_MAX, defaultDealName, NOTE_BODY_MAX, openStagesOf, PROJECT_NAME_MAX } from "../create-records";
 import { DATE_TRIGGER_HOUR, DATE_TRIGGER_MAX_DAYS, dateTriggerChoices } from "../date-trigger";
 import { watchChoices, watchValues } from "../field-trigger";
 import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
@@ -1017,6 +1017,47 @@ function ActionFields({ manual, serviceOnly, orgId, entity, action, index, looku
             ההצעה נוצרת בלי אחראי. מוצר בלי מחיר בתבנית מקבל את המחיר של הלקוח (מחירון
             או מחיר המוצר); שורה שכבר אי אפשר להציע לא נכנסת. גם לקוח שמסומן &quot;לא למכור עד הסדרת חוב&quot; מקבל את ההצעה. יומן ההרצות מציין כל
             אחד מאלה.
+          </p>
+        </div>
+      );
+    }
+    case "create_project": {
+      // AUT-02 (rest): a project on the deal or the contact, plain or from one of the business's active project templates
+      const templates = (lookups.projectTemplates ?? []).filter((t) => t.isActive || t.id === action.template_id);
+      return (
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextField
+              label={`שם הפרויקט (פעולה ${n})`}
+              value={action.name ?? ""}
+              onChange={(e) => onChange({ name: e.target.value })}
+              maxLength={PROJECT_NAME_MAX}
+              placeholder="{{name}}"
+              hint="ריק: שם הרשומה"
+              className="sm:col-span-2"
+              controlSize="sm"
+            />
+            <SelectField label="תבנית פרויקט" value={action.template_id ?? ""} onChange={(e) => onChange({ template_id: e.target.value })} controlSize="sm">
+              <option value="">בלי תבנית</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField label="אחראי לגיבוי" value={action.owner_id ?? ""} onChange={(e) => onChange({ owner_id: e.target.value })} controlSize="sm">
+              <option value="">בלי גיבוי</option>
+              {lookups.members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <p className="text-sm text-ink-soft">
+            {entity === "deal" ? "הפרויקט נוצר על העסקה, עם איש הקשר והחברה שלה." : "הפרויקט נוצר על איש הקשר, עם החברה שלו."} תבנית מוסיפה את
+            המשימות והשלבים שלה. האוטומציה יוצרת פרויקט אחד לכל רשומה. הוא באחריות האחראי על הרשומה; רק אם אין לרשומה אחראי פעיל, הוא עובר
+            לאחראי לגיבוי. כשמודול הפרויקטים כבוי, הצעד לא רץ.
           </p>
         </div>
       );

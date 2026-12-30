@@ -163,3 +163,51 @@ export function describeCreateQuote(
   const fallback = action.owner_id ? ` (גיבוי: ${nameIn(lookups.members, action.owner_id)})` : "";
   return `"${nameIn(lookups.quoteTemplates ?? [], action.template_id)}", טיוטה לאחראי על הרשומה${fallback}`;
 }
+
+// AUT-02 (rest): a step that makes a project (PRJ-01) on the deal or the contact a rule runs on, plain or from a project
+// template. The engine (app.run_automation_actions -> app.automation_create_project, migration automation_create_project)
+// reads the template by its id within the rule's business when the rule runs, checks the projects key, the module switch and
+// that the business can write, and makes one project per rule and record while it exists. A template goes through the same
+// path a won deal's automatic project uses. An empty name = the record's own name; `{{name}}` = the record's name. The
+// owner: the record's owner, else the optional `owner_id` as a fallback (create_quote's rule).
+
+/** The record types a "create project" step fits. */
+export const CREATE_PROJECT_ENTITIES: readonly Entity[] = ["deal", "contact"];
+export const PROJECT_NAME_MAX = 200;
+
+/** The builder's "create project" values -> the stored action, or a Hebrew message. */
+export function createProjectAction(
+  entity: Entity,
+  input: { template_id?: string; name?: string; owner_id?: string },
+  lookups: { projects?: boolean; projectTemplates?: Array<{ id: string; isActive?: boolean }>; members: Array<{ id: string }> },
+): Record<string, Json> | string {
+  if (!CREATE_PROJECT_ENTITIES.includes(entity)) return "פרויקט נוצר רק לעסקאות ולאנשי קשר.";
+  if (!lookups.projects) return "פרויקטים אינם כלולים בתוכנית של העסק.";
+  if (input.template_id && !(lookups.projectTemplates ?? []).some((t) => t.id === input.template_id && t.isActive !== false)) {
+    return "התבנית שנבחרה כבר לא קיימת.";
+  }
+  if (input.owner_id && !lookups.members.some((m) => m.id === input.owner_id)) return "המשתמש שנבחר כבר לא פעיל.";
+  const out: Record<string, Json> = { type: "create_project" };
+  if (input.template_id) out.template_id = input.template_id;
+  const name = input.name?.trim();
+  if (name) out.name = name;
+  if (input.owner_id) out.owner_id = input.owner_id;
+  return out;
+}
+
+/** A stored "create project" action -> the builder's values. */
+export function createProjectDraft(action: Record<string, unknown>): Record<string, string> {
+  return { type: "create_project", template_id: str(action.template_id), name: str(action.name), owner_id: str(action.owner_id) };
+}
+
+/** `"<name>", מתבנית "<template>"` for a rule's description. */
+export function describeCreateProject(
+  action: Record<string, unknown>,
+  lookups: { projectTemplates?: Array<{ id: string; name: string }>; members: Array<{ id: string; name: string }> },
+): string {
+  const parts = [str(action.name) ? `"${str(action.name)}"` : "בשם הרשומה"];
+  if (action.template_id) parts.push(`מתבנית "${nameIn(lookups.projectTemplates ?? [], action.template_id)}"`);
+  const fallback = action.owner_id ? ` (גיבוי: ${nameIn(lookups.members, action.owner_id)})` : "";
+  parts.push(`לאחראי על הרשומה${fallback}`);
+  return parts.join(", ");
+}

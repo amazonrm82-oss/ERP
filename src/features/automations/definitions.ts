@@ -277,6 +277,8 @@ export type ActionType =
   | "create_deal"
   | "create_note"
   | "create_quote"
+  // AUT-02 (rest): a project on the deal or the contact, plain or from a project template (plan key projects)
+  | "create_project"
   // SMS-02: one SMS of the business's SMS template to the record (a deal: its contact)
   | "send_sms"
   // AUT-08: one email of the business's email template to the record (a deal: its contact)
@@ -303,6 +305,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   create_deal: "יצירת עסקה",
   create_note: "הוספת הערה",
   create_quote: "יצירת הצעת מחיר מתבנית",
+  create_project: "יצירת פרויקט",
   send_sms: "שליחת SMS",
   send_email: "שליחת אימייל",
   send_whatsapp: "שליחת WhatsApp",
@@ -318,6 +321,7 @@ export function actionsFor(entity: Entity): ActionType[] {
     "create_deal",
     "create_note",
     "create_quote",
+    "create_project",
     "send_sms",
     "send_email",
     "send_whatsapp",
@@ -338,6 +342,8 @@ export function actionsFor(entity: Entity): ActionType[] {
       (type !== "create_deal" || entity !== "lead") &&
       // AUT-02: a quote is made on a deal or a contact
       (type !== "create_quote" || entity === "deal" || entity === "contact") &&
+      // AUT-02 (rest): a project is made on a deal or a contact
+      (type !== "create_project" || entity === "deal" || entity === "contact") &&
       // DOC-18: a document is issued from a deal or a contact
       (type !== "prepare_document" || entity === "deal" || entity === "contact") &&
       // SMS-02: an SMS goes to a lead, a contact or a deal's contact
@@ -367,13 +373,15 @@ export type BuiltinSetField = "source_id" | "task_type" | "preferred_channel" | 
  */
 export function actionOffered(
   type: ActionType,
-  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean; callWebhook?: boolean; whatsapp?: boolean },
+  lookups: { quotes?: boolean; projects?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean; callWebhook?: boolean; whatsapp?: boolean },
   current?: string,
 ): boolean {
   if (type === current) return true;
   // AUT-12 (owner (583) ב): chaining only with the plan's automation_flows key
   if (type === "run_automation") return !!lookups.automationFlows;
   if (type === "create_quote") return !!lookups.quotes;
+  // AUT-02 (rest): a project step only with the plan's projects key
+  if (type === "create_project") return !!lookups.projects;
   // DOC-18: a document step only with the plan's documents key
   if (type === "prepare_document") return !!lookups.documents;
   if (type === "send_sms") return !!lookups.sms;

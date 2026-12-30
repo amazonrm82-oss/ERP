@@ -82,6 +82,8 @@ function blankFields(type: ActionType | BuilderFlowType): Draft {
       return { type, body: "" };
     case "create_quote":
       return { type, template_id: "", owner_id: "" };
+    case "create_project":
+      return { type, template_id: "", name: "", owner_id: "" };
     case "send_sms":
       return { type, template_id: "" };
     case "send_email":
