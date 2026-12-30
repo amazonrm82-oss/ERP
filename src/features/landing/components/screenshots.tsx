@@ -1,7 +1,7 @@
 import styles from "./landing.module.css";
 
 // Owner (1068) ב: "ככה זה נראה" right under the hero, before "שלושה דברים". Real screenshots of the system with sample data
-// (WebP, same origin, never upscaled). On a computer each pair is the computer shot with the phone shot beside it; on a phone
+// (WebP, same origin, captured at double density and shown at the declared 1x size, so they stay sharp on high-density screens and are never upscaled). On a computer each pair is the computer shot with the phone shot beside it; on a phone
 // only the phone shots, one below the other (the computer shots are hidden below 820px, the page's phone breakpoint).
 // Every picture has width/height (no layout shift), lazy loading and a Hebrew text that says what is seen.
 
