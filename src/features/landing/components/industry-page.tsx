@@ -6,7 +6,8 @@ import { paths } from "@/lib/paths";
 import type { IndustryPage } from "../industries";
 import styles from "./landing.module.css";
 import { LANDING_ROOT_ID } from "./motion";
-import { LandingFooter, LandingNav } from "./sections";
+import { innerPageSignupHref } from "../measure";
+import { LandingFooter, LandingNav, SignupLink } from "./sections";
 
 // VRT-02: an industry's marketing page, in the landing page's dark look. The pictures are drawn panels (not screenshots made on
 // a machine), filled from the kit's own sample data (VRT-03), so they show what a business of that industry really gets.
@@ -130,10 +131,12 @@ function setupGroup(group: IndustryPage["setup"][number]) {
 
 export function IndustryLanding({ page }: { page: IndustryPage }) {
   const { copy, setup, pictures } = page;
+  // owner, 30 December 2026: the sign-up buttons count through /go/signup with the industry as the source (clinic, studio)
+  const signupHref = innerPageSignupHref(paths.industry(page.key));
   return (
     // WEB-04: the root the pause button stops (the closing section's gradient runs longer than five seconds, WCAG 2.2.2)
     <div id={LANDING_ROOT_ID} className={styles.page} data-paused="false">
-      <LandingNav />
+      <LandingNav signupHref={signupHref} />
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <section aria-labelledby="industry-title" className={`${styles.hero} ${styles.indHero}`}>
           <div className={styles.wrap}>
@@ -145,9 +148,9 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
             </h1>
             <p className={`${styles.heroLead} text-ln-lead`}>{copy.lead}</p>
             <div className={styles.ctas}>
-              <Link href={paths.signup} className={`${styles.btn} ${styles.primary}`}>
+              <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
                 הרשמה לתקופת ניסיון
-              </Link>
+              </SignupLink>
               <Link href={paths.pricing} className={`${styles.btn} ${styles.ghost}`}>
                 למחירון
               </Link>
@@ -216,9 +219,9 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
             </h2>
             <p>נרשמים, בוחרים את הערכה בשלב ההקמה, ומוסיפים את הפנייה הראשונה.</p>
             <div className={styles.ctas}>
-              <Link href={paths.signup} className={`${styles.btn} ${styles.ctaBtn}`}>
+              <SignupLink href={signupHref} className={`${styles.btn} ${styles.ctaBtn}`}>
                 הרשמה לתקופת ניסיון
-              </Link>
+              </SignupLink>
               {/* issue 31 (3.2): a call back too, the home page's existing form under the home page's own button text */}
               <Link href={paths.contactForm} className={`${styles.btn} ${styles.ctaGhost}`}>
                 שנחזור אליכם

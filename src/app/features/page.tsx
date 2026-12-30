@@ -6,7 +6,8 @@ import { shownFeatures } from "@/features/landing/catalog";
 import { featureHelpHref, groupedFeatures } from "@/features/landing/feature-groups";
 import { providerReadiness, sendingReady } from "@/features/landing/provider-readiness";
 import styles from "@/features/landing/components/landing.module.css";
-import { LandingFooter, LandingNav } from "@/features/landing/components/sections";
+import { LandingFooter, LandingNav, SignupLink } from "@/features/landing/components/sections";
+import { innerPageSignupHref } from "@/features/landing/measure";
 import { APP_NAME } from "@/lib/app";
 import { paths } from "@/lib/paths";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
@@ -29,9 +30,11 @@ export default function FeaturesPage() {
   // 1056 ב: a capability that only works by sending is listed only while a sending provider is ready (booleans only)
   const features = shownFeatures(sendingReady(providerReadiness()));
   const groups = groupedFeatures(features);
+  // owner, 30 December 2026: this page's sign-up buttons count through /go/signup with src=features
+  const signupHref = innerPageSignupHref(paths.features);
   return (
     <div className={styles.page}>
-      <LandingNav />
+      <LandingNav signupHref={signupHref} />
       <main id={MAIN_CONTENT_ID} className={`flex-1 ${styles.sec}`}>
         <div className={styles.wrap}>
           <span className={styles.eyebrow}>כל היכולות</span>
@@ -67,9 +70,9 @@ export default function FeaturesPage() {
             </section>
           ))}
           <div className={styles.ctas}>
-            <Link href={paths.signup} className={`${styles.btn} ${styles.primary}`}>
+            <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
               הרשמה לתקופת ניסיון
-            </Link>
+            </SignupLink>
             <Link href={paths.landing} className={`${styles.btn} ${styles.ghost}`}>
               לדף הבית
             </Link>

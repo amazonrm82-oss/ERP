@@ -4,7 +4,7 @@ import { MAIN_CONTENT_ID } from "@/components/skip-link";
 import styles from "@/features/landing/components/landing.module.css";
 import { PricingSection } from "@/features/landing/components/pricing-section";
 import { LandingFooter, LandingNav } from "@/features/landing/components/sections";
-import { landingPageHref, landingSource, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
+import { landingPageHref, landingSource, pricingPageSource, signupClickHref, signupPartnerCode } from "@/features/landing/measure";
 import { readPublicPlans } from "@/features/landing/price-list-server";
 import { providerReadiness, waitingForProvider } from "@/features/landing/provider-readiness";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
@@ -36,7 +36,8 @@ export default async function PricingPage({ searchParams }: Props) {
   const query = await searchParams;
   const source = landingSource(query.utm_source);
   const partner = signupPartnerCode(query.ref);
-  const signupHref = signupClickHref(source, partner);
+  // owner, 30 December 2026: a visitor with no utm_source counts as "pricing" (not "direct"); a carried source is kept as is
+  const signupHref = signupClickHref(pricingPageSource(query.utm_source), partner);
   // its own link in the bar and the footer keeps the source too
   const pricingHref = landingPageHref(paths.pricing, source, partner);
   const plans = await readPublicPlans();

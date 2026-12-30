@@ -51,6 +51,45 @@ export function signupClickHref(source: string, partner: string | null = null): 
 }
 
 /**
+ * Owner's decision of 30 December 2026: the inner marketing pages' sign-up buttons count too, through /go/signup with the
+ * page's own name as the source, from this CLOSED list (LND-14's rules: daily counters only, no cookie, storage or visitor id;
+ * app.landing_event_source keeps each name as it is, since all are in its closed shape). The home page keeps utm_source.
+ */
+export const INNER_PAGE_SOURCES = ["features", "about", "clinic", "studio", "help", "pricing"] as const;
+export type InnerPageSource = (typeof INNER_PAGE_SOURCES)[number];
+
+const INNER_PAGE_PATHS: Readonly<Record<string, InnerPageSource>> = {
+  [paths.features]: "features",
+  [paths.about]: "about",
+  [paths.industry("clinic")]: "clinic",
+  [paths.industry("studio")]: "studio",
+  [paths.pricing]: "pricing",
+};
+
+/** The source of an inner marketing page by its path (query and fragment ignored; /help and every /help/... page = help);
+ * null for any other page (the home page, legal texts, developers, the blog, an unknown industry). */
+export function innerPageSource(pathname: string): InnerPageSource | null {
+  const path = pathname.split(/[?#]/, 1)[0].replace(/(.)\/+$/, "$1");
+  if (path === paths.help || path.startsWith(`${paths.help}/`)) return "help";
+  return Object.hasOwn(INNER_PAGE_PATHS, path) ? INNER_PAGE_PATHS[path] : null;
+}
+
+/** An inner page's sign-up link: /go/signup with the page's source; plain /signup for a page outside the list. */
+export function innerPageSignupHref(pathname: string, partner: string | null = null): string {
+  const source = innerPageSource(pathname);
+  return source ? signupClickHref(source, partner) : paths.signup;
+}
+
+/**
+ * /pricing's source (owner's condition on (1089) א kept): a visitor who arrived carrying a utm_source (the home page's links
+ * pass it on) keeps that folded source; with none (or an empty one) the press counts as "pricing" instead of "direct".
+ */
+export function pricingPageSource(utmSource: unknown): string {
+  const source = landingSource(utmSource);
+  return source === "direct" ? "pricing" : source;
+}
+
+/**
  * Where /go/signup sends the visitor: the sign-up page, with the source for the sign-up count, (WEB-02) the chosen plan and
  * (CHN-04) a partner's code.
  */

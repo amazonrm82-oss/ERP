@@ -4,7 +4,8 @@ import Link from "next/link";
 import { MAIN_CONTENT_ID } from "@/components/skip-link";
 import { ABOUT_LEAD, ABOUT_SECTIONS, ABOUT_TITLE } from "@/features/landing/about";
 import styles from "@/features/landing/components/landing.module.css";
-import { LandingFooter, LandingNav, Quote } from "@/features/landing/components/sections";
+import { LandingFooter, LandingNav, Quote, SignupLink } from "@/features/landing/components/sections";
+import { innerPageSignupHref } from "@/features/landing/measure";
 import { FOOTER_CONTACT } from "@/features/landing/site-nav";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
 import { APP_NAME } from "@/lib/app";
@@ -23,9 +24,11 @@ export const metadata: Metadata = publicPageMetadata({
 
 /** WEB-01: what Mexuz is and who it is for, in the landing page's dark style (DRAFT texts in src/features/landing/about.ts). */
 export default function AboutPage() {
+  // owner, 30 December 2026: this page's sign-up buttons count through /go/signup with src=about
+  const signupHref = innerPageSignupHref(paths.about);
   return (
     <div className={styles.page}>
-      <LandingNav />
+      <LandingNav signupHref={signupHref} />
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <div className={`${styles.wrap} ${styles.sec}`}>
           <span className={styles.eyebrow}>אודות</span>
@@ -66,9 +69,9 @@ export default function AboutPage() {
             </ul>
           </section>
           <div className={styles.ctas}>
-            <Link href={paths.signup} className={`${styles.btn} ${styles.primary}`}>
+            <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
               הרשמה לתקופת ניסיון
-            </Link>
+            </SignupLink>
             <Link href={paths.features} className={`${styles.btn} ${styles.ghost}`}>
               כל היכולות
             </Link>

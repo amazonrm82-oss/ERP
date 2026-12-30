@@ -27,8 +27,9 @@ import { RotWord } from "./rot-word";
 // LND-20 v2: the landing page's sections, one to one with the owner's approved prototype (texts and order). Names, phones
 // and amounts in the product pictures are demo data.
 
-/** LND-14: the landing page passes its counting link (/go/signup, a plain <a>, never prefetched); other pages keep /signup. */
-function SignupLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+/** LND-14: a counting link (/go/signup) is a plain <a rel="nofollow">, never prefetched; any other link stays a <Link>. The home
+ * page and the inner marketing pages pass their counting link; legal texts and developers keep /signup. */
+export function SignupLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
   if (href.startsWith(SIGNUP_CLICK_PATH)) {
     return (
       <a href={href} rel="nofollow" className={className}>

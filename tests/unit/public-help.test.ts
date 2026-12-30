@@ -108,7 +108,7 @@ describe("UX-06 public help center: static and public", () => {
 
   it("is reached from the landing page footer and the in-app help center", () => {
     // issue 31 (1.5): the help center has the site's own bar, whose "עזרה" leads here
-    expect(read("src/components/public-shell.tsx")).toContain("<LandingNav />");
+    expect(read("src/components/public-shell.tsx")).toContain("<LandingNav signupHref={signupHref} />");
     // LND-20 v2: the landing page's own footer (the prototype's), with the help center link
     expect(read("src/app/page.tsx")).toContain("<LandingFooter");
     // issue 31 (1.1, 1.4): the bar's "עזרה" and the footer's "מרכז עזרה", from site-nav.ts

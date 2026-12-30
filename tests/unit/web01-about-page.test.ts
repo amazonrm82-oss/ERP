@@ -33,7 +33,9 @@ describe("the about page", () => {
       for (const text of section.paragraphs) expect(html).toContain(text.replace(/"/g, "&quot;"));
     }
     expect(html).toContain(`<main id="${MAIN_CONTENT_ID}"`);
-    expect(html).toContain(`href="${paths.signup}"`);
+    // owner, 30 December 2026: the sign-up buttons count through /go/signup with src=about
+    expect(html).toContain(`href="/go/signup?src=about" rel="nofollow"`);
+    expect(html).not.toContain(`href="${paths.signup}"`);
     expect(html).toContain(`href="${paths.about}"`);
   });
 

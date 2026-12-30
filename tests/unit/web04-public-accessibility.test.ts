@@ -36,7 +36,7 @@ describe("skip link (WCAG 2.4.1)", () => {
     expect(nav).toMatch(/<header className=\{styles\.nav\}>\s*(\{\/\*[^]*?\*\/\}\s*)?<SkipLink \/>/);
     const shell = read("src/components/public-shell.tsx");
     // issue 31 (1.5): the site's own bar, whose skip link is its first stop
-    expect(shell).toMatch(/<div className="flex min-h-dvh flex-col bg-surface">\s*<div className=\{`\$\{styles\.chrome\} \$\{styles\.chromeBar\}`\}>\s*<LandingNav \/>/);
+    expect(shell).toMatch(/<div className="flex min-h-dvh flex-col bg-surface">\s*<div className=\{`\$\{styles\.chrome\} \$\{styles\.chromeBar\}`\}>\s*<LandingNav signupHref=\{signupHref\} \/>/);
     for (const page of ["src/app/page.tsx", "src/app/features/page.tsx", "src/app/pricing/page.tsx", "src/app/about/page.tsx", `${LANDING}/industry-page.tsx`, "src/components/public-shell.tsx"]) {
       expect(read(page), page).toMatch(/<main id=\{MAIN_CONTENT_ID\}/);
     }

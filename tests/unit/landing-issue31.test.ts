@@ -69,7 +69,7 @@ describe("issue 31 (1.3)", () => {
     const page = read("src/app/pricing/page.tsx");
     expect(page).toContain("const source = landingSource(query.utm_source);");
     expect(page).toContain("const partner = signupPartnerCode(query.ref);");
-    expect(page).toContain("const signupHref = signupClickHref(source, partner);");
+    expect(page).toContain("const signupHref = signupClickHref(pricingPageSource(query.utm_source), partner);");
     expect(page).toContain("<LandingFooter pricingHref={pricingHref} />");
     expect(page).toContain("readPublicPlans()");
     // the description is the section's existing heading, word for word
@@ -131,11 +131,13 @@ describe("issue 31 (1.4)", () => {
 describe("issue 31 (1.5)", () => {
   it("the help center, legal and developer pages carry the site's own top bar; their reading area stays light", () => {
     const shell = read("src/components/public-shell.tsx");
-    expect(shell).toContain("<LandingNav />");
+    expect(shell).toContain("<LandingNav signupHref={signupHref} />");
     expect(shell).not.toMatch(/כניסה למערכת|Wordmark|<SkipLink/);
     expect(shell).toContain('<main id={MAIN_CONTENT_ID} className="mx-auto w-full max-w-5xl flex-1');
     expect(read("src/components/public-shell.tsx")).toContain('className="flex min-h-dvh flex-col bg-surface"');
-    for (const layout of ["src/app/help/layout.tsx", "src/app/legal/layout.tsx", "src/app/developers/page.tsx"]) expect(read(layout)).toContain("<PublicShell>");
+    for (const layout of ["src/app/legal/layout.tsx", "src/app/developers/page.tsx"]) expect(read(layout)).toContain("<PublicShell>");
+    // the help center passes its counting link (src=help, owner 30 December 2026)
+    expect(read("src/app/help/layout.tsx")).toContain("<PublicShell signupHref={innerPageSignupHref(paths.help)}>");
   });
 });
 
