@@ -40,6 +40,9 @@ export function MoreActions({ children, srLabel, align = "end", size = "sm", qui
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
+  // set when a click outside closed the panel: focus then stays where the person clicked
+  const closedOutside = useRef(false);
+
   useEffect(() => {
     if (!open) return;
     // an action's own window is open inside the panel (a native <dialog>, or a Popover's role="dialog" panel):
@@ -59,6 +62,7 @@ export function MoreActions({ children, srLabel, align = "end", size = "sm", qui
     function onPointer(event: PointerEvent) {
       if (nestedOpen() || fromNested(event.target)) return;
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        closedOutside.current = true;
         setOpen(false);
       }
     }
@@ -75,11 +79,13 @@ export function MoreActions({ children, srLabel, align = "end", size = "sm", qui
     };
   }, [open]);
 
-  // when the panel closes with focus inside it, focus goes back to the button
+  // when the panel closes with focus inside it (an action that closes it), focus goes back to the button; never after a
+  // click outside, where focus belongs to what was clicked
   const wasOpen = useRef(false);
   useEffect(() => {
     const active = document.activeElement;
-    if (wasOpen.current && !open && (active === document.body || panelRef.current?.contains(active))) buttonRef.current?.focus();
+    if (wasOpen.current && !open && !closedOutside.current && (active === document.body || panelRef.current?.contains(active))) buttonRef.current?.focus();
+    if (!open) closedOutside.current = false;
     wasOpen.current = open;
   }, [open]);
 
