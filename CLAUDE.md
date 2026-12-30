@@ -150,7 +150,7 @@ and build this CRM here instead. The old code is preserved on the branch
    read by `app.automation_send_sms`, `app.automation_send_email` (021614's bodies), the WhatsApp step, and at send time by the composer
    for the rule's own trigger. `app.job_payload_ok` (021630's body; pins in tests 381, 387, 397) allows `collection_document_id` and
    `automation_id` on whatsapp. Test 544. Tests 64 and 88 end with `_whatsapp_automatic.sql`, `_whatsapp_automatic_validate.sql`.
-   Accepted (review): a meeting WhatsApp that waits on an empty loaded wallet is cancelled at its event_at with no SMS fallback; a
+   Accepted (review): a meeting WhatsApp that waits on an empty loaded wallet falls back once to SMS or email since 021967 (batch eight); a
    definer restore of a rule (version restore, copy) skips the save trigger, and the run and the composer still judge it; the chain rule
    reads each earlier rule's trigger as it is now. The advisor's findings on the new helpers, if any, are expected.
    Owner answers (881) ב, (882) ב, (883) ב, (884) ב, (896) ב, (895) א, (897) א (25 December 2026; migrations 021644 and 021645
@@ -251,8 +251,7 @@ and build this CRM here instead. The old code is preserved on the branch
    link and 60 per sender (keyed IP hash scope `portal`, re-scoped per link, 1,024 buckets) in 10 minutes, page and opener together;
    OPS-02 guard first; preview bots and prefetches read nothing. Links in `app.portal_links` (no grants, SHA-256 only, one per contact or
    company, cascades with the customer) through `public.portal_link_create` / `_revoke` / `_status` (definer, owners and admins who read
-   the customer; create needs a writable business and the key), audited `portal_link` without the token. Plan key `customer_portal`
-   off everywhere and not in `plans_public`. Never framed, no-referrer, no cookies. In the eslint allow-list. The advisor's findings on
+   the customer; create needs a writable business and the key), audited `portal_link` without the token. Plan key `customer_portal` (pro and up, owner (967); in `plans_public`, last redefined in 021929). Never framed, no-referrer, no cookies. In the eslint allow-list. The advisor's findings on
    the three staff definers and the three app tables are expected.
    In use (TKT-05 satisfaction survey, owner 28 December 2026, answer (1031) א, this rule's secret-link pattern; migrations 021951 and
    021952 (validates the template checks), applied by the courier in seven statement-boundary parts and md5 checked 29 December 2026; an
@@ -837,6 +836,27 @@ and build this CRM here instead. The old code is preserved on the branch
   roadmap section is gone, 341 א); the contact form `#contact` (`POST /api/forms/contact`, `contact-server.ts`) goes through the existing
   `handleIntake()` of the form at `SUPPORT.formUrl` (no new service-key use), Turnstile action `contact`, business type to the custom
   field named by server env `LANDING_BUSINESS_TYPE_FIELD_KEY` (343 ב; unset = into the message), consent wording `contact-draft-1` (DRAFT).
+  Since 29-30 December 2026 (owner (1051)-(1056), (1066)-(1071); no migration; independent and delta reviews):
+  `src/features/landing/provider-readiness.ts` (`providerReadiness`, booleans only) also judges Mexuz's own billing adapter
+  (`REAL_BILLING_PROVIDERS`, none built: SMS stays "בקרוב" while no pack can be bought), the automatic card charge
+  (`REAL_CARD_CHARGE_PROVIDERS`), inbound email (EML-07's shared inbox with it), Google lead forms (`googleLeadsEnabled` and
+  `PROVIDER_SECRETS_KEY`) and TikTok (`REAL_TIKTOK_PROVIDERS`); both lists are kept equal to their selectors by the unit test
+  `landing-provider-readiness`. The flow diagram and the steps sentence name Facebook/Instagram, Google and TikTok, each "בקרוב" only
+  while its own provider is not ready ((1052) א). `sendingReady()` (a real SMS or email provider) gates NPS on the page and `/features`:
+  named only when it can go out, never as "בקרוב" ((1056) ב: a capability is named only when a customer can use it today). Top bar
+  links "יכולות" and "מחירון" ((1051) א); phone flow labels one word each in the body size ((1053) א); footer links in two columns on a
+  phone ((1054) א); a price card's front at most 4 short lines ((1055) א). Issue #29 priority 1: consent wordings keep their versions
+  but the public page shows no draft mark ((1066) ב: still a draft internally); the hero's swapping word (`rot-word.tsx`) loops
+  (after כסף back to לידים), shows one word at a time in a cell that follows the word's measured width, stops with the page's pause
+  button, and under prefers-reduced-motion the hero shows a fixed sentence (`HERO_STILL_LEAD`, (1067) א); today's sources first and the
+  lead-ad platforms last with the link "עדכנו אותי כשזה עולה" while they are soon (1.4); the price list heading "מחיר ברור לחודש. בלי
+  הפתעות." ((1069) א); a paid plan's button "התחילו ניסיון חינם", a zero-price plan's "הרשמה" (`planSignupLabel`, 1.6). The annual saving
+  beside "שנתי" (`annualSavingPercent` / `annualSavingLabel` in `src/features/landing/pricing.ts`, from the plans' own prices, (1071) א,
+  (1084) א), the hero badge with `TRIAL_DAYS` (14, mirrors `create_organization`; (1082) א), the kits line ((1083) ב, the owner's
+  wording) and the phone menu "תפריט" ((1085) ב). Issue #29 priorities 2-3 (30 December): a one-row phone header, "מקצועי" first on a
+  phone, a sticky phone bar (הרשמה, the footer's WhatsApp link), the price-list footnote as a line and a list, a dark Turnstile on the
+  landing only (`TurnstileWidget theme`), H3 weight 700, the pause control in the home footer (`LandingFooter pauseControl`), 44px
+  targets, and the landing blue `--mx-ln-accent: #2a5be0` ((1073) א). Unit `landing-issue29-p1`, `-p2`.
   In use (LND-13 notify-me, owner 13 October 2026, hard rule 5's conditions; built 12 November 2026 with LND-20 v3; migrations 021250 and
   021251 (021251 pasted by hand by the owner, md5 checked 12 November 2026); an independent review and a delta review): the landing page's "תודיעו לי כשנפתח"
   (`src/features/landing/waitlist-server.ts`, route `POST /api/forms/plan-notify`) calls only `public.landing_waitlist_submit()`
@@ -1212,8 +1232,7 @@ and build this CRM here instead. The old code is preserved on the branch
    checked 21 December 2026; an independent review and a delta review): (810) plan key `email_tracking` (basic, pro, business; `app.plan_key_defaults`
    off; `public.plans_public`, test 344's pin): switching `org_message_settings.email_tracking` on needs it (trigger
    `org_message_settings_email_tracking_key`, hint `feature:email_tracking`, "זמין מחבילה בסיסית"); a business that switched it on before
-   keeps the switch but `app.email_tracking_mint` mints and `public.email_track` counts nothing without the key. (809) opens only; clicks as
-   built. (811) a BCC email's files stay on the FIRST entry; every other entry's metadata carries `attachments_on` {activity_id, lead_id |
+   keeps the switch but `app.email_tracking_mint` mints and `public.email_track` counts nothing without the key. (809) opens only; replaced for card emails by (1058) ב (021966: card emails count clicks by CMP-03's list and site switch). (811) a BCC email's files stay on the FIRST entry; every other entry's metadata carries `attachments_on` {activity_id, lead_id |
    contact_id} and its timeline says "הקבצים המצורפים נשמרו ברשומה אחרת" (a link only when the viewer reads it). (812) trigger
    `email_attachments_entry_not_stored` (`app.email_attachment_entry_not_stored`, definer, no grants, own exception block, 40P01/40001/55P03
    re-raised) counts a BCC entry's not-stored codes in its metadata; the timeline writes "קובץ מצורף לא נשמר: <סיבה>" from the closed list,
@@ -1239,8 +1258,7 @@ and build this CRM here instead. The old code is preserved on the branch
    email from a record card is tracked (`app.email_tracking_card_job`: `reply_to_user_id` and exactly the card's payload keys; never a
    quote, document, signature, collection, review-request or automation email). `public.email_job_compose` (test 367's pin) asks
    `app.email_tracking_mint` on the live lease, while the switch is on, for one open token and, from an explicit allow-list only, a
-   click token for the business's stored review link in a review request; a card email is never a review request, so clicks stay 0
-   until another allow-listed link is tracked; never SUB-08's card-update link, a payment page, our own pages or any other link. Only
+   click token for the business's stored review link in a review request; since 021966 a card email gets click tokens by CMP-03's rule ((1058) ב, batch eight); never SUB-08's card-update link, a payment page, our own pages or any other link. Only
    the SHA-256 of each token is kept in `app.email_tracking_tokens` (no grants), bound to the job and its lead or contact by cascading
    composite FKs (a merge drops the duplicate's counts, accepted). The worker puts the pixel and the redirect href in the HTML part
    only. The routes `GET /api/email/o/<token>` and `GET /api/email/c/<token>` (`src/features/email-tracking/public-server.ts`, exact
@@ -2783,7 +2801,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   rate (half up, like `app.document_totals`). `archived_at` is stamped by `products_archive_stamp`. Document modules offer only
   `is_active and archived_at is null` (`isOfferable`), and every document-lines table references products with `(organization_id,
   product_id)` and NO on delete action, so a product on a line can only be archived (test 98). Sort fields `sort_category`,
-  `sort_unit`. No custom fields, image or saved columns yet. Since 0158 (PRD-08) trigger `products_quota` (definer, advisory lock per
+  `sort_unit`. Custom fields and one image since 021978-021979; saved columns since LST-09 (020280). Since 0158 (PRD-08) trigger `products_quota` (definer, advisory lock per
   org) needs the `products` flag (hint `feature:products`, also in `products_insert`) and counts every product, archived included,
   against `max_products`. Since 0159 (PRD-05) products import like leads (`import_jobs.entity_type` 'product', `products.import_job_id`
   guarded by `app.guard_import_tag('product')`, `product_sku_matches()` invoker; owners/admins only; undo archives a product a
@@ -4428,8 +4446,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `message_template:notice_locale`) keeps a person from changing a system template's language. The composers `app.email_compose_core` /
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
-  word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review; applied by the courier and md5 checked 21 December 2026) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Since 021641 (backlog 17; applied by the courier and md5 checked 25 December 2026; an independent review) `public.link_preview_public` (last redefined there; test 253's pin) answers `'locale': 'en'` for a quote, order or meeting-link preview whose customer prefers English (`app.customer_locale_kept`, as the page functions), and bot previews and those three pages' metadata use `PREVIEW_TEXTS_EN` (DRAFT) and `en_US`; the TS mirror of `app.message_values_english` is `messageValuesEnglish()` (`src/features/message-templates/values-english.ts`, shared fixture `message-values-english.json`, db test 551), and the settings page and card previews fill an English template with it (`previewValues`). Tests 64 and 88 end with `_heb_ai_completions.sql`. The advisor's finding on `app.english_template_seeds` is
+  word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language is judged when the message is queued; since 021965 ((1057) א) the composers switch a system-marked template to the customer's current language when the business has the equivalent template, else send it as queued. Since 021585 (RVW-190; an independent review; applied by the courier and md5 checked 21 December 2026) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Since 021641 (backlog 17; applied by the courier and md5 checked 25 December 2026; an independent review) `public.link_preview_public` (last redefined there; test 253's pin) answers `'locale': 'en'` for a quote, order or meeting-link preview whose customer prefers English (`app.customer_locale_kept`, as the page functions), and bot previews and those three pages' metadata use `PREVIEW_TEXTS_EN` (DRAFT) and `en_US`; the TS mirror of `app.message_values_english` is `messageValuesEnglish()` (`src/features/message-templates/values-english.ts`, shared fixture `message-values-english.json`, db test 551), and the settings page and card previews fill an English template with it (`previewValues`). Tests 64 and 88 end with `_heb_ai_completions.sql`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
   md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
@@ -4635,7 +4652,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   JSON equality, conditions and every flow step) whose field, record, operator or value does not fit; a stored leaf stays saveable,
   and the builder passes such a leaf through unchanged (`storedConditions`). `app.automation_condition_item`,
   `app.automation_conditions_match`, `app.automation_condition_item_ok` and `app.automations_conditions_check` were last redefined in
-  021513; tests 64 and 88 end with `_automation_custom_field_conditions.sql`. AIX-04's sentence draft does not produce cf conditions.
+  021513; tests 64 and 88 end with `_automation_custom_field_conditions.sql`. Since 021981's round (no migration) AIX-04's sentence draft produces cf conditions, never on a sensitive or medical-label field.
   Since 021529 (owner (795) ג; an independent review; applied and md5 checked 18 December 2026) a cf leaf on a field with
   `privacy_class = 'sensitive'` is added or changed only by owners and admins (`app.automation_cf_sensitive_problem`, invoker, granted to
   authenticated, called from `app.automations_conditions_check` for the top level and every flow step; hint
@@ -5710,8 +5727,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   plan table's numbers win over (527)'s default; an independent review and two delta reviews): `public.custom_report_run(org, spec, filters)`
   (security INVOKER, `jit = off`; `{allowed:false}` for a non-member or without `custom_reports`) compiles the spec through
   `app.report_builder_compile` against a closed catalog (`app.report_builder_builtin` / `_object` = `src/features/report-builder/catalog.ts`,
-  test 425 compares; custom fields of allowed types by key regex, values only `%L`): objects lead, contact, company, deal, task, meeting (the
-  timeline is left out: its per-row read rule is too slow); the LST-05 filter tree; 0-2 groups (dates by day/week/month); count, sum, avg,
+  test 425 compares; custom fields of allowed types by key regex, values only `%L`): objects lead, contact, company, deal, task, meeting and, since 021970, activity (the timeline, through the definer row source `app.report_builder_activity_rows`); the LST-05 filter tree; 0-2 groups (dates by day/week/month); count, sum, avg,
   median; views table, bars, line (one date group), funnel, number (vs. the previous period); 200 groups (`more`); totals in the same pass for
   count/sum. Tasks and meetings always read one range of their own indexed date field (`tasks_org_created_idx`, `meetings_org_start_idx`):
   the dashboard's dates, else the report's period (30 days), cut to 366 days (a number view to 183 per period); `period`/`period_cut`
@@ -6184,6 +6200,147 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `options_total`; a cut list is logged on the run (`ai_options {shown, total}`, kept by `app.ai_step_mark`); `app.automation_template_problem`
   judges a platform template by the `answered` placement rule (`app.automation_answered_misplaced`). Tests 609, 611, 617, 618, 554, 440,
   443, 470; tests 64 and 88 end with the nine files. The advisor's finding on `record_page_day` is expected.
+- Wave 4 completion round, batch eight (owner 29 December 2026, answers (1057) א, (1058) ב; wave 4 completion items 10, 13, 14, 16;
+  migrations 021964-021969, applied (021965 by the courier in four statement-boundary parts, 021967-021969 by the courier, the rest by
+  the lead) and md5 checked (17 functions) 29 December 2026; independent reviews): API-04 (021964): an API write racing the removal of
+  its key (the key's row goes only with its membership's cascade) no longer fails on a foreign key. `app.api_key_check` (021450's body,
+  now volatile) takes, for a write only, the member's row and then the key's row FOR KEY SHARE (the cascade's order) under
+  `lock_timeout` 3 s and judges the key again on the locked row: a removal under way finishes first and the call answers 401; a lock
+  wait or a deadlock answers `app.api_call`'s retryable 503 (Retry-After 5). `app.webhook_fanout` reads the key FOR KEY SHARE (a key
+  whose row is gone is no key: source `user`, no key id) and `app.webhook_fanout_event` takes the event's key and each subscribing
+  destination FOR KEY SHARE NOWAIT before a delivery names them (a removal under way is a lock conflict at once, the business waits for
+  the drain's next run; a key already gone is sent as no key id). No foreign key is changed. Pinned by md5 in tests 449
+  (`app.api_key_check`) and 456 (the two fan-out functions); test 625. HEB-07 (1057) א (021965): the email and SMS composers
+  (`app.email_compose_core`, `app.sms_compose_core`, 021951's bodies plus one block each; tests 352/367 pins) judge the customer's
+  language again at send time through `app.message_template_for_locale`: a queued template with a system mark (`notice_kind`), still
+  active and sendable, that is not in the customer's CURRENT language (`app.template_locale_ok` against `app.customer_locale`) is
+  replaced by the business's equivalent marked template (same `notice_kind`, channel and `message_type`, sendable now, holding exactly
+  the same `{קישור…}` fields in subject and body, `app.message_link_fields`; the exact language first, then the oldest); with none, the
+  queued template is sent as queued ((1057) א; (678) ב stays the rule at queue time). The payload is unchanged; an SMS is charged on
+  the text sent. Accepted: `public.messages.template_code` and refusal notices name the queued template; WhatsApp Cloud templates keep
+  the language chosen at queue time (follow-up). A remade PDF whose file has `pdf_locale` null and was made on or after
+  `app.pdf_locale_known_from()` (2026-12-11 00:00 UTC) follows the document's customer by `app.customer_locale_kept`
+  (`app.pdf_kept_locale_of`, last redefined there); a file made before stays Hebrew. Test 621. EML-06 (1058) ב (021966): a card email
+  (`app.email_tracking_card_job`) gets click tokens by CMP-03's rule exactly (the tracking switch and `email_tracking`, only links the
+  composer lists as clickable that are on `org_message_settings.campaign_click_links` or, while `campaign_click_site` is on, on the
+  business's own site; never our own host, never while `app.qr_external_off`, at most 10, every filter before the cap); this replaces
+  (809) א for card emails. For both kinds a stored payment page (`public.payment_links.hosted_url`) or card-update page
+  (`app.recurring_charge_setups.hosted_url`) is never wrapped, judged by an exact string match through the partial indexes
+  `payment_links_hosted_url_md5_idx` / `recurring_charge_setups_hosted_url_md5_idx` (accepted: the same page written another way is
+  not recognized). `app.email_tracking_mint` was last redefined in 021966; `public.email_track` unchanged. Test 622. WhatsApp (item 10
+  (a), 021967, 021968 validates `meeting_customer_messages_whatsapp_fallback`): a CAL-12 meeting WhatsApp that waits on the wallet
+  (`cap_wait = 'whatsapp_balance'` and `last_error = 'waiting:whatsapp_balance'`, at least one 15-minute retry or a next try at or after
+  its `event_at`), or ended refused `whatsapp_balance_expired`, falls back once to CAL-12's SMS/email chooser
+  (`app.meeting_customer_template`, never WhatsApp) through `app.run_whatsapp_meeting_fallbacks` / `app.whatsapp_meeting_fallback_one`,
+  PKG-03's (775) ב pattern: never after a charge on any lease (`maybe_sent`), after the event (`expired`), for a meeting that changed
+  (`not_needed`), for a number blocked on WhatsApp now (`blocked`), or to a service-blocked address; a still-waiting job is cancelled
+  first (`refused:whatsapp_fallback`, counted); the new job keeps the first one's `event_at` and the day cap and address bucket are not
+  taken again; `app.meeting_customer_messages.job_id` moves to it; the outcome is kept once per meeting row in server-only
+  `whatsapp_fallback` / `whatsapp_fallback_at`. pg_cron `crm-meeting-customer-reminders` keeps its minutes and runs
+  `app.run_meeting_customer_upkeep()` (the fallbacks, then `app.send_meeting_customer_reminders()`, each in its own block). Test 620.
+  Item 10 (c) (021969): every media path a claim mints is kept in `app.whatsapp_media_paths` (RLS on, no grants; trigger
+  `whatsapp_media_paths_keep`, own exception block); `app.whatsapp_media_recheck_paths`, a step of `app.sweep_whatsapp_media` (021502's
+  body plus one call; test 482's pin), looks once at each path minted more than 26 hours ago that is no longer a pending row's path and,
+  when `record-files` holds an object there that no files row names, queues it again for the nightly orphan cleanup
+  (`app.quote_pdf_abandon`; 500 a run; `rechecked_at`, `requeued`); follow-up: rechecked rows wait for a hand-pasted delete. Tests 64
+  and 88 end with `_whatsapp_media_late_uploads.sql`. The advisor's finding on `app.whatsapp_media_paths` is expected.
+- Wave 4 completion round, batch nine (owner 29 December 2026, answers (1059) א, (1060) ב, (1061) א, (1062) ג; items 8 and 10;
+  migrations 021970-021972, applied by the courier (021971 in three statement-boundary parts) and md5 checked (29 functions) 29 December
+  2026; independent reviews and delta reviews): RPT-04 (021970): the timeline is a report builder object (`activity`). Its row source is
+  `app.report_builder_activity_rows(org, from, to)` (definer, granted to authenticated only for the invoker run, as
+  `app.order_money_facts`): one range of `activities_org_created_idx`, at most 368 days (22023), members only, ids and codes only (type,
+  author, created_at, the four subject ids; never body or metadata), with `activities_select`'s private rule applied once. The subject
+  rule is written out in `app.report_builder_object('activity')` as EXISTS on the record tables inside the invoker statement, so the
+  records' own select policies decide (keep in step with `app.can_read_activity_subject`); date key `created`, at most 366 days (a
+  number view 183 per period), no team, no custom fields; built-ins type, author, record (lead, else deal, else contact, else company;
+  accepted: names that a deal link exists) and created. `app.report_builder_builtin`, `app.report_builder_compile` and
+  `public.custom_report_records` (which lists the timeline's own cells) were last redefined in 021970. Test 623 (speed bounds), 425.
+  APR-01 credits (021971, 021972 validates the new `approval_requests` constraints): rule kind `credit_amount` in the existing rules and
+  requests tables (plan key `approvals`, owners and admins exempt, the RVW-165 rate, every 021421/021422 rule). It binds whoever credits
+  and is not an owner or admin: a hand credit invoice (`app.can_record_documents`) and a provider credit (`app.can_issue_credits`).
+  Refunds stay owners/admins only with no rule ((1059) א). The amount is BEFORE VAT ((1060) ב; `app.credit_net_amount`: a provider
+  request's own net; a hand credit at least the total split at the business's VAT rate today, a typed net or a server-written
+  original's split counting only above that floor) and is this credit TOGETHER with every active credit of the same customer or
+  original in the last 30 days in the business zone, by anyone ((1062) ג; `app.credit_recent_total`, counting live provider requests
+  through `app.invoice_credit_reserves`; customer keys `app.credit_customer_keys` / `app.credit_scope_keys`, each person's credit keeping
+  its keys as made in `app.credit_scope_keys_kept`, so a later company or contact move never takes it out of the sum; one advisory lock
+  per key, `app.credit_scope_lock`, before summing; an approved credit counts, never reopened; history imports never count). A request
+  (`subject_type` 'credit', columns `credit_document_id` | `credit_deal_id` / `credit_contact_id` / `credit_company_id`,
+  `credit_total_agorot`, `used_at`, `used_document_id`, `used_issue_request_id`) covers ONE credit by its requester ((1061) א), through
+  `public.approval_request_credit` (invoker) over `app.approval_credit_open` (definer, granted for that wrapper only) and
+  `public.approval_credit_state`; enforced by AFTER INSERT triggers `accounting_documents_zz_credit_approval` and
+  `invoice_issue_requests_zz_credit_approval` through `app.credit_approval_take` (hint `approval:credit_required`, DETAIL a JSON of the
+  caller's own credit and status); a failed or released provider request gives its approval back
+  (`invoice_issue_requests_zz_credit_release`). Pinned functions of tests 381 and 387 are unchanged. `app.quote_approval_needs` and
+  `app.approval_rule_steps` read only quote rules now; `public.approval_decide`, `public.approval_inbox`, `app.approval_subject`,
+  `app.approval_request_subject`, `app.approval_requests_erase` and the `approval_requests_select` policy were last redefined in 021971.
+  Accepted (reviews): the requester reads the 30-day total on their own request and in the refusal DETAIL (it may include credits on a
+  company's other contacts they do not read); an owner's or admin's credit takes no scope lock; a multi-row insert of credit invoices can
+  meet another in 40P01. Test 624. Tests 64 and 88 end with `_credit_approvals_validate.sql`. The advisor's findings on
+  `approval_credit_state` and `app.credit_scope_keys_kept` are expected.
+- Weekly review of 29 December 2026 (migrations 021973-021975 and 021977, applied by the courier and md5 checked (15 functions) 29
+  December 2026; 021976 pasted by hand by the owner, md5 checked 29 December 2026; owner (1063) א, (1064) א, (1065) ב; an independent
+  review): RVW-256 a conversion moves the CAL-16 deposit hold (`app.booking_deposit_holds`) to the lead's contact (trigger
+  `leads_booking_deposit_holds_convert`, meetings locked in id order first, as the deposit sweep) and a merge to the kept record
+  (`activities_merge_booking_deposit_holds`, `app.merge_booking_deposit_holds`); RVW-257 the same for the TKT-05 survey request
+  (`leads_tickets_zz_survey_requests_convert`, after `leads_tickets_convert`; `activities_merge_ticket_survey_requests`); RVW-260 a lead
+  merged into a converted lead sends the duplicate's tickets, waitlist entries, class enrollments and policy events to the kept lead's
+  contact (`app.merge_tickets`, `app.merge_booking_waitlist`, `app.merge_class_enrollments`, `app.merge_policy_events`, last redefined in
+  021973, RVW-196's rule). RVW-261 `app.quote_alternatives_floor` (021859's body; `app.quote_alternatives_floor_of` unchanged) and
+  `app.ticket_survey_status_of` (021951's body) judge the caller's read rule themselves and answer null otherwise; (1065) ב the survey
+  line shows exactly to whoever reads the ticket by the tickets select policies, through `app.caller_reads_person` (definer, no grants;
+  keep in step with the leads/contacts/companies select, shared-select and role-limit policies). RVW-259 retention ((1063) א, (1064) א):
+  `app.run_old_rows_purge` (021726's body plus three blocks, last redefined in 021975) calls `app.run_whatsapp_auto_replies_purge`,
+  `app.run_agency_reports_purge` and `app.run_nps_requests_purge`, which call the pasted `app.whatsapp_auto_replies_purge_rows`,
+  `app.agency_reports_purge_rows` and `app.nps_requests_purge_rows` (021976; 13 months after the day, the snapshot's end, the survey's
+  end; at most 20,000 a run, oldest first, skip locked; view counters cascade, the NPS score and the audit entries stay). RVW-264 (ד)
+  `nps_responses_delete` and `referral_links_update` read `auth.uid()` once per statement (021977). RVW-263 test 03 covers
+  `nps_response_comments`, `ticket_survey_responses`, `ticket_survey_comments` and `sequence_enrollments` by role; the duplicate
+  586/587 test files became 590 (campaign segment rate), 592 (project boards and files), 593 (project files privacy) and 601 (review
+  1227); the DSN-17 lists take the portal, NPS, CSAT, project and signing pages and a check fails on any `/f` page left out. Tests 607,
+  569, 611, 03. Tests 64 and 88 end with `_review_1229_policy_initplan.sql` (before the PRD-01 and merge follow-up files below).
+- Product custom fields and image (PRD-01 / PRD-02 follow-up, spec 4.2, owner (1038); migrations 021978, 021979 and 021980 (validates
+  `field_definitions_object_type_check`, `files_one_subject`, `files_product_fk`, `files_product_shape`,
+  `products_custom_fields_object`), applied by the courier and md5 checked (7 functions) 29 December 2026; an independent review):
+  `field_definitions.object_type` takes `product`; owners/admins define them (field_definitions' policies unchanged) and whoever writes
+  the product fills them (`app.can_edit_catalog`, new column grants). A product field is of a plain type only (trigger
+  `field_definitions_aa_product_check`, `app.field_definitions_product_check`, definer, outsider guard first): never user,
+  record_link, file or a computed type, never unique, never conditional, never moved to or from products (hints
+  `custom_field:product_type|product_unique|product_condition`, `custom_field:type_locked`). `products.custom_fields` follows every
+  record's rules (triggers `products_cf_defaults` over `app.product_custom_field_defaults`, `products_cf_merge`,
+  `products_custom_fields_check`, `products_cf_defined_recheck`); `app.custom_field_uses` (last redefined in 021978) counts product
+  values. One image per product (021979): a `public.files` row with `files.product_id` (composite FK cascade; `files_one_subject`
+  counts thirteen columns; `files_product_shape`: never on a note, a version or a field's file), through the one upload path,
+  PNG/JPEG/WebP only (`app.product_image_types()` = `PRODUCT_IMAGE_TYPES` in `src/features/products/image.ts`, hint
+  `file:product_image_type`), the `products` key (hint `feature:products`); read follows the product, adding and removing need
+  `app.can_edit_catalog` of a writable business, and `record_files_delete` adds the product guard as LIB-01 did. The app keeps one
+  image (the newest confirmed row; older rows removed after a new one confirms). Never on a public page. The files_select, files_insert
+  and files_delete policies, storage `record_files_delete`, `app.files_before_insert`, `public.confirm_file_upload` and
+  `app.reconcile_pending_files` were last redefined in 021979. Tests 626, 627, unit `product-fields-images`; tests 64 and 88 end with
+  `_product_custom_fields_validate.sql`.
+- Merge follow-ups (BACKLOG wave 4 round, items 7 and 11; migration 021981, applied by the courier and md5 checked (7 functions) 29
+  December 2026; an independent review; the AI evaluation passed): AIX-04 (no migration): a sentence draft may hold AUT-15 custom field
+  conditions. `draftCfFields` (`src/features/automations/ai-draft.ts`) sends the model short refs only (`f1`...: the field's label, kind,
+  operators and at most `AIX04_FIELD_OPTIONS_MAX` (20) options; never key or id); a field marked `privacy_class = 'sensitive'` or whose
+  label holds a medical word (`hasMedicalWord`) is never sent, for anyone (an owner or admin adds such a condition by hand, (795) ג);
+  `cfDraftLeaf` maps the answer back (the field on the rule's record or a linked one, `LINKS_FOR`; an operator of the field's own; a
+  choice matched to its own option) and judges it with the builder's save rule (`conditionsToDb`, as a new condition), so a draft never
+  prefills what the save refuses. Eval cases `auto-custom-field`, `auto-sensitive-field`; unit `ai-automation-draft`. MSG-07: a fold
+  that fails on a conversion or merge (40P01, 55P03 and the rest; `app.conversation_fold_quietly`, last redefined in 021981) keeps a
+  snapshot of the source state (ids, codes, times; read without a lock) in `app.conversation_fold_retries` (RLS on, no grants), and
+  `app.conversation_fold_repairs` / `app.conversation_fold_repair` apply it later by the fold's own rules (the target keeps its own
+  status and assignee; the assignee only while `app.conversation_assignee_ok` and no person changed the target's conversation since the
+  snapshot; a kept lead converted meanwhile hands it to its contact; `target_gone`; given up after 24 counted tries; a lock conflict
+  counts no try). A merge's second BEFORE INSERT trigger on the `merged` entry, `activities_zzzzz_merge_held_messages`
+  (`app.merge_held_messages_note`, after 021598's), notes each job of a person's send that 021598 skipped (held by a worker, or running
+  with another address) in `app.merge_held_messages`; `app.merge_held_message_notices` tells the sender 021598's notice once when the
+  job ended refused or dead without reaching a provider (else the active owners and admins when the sender left); a job that ended done,
+  or dead after reaching a provider, or left the queue tells nobody. pg_cron `crm-merge-followups` (`6-59/10 * * * *`,
+  `app.run_merge_followups`: 200 repairs and 500 ended notes a run, each part in its own block, skip locked). No composer and no
+  `app.jobs` trigger was redefined (tests 284, 352, 367, 479 pins unchanged; `app.merge_waiting_messages` unchanged, test 514).
+  `app.job_reference_columns()` (021951's body plus `app.merge_held_messages`) was last redefined in 021981. Follow-up: done rows of both
+  tables wait for a hand-pasted purge. Test 615. Tests 64 and 88 end with `_merge_followups.sql`. The advisor's findings on
+  `app.conversation_fold_retries` and `app.merge_held_messages` are expected.
 ### Checklist for every new table (the tests enforce most of it)
 
 1. `organization_id` + `unique (organization_id, id)` + composite FKs to other tenant tables, each with a full index
@@ -6367,6 +6524,36 @@ that back.
   (base `--mx-*`, roles in `@theme`, dark mode under `[data-theme="dark"]`, also on one element). Screens use role classes
   (`bg-surface`, `text-ink-soft`, `text-on-accent`, `text-md`); lint rejects palette colours, hex/rgb and
   `text-[…]` sizes. A new text/background pair goes into `tests/unit/design-tokens.test.ts` (4.5:1, both themes).
+  Issue #30 redesign (owner 29-30 December 2026, answers (1073)-(1079), (1086) א, (1087) א; no migration; independent reviews; every
+  screen's baselines refreshed from CI): design only, no action removed, no new user text beyond what the owner approved. The primary
+  blue `--mx-blue-600` is `#2a5be0` ((1073) א; was #1e56d6). Only the light theme changes ((1078) ב, (1086) א): inside the signed-in
+  frame (`src/app/o/[orgId]/layout.tsx` carries `.mx-app`) `:root:not([data-theme="dark"]) .mx-app` retunes type and shape (body text
+  14px, 8px field and 12px card corners, title weight 700, `text-section` 20/700); customer pages, the admin panel and dark mode keep
+  today's values. New roles: the sidebar `--color-nav`, `-nav-line`, `-nav-hover`, `-nav-active`, `-nav-ink`, `-nav-icon`,
+  `-nav-heading`, `-nav-active-ink`, `-nav-active-icon` (night blue in light), a highlighted card `--color-feature` / `-feature-line` /
+  `-on-feature` / `-on-feature-soft`, today in calendar headings `--color-today` / `-on-today`, and an urgent reason in My day
+  `--color-urgent-reason` (grey in light, the old red in dark); in dark mode every one resolves to the value it had before, and
+  `design-tokens.test.ts` pins both (contrast and "dark as before"). Layout changes apply in both themes.
+- Issue #30 components (no migration): `MoreActions` (`src/components/ui/more-actions.tsx`, label `MORE_ACTIONS_LABEL` = "עוד פעולות",
+  owner (1076) ב: the one label of every menu that gathers a screen's secondary actions) keeps its actions mounted while closed, so a
+  `<dialog>` inside keeps its state; Escape and an outside click close it (a nested window's own Escape and clicks stay with the
+  window; focus stays where an outside click put it); on a phone the panel spans the screen. `LinkSelect`
+  (`src/components/ui/link-select.tsx`) draws a row of filter tabs as a `<details>`/`<summary>` list of the same links (works without
+  script; `aria-current="page"`), used for the conversations' status and channel (`src/app/o/[orgId]/inbox/page.tsx`). Lists: `ListTools` (`src/components/list-tools.tsx`)
+  takes a `search` slot and on a computer is the top of the table's card (`[data-list-tools]` joins a following
+  `[data-list-body] [data-list-table]`, globals.css); the inline edit pencil (`[data-row-edit]`) shows on row hover or focus only where
+  a mouse can point and from md, always on touch screens and phones. A list, board or calendar page carries `[data-wide-page]`
+  (`ListTools`, the deals board, `WidePage` in `src/components/wide-page.tsx`) and the frame's `main` widens to `max-w-400` (1600px);
+  forms and record cards keep 1152px. The note form's file button reads "צירוף קבצים" ((1077) א). Deals board: a neutral column header
+  with a dot, `boardStageTone` (`src/features/deals/stage-colors.ts`): the stage's own colour when one was chosen, else grey for open,
+  green for won, red for lost ((1087) א; unit `stage-settings`). New components are in the gallery `/admin/design`. Left for later
+  (BACKLOG): the toolbar in the deals and tasks table views, one empty-state component (2.8), the top bar (2.9).
+- Shared page pieces (owner (1044)-(1049) א, (1050) ב; no migration; reviews): `LockedState` (`src/components/ui/locked-state.tsx`,
+  the locked empty state in a card) for every "no access" / "not in the plan" screen; `FilterBar` (`src/components/ui/filter-bar.tsx`)
+  for the money lists and the audit logs; `PageHeader` takes `badges` (title badges) and `meta`; the settings page and its side list
+  have a search box (`SettingsSearch`); "?" help on calendar, companies, quotes, orders, documents, payments, projects and tickets
+  (DRAFT, marked as the others); the leaderboard report uses the shared `Table` (row headers, a totals row). (1050) ב: moving the
+  seven main lists to the shared card component waits until after QA.
 - Charts (DSN-13, no migration): every bar, meter and progress bar uses `src/components/ui/chart.tsx` (`ChartBar`, `BarList`, `Meter`;
   math in `chart-logic.ts`) with the roles `--color-chart-track|bar|done|alert` (3:1 against track, card and page in both themes,
   `design-tokens.test.ts`); `alert` is striped too, so nothing is told by colour alone; a unit test refuses hand-drawn width bars.
@@ -6413,10 +6600,23 @@ that back.
   rest sit under "עוד" (a sheet) in the phone bottom bar. Settings sections are listed once in
   `src/features/settings/sections.ts` (settings page, computer side list, section titles); a new settings page is
   added there. Business details live at `/settings/business`; `/settings` is the grouped list.
+  Issue #30 (owner (1074) ג, (1075) א): the computer sidebar (232px, always the dark logo file) shows the entries in three groups,
+  `NAV_GROUPS` "יומיומי" / "מכירות" / "ניהול", by `navGroup(key)` in `src/features/shell/nav.ts` (`NavItem.group`): daily = home, leads,
+  waiting, inbox, tasks, calendar; sales = contacts, companies, deals, quotes, approvals, products, orders; every other key (expenses,
+  reports, settings, any new one) is "ניהול". The phone bottom bar ignores the groups.
 - RTL: logical properties only (`ps-`, `pe-`, `ms-`, `me-`, `start-`, `end-`, `text-start`). Phones
   and emails render with `dir="ltr"`. Every screen must work at 360px width.
 - Accessibility target: WCAG 2.0 AA (Israeli standard IS 5568). Labels on inputs, visible focus,
   keyboard reachable, contrast.
+- Record page reads (owner (1080) א, 30 December 2026; no migration; an independent review): the deal page
+  (`src/app/o/[orgId]/deals/[dealId]/page.tsx`) and the lead page (`src/app/o/[orgId]/leads/[leadId]/page.tsx`) start their
+  independent reads together (a deal about 18 sequential steps to 4-5, a lead 9 to 4-5), and each async card sits in its own
+  `<Suspense>`; the lead's `Timeline` stays outside Suspense because `#entry-<id>` anchors must be in the first HTML. The documents and
+  payments cards read in parallel too. A new card on these pages keeps that shape. (1081) א, read only on 29 December 2026: Vercel
+  functions of `erp-3yft` run in `dub1` (Dublin) and Supabase is `eu-west-1` (Ireland), both in the EU and in one region, so the
+  privacy policy's "storage in Ireland" holds; any change of region is a settings change and needs the owner.
+
+---------------------------------------------------------------------------------------------------------------------------------
 
 ## What has and has not been verified (as of the first commit)
 

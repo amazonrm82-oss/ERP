@@ -4,6 +4,8 @@ import { IntentLink } from "@/components/ui/intent-link";
 import { useOptimistic, useState, useTransition, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/feedback";
+import { InboxIcon } from "@/components/ui/icons";
 import { STATUS_KIND_LABELS } from "@/features/customization/labels";
 import { DisqualifyReasonField } from "@/features/disqualify-reasons/components/reason-field";
 import { cn } from "@/lib/cn";
@@ -191,7 +193,7 @@ export function LeadsBoard({ orgId, board, canWrite, reasons, peek = null }: Pro
                     )}
                   >
                     {here.length === 0 ? (
-                      <p className="px-2 py-4 text-center text-sm text-ink-soft">אין לידים בסטטוס הזה</p>
+                      <EmptyState compact icon={<InboxIcon />} title="אין לידים בסטטוס הזה" />
                     ) : (
                       <ul className="space-y-2">
                         {here.map((card) => (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 
+import { ListTools } from "@/components/list-tools";
 import { Pagination } from "@/components/ui/pagination";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -64,47 +65,56 @@ const tabClass = (active: boolean) =>
   );
 
 /** Whose tasks ("mine" or everything the user sees), and list or table: shown above both views. */
-function TasksNav({ orgId, showAll, table }: { orgId: string; showAll: boolean; table: boolean }) {
-  const href = (all: boolean, asTable: boolean) => {
-    const params = new URLSearchParams();
-    if (all) params.set("who", "all");
-    if (asTable) params.set("view", "table");
-    const qs = params.toString();
-    return qs ? `${paths.tasks(orgId)}?${qs}` : paths.tasks(orgId);
-  };
+function tasksViewHref(orgId: string, all: boolean, asTable: boolean) {
+  const params = new URLSearchParams();
+  if (all) params.set("who", "all");
+  if (asTable) params.set("view", "table");
+  const qs = params.toString();
+  return qs ? `${paths.tasks(orgId)}?${qs}` : paths.tasks(orgId);
+}
+
+// the list / table switch
+function TasksViewSwitch({ orgId, showAll, table, className }: { orgId: string; showAll: boolean; table: boolean; className?: string }) {
+  return (
+    <nav aria-label="תצוגה" className={cn("flex gap-1 rounded-md border border-line bg-surface p-1", className)}>
+      {(
+        [
+          { key: "list", label: "רשימה", asTable: false },
+          { key: "table", label: "טבלה", asTable: true },
+        ] as const
+      ).map((option) => (
+        <Link
+          key={option.key}
+          href={tasksViewHref(orgId, showAll, option.asTable)}
+          aria-current={option.asTable === table ? "page" : undefined}
+          className={cn("rounded px-3 py-1.5 text-md", option.asTable === table ? "bg-accent-soft font-semibold text-accent-strong" : "text-ink-soft hover:bg-canvas")}
+        >
+          {option.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+// "שלי" / "כל המשימות שאני רואה"; the view switch beside them, unless the page puts it in its toolbar (the table, issue #30)
+function TasksNav({ orgId, showAll, table, withSwitch = true }: { orgId: string; showAll: boolean; table: boolean; withSwitch?: boolean }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-2 border-b border-line">
       <nav aria-label="של מי המשימות">
         <ul className="flex gap-1">
           <li>
-            <Link href={href(false, table)} aria-current={showAll ? undefined : "page"} className={tabClass(!showAll)}>
+            <Link href={tasksViewHref(orgId, false, table)} aria-current={showAll ? undefined : "page"} className={tabClass(!showAll)}>
               שלי
             </Link>
           </li>
           <li>
-            <Link href={href(true, table)} aria-current={showAll ? "page" : undefined} className={tabClass(showAll)}>
+            <Link href={tasksViewHref(orgId, true, table)} aria-current={showAll ? "page" : undefined} className={tabClass(showAll)}>
               כל המשימות שאני רואה
             </Link>
           </li>
         </ul>
       </nav>
-      <nav aria-label="תצוגה" className="mb-1.5 flex gap-1 rounded-md border border-line bg-surface p-1">
-        {(
-          [
-            { key: "list", label: "רשימה", asTable: false },
-            { key: "table", label: "טבלה", asTable: true },
-          ] as const
-        ).map((option) => (
-          <Link
-            key={option.key}
-            href={href(showAll, option.asTable)}
-            aria-current={option.asTable === table ? "page" : undefined}
-            className={cn("rounded px-3 py-1.5 text-md", option.asTable === table ? "bg-accent-soft font-semibold text-accent-strong" : "text-ink-soft hover:bg-canvas")}
-          >
-            {option.label}
-          </Link>
-        ))}
-      </nav>
+      {withSwitch ? <TasksViewSwitch orgId={orgId} showAll={showAll} table={table} className="mb-1.5" /> : null}
     </div>
   );
 }
@@ -309,7 +319,7 @@ export default async function TasksPage({ params, searchParams }: Props) {
                 {group.truncated ? " מוצגות 300 המשימות הראשונות." : null}
               </p>
               {group.tasks.length === 0 ? (
-                <p className="px-4 py-3 text-sm text-ink-soft sm:px-5">אין משימות פתוחות.</p>
+                <EmptyState compact kind="done" title="אין משימות פתוחות." />
               ) : (
                 <ul className="divide-y divide-line">
                   {group.tasks.map((task) => (
@@ -418,60 +428,71 @@ async function TasksTableView({ orgId, context, query, showAll }: { orgId: strin
   return (
     <>
       <PageHeader title="משימות" actions={<ScreenHelp orgId={orgId} screen="tasks" />} />
-      <TasksNav orgId={orgId} showAll={showAll} table />
-      <SavedViewsBar
-        orgId={orgId}
-        objectType="task"
-        listPath={paths.tasks(orgId)}
-        views={views}
-        activeViewId={activeView?.id ?? null}
-        current={{ view: "table", who: showAll ? "all" : undefined, q: search || undefined, f: filterParam ?? undefined }}
-        currentSort={sortValue(sort)}
-        currentColumns={shownColumns}
-        teams={viewData.teams}
-        canSave={context.role !== "viewer"}
-        canShare={context.role === "owner" || context.role === "admin"}
-      />
-      <div className="mb-3 flex flex-wrap items-start justify-end gap-2">
-        {canExport(context.role, await getMyPermissions(orgId)) ? <ExportMenu href={exportHref(paths.tasks(orgId), listHref(1, sortValue(sort)))} /> : null}
-        <AdvancedFilter
-          fields={filter.fields}
-          current={filter.tree}
-          skipped={filter.skipped}
-          ai={(await aiFilterOffered(orgId)) ? { orgId, object: "task" } : undefined}
-          listPath={paths.tasks(orgId)}
-          keep={Object.fromEntries(Object.entries({ view: "table", who: showAll ? "all" : "", q: search }).filter(([, v]) => v))}
-        />
-        {activeView?.config.columns ? (
-          <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
-        ) : (
-          <ColumnsPanel orgId={orgId} object="task" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
-        )}
-      </div>
-
-      <Form action={paths.tasks(orgId)} role="search" className="mb-4 flex flex-wrap items-end gap-2">
-        <input type="hidden" name="view" value="table" />
-        {showAll ? <input type="hidden" name="who" value="all" /> : null}
-        <TextField label="חיפוש משימות" hideLabel name="q" type="search" placeholder="חיפוש לפי כותרת" defaultValue={search} className="min-w-0 flex-[1_1_14rem]" />
-        <button type="submit" className={buttonClasses("secondary")}>
-          <SearchIcon className="size-4.5" />
-          חיפוש
-        </button>
-      </Form>
-
+      <TasksNav orgId={orgId} showAll={showAll} table withSwitch={false} />
+      {/* issue #30: the search, then "סינון מתקדם", "עמודות", "ייצוא" and the view switch in one toolbar row, the top of the
+          table's card; the saved views in the same card under it */}
       <OwnerSortNote show={ownerSortFellBack} />
+      <ListTools
+        active={filter.tree ? 1 : 0}
+        search={
+          <Form action={paths.tasks(orgId)} role="search" className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="view" value="table" />
+            {showAll ? <input type="hidden" name="who" value="all" /> : null}
+            <TextField label="חיפוש משימות" hideLabel name="q" type="search" placeholder="חיפוש לפי כותרת" defaultValue={search} className="min-w-0 flex-[1_1_14rem] sm:max-w-md" />
+            <button type="submit" className={buttonClasses("secondary")}>
+              <SearchIcon className="size-4.5" />
+              חיפוש
+            </button>
+          </Form>
+        }
+      >
+        <div className="md:order-last md:basis-full [&>div]:mb-0">
+          <SavedViewsBar
+            orgId={orgId}
+            objectType="task"
+            listPath={paths.tasks(orgId)}
+            views={views}
+            activeViewId={activeView?.id ?? null}
+            current={{ view: "table", who: showAll ? "all" : undefined, q: search || undefined, f: filterParam ?? undefined }}
+            currentSort={sortValue(sort)}
+            currentColumns={shownColumns}
+            teams={viewData.teams}
+            canSave={context.role !== "viewer"}
+            canShare={context.role === "owner" || context.role === "admin"}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-2 md:ms-auto md:justify-end">
+          <AdvancedFilter
+            fields={filter.fields}
+            current={filter.tree}
+            skipped={filter.skipped}
+            ai={(await aiFilterOffered(orgId)) ? { orgId, object: "task" } : undefined}
+            listPath={paths.tasks(orgId)}
+            keep={Object.fromEntries(Object.entries({ view: "table", who: showAll ? "all" : "", q: search }).filter(([, v]) => v))}
+          />
+          {activeView?.config.columns ? (
+            <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
+          ) : (
+            <ColumnsPanel orgId={orgId} object="task" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
+          )}
+          {canExport(context.role, await getMyPermissions(orgId)) ? <ExportMenu href={exportHref(paths.tasks(orgId), listHref(1, sortValue(sort)))} /> : null}
+          <TasksViewSwitch orgId={orgId} showAll={showAll} table />
+        </div>
+      </ListTools>
       {tasks.length > 0 ? (
-        <TasksTable
-          orgId={orgId}
-          tasks={tasks}
-          columns={shownColumns}
-          catalog={listColumns.catalog}
-          sort={sort}
-          ownerSortBlocked={ownerSortBlocked}
-          sortHref={sortHref}
-          editing={editing}
-          now={now}
-        />
+        <div data-list-body="">
+          <TasksTable
+            orgId={orgId}
+            tasks={tasks}
+            columns={shownColumns}
+            catalog={listColumns.catalog}
+            sort={sort}
+            ownerSortBlocked={ownerSortBlocked}
+            sortHref={sortHref}
+            editing={editing}
+            now={now}
+          />
+        </div>
       ) : (
         <div className="rounded-lg border border-line bg-surface">
           {isFiltered || page > 1 ? (

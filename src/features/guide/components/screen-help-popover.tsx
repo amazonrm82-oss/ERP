@@ -17,12 +17,13 @@ export function ScreenHelpPopover({ orgId, help }: { orgId: string; help: Resolv
   return (
     <Popover
       trigger={
-        <span aria-hidden="true" className="grid size-7 place-items-center rounded-full border-2 border-current text-md font-bold leading-none">
+        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border-2 border-current text-sm font-bold leading-none">
           ?
         </span>
       }
       triggerLabel={`עזרה: ${help.title}`}
-      triggerClassName={iconButtonClasses("ghost", "text-ink-soft hover:text-ink print:hidden")}
+      // issue #30 (2.9): a quiet bordered button like the header's other actions, so it reads as one of the group, not a lone mark
+      triggerClassName={iconButtonClasses("secondary", "text-ink-soft hover:text-ink print:hidden")}
       label={`עזרה: ${help.title}`}
       align="end"
     >

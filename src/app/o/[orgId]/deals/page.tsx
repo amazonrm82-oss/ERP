@@ -4,6 +4,7 @@ import { getOrdersAccess } from "@/features/orders/access";
 import Form from "next/form";
 import Link from "next/link";
 
+import { ListTools } from "@/components/list-tools";
 import { Pagination } from "@/components/ui/pagination";
 import { quotesPath } from "@/features/quotes/paths";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
@@ -71,56 +72,69 @@ const noPipeline = (deal: TermForms) => (
 );
 
 /** Board or table, and which pipeline: shown above both views. */
-function ViewNav({ orgId, pipelineId, pipelines, table }: { orgId: string; pipelineId: string; pipelines: Array<{ id: string; name: string; isDefault: boolean }>; table: boolean }) {
-  const href = (pipeline: { id: string; isDefault: boolean }, asTable: boolean) => {
-    const params = new URLSearchParams();
-    if (!pipeline.isDefault) params.set("pipeline", pipeline.id);
-    if (asTable) params.set("view", "table");
-    const qs = params.toString();
-    return qs ? `${paths.deals(orgId)}?${qs}` : paths.deals(orgId);
-  };
+type PipelineLinks = Array<{ id: string; name: string; isDefault: boolean }>;
+
+function dealsViewHref(orgId: string, pipeline: { id: string; isDefault: boolean }, asTable: boolean) {
+  const params = new URLSearchParams();
+  if (!pipeline.isDefault) params.set("pipeline", pipeline.id);
+  if (asTable) params.set("view", "table");
+  const qs = params.toString();
+  return qs ? `${paths.deals(orgId)}?${qs}` : paths.deals(orgId);
+}
+
+// the sales processes, as links (shown only when there are more than one)
+function PipelineNav({ orgId, pipelineId, pipelines, table }: { orgId: string; pipelineId: string; pipelines: PipelineLinks; table: boolean }) {
+  return (
+    <nav aria-label="תהליכי מכירה" className="flex flex-wrap gap-2">
+      {pipelines.map((pipeline) => {
+        const active = pipeline.id === pipelineId;
+        return (
+          <Link
+            key={pipeline.id}
+            href={dealsViewHref(orgId, pipeline, table)}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm",
+              active ? "border-accent bg-accent-soft font-semibold text-accent-strong" : "border-line bg-surface hover:bg-canvas",
+            )}
+          >
+            {pipeline.name}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+// the board / table switch
+function ViewSwitch({ orgId, pipelineId, pipelines, table }: { orgId: string; pipelineId: string; pipelines: PipelineLinks; table: boolean }) {
   const current = pipelines.find((p) => p.id === pipelineId) ?? { id: pipelineId, isDefault: true };
   return (
+    <nav aria-label="תצוגה" className="flex gap-1 rounded-md border border-line bg-surface p-1">
+      {(
+        [
+          { key: "board", label: "לוח", asTable: false },
+          { key: "table", label: "טבלה", asTable: true },
+        ] as const
+      ).map((option) => (
+        <Link
+          key={option.key}
+          href={dealsViewHref(orgId, current, option.asTable)}
+          aria-current={option.asTable === table ? "page" : undefined}
+          className={cn("rounded px-3 py-1.5 text-md", option.asTable === table ? "bg-accent-soft font-semibold text-accent-strong" : "text-ink-soft hover:bg-canvas")}
+        >
+          {option.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function ViewNav(props: { orgId: string; pipelineId: string; pipelines: PipelineLinks; table: boolean }) {
+  return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      {pipelines.length > 1 ? (
-        <nav aria-label="תהליכי מכירה" className="flex flex-wrap gap-2">
-          {pipelines.map((pipeline) => {
-            const active = pipeline.id === pipelineId;
-            return (
-              <Link
-                key={pipeline.id}
-                href={href(pipeline, table)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm",
-                  active ? "border-accent bg-accent-soft font-semibold text-accent-strong" : "border-line bg-surface hover:bg-canvas",
-                )}
-              >
-                {pipeline.name}
-              </Link>
-            );
-          })}
-        </nav>
-      ) : (
-        <span />
-      )}
-      <nav aria-label="תצוגה" className="flex gap-1 rounded-md border border-line bg-surface p-1">
-        {(
-          [
-            { key: "board", label: "לוח", asTable: false },
-            { key: "table", label: "טבלה", asTable: true },
-          ] as const
-        ).map((option) => (
-          <Link
-            key={option.key}
-            href={href(current, option.asTable)}
-            aria-current={option.asTable === table ? "page" : undefined}
-            className={cn("rounded px-3 py-1.5 text-md", option.asTable === table ? "bg-accent-soft font-semibold text-accent-strong" : "text-ink-soft hover:bg-canvas")}
-          >
-            {option.label}
-          </Link>
-        ))}
-      </nav>
+      {props.pipelines.length > 1 ? <PipelineNav {...props} /> : <span />}
+      <ViewSwitch {...props} />
     </div>
   );
 }
@@ -414,64 +428,79 @@ async function DealsTableView({ orgId, context, query }: { orgId: string; contex
           </>
         }
       />
-      <ViewNav orgId={orgId} pipelineId={pipeline.id} pipelines={pipelines} table />
-      <SavedViewsBar
-        orgId={orgId}
-        objectType="deal"
-        listPath={paths.deals(orgId)}
-        views={views}
-        activeViewId={activeView?.id ?? null}
-        current={{ view: "table", pipeline: pipelineParam ?? undefined, q: search || undefined, f: filterParam ?? undefined, tag: tagId ?? undefined }}
-        currentSort={sortValue(sort)}
-        currentColumns={shownColumns}
-        teams={viewData.teams}
-        canSave={context.role !== "viewer"}
-        canShare={context.role === "owner" || context.role === "admin"}
-      />
-      <div className="mb-3 flex flex-wrap items-start justify-end gap-2">
-        {canExport(context.role, await getMyPermissions(orgId)) ? <ExportMenu href={exportHref(paths.deals(orgId), listHref(1, sortValue(sort)))} /> : null}
-        <AdvancedFilter
-          fields={filter.fields}
-          current={filter.tree}
-          skipped={filter.skipped}
-          ai={(await aiFilterOffered(orgId)) ? { orgId, object: "deal", pipelineId: pipeline.id } : undefined}
-          listPath={paths.deals(orgId)}
-          keep={Object.fromEntries(Object.entries({ view: "table", pipeline: pipelineParam ?? "", q: search, tag: tagId ?? "" }).filter(([, v]) => v))}
-        />
-        {activeView?.config.columns ? (
-          <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
-        ) : (
-          <ColumnsPanel orgId={orgId} object="deal" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
-        )}
-      </div>
-
-      <Form action={paths.deals(orgId)} role="search" className="mb-4 flex flex-wrap items-end gap-2">
-        <input type="hidden" name="view" value="table" />
-        {pipelineParam ? <input type="hidden" name="pipeline" value={pipelineParam} /> : null}
-        <TextField label={`חיפוש ${deal.plural}`} hideLabel name="q" type="search" placeholder={`חיפוש לפי שם ${deal.theSingular}`} defaultValue={search} className="min-w-0 flex-[1_1_14rem]" />
-        <button type="submit" className={buttonClasses("secondary")}>
-          <SearchIcon className="size-4.5" />
-          חיפוש
-        </button>
-      </Form>
-
+      {/* issue #30: the sales processes above; the search, then "סינון מתקדם", "עמודות", "ייצוא" and the view switch in one toolbar
+          row, the top of the table's card; the saved views in the same card under it */}
+      {pipelines.length > 1 ? (
+        <div className="mb-4">
+          <PipelineNav orgId={orgId} pipelineId={pipeline.id} pipelines={pipelines} table />
+        </div>
+      ) : null}
       <OwnerSortNote show={ownerSortFellBack} />
+      <ListTools
+        active={(filter.tree ? 1 : 0) + (tagId ? 1 : 0)}
+        search={
+          <Form action={paths.deals(orgId)} role="search" className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="view" value="table" />
+            {pipelineParam ? <input type="hidden" name="pipeline" value={pipelineParam} /> : null}
+            <TextField label={`חיפוש ${deal.plural}`} hideLabel name="q" type="search" placeholder={`חיפוש לפי שם ${deal.theSingular}`} defaultValue={search} className="min-w-0 flex-[1_1_14rem] sm:max-w-md" />
+            <button type="submit" className={buttonClasses("secondary")}>
+              <SearchIcon className="size-4.5" />
+              חיפוש
+            </button>
+          </Form>
+        }
+      >
+        <div className="md:order-last md:basis-full [&>div]:mb-0">
+          <SavedViewsBar
+            orgId={orgId}
+            objectType="deal"
+            listPath={paths.deals(orgId)}
+            views={views}
+            activeViewId={activeView?.id ?? null}
+            current={{ view: "table", pipeline: pipelineParam ?? undefined, q: search || undefined, f: filterParam ?? undefined, tag: tagId ?? undefined }}
+            currentSort={sortValue(sort)}
+            currentColumns={shownColumns}
+            teams={viewData.teams}
+            canSave={context.role !== "viewer"}
+            canShare={context.role === "owner" || context.role === "admin"}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-2 md:ms-auto md:justify-end">
+          <AdvancedFilter
+            fields={filter.fields}
+            current={filter.tree}
+            skipped={filter.skipped}
+            ai={(await aiFilterOffered(orgId)) ? { orgId, object: "deal", pipelineId: pipeline.id } : undefined}
+            listPath={paths.deals(orgId)}
+            keep={Object.fromEntries(Object.entries({ view: "table", pipeline: pipelineParam ?? "", q: search, tag: tagId ?? "" }).filter(([, v]) => v))}
+          />
+          {activeView?.config.columns ? (
+            <p className="py-2 text-sm text-ink-soft">העמודות לפי התצוגה &quot;{activeView.name}&quot;</p>
+          ) : (
+            <ColumnsPanel orgId={orgId} object="deal" catalog={listColumns.catalog} columns={listColumns.columns} saved={listColumns.saved} />
+          )}
+          {canExport(context.role, await getMyPermissions(orgId)) ? <ExportMenu href={exportHref(paths.deals(orgId), listHref(1, sortValue(sort)))} /> : null}
+          <ViewSwitch orgId={orgId} pipelineId={pipeline.id} pipelines={pipelines} table />
+        </div>
+      </ListTools>
       {deals.length > 0 ? (
-        <DealsTable
-          orgId={orgId}
-          deals={deals}
-          stages={pipeline.stages}
-          columns={shownColumns}
-          catalog={listColumns.catalog}
-          fields={await withFieldRefs(orgId, listColumns.fields, deals.map((row) => row.customFields))}
-          sort={sort}
-          ownerSortBlocked={ownerSortBlocked}
-          sortHref={sortHref}
-          editing={editing}
-          tags={tags}
-          lossReasons={activeLossReasons(lossReasons).map((reason) => reason.name)}
-          closeWindow={context.canWrite && calendar ? { ...closeWindowSetup(editing.owners, context.org.timeZone, calendar, context.user.id), orders: ordersOn, issueDocument: issueOn } : null}
-        />
+        <div data-list-body="">
+          <DealsTable
+            orgId={orgId}
+            deals={deals}
+            stages={pipeline.stages}
+            columns={shownColumns}
+            catalog={listColumns.catalog}
+            fields={await withFieldRefs(orgId, listColumns.fields, deals.map((row) => row.customFields))}
+            sort={sort}
+            ownerSortBlocked={ownerSortBlocked}
+            sortHref={sortHref}
+            editing={editing}
+            tags={tags}
+            lossReasons={activeLossReasons(lossReasons).map((reason) => reason.name)}
+            closeWindow={context.canWrite && calendar ? { ...closeWindowSetup(editing.owners, context.org.timeZone, calendar, context.user.id), orders: ordersOn, issueDocument: issueOn } : null}
+          />
+        </div>
       ) : (
         <div className="rounded-lg border border-line bg-surface">
           {isFiltered || page > 1 ? (
