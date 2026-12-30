@@ -31,7 +31,7 @@ import { moveRecordAction } from "@/features/record-move/actions";
 
 import { edgeStep, moveTexts, stepStage } from "../board-drag";
 import type { Board, BoardDeal } from "../queries";
-import { STAGE_RULE, stageTone } from "../stage-colors";
+import { boardStageTone, STAGE_DOT } from "../stage-colors";
 import type { StuckInfo } from "../stuck-text";
 import { entersWon, type CloseWindowSetup } from "../close-window";
 import { DealLossDialog, type LossTarget } from "./deal-loss-dialog";
@@ -458,6 +458,8 @@ export function DealsBoard({ orgId, board, canWrite, hrefs, stuck, lossReasons, 
         role="region"
         aria-label={`לוח עסקאות: ${board.pipeline.name}`}
         tabIndex={0}
+        // issue #30: the board uses the page's full width (the business frame reads it)
+        data-wide-page=""
         className={cn(
           "relative -mx-4 scroll-px-4 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:scroll-px-6 sm:px-6 md:snap-none",
           // snapping would fight the board's own scrolling while a finger drags a card
@@ -499,9 +501,13 @@ export function DealsBoard({ orgId, board, canWrite, hrefs, stuck, lossReasons, 
                   }}
                   onDrop={canWrite ? (event) => onDrop(event, stage.id) : undefined}
                 >
-                  <header className={cn("rounded-t-lg border border-t-[3px] border-line bg-surface px-3.5 py-2.5", STAGE_RULE[stageTone(stage)])}>
+                  {/* issue #30: a neutral header; the stage's colour is a small dot by its name (by kind: neutral open, green won, red lost) */}
+                  <header className="rounded-t-lg border border-line bg-surface px-3.5 py-2.5">
                     <h2 id={headingId} className="flex items-baseline justify-between gap-2 font-semibold">
-                      <span className="truncate">{stage.name}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-full", STAGE_DOT[boardStageTone(stage)])} />
+                        <span className="truncate">{stage.name}</span>
+                      </span>
                       <span className="text-sm font-normal text-ink-soft">
                         {formatNumber(count)}
                         <span className="sr-only"> עסקאות</span>
@@ -613,6 +619,7 @@ export function DealsBoard({ orgId, board, canWrite, hrefs, stuck, lossReasons, 
                             <DealCardFields orgId={orgId} deal={deal} keys={cardFields} stuck={stuck[deal.id]} lookups={lookups} />
                             {canWrite ? (
                               <DealStageForm
+                                quiet
                                 key={deal.stageId}
                                 orgId={orgId}
                                 dealId={deal.id}
