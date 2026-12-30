@@ -22,7 +22,8 @@ const stateFile = join(dirname(outDir), "screens-state.json");
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM_PATH || undefined });
 
 async function newPage(width) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "he-IL" });
+  // LND-02 review: the landing page shots are taken at 2x so they stay sharp on phones and high-density laptops
+  const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "he-IL", deviceScaleFactor: process.env.E2E_SHOTS_VIEWPORT ? 2 : 1 });
   return context.newPage();
 }
 
