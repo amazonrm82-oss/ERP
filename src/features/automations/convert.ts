@@ -214,6 +214,8 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       if (typeof built === "string") return built;
       actions.push(built);
     } else if (action.type === "create_project") {
+      // one project step per rule (the engine makes one project per rule and record)
+      if (actions.some((a) => a.type === "create_project")) return "אפשר רק פעולת יצירת פרויקט אחת בכלל.";
       const built = createProjectAction(entity, action, lookups);
       if (typeof built === "string") return built;
       actions.push(built);

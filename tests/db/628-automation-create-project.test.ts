@@ -8,7 +8,8 @@ afterAll(closePool);
  * AUT-02 (rest), migration automation_create_project: the automation step create_project makes a project on the deal or the
  * contact a rule runs on, plain or from a project template through the template path a won deal's automatic project uses
  * (app.project_apply_template_core); the record's owner, else the step's fallback, else none with a warning; once per rule
- * and record while that project exists; refused without the projects key, with the module off, in a business that cannot
+ * and record while that project exists (app.automation_projects, never the run log); a deal rule only for a won deal
+ * without a project (as the manual path); refused without the projects key, with the module off, in a business that cannot
  * write, and for a template of another business (the step fails; an automatic run plans an AUT-06 retry).
  */
 type U = { id: string; email: string };
@@ -36,6 +37,7 @@ describe("automations create a project (AUT-02)", () => {
   let org: string, otherOrg: string;
   let pipe: { pipelineId: string; stages: { id: string; kind: string }[] };
   let openStage: string;
+  let wonStage: string;
   let company: string, contact: string, deal: string, team: string;
   let template: string, foreignTemplate: string, offTemplate: string;
   let n = 0;
@@ -73,6 +75,20 @@ describe("automations create a project (AUT-02)", () => {
         [ruleId],
       );
     });
+  // a won deal of the business, with no project yet
+  const wonDeal = (name: string) =>
+    asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, owner_id) values ($1, $2, $3, $4, $5, $6) returning id", [
+          org,
+          name,
+          pipe.pipelineId,
+          wonStage,
+          contact,
+          member.id,
+        ])
+      ).id,
+    );
   const projectsOf = (column: "deal_id" | "contact_id", id: string) =>
     asAdmin(async (q) =>
       (
@@ -96,6 +112,7 @@ describe("automations create a project (AUT-02)", () => {
     await features(otherOrg, FEATURES);
     pipe = await defaultPipeline(org);
     openStage = pipe.stages.find((s) => s.kind === "open")!.id;
+    wonStage = pipe.stages.find((s) => s.kind === "won")!.id;
     await asAdmin(async (q) => {
       await q("insert into public.org_modules (organization_id, projects_enabled) values ($1, true) on conflict (organization_id) do update set projects_enabled = true", [org]);
       team = (await one<{ id: string }>(q, "insert into public.teams (organization_id, name) values ($1, 'צוות ביצוע') returning id", [org])).id;
@@ -111,7 +128,7 @@ describe("automations create a project (AUT-02)", () => {
         await one<{ id: string }>(
           q,
           "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, company_id, owner_id, team_id) values ($1, 'שיפוץ מטבח', $2, $3, $4, $5, $6, $7) returning id",
-          [org, pipe.pipelineId, openStage, contact, company, member.id, team],
+          [org, pipe.pipelineId, wonStage, contact, company, member.id, team],
         )
       ).id;
       // the seeded DRAFT template (three tasks), given a due date
@@ -152,32 +169,63 @@ describe("automations create a project (AUT-02)", () => {
     expect(tasks.rows.every((t) => t.deal_id === deal)).toBe(true);
   });
 
-  it("once per rule and record while that project exists; removing it frees the record", async () => {
-    const id = await rule("deal", [{ type: "create_project", name: "פרויקט: {{name}}" }]);
-    const first = await runNow(id, deal);
-    expect(first[0].status).toBe("ok");
-    const second = await runNow(id, deal);
+  it("once per rule and record while that project exists, also after the run log is gone; removing it frees the record", async () => {
+    const id = await rule("contact", [{ type: "create_project", name: "פרויקט: {{name}}" }]);
+    const first = await runNow(id, contact);
+    expect(first[0]).toMatchObject({ status: "ok" });
+    expect(first[0].warning).toBeUndefined();
+    const named = () => projectsOf("contact_id", contact).then((list) => list.filter((p) => p.name === "פרויקט: רונית לוי"));
+    expect(await named()).toHaveLength(1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.automation_projects where automation_id = $1 and entity_id = $2", [id, contact]))).toBe(1);
+    const second = await runNow(id, contact);
     expect(second[0]).toMatchObject({ action: "create_project", status: "ok", warning: "a project from this rule already exists for this record" });
     expect(second[0].project_id).toBeUndefined();
-    const named = (await projectsOf("deal_id", deal)).filter((p) => p.name === "פרויקט: שיפוץ מטבח");
-    expect(named).toHaveLength(1);
-    // a plain project: no template, its board's start stage
-    expect(named[0]).toMatchObject({ template_id: null, template_applied: false });
+    // the run log is purged after 90 days: the mark does not depend on it
+    await asAdmin((q) => q("delete from public.automation_runs where automation_id = $1", [id]));
+    expect((await runNow(id, contact))[0].warning).toBe("a project from this rule already exists for this record");
+    expect(await named()).toHaveLength(1);
     // another rule on the same record makes its own
-    const other = await rule("deal", [{ type: "create_project", name: "שני" }]);
-    expect((await runNow(other, deal))[0].warning).toBeUndefined();
-    // the project removed: the rule may make a new one
-    await asAdmin((q) => q("delete from public.projects where id = $1", [named[0].id]));
-    const third = await runNow(id, deal);
-    expect(third[0].warning).toBeUndefined();
-    expect((await projectsOf("deal_id", deal)).filter((p) => p.name === "פרויקט: שיפוץ מטבח")).toHaveLength(1);
+    const other = await rule("contact", [{ type: "create_project", name: "שני" }]);
+    expect((await runNow(other, contact))[0].warning).toBeUndefined();
+    // the project removed: the mark goes with it and the rule may make a new one
+    const gone = (await named())[0];
+    expect(gone).toMatchObject({ template_id: null, template_applied: false });
+    await asAdmin((q) => q("delete from public.projects where id = $1", [gone.id]));
+    expect(await asAdmin((q) => count(q, "select 1 from app.automation_projects where project_id = $1", [gone.id]))).toBe(0);
+    expect((await runNow(id, contact))[0].warning).toBeUndefined();
+    expect(await named()).toHaveLength(1);
+  });
+
+  it("a deal rule makes a project only for a won deal that has none, as the manual path", async () => {
+    const id = await rule("deal", [{ type: "create_project", name: "עסקה: {{name}}" }]);
+    const open = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id) values ($1, 'פתוחה', $2, $3, $4) returning id", [
+          org,
+          pipe.pipelineId,
+          openStage,
+          member.id,
+        ])
+      ).id,
+    );
+    expect((await runNow(id, open))[0]).toMatchObject({ status: "ok", warning: "the deal is not won, no project was made" });
+    expect(await projectsOf("deal_id", open)).toHaveLength(0);
+    // a deal that already has a project (of any source: by hand here) gets no second one
+    const held = await wonDeal("עם פרויקט");
+    await asAdmin((q) => q("insert into public.projects (organization_id, name, deal_id) values ($1, 'ידני', $2)", [org, held]));
+    expect((await runNow(id, held))[0]).toMatchObject({ status: "ok", warning: "the deal already has a project" });
+    expect(await projectsOf("deal_id", held)).toHaveLength(1);
+    // neither is a failure, so an automatic run is not retried
+    const auto = await runAuto(id, open);
+    expect(auto.status).toBe("success");
+    expect(auto.next_retry_at).toBeNull();
   });
 
   it("a contact rule makes a plain project named by the contact, with its company", async () => {
     const id = await rule("contact", [{ type: "create_project" }]);
     const steps = await runNow(id, contact);
     expect(steps[0]).toMatchObject({ action: "create_project", status: "ok" });
-    const made = (await projectsOf("contact_id", contact)).filter((p) => p.deal_id === null);
+    const made = (await projectsOf("contact_id", contact)).filter((p) => p.name === "רונית לוי");
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ name: "רונית לוי", contact_id: contact, company_id: company, owner_id: member.id, template_id: null });
     // a contact rule from a template too
@@ -249,8 +297,9 @@ describe("automations create a project (AUT-02)", () => {
       await features(org, FEATURES);
       await asAdmin((q) => q("update public.org_modules set projects_enabled = true where organization_id = $1", [org]));
     }
-    // back to normal: the automatic run makes it
-    const ok = await runAuto(id, deal);
+    // back to normal: the automatic run makes it (on a won deal with no project yet)
+    const fresh = await wonDeal("נדחה");
+    const ok = await runAuto(id, fresh);
     expect(ok.steps[0]).toMatchObject({ status: "ok" });
     expect(await made()).toBe(1);
   });

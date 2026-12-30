@@ -1045,6 +1045,7 @@ function ActionFields({ manual, serviceOnly, orgId, entity, action, index, looku
                 </option>
               ))}
             </SelectField>
+            {/* lookups.members holds only active members who are not viewers (readLookups): the engine's usable owners */}
             <SelectField label="אחראי לגיבוי" value={action.owner_id ?? ""} onChange={(e) => onChange({ owner_id: e.target.value })} controlSize="sm">
               <option value="">בלי גיבוי</option>
               {lookups.members.map((m) => (
@@ -1055,7 +1056,10 @@ function ActionFields({ manual, serviceOnly, orgId, entity, action, index, looku
             </SelectField>
           </div>
           <p className="text-sm text-ink-soft">
-            {entity === "deal" ? "הפרויקט נוצר על העסקה, עם איש הקשר והחברה שלה." : "הפרויקט נוצר על איש הקשר, עם החברה שלו."} תבנית מוסיפה את
+            {entity === "deal"
+              ? "הפרויקט נוצר על העסקה, עם איש הקשר והחברה שלה. בעסקה, הפרויקט נוצר רק כשהעסקה נסגרה בהצלחה ואין לה פרויקט."
+              : "הפרויקט נוצר על איש הקשר, עם החברה שלו."}{" "}
+            תבנית מוסיפה את
             המשימות והשלבים שלה. האוטומציה יוצרת פרויקט אחד לכל רשומה. הוא באחריות האחראי על הרשומה; רק אם אין לרשומה אחראי פעיל, הוא עובר
             לאחראי לגיבוי. כשמודול הפרויקטים כבוי, הצעד לא רץ.
           </p>

@@ -301,6 +301,8 @@ export const STEP_WARNINGS: Record<string, string> = {
   // AUT-02 (rest): a create_project step
   "the record owner is not usable, the project has no owner": "הפרויקט נוצר בלי אחראי: לרשומה אין אחראי פעיל, ואין גיבוי פעיל שנבחר בצעד",
   "a project from this rule already exists for this record": "לא נוצר פרויקט: האוטומציה הזו כבר יצרה פרויקט לרשומה",
+  "the deal is not won, no project was made": "לא נוצר פרויקט: העסקה לא נסגרה בהצלחה",
+  "the deal already has a project": "לא נוצר פרויקט: לעסקה כבר יש פרויקט",
   "the customer is on hold": "הצעת המחיר נוצרה, אבל הלקוח מסומן \"לא למכור עד הסדרת חוב\"",
   "the customer's company is on hold": "הצעת המחיר נוצרה, אבל החברה של הלקוח מסומנת \"לא למכור עד הסדרת חוב\"",
   // SEG-02 / DQL-04 (owner, 26 October 2026): an automation fills only an empty first source of a lead or contact

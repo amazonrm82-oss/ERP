@@ -69,6 +69,8 @@ describe("create project step (AUT-02)", () => {
     expect(project("deal:won", {}, { template_id: OFF })).toBe("התבנית שנבחרה כבר לא קיימת.");
     expect(project("deal:won", {}, { owner_id: GONE })).toBe("המשתמש שנבחר כבר לא פעיל.");
     expect(ruleSchema.safeParse({ name: "כלל", trigger: "deal:won", conditions: [], actions: [{ type: "create_project", template_id: "x" }] }).success).toBe(false);
+    // one project step per rule
+    expect(toDbRule(parse("deal:won", [{ type: "create_project" }, { type: "create_project", name: "שני" }]), lookups)).toBe("אפשר רק פעולת יצירת פרויקט אחת בכלל.");
   });
 
   it("says the step in Hebrew; every engine error and warning has a Hebrew text", () => {
@@ -97,7 +99,12 @@ describe("create project step (AUT-02)", () => {
       expect(STEP_ERRORS[error], error).toBeTruthy();
       expect(ENGINE, error).toContain(`raise exception '${error}'`);
     }
-    for (const warning of ["a project from this rule already exists for this record", "the record owner is not usable, the project has no owner"]) {
+    for (const warning of [
+      "a project from this rule already exists for this record",
+      "the record owner is not usable, the project has no owner",
+      "the deal is not won, no project was made",
+      "the deal already has a project",
+    ]) {
       expect(STEP_WARNINGS[warning], warning).toBeTruthy();
       expect(ENGINE, warning).toContain(`'${warning}'`);
     }
@@ -108,5 +115,8 @@ describe("create project step (AUT-02)", () => {
       expect(ENGINE, action).toContain(`v_type = '${action}'`);
     }
     expect(ENGINE).toContain("perform app.project_apply_template_core(v_org, v_id, v_template.id)");
+    // the once rule is kept in its own table, never read from the run log
+    expect(ENGINE).toContain("insert into app.automation_projects");
+    expect(ENGINE).not.toContain("from public.automation_runs");
   });
 });

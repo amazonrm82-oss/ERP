@@ -22,14 +22,38 @@
 --   an error too. With a template, the project is made in the template board's start stage (app.project_board_start) and
 --   the template is applied by THE SAME server path the automatic project uses, app.project_apply_template_core (its
 --   tasks, owners, due dates and the board move); nothing of it is copied here.
--- * Once per rule and record: while a project this rule made for this record still exists (the project id the step wrote
---   into the run log, public.automation_runs.steps -> project_id, read through automation_runs_entity_idx), the step makes
---   nothing and answers the warning 'a project from this rule already exists for this record'. Judged under an advisory
---   lock of the rule and record, so two runs of the same rule and record cannot both make one. A project that was removed
---   frees the record (the rule may make a new one), as a draft order from a held meeting (CAL-13).
+-- * A deal rule, as the manual path (public.project_create) and a won deal's automatic project: only for a won deal (else
+--   the step is ok with the warning 'the deal is not won, no project was made'), and only while the deal has no project of
+--   any source (else ok with 'the deal already has a project'). Neither raises, so AUT-06 does not retry them.
+-- * Once per rule and record: app.automation_projects (schema app, RLS on, no policies, no grants) keeps one row per rule
+--   and record with the project it made; while it exists the step makes nothing and answers the warning
+--   'a project from this rule already exists for this record'. Never depends on the run log (purged after 90 days). The row
+--   cascades with the project (a removed project frees the record, as CAL-13's app.meeting_order_drafts), the rule and the
+--   business. Judged and written under an advisory lock of the rule and record, so two runs cannot both make one.
 -- * app.run_automation_actions: 021862's body (the newest) plus the create_project branch and its step entry (warning,
 --   project_id); nothing else changed.
 -- No statement starts with drop; no escaped code point; nothing is deleted; safe to run twice.
+
+-- ----------------------------------------------------------------------------
+-- The mark: which project a rule made for a record (server only)
+-- ----------------------------------------------------------------------------
+create table if not exists app.automation_projects (
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  automation_id   uuid not null,
+  entity_type     text not null check (entity_type in ('deal', 'contact')),
+  entity_id       uuid not null,
+  project_id      uuid not null,
+  created_at      timestamptz not null default now(),
+  primary key (organization_id, automation_id, entity_type, entity_id),
+  constraint automation_projects_automation_fk foreign key (organization_id, automation_id)
+    references public.automations (organization_id, id) on delete cascade,
+  constraint automation_projects_project_fk foreign key (organization_id, project_id)
+    references public.projects (organization_id, id) on delete cascade
+);
+create index if not exists automation_projects_project_idx on app.automation_projects (organization_id, project_id);
+alter table app.automation_projects enable row level security;
+revoke all on app.automation_projects from public, anon, authenticated, service_role;
+comment on table app.automation_projects is 'AUT-02 (rest): the project a create_project step made for a record, once per rule and record while it exists';
 
 create or replace function app.automation_create_project(p_auto public.automations, p_entity text, p_id uuid, p_action jsonb)
 returns jsonb
@@ -85,20 +109,20 @@ begin
     v_has_template := true;
   end if;
 
-  -- once per rule and record: a project this rule made for this record that still exists
+  -- once per rule and record: the mark of a project this rule made for this record (it cascades with the project)
   perform pg_advisory_xact_lock(hashtextextended('automation_create_project:' || p_auto.id::text || ':' || p_id::text, 0));
-  select p.id into v_id
-    from public.automation_runs r
-   cross join lateral jsonb_array_elements(case when jsonb_typeof(r.steps) = 'array' then r.steps else '[]'::jsonb end) s
-    join public.projects p
-      on p.organization_id = v_org
-     and p.id = case when (s ->> 'project_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                     then (s ->> 'project_id')::uuid end
-   where r.automation_id = p_auto.id and r.entity_id = p_id and r.organization_id = v_org
-     and s ->> 'action' = 'create_project'
-   limit 1;
-  if v_id is not null then
+  if exists (select 1 from app.automation_projects a
+              where a.organization_id = v_org and a.automation_id = p_auto.id and a.entity_type = p_entity and a.entity_id = p_id) then
     return jsonb_build_object('warning', 'a project from this rule already exists for this record');
+  end if;
+  -- a deal, as the manual path: only a won deal, and only one without a project
+  if p_entity = 'deal' then
+    if (v_record ->> 'status') is distinct from 'won' then
+      return jsonb_build_object('warning', 'the deal is not won, no project was made');
+    end if;
+    if exists (select 1 from public.projects p where p.organization_id = v_org and p.deal_id = p_id) then
+      return jsonb_build_object('warning', 'the deal already has a project');
+    end if;
   end if;
 
   v_name := app.automation_display_name(v_record);
@@ -159,6 +183,8 @@ begin
     if v_has_template then
       perform app.project_apply_template_core(v_org, v_id, v_template.id);
     end if;
+    insert into app.automation_projects (organization_id, automation_id, entity_type, entity_id, project_id)
+    values (v_org, p_auto.id, p_entity, p_id, v_id);
   exception when others then
     if v_claims is not null and v_claims <> '' then
       perform set_config('request.jwt.claims', v_claims, true);

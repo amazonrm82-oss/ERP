@@ -233,6 +233,9 @@ describe("run log warnings", () => {
       "the customer has no open debt",
       "the customer is on hold",
       "the customer's company is on hold",
+      // AUT-02 (rest): a deal rule's project, as the manual path (a won deal without a project)
+      "the deal already has a project",
+      "the deal is not won, no project was made",
       // SEG-02 / DQL-04: an automation fills only an empty first source
       "the first source is already set",
       "the owner is away, the lead has no owner",
