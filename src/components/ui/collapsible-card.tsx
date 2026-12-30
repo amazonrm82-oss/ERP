@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ChevronDownIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
@@ -13,7 +13,7 @@ import {
   type CollapsibleState,
 } from "./collapsible-card-logic";
 
-type Ctx = { titleId: string; expanded: boolean; toggle: () => void };
+type Ctx = { titleId: string; bodyId: string; expanded: boolean; toggle: () => void };
 
 const CollapsibleContext = createContext<Ctx | null>(null);
 
@@ -37,6 +37,8 @@ type Props = {
  */
 export function CollapsibleCard({ titleId, hasContent = false, id, className, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  // the card's body, named for the toggle's aria-controls (CardBody takes no id of its own)
+  const bodyId = useId();
   const [state, setState] = useState<CollapsibleState>("auto");
   // a card streamed in after the page marks its own content
   const [marked, setMarked] = useState(false);
@@ -47,6 +49,8 @@ export function CollapsibleCard({ titleId, hasContent = false, id, className, ch
     const box = ref.current;
     if (!box) return;
     const look = () => {
+      const body = box.querySelector(":scope > section > :nth-child(2)");
+      if (body && !body.id) body.id = bodyId;
       setMarked(box.querySelector("[data-has-content]") !== null);
       if (box.querySelector(COLLAPSIBLE_ERROR_SELECTOR)) setState("open");
     };
@@ -71,10 +75,10 @@ export function CollapsibleCard({ titleId, hasContent = false, id, className, ch
       window.removeEventListener("hashchange", reveal);
       box.removeEventListener("invalid", invalid, true);
     };
-  }, []);
+  }, [bodyId]);
 
   return (
-    <CollapsibleContext.Provider value={{ titleId, expanded, toggle }}>
+    <CollapsibleContext.Provider value={{ titleId, bodyId, expanded, toggle }}>
       <div
         ref={ref}
         id={id}
@@ -88,10 +92,9 @@ export function CollapsibleCard({ titleId, hasContent = false, id, className, ch
         }}
         className={cn(
           "empty:hidden",
-          "[&[data-state=closed]>section>:not(:first-child)]:hidden [&[data-state=closed]>section>:first-child]:border-b-0",
-          "[&[data-state=auto]:not(:has([data-has-content]))>section>:not(:first-child)]:hidden [&[data-state=auto]:not(:has([data-has-content]))>section>:first-child]:border-b-0",
-          // on paper a collapsed card prints whole, as before
-          "print:[&>section>:not(:first-child)]:!block",
+          // hidden on the screen only: on paper a collapsed card prints whole, as before
+          "[@media_screen]:[&[data-state=closed]>section>:not(:first-child)]:hidden [@media_screen]:[&[data-state=closed]>section>:first-child]:border-b-0",
+          "[@media_screen]:[&[data-state=auto]:not(:has([data-has-content]))>section>:not(:first-child)]:hidden [@media_screen]:[&[data-state=auto]:not(:has([data-has-content]))>section>:first-child]:border-b-0",
           className,
         )}
       >
@@ -120,6 +123,7 @@ export function CardTitle({ id, title }: { id?: string; title: string }) {
         type="button"
         data-collapsible-toggle=""
         aria-expanded={context.expanded}
+        aria-controls={context.bodyId}
         onClick={context.toggle}
         className="-mx-1 inline-flex min-h-10 items-center gap-2 rounded-md px-1 text-start hover:text-accent-strong"
       >

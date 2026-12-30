@@ -191,35 +191,20 @@ export default async function LeadPage({ params, searchParams }: Props) {
       {/* issue #32 1.2 / 1.7 (owner 30 December 2026): the name, the status badge, the actions and the contact details (call,
           WhatsApp, and the "אימייל" link to the person's own mail program, before alone in a row under the header) stay in place
           while the page scrolls; 1.3: the jump links under them */}
-      <RecordStickyBar links={LEAD_JUMP_LINKS}>
-        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h1 className="min-w-0 text-2xl font-title leading-tight text-balance break-words">{name}</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={statusTone(status)}>{status?.name ?? "ללא סטטוס"}</Badge>
-            {/* issue #30: one main action ("שליחת אימייל"), one secondary ("מעקב"), and every other action of the card in
-                "עוד פעולות" (the same components; an action that opens a window opens it from there) */}
-            {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
-                Suspense so the page renders first */}
-            {context.canWrite ? (
-              <Suspense fallback={null}>
-                <SendEmailButton
-                  orgId={orgId}
-                  kind="lead"
-                  recordId={lead.id}
-                  userName={context.user.displayName}
-                  businessName={context.org.name}
-                  timeZone={context.org.timeZone}
-                  canManageTemplates={isAdminRole(context.role)}
-                  primary
-                />
-              </Suspense>
-            ) : null}
-            <FollowButton orgId={orgId} subject={{ kind: "lead", id: lead.id }} state={follow} />
-            <MoreActions>
-              {/* SMS-02: an SMS to the customer from a template; its reads wait in Suspense too */}
+      <RecordStickyBar
+        links={LEAD_JUMP_LINKS}
+        head={
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h1 className="min-w-0 text-2xl font-title leading-tight text-balance break-words">{name}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={statusTone(status)}>{status?.name ?? "ללא סטטוס"}</Badge>
+              {/* issue #30: one main action ("שליחת אימייל"), one secondary ("מעקב"), and every other action of the card in
+                  "עוד פעולות" (the same components; an action that opens a window opens it from there) */}
+              {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
+                  Suspense so the page renders first */}
               {context.canWrite ? (
                 <Suspense fallback={null}>
-                  <SendSmsButton
+                  <SendEmailButton
                     orgId={orgId}
                     kind="lead"
                     recordId={lead.id}
@@ -227,41 +212,61 @@ export default async function LeadPage({ params, searchParams }: Props) {
                     businessName={context.org.name}
                     timeZone={context.org.timeZone}
                     canManageTemplates={isAdminRole(context.role)}
+                    primary
                   />
                 </Suspense>
               ) : null}
-              {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
-              {context.canWrite ? (
+              <FollowButton orgId={orgId} subject={{ kind: "lead", id: lead.id }} state={follow} />
+              {/* in the sticky top part: the panel scrolls inside when the window is short (issue #32) */}
+              <MoreActions panelClassName="sm:max-h-[calc(100dvh-8rem)] sm:overflow-y-auto">
+                {/* SMS-02: an SMS to the customer from a template; its reads wait in Suspense too */}
+                {context.canWrite ? (
+                  <Suspense fallback={null}>
+                    <SendSmsButton
+                      orgId={orgId}
+                      kind="lead"
+                      recordId={lead.id}
+                      userName={context.user.displayName}
+                      businessName={context.org.name}
+                      timeZone={context.org.timeZone}
+                      canManageTemplates={isAdminRole(context.role)}
+                    />
+                  </Suspense>
+                ) : null}
+                {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
+                {context.canWrite ? (
+                  <Suspense fallback={null}>
+                    <SendWhatsAppButton orgId={orgId} kind="lead" recordId={lead.id} timeZone={context.org.timeZone} />
+                  </Suspense>
+                ) : null}
+                {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
                 <Suspense fallback={null}>
-                  <SendWhatsAppButton orgId={orgId} kind="lead" recordId={lead.id} timeZone={context.org.timeZone} />
+                  <ShareButton orgId={orgId} kind="lead" recordId={lead.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
                 </Suspense>
-              ) : null}
-              {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
-              <Suspense fallback={null}>
-                <ShareButton orgId={orgId} kind="lead" recordId={lead.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
-              </Suspense>
-              {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /></Suspense> : null}
-              {/* GAP-02: the person's card for the phone's contacts (moved here from the contact row, the same link) */}
-              {telUrl(lead.phone_e164, lead.phone) || lead.email ? (
-                <a href={paths.vcard(orgId, "lead", lead.id)} download className={buttonClasses("secondary", "sm")}>
-                  <UsersIcon className="size-4.5 text-accent" />
-                  שמירה באנשי הקשר בטלפון
-                </a>
-              ) : null}
-              {/* GAP-04: the record's summary to send outside the system */}
-              <ShareSummary
-                text={recordSummary(name, [
-                  ["טלפון", lead.phone],
-                  ["אימייל", lead.email],
-                  ["חברה", lead.company_name],
-                  ["תפקיד", lead.job_title],
-                  ["פנייה", lead.message],
-                ])}
-              />
-              <PrintButton />
-            </MoreActions>
-          </div>
-        </header>
+                {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /></Suspense> : null}
+                {/* GAP-02: the person's card for the phone's contacts (moved here from the contact row, the same link) */}
+                {telUrl(lead.phone_e164, lead.phone) || lead.email ? (
+                  <a href={paths.vcard(orgId, "lead", lead.id)} download className={buttonClasses("secondary", "sm")}>
+                    <UsersIcon className="size-4.5 text-accent" />
+                    שמירה באנשי הקשר בטלפון
+                  </a>
+                ) : null}
+                {/* GAP-04: the record's summary to send outside the system */}
+                <ShareSummary
+                  text={recordSummary(name, [
+                    ["טלפון", lead.phone],
+                    ["אימייל", lead.email],
+                    ["חברה", lead.company_name],
+                    ["תפקיד", lead.job_title],
+                    ["פנייה", lead.message],
+                  ])}
+                />
+                <PrintButton />
+              </MoreActions>
+            </div>
+          </header>
+        }
+      >
         <div className="mt-2 empty:hidden print:hidden">
           <ContactActions phone={lead.phone} phoneE164={lead.phone_e164} email={lead.email}
             callLog={context.canWrite ? { orgId, subject: { kind: "lead", id: lead.id }, name } : undefined}
