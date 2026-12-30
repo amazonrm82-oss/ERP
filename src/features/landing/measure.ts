@@ -63,11 +63,6 @@ export function signupHrefWithSource(source: string | null, plan: string | null 
   return query ? `${paths.signup}?${query}` : paths.signup;
 }
 
-/**
- * WEB-02: the plan a price card's sign-up button carries, as the query parameter on /go/signup and /signup and the sign-up
- * form's hidden field. Only its shape is judged here; the sign-up page shows it only while the plan is available, and the
- * database honours it at business creation only while the plan is available (public.create_organization).
- */
 /** Issue 31 (1.3, owner's condition on (1089) א): a link from the home page to another marketing page that has sign-up buttons
  * (the price list) carries the visit's utm_source and partner code on, so that page's /go/signup links count the same source. */
 export function landingPageHref(path: string, source: string, partner: string | null = null): string {
@@ -79,6 +74,11 @@ export function landingPageHref(path: string, source: string, partner: string | 
   return query ? `${path}?${query}` : path;
 }
 
+/**
+ * WEB-02: the plan a price card's sign-up button carries, as the query parameter on /go/signup and /signup and the sign-up
+ * form's hidden field. Only its shape is judged here; the sign-up page shows it only while the plan is available, and the
+ * database honours it at business creation only while the plan is available (public.create_organization).
+ */
 export const SIGNUP_PLAN_PARAM = "plan";
 export const SIGNUP_PLAN_FIELD = "signup_plan";
 
