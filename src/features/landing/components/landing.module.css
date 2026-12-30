@@ -23,6 +23,9 @@
 }
 /* issue 31 (1.4, 1.5): the site's dark bar and footer around the help center's and the legal pages' own light reading area */
 .chrome {
+  /* the same radius and shadow the bar's menus read inside .page */
+  --ln-r: 16px;
+  --ln-shadow: 0 10px 30px color-mix(in srgb, var(--color-ln-navy) 70%, transparent);
   color-scheme: dark;
   background: var(--color-ln-bg);
   color: var(--color-ln-fg);

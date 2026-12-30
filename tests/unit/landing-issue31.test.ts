@@ -245,3 +245,14 @@ describe("issue 31 (review 2)", () => {
     expect(read("src/app/page.tsx")).toContain("<LandingFooter pauseControl pricingHref={pricingHref} />");
   });
 });
+
+describe("issue 31 (review 4)", () => {
+  it(".chrome defines the radius and shadow the bar's menus use, as .page does", () => {
+    const css = read(`${LANDING}/landing.module.css`);
+    const rule = (sel: string) => css.slice(css.indexOf(`${sel} {`), css.indexOf("}", css.indexOf(`${sel} {`)));
+    for (const name of ["--ln-r:", "--ln-shadow:"]) {
+      expect(rule(".page"), name).toContain(name);
+      expect(rule(".chrome"), name).toContain(name);
+    }
+  });
+});
