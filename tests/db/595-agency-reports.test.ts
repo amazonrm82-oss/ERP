@@ -291,11 +291,24 @@ describe("the monthly report to a client (CHN-02)", () => {
     const sender = "b".repeat(64);
     for (let i = 0; i < 60; i += 1) expect((await page(made.token, sender)).rate_limited, `view ${i}`).toBeUndefined();
     expect(await page(made.token, sender)).toEqual({ rate_limited: true });
-    expect((await page(made.token, "c".repeat(64))).rate_limited).toBeUndefined();
+    // another sender, and one more after the link's window, must not share the full sender's bucket of this report
+    // (1,024 buckets keyed by the random report id, so a fixed hash would collide about once in 1,024 runs)
+    const bucketOf = (h: string) =>
+      asAdmin(async (q) =>
+        (await q<{ b: number }>("select (((hashtextextended(app.agency_report_sender($1, $2), 0) % 1024) + 1024) % 1024)::int as b", [id, h])).rows[0].b,
+      );
+    const fullBucket = await bucketOf(sender);
+    const apart = async (label: string) => {
+      let h = label.repeat(64);
+      for (let i = 0; (await bucketOf(h)) === fullBucket; i++) h = createHash("sha256").update(`agency-${label}-${i}`).digest("hex");
+      return h;
+    };
+    const later = await apart("d");
+    expect((await page(made.token, await apart("c"))).rate_limited).toBeUndefined();
     await asAdmin((q) => q("update app.agency_reports set window_count = 120, window_started_at = now() where id = $1", [id]));
     expect(await page(made.token, "d".repeat(64))).toEqual({ rate_limited: true });
     await asAdmin((q) => q("update app.agency_reports set window_started_at = now() - interval '11 minutes' where id = $1", [id]));
-    expect((await page(made.token, "d".repeat(64))).rate_limited).toBeUndefined();
+    expect((await page(made.token, later)).rate_limited).toBeUndefined();
     const stored = await asAdmin(async (q) => (await q<{ t: string }>("select string_agg(row_to_json(c)::text, '') as t from app.agency_report_view_counts c")).rows[0].t);
     expect(stored).not.toContain(sender);
     expect((await pgError(page("y".repeat(64)))).code).toBe("P0002");

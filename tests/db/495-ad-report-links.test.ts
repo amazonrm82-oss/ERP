@@ -291,14 +291,27 @@ describe("the shared lead quality report (ADS-06)", () => {
     const sender = "b".repeat(64);
     for (let i = 0; i < 60; i += 1) expect((await page(made.token, sender)).rate_limited, `view ${i}`).toBeUndefined();
     expect(await page(made.token, sender)).toEqual({ rate_limited: true });
-    // another sender still opens it
-    expect((await page(made.token, "c".repeat(64))).rate_limited).toBeUndefined();
+    // another sender still opens it, and one more after the link's window: neither may share the full sender's bucket of
+    // this link (1,024 buckets keyed by the random link id, so a fixed hash would collide about once in 1,024 runs)
+    const bucketOf = (h: string) =>
+      asAdmin(async (q) =>
+        (await q<{ b: number }>("select (((hashtextextended(app.ad_report_link_sender($1, $2), 0) % 1024) + 1024) % 1024)::int as b", [made.id, h])).rows[0].b,
+      );
+    const fullBucket = await bucketOf(sender);
+    const apart = async (label: string) => {
+      let h = label.repeat(64);
+      for (let i = 0; (await bucketOf(h)) === fullBucket; i++) h = createHash("sha256").update(`ads-${label}-${i}`).digest("hex");
+      return h;
+    };
+    const other = await apart("c");
+    const later = await apart("d");
+    expect((await page(made.token, other)).rate_limited).toBeUndefined();
     // the link's own window
     await asAdmin((q) => q("update app.ad_report_links set window_count = 120, window_started_at = now() where id = $1", [made.id]));
     expect(await page(made.token, "d".repeat(64))).toEqual({ rate_limited: true });
     // a new window opens it again
     await asAdmin((q) => q("update app.ad_report_links set window_started_at = now() - interval '11 minutes' where id = $1", [made.id]));
-    expect((await page(made.token, "d".repeat(64))).rate_limited).toBeUndefined();
+    expect((await page(made.token, later)).rate_limited).toBeUndefined();
     // no hash is stored
     const stored = await asAdmin(async (q) => (await q<{ t: string }>("select string_agg(row_to_json(c)::text, '') as t from app.ad_report_link_view_counts c")).rows[0].t);
     expect(stored).not.toContain(sender);
