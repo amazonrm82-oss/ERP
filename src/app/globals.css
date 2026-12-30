@@ -254,6 +254,34 @@
   --font-weight-section: 700;
 }
 
+/* Issue #30 (lists): on a computer a list's toolbar (ListTools, [data-list-tools]) is the top of the table's card: a table
+   after it ([data-list-body] holding a [data-list-table], a phone's card list may sit between) joins it, with the toolbar's line between them. Layout only,
+   both themes (the colours are the card's own). */
+@media (min-width: 48rem) {
+  [data-list-tools]:has(~ [data-list-body] [data-list-table]) {
+    margin-bottom: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  [data-list-tools] ~ [data-list-body] [data-list-table] {
+    border-top-width: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+}
+
+/* Issue #30 (lists): a table cell's edit pencil (InlineEdit, [data-row-edit]) shows when its row is pointed at or holds the
+   keyboard focus. Only where a mouse can point and the screen is wide; on touch screens and phones it is always there. */
+@media (hover: hover) and (min-width: 48rem) {
+  [data-row-edit]:not(:focus-visible) {
+    opacity: 0;
+  }
+  tr:hover [data-row-edit],
+  tr:focus-within [data-row-edit] {
+    opacity: 1;
+  }
+}
+
 :root {
   color-scheme: light;
 }

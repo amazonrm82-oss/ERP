@@ -57,7 +57,7 @@ export function ListTable<R>({
   const direction = (key: string) => (sort.key === key ? (sort.ascending ? "ascending" : "descending") : null);
 
   return (
-    <div role="region" aria-label={label} tabIndex={0} className="relative overflow-x-auto rounded-lg border border-line bg-surface">
+    <div role="region" aria-label={label} tabIndex={0} data-list-table="" className="relative overflow-x-auto rounded-lg border border-line bg-surface">
       <table className="w-full border-collapse text-md">
         <thead className="border-b border-line bg-canvas">
           <tr>
@@ -102,7 +102,7 @@ export function ListTable<R>({
                 if (field) {
                   const shown = displayCustomFields([field], customValues(row))[0];
                   return (
-                    <td key={column.key} className={cn(td, "group-hover:bg-canvas/50")}>
+                    <td key={column.key} className={cn(td, "group-hover:bg-canvas")}>
                       {shown.text ? (
                         shown.internalHref ? (
                           // FLD-06 part B: a linked record or a field's file
@@ -127,7 +127,8 @@ export function ListTable<R>({
                   );
                 }
                 return (
-                  <td key={column.key} className={cn(td, "group-hover:bg-canvas/50")}>
+                  // issue #30: a person's name (the owner column) never breaks over two lines
+                  <td key={column.key} className={cn(td, "group-hover:bg-canvas", column.key === "owner" && "whitespace-nowrap")}>
                     {cell(column.key, row)}
                   </td>
                 );

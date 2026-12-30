@@ -110,6 +110,8 @@ export function InlineEdit({ orgId, object, id, field, children, label, kind, in
         <button
           ref={pencil}
           type="button"
+          // issue #30: shown on the row's hover or focus on a computer (globals.css [data-row-edit])
+          data-row-edit=""
           aria-label={`עריכת ${label}`}
           title="עריכה"
           onClick={() => {

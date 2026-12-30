@@ -257,7 +257,8 @@ export default async function OrgLayout({ children, params }: Props) {
       <OrgDeletionBanner orgId={org.id} owner={context.role === "owner" && !context.supportUntil} timeZone={org.timeZone} />
 
       {/* bottom padding leaves room for the phone navigation bar */}
-      <main id="main" className="mx-auto w-full max-w-6xl px-4 pt-5 pb-24 sm:px-6 sm:pt-7 md:pb-12">
+      {/* issue #30: a list or board page (it carries [data-wide-page], e.g. ListTools) uses the width up to 1600px; forms and cards keep 1152px */}
+      <main id="main" className="mx-auto w-full max-w-6xl px-4 pt-5 pb-24 sm:px-6 sm:pt-7 md:pb-12 has-[[data-wide-page]]:max-w-400">
         {/* every business page may show a toast (useToast); a page never has to bring its own provider */}
         <ToastProvider>{children}</ToastProvider>
       </main>
