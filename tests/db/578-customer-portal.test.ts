@@ -564,7 +564,22 @@ describe("the customer portal (PTL-02..PTL-04)", () => {
     const ip = "a".repeat(64);
     for (let i = 0; i < 60; i++) expect((await page(token, ip)).rate_limited, String(i)).toBeUndefined();
     expect((await page(token, ip)).rate_limited).toBe(true);
-    expect((await page(token, "b".repeat(64))).rate_limited).toBeUndefined();
+    // another sender is not limited; it must not share the full sender's bucket of this link (1,024 buckets keyed by the
+    // random link id, so a fixed second hash would collide about once in 1,024 runs)
+    const bucketOf = (h: string) =>
+      asAdmin(async (q) =>
+        (
+          await one<{ b: number }>(
+            q,
+            "select (((hashtextextended(app.portal_link_sender(l.id, $2), 0) % 1024) + 1024) % 1024)::int as b from app.portal_links l where l.contact_id = $1",
+            [c, h],
+          )
+        ).b,
+      );
+    const fullBucket = await bucketOf(ip);
+    let other = "b".repeat(64);
+    for (let i = 0; (await bucketOf(other)) === fullBucket; i++) other = createHash("sha256").update(`portal-other-${i}`).digest("hex");
+    expect((await page(token, other)).rate_limited).toBeUndefined();
     const cols = await asAdmin(async (q) => (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'portal_link_view_counts'")).rows.map((r) => r.c));
     expect(cols.sort()).toEqual(["bucket", "link_id", "views", "window_start"]);
   });

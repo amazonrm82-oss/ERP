@@ -276,7 +276,17 @@ describe("the ticket satisfaction survey (TKT-05, owner (1031) א)", () => {
     await submit(s.token, 9);
     expect(await page(s.token)).toEqual({ rate_limited: true });
     expect(await submit(s.token, 4)).toEqual({ rate_limited: true });
-    expect((await page(s.token, "b".repeat(64))).status).toBe("open");
+    // another sender still reads it; it must not share IP_A's (full) bucket of this request (1,024 buckets keyed by the
+    // random request id, so a fixed second hash would collide about once in 1,024 runs)
+    const bucketOf = (h: string) =>
+      asAdmin(async (q) =>
+        (await q<{ b: number }>("select (((hashtextextended(app.ticket_survey_link_sender($1, $2), 0) % 1024) + 1024) % 1024)::int as b", [s.request.id, h]))
+          .rows[0].b,
+      );
+    const fullBucket = await bucketOf(IP_A);
+    let other = "b".repeat(64);
+    for (let i = 0; (await bucketOf(other)) === fullBucket; i++) other = createHash("sha256").update(`csat-other-${i}`).digest("hex");
+    expect((await page(s.token, other)).status).toBe("open");
     await asAdmin((q) => q("update app.ticket_survey_requests set window_count = 120 where id = $1", [s.request.id]));
     expect(await page(s.token, "c".repeat(64))).toEqual({ rate_limited: true });
     const kept = await asAdmin(async (q) => (await q<{ cols: string[] }>("select array_agg(column_name::text order by column_name) cols from information_schema.columns where table_schema = 'app' and table_name = 'ticket_survey_link_view_counts'")).rows[0].cols);

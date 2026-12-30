@@ -237,8 +237,16 @@ describe("the customer's NPS answer page (RET-03, owner (923) א, (976) ב, (977
     await submit(s.token, 11);
     expect(await page(s.token)).toEqual({ rate_limited: true });
     expect(await submit(s.token, 5)).toEqual({ rate_limited: true });
-    // another sender still reads it, until the link's own 120
-    expect((await page(s.token, "b".repeat(64))).status).toBeDefined();
+    // another sender still reads it, until the link's own 120; it must not share IP_A's (full) bucket of this request
+    // (1,024 buckets keyed by the random request id, so a fixed second hash would collide about once in 1,024 runs)
+    const bucketOf = (h: string) =>
+      asAdmin(async (q) =>
+        (await q<{ b: number }>("select (((hashtextextended(app.nps_link_sender($1, $2), 0) % 1024) + 1024) % 1024)::int as b", [s.request.id, h])).rows[0].b,
+      );
+    const fullBucket = await bucketOf(IP_A);
+    let other = "b".repeat(64);
+    for (let i = 0; (await bucketOf(other)) === fullBucket; i++) other = createHash("sha256").update(`nps-other-${i}`).digest("hex");
+    expect((await page(s.token, other)).status).toBeDefined();
     await asAdmin((q) => q("update app.nps_requests set window_count = 120 where id = $1", [s.request.id]));
     expect(await page(s.token, "c".repeat(64))).toEqual({ rate_limited: true });
     // no hash kept: only bucket numbers
