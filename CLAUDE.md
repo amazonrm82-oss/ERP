@@ -4945,6 +4945,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   Since 021035 (owner's answer (ב)) the quote's owner is the record's usable owner first, else the step's `owner_id` as a fallback,
   else none with 'the record owner is not usable, the quote has no owner'; the 'chosen owner' warning is retired
   (`RETIRED_STEP_WARNINGS`). `app.run_automation_actions` was last redefined in 021035.
+  Since 021984 (AUT-02 rest; an independent review and a delta review) action `create_project` {template_id?, name?, owner_id?} on deal and
+  contact rules (`app.automation_create_project`, definer, no grants): written as the server (claims set aside and restored), needs a
+  writable business, plan key `projects` and the projects module on (else the step fails and AUT-06 retries); a template only of the
+  business and active (`app.project_apply_template_core`); owner as create_quote's (record owner, else the step's, else none with a
+  warning); a deal rule makes a project only for a won deal with no project (else ok with a warning, lead's choice in DECISIONS.md);
+  once per rule and record through `app.automation_projects` (no grants; cascades with the project and the rule; under a per rule and
+  record advisory lock). `app.run_automation_actions` was last redefined in 021984 (021862's body plus that branch; test 560 re-runs it).
+  The advisor's finding on `app.automation_projects` is expected.
 - Automation conditions (AUT-05, migration 020785; owner 18 and 25 October 2026): `automations.conditions` items are a leaf
   {field, op, value?, on?} (`on`: contact|company|deal|lead = the record the rule's record's `<on>_id` points at), an "or" group
   {any: [2..10 leaves]}, working hours {kind: hours, value: in|out} or a weekday {kind: weekday, days: [0..6]}; at most 10 items and
@@ -5112,6 +5120,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
+  Since 021982 (an independent review and a delta review) `app.platform_org_cost_row` (last redefined there) fills the AI line:
+  the plan's and automations' credits from `app.ai_usage_months` (the business's month) plus bought credits charged in the Jerusalem
+  window less their refunds (`app.ai_credit_movements`, index `ai_credit_movements_org_charge_time_idx`), priced by `ai_credit`.
 - Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 (applied by the lead in three statement-boundary parts, md5 checked (7 functions) 16 December 2026) and 021519 (pasted by hand by the owner, md5 checked 17 December 2026); an independent review and two
   delta reviews): daily counts per business and capability, kept in our own database only (no analytics vendor, no client writes, no
   public route, no service key, never locked by plan). The closed list `app.product_usage_keys()` = `PRODUCT_USAGE_KEYS`
