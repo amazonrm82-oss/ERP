@@ -220,3 +220,16 @@ describe("issue 31 (3.3)", () => {
     expect(page).not.toMatch(/<Image|<img/);
   });
 });
+
+describe("issue 31 (review)", () => {
+  it("the bar moves its links into the menu up to 820px (600 and 768 included), so they never overflow", () => {
+    const css = read(`${LANDING}/landing.module.css`);
+    const at = css.indexOf("/* issue 29 (2.1)");
+    const block = css.slice(at, css.indexOf("\n}\n", at));
+    const width = Number(/@media \(max-width: (\d+)px\)/.exec(block)?.[1]);
+    for (const viewport of [375, 600, 768, 820]) expect(viewport <= width, String(viewport)).toBe(true);
+    expect(1024 <= width).toBe(false);
+    expect(block).toMatch(/\.navLinks,\s*\.navLogin \{\s*display: none;/);
+    expect(block).toMatch(/\.navMenu \{\s*display: block;/);
+  });
+});

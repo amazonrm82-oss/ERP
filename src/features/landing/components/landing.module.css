@@ -329,8 +329,9 @@
     padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 }
-/* issue 29 (2.1): on a phone the bar is one row of 56px at most: the logo, "הרשמה" and the menu */
-@media (max-width: 560px) {
+/* issue 29 (2.1): on a phone the bar is one row of 56px at most: the logo, "הרשמה" and the menu. Issue 31 (review): up to 820px,
+   since the bar's links (with "ענפים" and "עזרה") no longer fit beside sign-in on a narrow tablet */
+@media (max-width: 820px) {
   .navInner {
     min-height: 56px;
     gap: 8px;
