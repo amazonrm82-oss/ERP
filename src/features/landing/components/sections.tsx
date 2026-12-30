@@ -15,6 +15,7 @@ import logoDark from "@/assets/mexuz-logo-dark.png";
 
 import { adSourcesSoon, leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
 import { INDUSTRY_PAGE_LINKS } from "../industries";
+import { TRIAL_DAYS } from "../pricing";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { HeroCanvas } from "./hero-canvas";
 import styles from "./landing.module.css";
@@ -49,18 +50,34 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
         <Link href={paths.landing} aria-label="Mexuz, לדף הבית" className="rounded-md">
           <Image src={logoDark} alt="" priority className={styles.logo} sizes="160px" />
         </Link>
-        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they take their own row */}
+        {/* 1051 (owner): the capabilities and the price list beside sign-in; below 560px they are in the menu (issue 29, 2.1) */}
         <nav aria-label="ניווט באתר" className={styles.navLinks}>
           <Link href={paths.features}>יכולות</Link>
           <Link href={paths.pricing}>מחירון</Link>
         </nav>
         <nav aria-label="כניסה והרשמה" className={styles.navActions}>
-          <Link href={paths.login} className={`${styles.btn} ${styles.ghost}`}>
+          <Link href={paths.login} className={`${styles.btn} ${styles.ghost} ${styles.navLogin}`}>
             כניסה
           </Link>
           <SignupLink href={signupHref} className={`${styles.btn} ${styles.primary}`}>
             הרשמה
           </SignupLink>
+          {/* issue 29 (2.1): below 560px the bar is one row; the capabilities, the price list and sign-in move into this menu
+              (owner (1085) ב: "תפריט", the word a first-time visitor looks for) */}
+          <details className={styles.navMenu}>
+            <summary className={`${styles.btn} ${styles.ghost}`}>תפריט</summary>
+            <ul>
+              <li>
+                <Link href={paths.features}>יכולות</Link>
+              </li>
+              <li>
+                <Link href={paths.pricing}>מחירון</Link>
+              </li>
+              <li>
+                <Link href={paths.login}>כניסה</Link>
+              </li>
+            </ul>
+          </details>
         </nav>
       </div>
     </header>
@@ -137,7 +154,7 @@ export function Hero({ signupHref = paths.signup }: { signupHref?: string } = {}
       <div aria-hidden="true" className={`${styles.orb} ${styles.orbC}`} />
       <div className={styles.wrap}>
         <span className={styles.tag}>
-          <i aria-hidden="true" /> תקופת ניסיון חינם · בלי כרטיס אשראי
+          <i aria-hidden="true" /> {TRIAL_DAYS} ימי ניסיון חינם · בלי כרטיס אשראי
         </span>
         <h1 id="hero-title" className="text-ln-h1">
           ליד נכנס.
@@ -159,7 +176,6 @@ export function Hero({ signupHref = paths.signup }: { signupHref?: string } = {}
           </a>
         </div>
         <p className={styles.hint}>מתחילים ב-5 דקות. אפשר לייבא את מה שיש לכם באקסל.</p>
-        <PauseButton />
         <ProductMock />
       </div>
     </section>
@@ -376,7 +392,7 @@ export const FOUNDER_QUOTE = {
 
 export function Quote() {
   return (
-    <section aria-label="מהמייסד" className={`${styles.sec} ${styles.alt}`}>
+    <section aria-label="מהמייסד" className={`${styles.sec} ${styles.secTight} ${styles.alt}`}>
       <div className={styles.wrap}>
         <figure className={styles.quote}>
           <blockquote className="text-ln-quote">&quot;{FOUNDER_QUOTE.text}&quot;</blockquote>
@@ -414,7 +430,7 @@ export const FAQ = [
  * bought yet. */
 export function Faq({ smsPacksOpen = true }: { smsPacksOpen?: boolean } = {}) {
   return (
-    <section aria-labelledby="faq-title" className={styles.sec}>
+    <section aria-labelledby="faq-title" className={`${styles.sec} ${styles.secTight}`}>
       <div className={`${styles.wrap} ${styles.center}`}>
         <span className={styles.eyebrow}>שאלות נפוצות</span>
         <h2 id="faq-title" className="mt-3 text-ln-h2">
@@ -449,7 +465,8 @@ export function Cta({ signupHref = paths.signup }: { signupHref?: string } = {})
   );
 }
 
-export function LandingFooter() {
+/** `pauseControl`: the home page's one pause control for its moving parts (issue 29, 3.1: in the footer beside the legal links). */
+export function LandingFooter({ pauseControl = false }: { pauseControl?: boolean } = {}) {
   const legal = LEGAL_DOCUMENTS.filter((doc) => ["terms", "privacy", "dpa", "accessibility"].includes(doc.slug));
   return (
     <footer className={styles.footer}>
@@ -493,6 +510,11 @@ export function LandingFooter() {
                 <Link href={paths.legal(doc.slug)}>{doc.title}</Link>
               </li>
             ))}
+            {pauseControl ? (
+              <li className={styles.pauseItem}>
+                <PauseButton />
+              </li>
+            ) : null}
           </ul>
         </nav>
       </div>

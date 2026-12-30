@@ -181,11 +181,27 @@ export function pricingFootnote(showsSoon = true): string {
   return `${showsSoon ? `${SOON_LINE} ` : ""}בכל החבילות: ${core.join(", ")}. חוק הפרטיות לא תלוי בחבילה.`;
 }
 
+/** Issue 29 (2.5): the footnote in parts, so the page shows a short "בקרוב" line and a list instead of one long paragraph.
+ * The same words as `pricingFootnote`. */
+export function pricingFootnoteParts(showsSoon = true): { soonLine: string | null; core: string[]; privacyLine: string } {
+  return {
+    soonLine: showsSoon ? SOON_LINE : null,
+    core: landingCoreCapabilities().map((c) => c.label),
+    privacyLine: "חוק הפרטיות לא תלוי בחבילה.",
+  };
+}
+
 /** A plan whose two prices are 0 starts active without a trial (create_organization, WEB-02 (402) ב); every other available
  * plan starts a trial. */
 export function planIsFree(plan: Pick<PlanCardData, "monthlyAgorot" | "annualAgorot">): boolean {
   return plan.monthlyAgorot === 0 && plan.annualAgorot === 0;
 }
+
+/**
+ * Owner (1082) א: the trial a visitor who signs up from this page gets, in days. Mirrors the 14 days of
+ * public.create_organization (last redefined in 021909); a partner's extra days show on the partner's own page.
+ */
+export const TRIAL_DAYS = 14;
 
 /** Issue 29 (1.6): the card's sign-up button. */
 export function planSignupLabel(plan: Pick<PlanCardData, "monthlyAgorot" | "annualAgorot">): string {
@@ -195,7 +211,7 @@ export function planSignupLabel(plan: Pick<PlanCardData, "monthlyAgorot" | "annu
 /**
  * Owner (1071) א: the saving of annual billing, computed from the plans' own prices (never typed): per available paid plan,
  * (monthly - annual month price) / monthly, rounded down to a whole percent. `top` is the largest, `same` says every paid plan
- * saves exactly that; null when no plan saves a whole percent. Not shown on the page until the owner approves the label's wording.
+ * saves exactly that; null when no plan saves a whole percent. Shown beside "שנתי" through `annualSavingLabel` (owner (1084) א).
  */
 export function annualSavingPercent(cards: readonly Pick<PlanCardData, "soon" | "monthlyAgorot" | "annualAgorot">[]): { top: number; same: boolean } | null {
   const paid = cards.filter((c) => !c.soon && c.monthlyAgorot > 0);
@@ -206,6 +222,12 @@ export function annualSavingPercent(cards: readonly Pick<PlanCardData, "soon" | 
   if (savings.length === 0) return null;
   const top = Math.max(...savings);
   return { top, same: savings.length === paid.length && savings.every((pct) => pct === top) };
+}
+
+/** Owner (1084) א: the label beside "שנתי", from `annualSavingPercent`; null shows nothing. */
+export function annualSavingLabel(saving: { top: number; same: boolean } | null): string | null {
+  if (!saving) return null;
+  return saving.same ? `חיסכון של ${saving.top}%` : `חיסכון של עד ${saving.top}%`;
 }
 
 /** Whether any card or row of the price list carries "בקרוב". */

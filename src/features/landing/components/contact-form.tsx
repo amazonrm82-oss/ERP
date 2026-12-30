@@ -96,7 +96,7 @@ export function ContactForm({ siteKey, privacyHref }: { siteKey: string | null; 
           אל תמלאו <input name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      {siteKey ? <TurnstileWidget siteKey={siteKey} action={TURNSTILE_ACTIONS.contact} resetSignal={answer} onToken={setToken} /> : null}
+      {siteKey ? <TurnstileWidget siteKey={siteKey} action={TURNSTILE_ACTIONS.contact} theme="dark" resetSignal={answer} onToken={setToken} /> : null}
       <button className={`${styles.btn} ${styles.primary}`} type="submit" disabled={busy}>
         שנחזור אליכם
       </button>

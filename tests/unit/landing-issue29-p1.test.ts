@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { adSourcesSoon } from "@/features/landing/ad-sources";
 import { rotGrowsFirst } from "@/features/landing/components/rot-word";
 import { HERO_STILL_LEAD } from "@/features/landing/components/sections";
-import { annualSavingPercent, planIsFree, planSignupLabel } from "@/features/landing/pricing";
+import { annualSavingLabel, annualSavingPercent, planIsFree, planSignupLabel, TRIAL_DAYS } from "@/features/landing/pricing";
 
 // Issue 29 (the owner's homepage review) and the owner's answers of 29 December 2026.
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -77,7 +77,7 @@ describe("issue 29, priority 1", () => {
     expect(read(`${LANDING}/price-cards.tsx`)).toContain("{planSignupLabel(plan)}");
   });
 
-  it("(1071) א: the annual saving is computed from the plans' own prices, rounded down, and not rendered until its wording is approved", () => {
+  it("(1071) א: the annual saving is computed from the plans' own prices, rounded down", () => {
     expect(annualSavingPercent([card(10000, 8300), card(20000, 16600)])).toEqual({ top: 17, same: true });
     expect(annualSavingPercent([card(10000, 8300), card(20000, 18000)])).toEqual({ top: 17, same: false });
     expect(annualSavingPercent([card(10000, 8399)])).toEqual({ top: 16, same: true });
@@ -85,10 +85,30 @@ describe("issue 29, priority 1", () => {
     expect(annualSavingPercent([card(10000, 9950)])).toBeNull();
     expect(annualSavingPercent([card(10000, 5000, true), card(10000, 9000)])).toEqual({ top: 10, same: true });
     expect(annualSavingPercent([card(10000, 9000), card(10000, 10000)])).toEqual({ top: 10, same: false });
-    expect(read(`${LANDING}/price-cards.tsx`)).not.toContain("annualSaving");
   });
 
-  it("(1070) א: no kits line until its wording is approved", () => {
+  it("(1070) א / (1083) ב: the kits line carries only the owner's wording", () => {
     expect(read(`${LANDING}/industry-page.tsx`)).not.toContain("ערכה היא קיצור דרך");
+  });
+
+  it("(1073) א: the landing's primary blue is #2a5be0 (landing tokens only; white on it is checked in design-tokens.test.ts)", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--mx-ln-accent: #2a5be0;");
+    expect(read("tests/unit/design-tokens.test.ts")).toContain('["ln-on-accent", "ln-accent"]');
+  });
+
+  it("owner answers 1082-1085: trial days in the badge, the kits line, the saving label, the phone menu", () => {
+    expect(TRIAL_DAYS).toBe(14);
+    expect(read("supabase/migrations/20261006021909_partner_referral_once.sql")).toMatch(/14 days|interval '14 days'|14/);
+    const hero = read("src/features/landing/components/sections.tsx");
+    expect(hero).toContain("{TRIAL_DAYS} ימי ניסיון חינם · בלי כרטיס אשראי");
+    expect(hero).toContain(">תפריט</summary>");
+    expect(read("src/features/landing/components/industry-page.tsx")).toContain(
+      "המערכת מתאימה לכל הענפים שבפס. לחלקם הכנו ערכת התחלה מוכנה — וגם בלעדיה מתחילים באותה קלות.",
+    );
+    expect(annualSavingLabel({ top: 17, same: true })).toBe("חיסכון של 17%");
+    expect(annualSavingLabel({ top: 17, same: false })).toBe("חיסכון של עד 17%");
+    expect(annualSavingLabel(null)).toBeNull();
+    expect(read("src/features/landing/components/price-cards.tsx")).toContain("annualSavingLabel(annualSavingPercent(cards))");
   });
 });

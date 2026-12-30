@@ -6,7 +6,7 @@ import { formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
 
 import { SIGNUP_CLICK_PATH, signupHrefWithPlan } from "../measure";
-import { planSignupLabel, type PlanCardData, type PlanLine } from "../pricing";
+import { annualSavingLabel, annualSavingPercent, planSignupLabel, type PlanCardData, type PlanLine } from "../pricing";
 import { WAITLIST_CONSENT_TEXT, WAITLIST_HONEYPOT, WAITLIST_TEXTS } from "../waitlist";
 import styles from "./landing.module.css";
 
@@ -177,6 +177,7 @@ function Card({ plan, cycle, signupHref }: { plan: PlanCardData; cycle: Cycle; s
 /** LND-20 v2 (6): the monthly/annual switch (both prices from the plans table, owner (338) ב) and the four flip cards. */
 export function PriceCards({ cards, signupHref = paths.signup }: { cards: PlanCardData[]; signupHref?: string }) {
   const [cycle, setCycle] = useState<Cycle>("monthly");
+  const saving = annualSavingLabel(annualSavingPercent(cards));
   return (
     <>
       <div className={styles.toggle} role="group" aria-label="תקופת חיוב">
@@ -185,6 +186,7 @@ export function PriceCards({ cards, signupHref = paths.signup }: { cards: PlanCa
         </button>
         <button type="button" aria-pressed={cycle === "annual"} onClick={() => setCycle("annual")}>
           שנתי
+          {saving ? <span className={styles.saving}>{saving}</span> : null}
         </button>
       </div>
       <ul className={styles.plans}>
