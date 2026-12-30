@@ -41,6 +41,8 @@ if (!state) {
 // UX-05: a sample made before the tour existed gets the same mark as a new one (createSample), so no shot shows the tour
 await sql("update public.profiles set guide_tour_seen_at = coalesce(guide_tour_seen_at, now()) where email = $1", [state.email]);
 
+// LND-02 (owner 1068): the landing page shots show a business whose setup is done, without the device's notification bar
+if (process.env.E2E_SHOTS_VIEWPORT) await sql("update public.organizations set setup_step = null where id = $1", [state.orgId]);
 const SCREENS = await sampleScreens(state.orgId);
 const names = only.length ? only : Object.keys(SCREENS);
 for (const width of [360, 1280]) {
@@ -52,6 +54,13 @@ for (const width of [360, 1280]) {
     if (name === "login") await page.context().clearCookies();
     await page.goto(`${APP}${path}`);
     await page.waitForLoadState("networkidle");
+    if (process.env.E2E_SHOTS_VIEWPORT) {
+      const close = page.getByRole("button", { name: "סגירת ההודעה במכשיר הזה" });
+      if (await close.count()) {
+        await close.first().click();
+        await page.waitForTimeout(200);
+      }
+    }
     await page.screenshot({ path: join(outDir, `${name}-${width}.png`), fullPage: !process.env.E2E_SHOTS_VIEWPORT, caret: "initial" });
     if (name === "login") await signIn(page, state.email);
   }
