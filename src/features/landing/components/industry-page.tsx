@@ -111,6 +111,23 @@ function CardPicture({ card }: { card: NonNullable<IndustryPage["pictures"]["car
   );
 }
 
+/** Issue 31 (3.2): how many of the kit's lists show before "הצגת הכול". */
+export const SETUP_SHOWN = 4;
+
+function setupGroup(group: IndustryPage["setup"][number]) {
+  return (
+    <li key={group.key}>
+      <h3 className="text-lead font-bold">{group.title}</h3>
+      <ul className={styles.indChips}>
+        {group.items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      {group.note ? <p>{group.note}</p> : null}
+    </li>
+  );
+}
+
 export function IndustryLanding({ page }: { page: IndustryPage }) {
   const { copy, setup, pictures } = page;
   return (
@@ -161,19 +178,14 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
               הכול מוכן כשנכנסים בפעם הראשונה
             </h2>
             <p className={`${styles.lead} mt-4`}>הערכה מוסיפה רק מה שחסר. אפשר לשנות שם, למחוק או להוסיף כל דבר.</p>
-            <ul className={styles.indSetup}>
-              {setup.map((group) => (
-                <li key={group.key}>
-                  <h3 className="text-lead font-bold">{group.title}</h3>
-                  <ul className={styles.indChips}>
-                    {group.items.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                  {group.note ? <p>{group.note}</p> : null}
-                </li>
-              ))}
-            </ul>
+            {/* issue 31 (3.2, owner (1094) א): the first four lists in view, the rest behind "הצגת הכול" (still in the page) */}
+            <ul className={styles.indSetup}>{setup.slice(0, SETUP_SHOWN).map(setupGroup)}</ul>
+            {setup.length > SETUP_SHOWN ? (
+              <details className={styles.setupAll}>
+                <summary>הצגת הכול</summary>
+                <ul className={styles.indSetup}>{setup.slice(SETUP_SHOWN).map(setupGroup)}</ul>
+              </details>
+            ) : null}
           </div>
         </section>
 
@@ -203,9 +215,15 @@ export function IndustryLanding({ page }: { page: IndustryPage }) {
               מתחילים בכמה דקות
             </h2>
             <p>נרשמים, בוחרים את הערכה בשלב ההקמה, ומוסיפים את הפנייה הראשונה.</p>
-            <Link href={paths.signup} className={`${styles.btn} ${styles.ctaBtn}`}>
-              הרשמה לתקופת ניסיון
-            </Link>
+            <div className={styles.ctas}>
+              <Link href={paths.signup} className={`${styles.btn} ${styles.ctaBtn}`}>
+                הרשמה לתקופת ניסיון
+              </Link>
+              {/* issue 31 (3.2): a call back too, the home page's existing form under the home page's own button text */}
+              <Link href={paths.contactForm} className={`${styles.btn} ${styles.ctaGhost}`}>
+                שנחזור אליכם
+              </Link>
+            </div>
             <p>
               <Link href={paths.pricing} className={styles.indCtaLink}>
                 למחירון

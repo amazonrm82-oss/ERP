@@ -193,3 +193,18 @@ describe("issue 31 (3.1)", () => {
     expect(page).toContain('<a href={`#${group.id}`}>{group.title}</a>');
   });
 });
+
+describe("issue 31 (3.2)", () => {
+  it("the industry pages show four lists of the kit, the rest behind 'הצגת הכול', and offer a call back beside sign-up", async () => {
+    const { SETUP_SHOWN } = await import("@/features/landing/components/industry-page");
+    const { industryPage, INDUSTRY_PAGE_KEYS } = await import("@/features/landing/industries");
+    expect(SETUP_SHOWN).toBe(4);
+    for (const key of INDUSTRY_PAGE_KEYS) expect(industryPage(key).setup.length, key).toBeGreaterThan(SETUP_SHOWN);
+    const page = read(`${LANDING}/industry-page.tsx`);
+    expect(page).toContain("setup.slice(0, SETUP_SHOWN).map(setupGroup)");
+    expect(page).toMatch(/<details className=\{styles\.setupAll\}>\s*<summary>הצגת הכול<\/summary>\s*<ul className=\{styles\.indSetup\}>\{setup\.slice\(SETUP_SHOWN\)\.map\(setupGroup\)\}<\/ul>/);
+    // the home page's own button text, to the home page's existing form
+    expect(read(`${LANDING}/sections.tsx`)).toMatch(/<a href="#contact" className=\{`\$\{styles\.btn\} \$\{styles\.ghost\}`\}>\s*שנחזור אליכם/);
+    expect(page).toMatch(/<Link href=\{paths\.contactForm\} className=\{`\$\{styles\.btn\} \$\{styles\.ctaGhost\}`\}>\s*שנחזור אליכם\s*<\/Link>/);
+  });
+});

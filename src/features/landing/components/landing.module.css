@@ -2133,6 +2133,44 @@
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+/* issue 31 (3.2): the kit's lists after the first four */
+.setupAll {
+  margin-top: 18px;
+}
+.setupAll > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 2px solid var(--color-ln-line);
+  background: var(--color-ln-card);
+  color: var(--color-ln-fg);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.setupAll > summary::-webkit-details-marker {
+  display: none;
+}
+.setupAll > summary:hover {
+  border-color: var(--color-ln-fg);
+}
+.setupAll .indSetup {
+  margin-top: 0;
+}
+/* issue 31 (3.2): the closing's second button, on the moving gradient */
+.cta .ctas {
+  margin-top: 28px;
+}
+.cta .ctas > .btn {
+  margin-top: 0;
+}
+.ctaGhost {
+  background: color-mix(in srgb, var(--color-ln-white) 10%, transparent);
+  border-color: var(--color-ln-white);
+  color: var(--color-ln-white);
+}
 .indCtaLink {
   color: var(--color-ln-white);
   font-weight: 700;
