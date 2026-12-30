@@ -5,6 +5,17 @@ import { getLegalDocument, LEGAL_VERSION } from "@/features/legal/documents";
 import { FILE_MAX_BYTES } from "@/features/files/types";
 import { PLAN_VALUES } from "@/lib/plan-keys";
 
+import { latestMigration } from "./helpers/migrations";
+
+/** The body of the latest definition of an app function, from the migrations. */
+function latestBody(name: string): string {
+  const head = `create or replace function app.${name}(`;
+  const found = latestMigration(head);
+  if (!found) throw new Error(`no migration defines app.${name}`);
+  const from = found.sql.lastIndexOf(head);
+  return found.sql.slice(from, found.sql.indexOf("$$;", from));
+}
+
 // Owner's answer 1096 (30 December 2026): a fair use policy as a DRAFT, outside the signed agreement, and no availability commitment.
 describe("fair use policy (1096)", () => {
   const doc = getLegalDocument("fair-use")!;
@@ -19,21 +30,29 @@ describe("fair use policy (1096)", () => {
     expect(agreementSnapshot().map((d) => d.slug)).toEqual(["terms", "privacy", "dpa"]);
   });
 
+  it("claims no place in the terms and no circumvention ban on several API keys", () => {
+    expect(text).not.toContain("חלק מתנאי השימוש");
+    expect(text).toContain("ואינה משנה את תנאי השימוש");
+    expect(text).not.toContain("מפתחות API לאותו שימוש");
+  });
+
   it("promises no availability (no SLA)", () => {
     for (const word of ["SLA", "זמינות של", "99", "התחייבות זמינות", "פיצוי"]) expect(text).not.toContain(word);
   });
 
   it("states only the code's own numbers", () => {
-    expect(FILE_MAX_BYTES).toBe(25 * 1024 * 1024);
-    expect(text).toContain("25MB");
-    expect(PLAN_VALUES.pro.limits.max_api_requests_per_minute).toBe(60);
-    expect(PLAN_VALUES.pro.limits.max_api_requests_per_day).toBe(10000);
-    expect(PLAN_VALUES.business.limits.max_api_requests_per_minute).toBe(300);
-    expect(PLAN_VALUES.business.limits.max_api_requests_per_day).toBe(100000);
-    expect(text).toContain("עד 60 בקשות בדקה לכל מפתח ועד 10,000 בקשות ביום");
-    expect(text).toContain("עד 300 בקשות בדקה ועד 100,000 ביום");
-    expect(text).toContain("עד 60 פעולות AI בשעה");
-    expect(text).toContain("עד 60 אימיילים, 30 הודעות SMS ו-20 הודעות WhatsApp בדקה");
+    expect(text).toContain(`עד ${FILE_MAX_BYTES / (1024 * 1024)}MB`);
+    const n = (v: number | boolean | null | undefined) => Number(v).toLocaleString("en-US");
+    const pro = PLAN_VALUES.pro.limits;
+    const business = PLAN_VALUES.business.limits;
+    expect(text).toContain(`עד ${n(pro.max_api_requests_per_minute)} בקשות בדקה לכל מפתח ועד ${n(pro.max_api_requests_per_day)} בקשות ביום לכל עסק`);
+    expect(text).toContain(`עד ${n(business.max_api_requests_per_minute)} בקשות בדקה לכל מפתח ועד ${n(business.max_api_requests_per_day)} ביום לכל עסק`);
+    const aiRate = latestBody("ai_rate_per_hour").match(/select (\d+)/)?.[1];
+    expect(aiRate).toBeDefined();
+    expect(text).toContain(`עד ${aiRate} פעולות AI בשעה`);
+    const rates = latestBody("message_rate_per_minute");
+    const rate = (channel: string) => rates.match(new RegExp(`when '${channel}' then (\\d+)`))?.[1];
+    expect(text).toContain(`עד ${rate("email")} אימיילים, ${rate("sms")} הודעות SMS ו-${rate("whatsapp")} הודעות WhatsApp בדקה`);
     // where a number depends on the plan, it points to the plan screen
     expect(text).toContain("הגדרות > חבילה ושימוש");
   });
