@@ -24,9 +24,10 @@ export function ManagerDashboard({ dashboard, orgId }: { dashboard: Dashboard; o
       </h2>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {dashboard.tiles.map((tile) => (
-          <div key={tile.label} className="rounded-lg border border-line bg-surface p-4">
+          <div key={tile.label} className="rounded-lg border border-line bg-surface p-5">
             <dt className="text-sm text-ink-soft">{tile.label}</dt>
-            <dd className="mt-1 text-2xl font-semibold tabular-nums">{tile.value}</dd>
+            {/* issue #30: a big number */}
+            <dd className="mt-1.5 text-3xl font-bold tabular-nums">{tile.value}</dd>
             {tile.change ? (
               <dd className="mt-0.5 text-sm text-ink-soft">
                 {tile.trend ? (
