@@ -32,7 +32,11 @@ export async function RecordConsents({ orgId, subject, canEdit, hasPhone, hasEma
   const linkChannels: PreferenceChannel[] = [...(hasEmail ? (["email"] as const) : []), ...(hasPhone ? (["sms", "whatsapp"] as const) : [])];
 
   return (
-    <Card aria-labelledby="record-consents-title">
+    // issue #32 1.4: data-has-content (something was ever recorded) tells a collapsed section around the card to show it open
+    <Card
+      aria-labelledby="record-consents-title"
+      data-has-content={history.length > 0 || channels.some((c) => c.latest || c.block || c.awaiting) ? "" : undefined}
+    >
       <CardHeader
         id="record-consents-title"
         title="הסכמה לדיוור"

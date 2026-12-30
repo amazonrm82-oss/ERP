@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { CollapsibleCard } from "@/components/ui/collapsible-card";
 import { BarList, ChartBar, Meter } from "@/components/ui/chart";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Calendar, DateField } from "@/components/ui/date-picker";
@@ -394,6 +395,13 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
           <CardHeader title="כרטיס" action={<Button size="sm">פעולה</Button>} />
           <CardBody>תוכן הכרטיס.</CardBody>
         </Card>
+        {/* issue #32 1.4: a secondary card shown collapsed; its title opens it */}
+        <CollapsibleCard titleId="gallery-collapsible-title">
+          <Card aria-labelledby="gallery-collapsible-title">
+            <CardHeader id="gallery-collapsible-title" title="כרטיס מקופל (0)" action={<Button size="sm">פעולה</Button>} />
+            <CardBody>תוכן הכרטיס.</CardBody>
+          </Card>
+        </CollapsibleCard>
         <Table caption="לידים">
           <thead>
             <tr>

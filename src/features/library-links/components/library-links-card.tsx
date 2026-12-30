@@ -26,7 +26,8 @@ export async function LibraryLinksCard({ orgId, record, recipient, canEditRecord
   const [data, context, terms] = await Promise.all([getLibraryLinksCard(orgId, record, canEditRecord), getOrgContext(orgId), getOrgTerms(orgId)]);
   const titleId = `library-links-${record.id}`;
   return (
-    <Card aria-labelledby={titleId} className="print:hidden">
+    // issue #32 1.4: data-has-content tells a collapsed section around the card (the lead card) to show it open
+    <Card aria-labelledby={titleId} className="print:hidden" data-has-content={data.links.length > 0 ? "" : undefined}>
       <CardHeader id={titleId} title={T.title} />
       <CardBody>
         <LibraryLinksPanel

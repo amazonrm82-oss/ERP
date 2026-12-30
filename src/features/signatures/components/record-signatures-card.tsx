@@ -67,7 +67,8 @@ export async function RecordSignaturesCard({ orgId, kind, recordId, canEdit, pho
   const today = zoneDate(new Date(), context.org.timeZone);
   const titleId = `signatures-${recordId}`;
   return (
-    <Card aria-labelledby={titleId} className="print:hidden">
+    // issue #32 1.4: data-has-content tells a collapsed section around the card (the lead card) to show it open
+    <Card aria-labelledby={titleId} className="print:hidden" data-has-content={docs.length > 0 ? "" : undefined}>
       <CardHeader id={titleId} title="מסמכים לחתימה" />
       <CardBody className="space-y-3">
         {docs.length > 0 ? (
