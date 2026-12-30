@@ -57,7 +57,7 @@ export function LandingNav({ signupHref = paths.signup, pricingHref = NAV_PRICIN
             and the help center too. Below 560px they are all in the one menu (issue 29, 2.1). */}
         <nav aria-label="ניווט באתר" className={styles.navLinks}>
           <CurrentLink href={NAV_FEATURES.href}>{NAV_FEATURES.label}</CurrentLink>
-          <details className={styles.navDrop} data-nav-disclosure="">
+          <details className={styles.navDrop} data-nav-disclosure="" data-nav-close-on-blur="">
             <IndustriesSummary>{NAV_INDUSTRIES_LABEL}</IndustriesSummary>
             <ul>
               {NAV_INDUSTRIES.map((item) => (

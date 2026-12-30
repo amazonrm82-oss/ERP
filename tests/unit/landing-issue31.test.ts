@@ -261,3 +261,12 @@ describe("issue 31 (review 4)", () => {
     }
   });
 });
+
+describe("issue 31 (review 7)", () => {
+  it("the computer's industries menu closes when the focus moves out of it", () => {
+    expect(navSource()).toContain('<details className={styles.navDrop} data-nav-disclosure="" data-nav-close-on-blur="">');
+    const closer = read(`${LANDING}/nav-disclosures.tsx`);
+    expect(closer).toContain('document.addEventListener("focusout", onFocusOut);');
+    expect(closer).toContain("if (!(to instanceof Node)) return;");
+  });
+});
