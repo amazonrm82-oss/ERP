@@ -1937,6 +1937,25 @@
   text-underline-offset: 4px;
 }
 
+/* issue 31 (3.3): the about page's ways to reach us */
+.aboutContact ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aboutContact a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-ln-link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 /* the features page */
 .featureList {
   margin-top: 40px;

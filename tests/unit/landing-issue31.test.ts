@@ -208,3 +208,15 @@ describe("issue 31 (3.2)", () => {
     expect(page).toMatch(/<Link href=\{paths\.contactForm\} className=\{`\$\{styles\.btn\} \$\{styles\.ctaGhost\}`\}>\s*שנחזור אליכם\s*<\/Link>/);
   });
 });
+
+describe("issue 31 (3.3)", () => {
+  it("the about page shows the founder's quote and the ways to reach us, and nothing new about the business", () => {
+    const page = read("src/app/about/page.tsx");
+    expect(page).toContain("<Quote />");
+    expect(page).toContain("{FOOTER_CONTACT.label}");
+    expect(page).toContain("<a href={SUPPORT.telHref} dir=\"ltr\">");
+    expect(page).toMatch(/<a href=\{SUPPORT\.whatsappHref\} dir="ltr">\s*WhatsApp \{SUPPORT_PHONE\}/);
+    // (1095) ב: no photo
+    expect(page).not.toMatch(/<Image|<img/);
+  });
+});

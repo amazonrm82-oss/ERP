@@ -4,10 +4,13 @@ import Link from "next/link";
 import { MAIN_CONTENT_ID } from "@/components/skip-link";
 import { ABOUT_LEAD, ABOUT_SECTIONS, ABOUT_TITLE } from "@/features/landing/about";
 import styles from "@/features/landing/components/landing.module.css";
-import { LandingFooter, LandingNav } from "@/features/landing/components/sections";
+import { LandingFooter, LandingNav, Quote } from "@/features/landing/components/sections";
+import { FOOTER_CONTACT } from "@/features/landing/site-nav";
 import { publicPageMetadata } from "@/features/seo/page-metadata";
 import { APP_NAME } from "@/lib/app";
 import { paths } from "@/lib/paths";
+import { SUPPORT } from "@/lib/support";
+import { SUPPORT_PHONE } from "@/lib/support-phone";
 
 // WEB-01 (owner (512) א): public, static and listed in the sitemap, like /features; no database call and no cookie
 export const metadata: Metadata = publicPageMetadata({
@@ -23,8 +26,8 @@ export default function AboutPage() {
   return (
     <div className={styles.page}>
       <LandingNav />
-      <main id={MAIN_CONTENT_ID} className={`flex-1 ${styles.sec}`}>
-        <div className={styles.wrap}>
+      <main id={MAIN_CONTENT_ID} className="flex-1">
+        <div className={`${styles.wrap} ${styles.sec}`}>
           <span className={styles.eyebrow}>אודות</span>
           <h1 className="mt-3 text-ln-h2">{ABOUT_TITLE}</h1>
           <p className={`${styles.lead} mt-4 text-ln-lead`}>{ABOUT_LEAD}</p>
@@ -38,6 +41,28 @@ export default function AboutPage() {
               </li>
             ))}
           </ul>
+        </div>
+        {/* issue 31 (3.3, owner (1095) ב): who stands behind the product (the home page's quote) and the ways to reach us
+            (the footer's own links); no photo and no further business details */}
+        <Quote />
+        <div className={`${styles.wrap} ${styles.sec} ${styles.secTight}`}>
+          <section aria-labelledby="about-contact" className={styles.aboutContact}>
+            <h2 id="about-contact" className="text-ln-h3">
+              {FOOTER_CONTACT.label}
+            </h2>
+            <ul>
+              <li>
+                <a href={SUPPORT.telHref} dir="ltr">
+                  {SUPPORT_PHONE}
+                </a>
+              </li>
+              <li>
+                <a href={SUPPORT.whatsappHref} dir="ltr">
+                  WhatsApp {SUPPORT_PHONE}
+                </a>
+              </li>
+            </ul>
+          </section>
           <div className={styles.ctas}>
             <Link href={paths.signup} className={`${styles.btn} ${styles.primary}`}>
               הרשמה לתקופת ניסיון
