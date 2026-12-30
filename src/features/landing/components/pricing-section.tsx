@@ -2,7 +2,7 @@ import type { PublicPlan } from "@/features/plans/public-plans";
 import { paths } from "@/lib/paths";
 
 import { SIGNUP_CLICK_PATH } from "../measure";
-import { comparisonRows, planCards, pricingFootnote, pricingShowsSoon, type ComparisonCell } from "../pricing";
+import { comparisonRows, planCards, pricingFootnoteParts, pricingShowsSoon, type ComparisonCell } from "../pricing";
 import styles from "./landing.module.css";
 import { PriceCards } from "./price-cards";
 
@@ -22,6 +22,25 @@ function Cell({ cell }: { cell: ComparisonCell }) {
       </>
     );
   return <>{cell.text}</>;
+}
+
+/** Issue 29 (2.5): one short line about "בקרוב" and a list of what every plan holds (the same words as `pricingFootnote`). */
+function PricingFootnote({ showsSoon }: { showsSoon: boolean }) {
+  const parts = pricingFootnoteParts(showsSoon);
+  return (
+    <div className={styles.footnote}>
+      {parts.soonLine ? <p>{parts.soonLine}</p> : null}
+      <p className={styles.footnoteTitle} id="pricing-all-plans">
+        בכל החבילות:
+      </p>
+      <ul aria-labelledby="pricing-all-plans">
+        {parts.core.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      <p>{parts.privacyLine}</p>
+    </div>
+  );
 }
 
 /**
@@ -89,7 +108,7 @@ export function PricingSection({ plans, waiting, signupHref = paths.signup }: { 
                 </table>
               </div>
             </details>
-            <p className={styles.hint}>{pricingFootnote(pricingShowsSoon(cards, rows))}</p>
+            <PricingFootnote showsSoon={pricingShowsSoon(cards, rows)} />
           </>
         )}
       </div>

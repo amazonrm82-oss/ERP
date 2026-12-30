@@ -67,9 +67,12 @@ export function TurnstileWidget({
   resetSignal,
   onToken,
   cData,
+  theme,
 }: {
   siteKey: string;
   action: TurnstileAction;
+  // issue 29 (2.6): a page that is always dark (the landing page) fixes the widget's theme; otherwise the page's theme
+  theme?: "light" | "dark";
   // CAP-12: the public form's binding, echoed by siteverify and checked by our server
   cData?: string;
   resetSignal?: ResetSignal;
@@ -93,7 +96,7 @@ export function TurnstileWidget({
             sitekey: siteKey,
             action,
             ...(cData ? { cData } : {}),
-            theme: turnstileTheme(document.documentElement.getAttribute("data-theme")),
+            theme: theme ?? turnstileTheme(document.documentElement.getAttribute("data-theme")),
             language: "he",
             size: "flexible",
             "response-field-name": TURNSTILE_FIELD,
@@ -117,7 +120,7 @@ export function TurnstileWidget({
       if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
       widgetId.current = null;
     };
-  }, [siteKey, action, cData]);
+  }, [siteKey, action, cData, theme]);
 
   // a fresh token after every answer that used the last one (not after a field-validation failure)
   const first = useRef(true);
