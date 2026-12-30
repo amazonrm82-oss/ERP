@@ -1065,6 +1065,8 @@ try {
       [taskOrg],
     );
   await ownerDesk.goto(`${orgUrl}/tasks?who=all`);
+  // issue #30: putting a task off waits in its row's "עוד פעולות"
+  await ownerDesk.getByRole("button", { name: /^עוד פעולות.*לשלוח הצעת מחיר למשה/ }).click();
   await ownerDesk.getByRole("button", { name: /^לעוד שבוע.*לשלוח הצעת מחיר למשה/ }).click();
   let snoozed;
   for (let i = 0; i < 60; i++) {

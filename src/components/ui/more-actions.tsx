@@ -10,8 +10,11 @@ import { cn } from "@/lib/cn";
 export const MORE_ACTIONS_LABEL = "עוד פעולות";
 
 type Props = {
-  // the actions themselves (buttons, links, buttons that open their own window); they keep working exactly as before
-  children: ReactNode;
+  // the actions themselves (buttons, links, buttons that open their own window); they keep working exactly as before.
+  // A function gets `close`, for an action that should close the panel when it is used
+  children: ReactNode | ((close: () => void) => ReactNode);
+  // read after the label by screen readers only, when a screen has one menu per row (": <the task's title>")
+  srLabel?: string;
   // which edge of the button the panel lines up with on a computer
   align?: "start" | "end";
   // the trigger's size: "sm" beside small buttons (a record's header), "md" in a page header
@@ -30,7 +33,7 @@ type Props = {
  * (a native <dialog> inside the panel) keeps its state, and the panel never closes while such a window is open: the
  * window's own Escape closes the window only. On a phone the panel is pinned to both edges of the screen.
  */
-export function MoreActions({ children, align = "end", size = "sm", quiet = false, className, panelClassName }: Props) {
+export function MoreActions({ children, srLabel, align = "end", size = "sm", quiet = false, className, panelClassName }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -79,6 +82,7 @@ export function MoreActions({ children, align = "end", size = "sm", quiet = fals
         className={quiet ? buttonClasses("ghost", "sm", "text-ink-soft") : buttonClasses("secondary", size)}
       >
         {MORE_ACTIONS_LABEL}
+        {srLabel ? <span className="sr-only">: {srLabel}</span> : null}
         <ChevronDownIcon className={cn("size-4 transition-transform", open && "rotate-180")} />
       </button>
       <div
@@ -101,7 +105,7 @@ export function MoreActions({ children, align = "end", size = "sm", quiet = fals
           panelClassName,
         )}
       >
-        {children}
+        {typeof children === "function" ? children(() => setOpen(false)) : children}
       </div>
     </div>
   );

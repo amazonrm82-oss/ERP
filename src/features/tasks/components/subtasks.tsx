@@ -17,6 +17,10 @@ type Props = {
   taskTitle: string;
   subtasks: SubtaskView[];
   canEdit: boolean;
+  // issue #30: the task row holds the open state, so its "עוד פעולות" can open the panel; while there is nothing yet
+  // (no line of progress to show) the row's menu is the only way in, and this component draws no button of its own
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   assignees: AssigneeOption[];
 };
 
@@ -25,9 +29,11 @@ type Props = {
  * ticked in place (it is an ordinary task, also in the lists and My day), and a new one is added with a title, an optional
  * date and an optional assignee.
  */
-export function Subtasks({ orgId, taskId, taskTitle, subtasks, canEdit, assignees }: Props) {
+export function Subtasks({ orgId, taskId, taskTitle, subtasks, canEdit, assignees, open: openProp, onOpenChange }: Props) {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => (onOpenChange ?? setOwnOpen)(next);
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [ownerId, setOwnerId] = useState("");
@@ -39,6 +45,9 @@ export function Subtasks({ orgId, taskId, taskTitle, subtasks, canEdit, assignee
   const progress = subtaskProgress(shown);
 
   if (!progress && !canEdit) return null;
+  // issue #30: nothing to show yet, and the row's menu opens it
+  const menuOnly = onOpenChange !== undefined && !progress;
+  if (menuOnly && !open) return null;
 
   const toggle = (subtask: SubtaskView, done: boolean) => {
     setError(null);
@@ -66,17 +75,19 @@ export function Subtasks({ orgId, taskId, taskTitle, subtasks, canEdit, assignee
 
   return (
     <div className="mt-1">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
-        className={cn(progress && progress.open === 0 && "text-success")}
-      >
-        {progress ? `תתי-משימות: ${progress.text}` : "הוספת תת-משימה"}
-        <span className="sr-only">: {taskTitle}</span>
-      </Button>
+      {menuOnly ? null : (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen(!open)}
+          className={cn(progress && progress.open === 0 && "text-success")}
+        >
+          {progress ? `תתי-משימות: ${progress.text}` : "הוספת תת-משימה"}
+          <span className="sr-only">: {taskTitle}</span>
+        </Button>
+      )}
       {open ? (
         <div id={panelId} className="mt-2 space-y-3 rounded-md border border-line bg-canvas p-3">
           {shown.length > 0 ? (

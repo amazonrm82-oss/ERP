@@ -5,6 +5,7 @@ import { useActionState, useRef, useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MoreActions } from "@/components/ui/more-actions";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Dialog } from "@/components/ui/dialog";
 import { SearchPicker } from "@/components/ui/search-picker";
@@ -95,6 +96,9 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
   const [error, setError] = useState<string | null>(null);
   // HEB-02: the server says when a snooze moved past a rest day
   const [notice, setNotice] = useState<string | null>(null);
+  // issue #30: the checklist's and the sub-tasks' panels, opened from the row or from its "עוד פעולות"
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [subtasksOpen, setSubtasksOpen] = useState(false);
 
   // TASK-05: put off in one tap, or hand over to someone else, without opening the form
   function run(action: () => Promise<{ ok: boolean; message?: string }>) {
@@ -136,6 +140,11 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
       </li>
     );
   }
+
+  // issue #30: what "עוד פעולות" holds. A checklist or sub-tasks that already exist keep their own progress line in the row
+  const noSteps = subtaskOrStepsEmpty(task.checklist);
+  const noSubtasks = !task.parent && subtaskOrStepsEmpty(task.subtasks);
+  const menuShown = noSteps || noSubtasks || !task.done;
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
@@ -182,8 +191,28 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
             </IntentLink>
           </p>
         ) : null}
-        <TaskChecklist orgId={orgId} taskId={task.id} taskTitle={task.title} steps={task.checklist ?? []} canEdit={canEdit} templates={templates} />
-        {task.parent ? null : <Subtasks orgId={orgId} taskId={task.id} taskTitle={task.title} subtasks={task.subtasks ?? []} canEdit={canEdit} assignees={assignees} />}
+        <TaskChecklist
+          orgId={orgId}
+          taskId={task.id}
+          taskTitle={task.title}
+          steps={task.checklist ?? []}
+          canEdit={canEdit}
+          templates={templates}
+          open={checklistOpen}
+          onOpenChange={canEdit ? setChecklistOpen : undefined}
+        />
+        {task.parent ? null : (
+          <Subtasks
+            orgId={orgId}
+            taskId={task.id}
+            taskTitle={task.title}
+            subtasks={task.subtasks ?? []}
+            canEdit={canEdit}
+            assignees={assignees}
+            open={subtasksOpen}
+            onOpenChange={canEdit ? setSubtasksOpen : undefined}
+          />
+        )}
         {task.done && canEdit ? <TaskOutcome orgId={orgId} task={task} /> : task.done && task.outcome ? <p className="mt-1 text-sm">תוצאה: {task.outcome}</p> : null}
         {error ? (
           <p role="alert" className="mt-1 text-sm text-danger">
@@ -195,7 +224,73 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
         </p>
       </div>
       {canEdit ? (
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap items-start justify-end gap-2">
+          {/* issue #30: the checklist, a sub-task and putting the task off, behind one "עוד פעולות" (open on a click or a key) */}
+          {menuShown ? (
+            <MoreActions quiet srLabel={task.title}>
+              {(close) => (
+                <>
+                  {noSteps ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={checklistOpen}
+                      onClick={() => {
+                        setChecklistOpen(!checklistOpen);
+                        close();
+                      }}
+                    >
+                      הוספת רשימת תיוג
+                      <span className="sr-only">: {task.title}</span>
+                    </Button>
+                  ) : null}
+                  {noSubtasks ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={subtasksOpen}
+                      onClick={() => {
+                        setSubtasksOpen(!subtasksOpen);
+                        close();
+                      }}
+                    >
+                      הוספת תת-משימה
+                      <span className="sr-only">: {task.title}</span>
+                    </Button>
+                  ) : null}
+                  {task.done ? null : (
+                    <div className="flex flex-wrap items-center gap-1 border-t border-line pt-1 first:border-t-0 first:pt-0" role="group" aria-label={`פעולות מהירות: ${task.title}`}>
+                      <span className="px-3 text-sm text-ink-soft">דחייה:</span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          snooze("tomorrow");
+                          close();
+                        }}
+                        disabled={pending}
+                      >
+                        {tomorrowOff ? "ליום העבודה הבא" : "למחר"}
+                        <span className="sr-only">: {task.title}</span>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          snooze("week");
+                          close();
+                        }}
+                        disabled={pending}
+                      >
+                        לעוד שבוע
+                        <span className="sr-only">: {task.title}</span>
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </MoreActions>
+          ) : null}
           {task.done ? null : (
             <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
               עריכה
@@ -222,38 +317,31 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
           )}
         </div>
       ) : null}
-      {canEdit && !task.done ? (
-        <div className="flex w-full flex-wrap items-center gap-2" role="group" aria-label={`פעולות מהירות: ${task.title}`}>
-          <span className="text-sm text-ink-soft">דחייה:</span>
-          <Button variant="ghost" size="sm" onClick={() => snooze("tomorrow")} disabled={pending}>
-            {tomorrowOff ? "ליום העבודה הבא" : "למחר"}
-            <span className="sr-only">: {task.title}</span>
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => snooze("week")} disabled={pending}>
-            לעוד שבוע
-            <span className="sr-only">: {task.title}</span>
-          </Button>
-          {showOwner && owners.length > 1 ? (
-            <Select
-              controlSize="sm"
-              aria-label={`אחראי: ${task.title}`}
-              className="ms-auto w-auto max-w-48"
-              value={task.ownerId ?? ""}
-              disabled={pending}
-              onChange={(event) => reassign(event.target.value)}
-            >
-              {task.ownerId ? null : <option value="">ללא אחראי</option>}
-              {owners.map((a) => (
-                <option key={a.userId} value={a.userId}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          ) : null}
+      {canEdit && !task.done && showOwner && owners.length > 1 ? (
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <Select
+            controlSize="sm"
+            aria-label={`אחראי: ${task.title}`}
+            className="ms-auto w-auto max-w-48"
+            value={task.ownerId ?? ""}
+            disabled={pending}
+            onChange={(event) => reassign(event.target.value)}
+          >
+            {task.ownerId ? null : <option value="">ללא אחראי</option>}
+            {owners.map((a) => (
+              <option key={a.userId} value={a.userId}>
+                {a.name}
+              </option>
+            ))}
+          </Select>
         </div>
       ) : null}
     </li>
   );
+}
+
+function subtaskOrStepsEmpty(list: unknown[] | undefined): boolean {
+  return (list ?? []).length === 0;
 }
 
 /** TASK-07: a team task nobody took yet. Seen by the whole team; "לקחתי" makes the user its owner, first one wins. */
