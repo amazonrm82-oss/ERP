@@ -18,6 +18,10 @@ on:
         description: "LND-02 (owner 1068): also photograph My day and the deals board with sample data, unmasked, for the landing page"
         type: boolean
         default: false
+      card_shots:
+        description: "Issue #32 (owner 1107): photograph the lead, contact and company cards at 375 and 1440"
+        type: boolean
+        default: false
 
 # FXS-06: the job only reads the code
 permissions:
@@ -165,6 +169,19 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       # LND-02 (owner (1068) ב): by hand only, real screens with the flow's sample data, not masked, for the landing page
+      - name: Record card screenshots
+        id: card_shots
+        if: inputs.card_shots == true
+        env:
+          E2E_SHOTS_WIDTHS: "375,1440"
+        run: node tests/e2e/screens.mjs "$E2E_ARTIFACTS/card-shots" lead contact company
+      - name: Upload record card screenshots
+        if: always() && steps.card_shots.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: card-shots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.E2E_ARTIFACTS }}/card-shots
+          retention-days: 7
       - name: Landing page screenshots
         id: landing_shots
         if: inputs.landing_shots == true

@@ -45,8 +45,14 @@ await sql("update public.profiles set guide_tour_seen_at = coalesce(guide_tour_s
 // LND-02 (owner 1068): the landing page shots show a business whose setup is done, without the device's notification bar
 if (process.env.E2E_SHOTS_VIEWPORT) await sql("update public.organizations set setup_step = null where id = $1", [state.orgId]);
 const SCREENS = await sampleScreens(state.orgId);
+// issue #32 (owner 1107): the company card too, for the check of shared components on the three record cards
+{
+  const [row] = await sql("select id from public.companies where organization_id = $1 order by created_at, id limit 1", [state.orgId]);
+  if (row) SCREENS.company = `/o/${state.orgId}/companies/${row.id}`;
+}
 const names = only.length ? only : Object.keys(SCREENS);
-for (const width of [360, 1280]) {
+const WIDTHS = process.env.E2E_SHOTS_WIDTHS ? process.env.E2E_SHOTS_WIDTHS.split(",").map(Number) : [360, 1280];
+for (const width of WIDTHS) {
   const page = await newPage(width);
   await signIn(page, state.email);
   for (const name of names) {
@@ -73,4 +79,4 @@ for (const width of [360, 1280]) {
   await page.context().close();
 }
 await browser.close();
-console.log(`screens: ${names.length} x 2 widths -> ${outDir}`);
+console.log(`screens: ${names.length} x ${WIDTHS.length} widths -> ${outDir}`);
