@@ -85,7 +85,7 @@ describe("issue 29, priorities 2 and 3", () => {
     const sections = read(`${LANDING}/sections.tsx`);
     const nav = sections.slice(sections.indexOf("export function LandingNav("), sections.indexOf("function ProductMock("));
     const menu = nav.slice(nav.indexOf("<details className={styles.navMenu}>"));
-    expect(menu).toContain(">עוד</summary>");
+    expect(menu).toContain(">תפריט</summary>");
     for (const href of ["paths.features", "paths.pricing", "paths.login"]) expect(menu).toContain(`<Link href={${href}}>`);
     const sheet = css();
     const phone = sheet.slice(sheet.indexOf("/* issue 29 (2.1)"));

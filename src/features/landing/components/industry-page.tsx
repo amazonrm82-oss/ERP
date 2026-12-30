@@ -231,6 +231,8 @@ export function IndustryLinks({ pages }: { pages: ReadonlyArray<{ key: string; l
         <h2 id="industries-title" className="mt-3 text-ln-h2">
           מגיעים עם ערכה מוכנה לענף שלכם
         </h2>
+        {/* owner (1083) ב: the ticker's industries are who the system fits; a kit is a ready start, not a condition */}
+        <p className={styles.indNote}>המערכת מתאימה לכל הענפים שבפס. לחלקם הכנו ערכת התחלה מוכנה — וגם בלעדיה מתחילים באותה קלות.</p>
         <ul className={styles.indLinks}>
           {pages.map((page) => (
             <li key={page.key}>

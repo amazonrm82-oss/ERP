@@ -15,6 +15,7 @@ import logoDark from "@/assets/mexuz-logo-dark.png";
 
 import { adSourcesSoon, leadSourcesSentence, type AdSourcesReady } from "../ad-sources";
 import { INDUSTRY_PAGE_LINKS } from "../industries";
+import { TRIAL_DAYS } from "../pricing";
 import { SIGNUP_CLICK_PATH } from "../measure";
 import { HeroCanvas } from "./hero-canvas";
 import styles from "./landing.module.css";
@@ -62,9 +63,9 @@ export function LandingNav({ signupHref = paths.signup }: { signupHref?: string 
             הרשמה
           </SignupLink>
           {/* issue 29 (2.1): below 560px the bar is one row; the capabilities, the price list and sign-in move into this menu
-              ("עוד", the app's own word for the same thing) */}
+              (owner (1085) ב: "תפריט", the word a first-time visitor looks for) */}
           <details className={styles.navMenu}>
-            <summary className={`${styles.btn} ${styles.ghost}`}>עוד</summary>
+            <summary className={`${styles.btn} ${styles.ghost}`}>תפריט</summary>
             <ul>
               <li>
                 <Link href={paths.features}>יכולות</Link>
@@ -153,7 +154,7 @@ export function Hero({ signupHref = paths.signup }: { signupHref?: string } = {}
       <div aria-hidden="true" className={`${styles.orb} ${styles.orbC}`} />
       <div className={styles.wrap}>
         <span className={styles.tag}>
-          <i aria-hidden="true" /> תקופת ניסיון חינם · בלי כרטיס אשראי
+          <i aria-hidden="true" /> {TRIAL_DAYS} ימי ניסיון חינם · בלי כרטיס אשראי
         </span>
         <h1 id="hero-title" className="text-ln-h1">
           ליד נכנס.
