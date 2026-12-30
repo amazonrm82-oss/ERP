@@ -138,3 +138,17 @@ export function blankBlock(type: EmailBlockType): EmailBlock {
       return { type };
   }
 }
+
+/**
+ * The editor's drag and drop: the list after the item at `from` is dropped into gap `gap` (0 = before the first item,
+ * length = after the last). The same order as moving it up or down one step at a time; an index out of range changes
+ * nothing.
+ */
+export function moveToGap<T>(items: readonly T[], from: number, gap: number): T[] {
+  const next = [...items];
+  if (!Number.isInteger(from) || !Number.isInteger(gap) || from < 0 || from >= items.length || gap < 0 || gap > items.length) return next;
+  const to = gap > from ? gap - 1 : gap;
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}

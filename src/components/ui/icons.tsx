@@ -335,3 +335,17 @@ export function MoreIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** A drag handle: two columns of three dots. */
+export function GripIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="9" cy="6" r="1.25" />
+      <circle cx="15" cy="6" r="1.25" />
+      <circle cx="9" cy="12" r="1.25" />
+      <circle cx="15" cy="12" r="1.25" />
+      <circle cx="9" cy="18" r="1.25" />
+      <circle cx="15" cy="18" r="1.25" />
+    </Icon>
+  );
+}
