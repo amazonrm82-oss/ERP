@@ -99,7 +99,7 @@ describe("issue 31 (1.4)", () => {
     expect(FOOTER_COLUMN_TITLES).toEqual({ product: "מוצר", industries: "ענפים", company: "חברה", legal: "משפטי" });
     expect(FOOTER_PRODUCT.map((l) => l.label)).toEqual(["יכולות", "מחירון", "מפת דרכים", "מצב המערכת", "למפתחים"]);
     expect(FOOTER_PRODUCT.map((l) => l.href)).toEqual([paths.features, paths.pricing, paths.roadmap, paths.status, paths.developers]);
-    expect(FOOTER_COMPANY.map((l) => l.label)).toEqual(["אודות", "מרכז עזרה"]);
+    expect(FOOTER_COMPANY.map((l) => l.label)).toEqual(["אודות", "מרכז עזרה", "יצירת קשר"]);
     expect(LEGAL_DOCUMENTS.map((d) => d.title)).toEqual(["תנאי שימוש", "מדיניות פרטיות", "הסכם עיבוד מידע", "קבלני משנה", "ביטול והחזרים", "הצהרת נגישות"]);
     const src = read(`${LANDING}/sections.tsx`);
     const footer = src.slice(src.indexOf("export function LandingFooter("));
@@ -129,5 +129,14 @@ describe("issue 31 (1.5)", () => {
     expect(shell).toContain('<main id={MAIN_CONTENT_ID} className="mx-auto w-full max-w-5xl flex-1');
     expect(read("src/components/public-shell.tsx")).toContain('className="flex min-h-dvh flex-col bg-surface"');
     for (const layout of ["src/app/help/layout.tsx", "src/app/legal/layout.tsx", "src/app/developers/page.tsx"]) expect(read(layout)).toContain("<PublicShell>");
+  });
+});
+
+describe("issue 31 (1.6)", () => {
+  it("'יצירת קשר' in the footer's company column leads to the home page's existing form", async () => {
+    const { FOOTER_CONTACT, FOOTER_COMPANY } = await import("@/features/landing/site-nav");
+    expect(FOOTER_CONTACT).toEqual({ href: "/#contact", label: "יצירת קשר" });
+    expect(FOOTER_COMPANY).toContain(FOOTER_CONTACT);
+    expect(read(`${LANDING}/contact-section.tsx`)).toContain('id="contact"');
   });
 });

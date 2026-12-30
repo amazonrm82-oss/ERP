@@ -47,8 +47,8 @@ export const FOOTER_PRODUCT: readonly SiteLink[] = [
   { href: paths.developers, label: "למפתחים" },
 ];
 
-/** "חברה": about and the help center; the phone and WhatsApp links follow them in the component. */
-export const FOOTER_COMPANY: readonly SiteLink[] = [
-  { href: paths.about, label: "אודות" },
-  { href: paths.help, label: "מרכז עזרה" },
-];
+/** Issue 31 (1.6, owner (1091) א): "יצירת קשר", to the home page's existing contact form (no new form). */
+export const FOOTER_CONTACT: SiteLink = { href: paths.contactForm, label: "יצירת קשר" };
+
+/** "חברה": about, the help center and the contact form; the phone and WhatsApp links follow them in the component. */
+export const FOOTER_COMPANY: readonly SiteLink[] = [{ href: paths.about, label: "אודות" }, { href: paths.help, label: "מרכז עזרה" }, FOOTER_CONTACT];

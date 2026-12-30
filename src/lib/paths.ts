@@ -17,6 +17,8 @@ export const paths = {
   // the price list's own page (issue 31, 1.3, owner (1089) א); the home page keeps a short one at /#pricing
   pricing: "/pricing",
   pricingSection: "/#pricing",
+  // the home page's contact form (LND-20 v3, #contact); issue 31 (1.6)
+  contactForm: "/#contact",
   home: "/app",
   login: "/login",
   loginMfa: "/login/mfa",
