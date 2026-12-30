@@ -186,6 +186,23 @@ describe("LND-14 platform card", () => {
     expect(shownSource({ day: "2026-11-16", source: "spam-name", visits: 0, signupClicks: 4, signups: 0 })).toBe("other");
     expect(shownSource({ day: "2026-11-16", source: "facebook", visits: 1, signupClicks: 4, signups: 0 })).toBe("facebook");
     expect(shownSource({ day: "2026-11-16", source: "direct", visits: 0, signupClicks: 1, signups: 0 })).toBe("direct");
+    // the inner pages' own sources are always named (they count presses and sign-ups, never a visit)
+    for (const source of ["features", "about", "clinic", "studio", "help", "pricing"]) {
+      expect(shownSource({ day: "2026-11-16", source, visits: 0, signupClicks: 2, signups: 1 })).toBe(source);
+    }
+    expect(sourceLabel("features")).toBe("יכולות");
+    expect(sourceLabel("about")).toBe("אודות");
+    expect(sourceLabel("clinic")).toBe("קליניקות");
+    expect(sourceLabel("studio")).toBe("סטודיו וקורסים");
+    expect(sourceLabel("help")).toBe("עזרה");
+    expect(sourceLabel("pricing")).toBe("מחירון");
+    expect(sourceLabel("facebook")).toBe("facebook");
+    const inner = summarizeLanding(
+      parseLandingMeasurement({ from: "2026-11-16", to: "2026-11-16", rows: [{ day: "2026-11-16", source: "clinic", visits: 0, signup_clicks: 3, signups: 1 }] }),
+    );
+    expect(inner.bySource).toEqual([{ source: "clinic", visits: 0, signupClicks: 3, signups: 1 }]);
+    // visit-based rates have nothing to divide by, as for any source with no visits
+    expect(rateText(inner.bySource[0].signupClicks, inner.bySource[0].visits)).toBe("—");
     const s = summarizeLanding(
       parseLandingMeasurement({
         from: "2026-11-16",

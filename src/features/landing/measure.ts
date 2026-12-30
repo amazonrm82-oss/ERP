@@ -54,6 +54,8 @@ export function signupClickHref(source: string, partner: string | null = null): 
  * Owner's decision of 30 December 2026: the inner marketing pages' sign-up buttons count too, through /go/signup with the
  * page's own name as the source, from this CLOSED list (LND-14's rules: daily counters only, no cookie, storage or visitor id;
  * app.landing_event_source keeps each name as it is, since all are in its closed shape). The home page keeps utm_source.
+ * These six names are RESERVED page sources: a campaign that uses one of them as its utm_source merges with that page's counts
+ * (and the admin dashboard always names them, src/features/platform/landing-measurement.ts).
  */
 export const INNER_PAGE_SOURCES = ["features", "about", "clinic", "studio", "help", "pricing"] as const;
 export type InnerPageSource = (typeof INNER_PAGE_SOURCES)[number];

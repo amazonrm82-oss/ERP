@@ -2,6 +2,9 @@
 // finished sign-ups, per day and per source (utm_source only), with the conversion rates. Counts only, read through
 // public.platform_landing_measurement(days) (platform owner, support and readonly staff).
 
+import { INNER_PAGE_SOURCES, innerPageSource, type InnerPageSource } from "@/features/landing/measure";
+import { FOOTER_COMPANY, NAV_FEATURES, NAV_HELP, NAV_INDUSTRIES, NAV_PRICING } from "@/features/landing/site-nav";
+
 export type LandingCounts = { visits: number; signupClicks: number; signups: number };
 export type LandingRow = LandingCounts & { day: string; source: string };
 export type LandingMeasurement = { from: string | null; to: string | null; rows: LandingRow[] };
@@ -35,10 +38,23 @@ const ZERO: LandingCounts = { visits: 0, signupClicks: 0, signups: 0 };
 
 /**
  * The name a day's row is shown under: a source is named only on a day it had at least one visit; a name seen only on presses or
- * sign-ups that day (anyone can type any utm_source into the link) is shown as "other" (LND-14 review).
+ * sign-ups that day (anyone can type any utm_source into the link) is shown as "other" (LND-14 review). The inner marketing
+ * pages' own sources (INNER_PAGE_SOURCES, owner 30 December 2026) are always named: those pages count presses and sign-ups but
+ * never a visit.
  */
 export function shownSource(row: LandingRow): string {
-  return row.visits > 0 || row.source === "direct" ? row.source : "other";
+  return row.visits > 0 || row.source === "direct" || isInnerPageSource(row.source) ? row.source : "other";
+}
+
+function isInnerPageSource(source: string): source is InnerPageSource {
+  return (INNER_PAGE_SOURCES as readonly string[]).includes(source);
+}
+
+/** The inner pages' sources under the site's own existing labels (the bar's and the footer's words, the first link wins). */
+const INNER_PAGE_LABELS: Partial<Record<InnerPageSource, string>> = {};
+for (const link of [NAV_FEATURES, NAV_HELP, NAV_PRICING, ...NAV_INDUSTRIES, ...FOOTER_COMPANY]) {
+  const source = innerPageSource(link.href);
+  if (source && !INNER_PAGE_LABELS[source]) INNER_PAGE_LABELS[source] = link.label;
 }
 
 /** The period's totals, per source (most visits first) and per day (every day of the period, newest first, zeros included). */
@@ -75,9 +91,10 @@ export function rateText(part: number, whole: number): string {
   return `${Math.round((part / whole) * 100)}%`;
 }
 
-/** The source as shown: "direct" and "other" in Hebrew, anything else as it came. */
+/** The source as shown: "direct", "other" and the inner pages' sources in Hebrew, anything else as it came. */
 export function sourceLabel(source: string): string {
   if (source === "direct") return "ישיר (בלי מקור)";
   if (source === "other") return "אחר";
+  if (isInnerPageSource(source)) return INNER_PAGE_LABELS[source] ?? source;
   return source;
 }
