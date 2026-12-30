@@ -260,7 +260,7 @@ try {
     await visitor.goto(`${APP}/`);
     if (new URL(visitor.url()).pathname !== "/") throw new Error(`a visitor was sent away from the landing page: ${visitor.url()}`);
     // issue 29 (2.1): on a phone sign-in is in the bar's menu
-    await visitor.locator("summary", { hasText: "עוד" }).click();
+    await visitor.locator("summary", { hasText: "תפריט" }).click();
     await visitor.getByRole("link", { name: "כניסה", exact: true }).waitFor();
     // what the system does, from the catalog; only what works is listed as available (LND-03, LND-04)
     await visitor.getByRole("heading", { name: "שלושה דברים שהמערכת עושה בשבילכם כל יום" }).waitFor();
