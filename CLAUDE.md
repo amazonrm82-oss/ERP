@@ -6673,7 +6673,8 @@ file wins.
 - **A question does not stop the line.** Write it under "שאלות שמחכות לבעל המוצר" in
   `docs/DECISIONS.md` with the requirement id, skip that requirement, continue with the next one that
   does not depend on it, and ask the waiting questions in plain Hebrew at the end of the turn, **all of
-  them together in one numbered list**, each with its options and **no recommendation** (owner, 21 October 2026: "when you
+  them together, split into two numbered lists: design questions (how screens, pages, on-screen texts and layout look) in one
+  list, everything else in the other** (owner, 30 December 2026), each with its options and **no recommendation** (owner, 21 October 2026: "when you
   ask me questions, leave out your recommendation"), and he answers them all (owner's request, 15 October 2026; it replaces
   "one question at a time" of 8 October). What a worker builds meanwhile follows the lead's choice, recorded in DECISIONS.md. Stop completely only
   when nothing unblocked is left. Record each answer in DECISIONS.md.
