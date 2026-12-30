@@ -76,13 +76,14 @@ export default async function LandingPage({ searchParams }: Props) {
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <Hero signupHref={signupHref} />
         <Marquee />
+        {/* issue 31 (2.1, owner (1092) א): first what the system does, then how to start; trust before the price */}
+        <ProductBlocks sending={sendingReady(readiness)} />
         <FlowSection ads={ads} />
         <Steps ads={ads} />
-        <ProductBlocks sending={sendingReady(readiness)} />
         {/* VRT-02: the industry pages */}
         <IndustryLinks pages={INDUSTRY_PAGE_LINKS} />
-        <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />
         <Quote />
+        <PricingSection plans={plans} waiting={waiting} signupHref={signupHref} fullHref={pricingHref} />
         <Faq smsPacksOpen={readiness.billing !== false} />
         {/* RVW-99: the widget only while the server checks it (both keys set) */}
         <ContactSection whatsappHref={SUPPORT.whatsappHref} turnstileSiteKey={turnstileSiteKey()} />
