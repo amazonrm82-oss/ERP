@@ -60,7 +60,7 @@ export default async function AdminCostsPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="עלויות"
-        description="עלות לכל ארגון מול מה ששילם, לפי חודש. נספר רק מה שהמערכת כבר שומרת: מקטעי SMS, הודעות WhatsApp שנשלחו, ואחסון. ל-AI עוד אין נתוני שימוש."
+        description="עלות לכל ארגון מול מה ששילם, לפי חודש. נספר רק מה שהמערכת כבר שומרת: מקטעי SMS, הודעות WhatsApp שנשלחו, קרדיטי AI ואחסון."
       />
       {/* backlog 24: the quarterly reminder to re-check Meta's WhatsApp cost, until this quarter is marked */}
       <MetaCostReminder review={metaCost} onCosts />

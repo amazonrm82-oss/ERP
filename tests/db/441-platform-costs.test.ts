@@ -208,22 +208,44 @@ describe("ADM-07: cost against payment", () => {
                 ($1, (date_trunc('month', $2::date) - interval '1 month')::date, 50, 50)`,
         [orgD, month],
       );
+      // BIL-13 bought credits (app.ai_credit_movements): a charge of 5 counts; a charge of 3 given back in full does not; a
+      // charge of 6 made last month and given back this month touches neither this month nor (below 0) last month
+      await q("select app.ai_credit_move($1, 'grant', 100, null, null, 'test')", [orgD]);
+      const kept = randomUUID();
+      const back = randomUUID();
+      const old = randomUUID();
+      await q("select app.ai_credit_move($1, 'charge', -5, $2, null, null)", [orgD, kept]);
+      await q("select app.ai_credit_move($1, 'charge', -3, $2, null, null)", [orgD, back]);
+      await q("select app.ai_credit_move($1, 'refund', 3, $2, null, null)", [orgD, back]);
+      await q("select app.ai_credit_move($1, 'charge', -6, $2, null, null)", [orgD, old]);
+      await q("set local session_replication_role = replica");
+      await q(
+        "update app.ai_credit_movements set created_at = ((date_trunc('month', $2::date) - interval '1 month')::date + time '12:00') at time zone 'Asia/Jerusalem' where organization_id = $1 and usage_id = $3",
+        [orgD, month, old],
+      );
+      await q("set local session_replication_role = origin");
+      await q("select app.ai_credit_move($1, 'refund', 6, $2, null, null)", [orgD, old]);
     });
     const setAi = (price: number | null) => asMfaUser(owner.id, (q) => q("select public.platform_set_unit_price('ai_credit', $1)", [price]));
     const rowOf = async () => (await costs(finance.id, month, orgD)).rows[0];
 
-    // 11 credits x 2.5 agorot = 27.5 -> 28 (half up), in the row's cost and margin; last month's credits are not this month's
+    // 11 included + 5 bought = 16 credits x 2.5 agorot = 40, in the row's cost and margin; last month's credits are not
+    // this month's
     await setAi(2.5);
     const priced = await rowOf();
-    expect(priced.ai).toEqual({ quantity: 11, cost_agorot: 28 });
+    expect(priced.ai).toEqual({ quantity: 16, cost_agorot: 40 });
     expect(priced.missing_prices).not.toContain("ai_credit");
-    expect(priced.cost_agorot).toBe(28);
-    expect(priced.margin_agorot).toBe(-28);
+    expect(priced.cost_agorot).toBe(40);
+    expect(priced.margin_agorot).toBe(-40);
+    // last month: 100 included; the charge of 6 less its own later give-back is 0
+    type M = { months: { month: string; rows: CostRow[] }[] };
+    const two = await asMfaUser(finance.id, async (q) => (await q<{ c: M }>("select public.platform_org_costs($1::date, $2, 100, 0, 2) as c", [month, orgD])).rows[0].c);
+    expect(two.months[1].rows[0].ai.quantity).toBe(100);
 
     // no price: the cost is not counted and the row names the missing price, like the SMS line
     await setAi(null);
     const unpriced = await rowOf();
-    expect(unpriced.ai).toEqual({ quantity: 11, cost_agorot: null });
+    expect(unpriced.ai).toEqual({ quantity: 16, cost_agorot: null });
     expect(unpriced.missing_prices).toContain("ai_credit");
     expect(unpriced.cost_agorot).toBe(0);
   });

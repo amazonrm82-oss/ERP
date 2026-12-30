@@ -4,10 +4,16 @@
 -- 021434 answered the AI line as "no data" (quantity null), because no AI usage was recorded then. Since AI-01/AI-02
 -- (021473) and AUT-14 (021483) the credits a business used are counted per business and month in app.ai_usage_months
 -- (`credits` for the persons' actions, `automation_credits` for the automations' AI steps; a reservation that expired or
--- was never sent is already given back there). The AI line is now read from it, exactly as the SMS line is:
--- * quantity = credits + automation_credits of the row whose month equals the cost month's first day (the counter keeps
---   the month in the business's own zone, the costs screen in Asia/Jerusalem; for every business in Israel they are the
---   same month); no row = 0 credits.
+-- was never sent is already given back there), and since BIL-13 (021627) credits drawn from bought packs are charges in
+-- app.ai_credit_movements. The AI line is now read from it, exactly as the SMS line is:
+-- * quantity = the included credits plus the bought ones:
+--   - included: credits + automation_credits of the app.ai_usage_months row whose month equals the cost month's first day
+--     (the counter keeps the month in the business's own zone, the costs screen in Asia/Jerusalem; for every business in
+--     Israel they are the same month); no row = 0;
+--   - bought (BIL-13, 021627/021631: an action paid from a bought pack, ai_usage_log.paid_from = 'bought', is not in
+--     ai_usage_months): the credits of the business's 'charge' movements in app.ai_credit_movements created within the
+--     month in Asia/Jerusalem time (the SMS line's window), less the 'refund' movements of those same charges (by usage_id,
+--     whatever day they came, so a later give-back never makes a month negative), never below 0.
 -- * cost = round(quantity x the 'ai_credit' unit price) half up, in agorot, while the price is set; no price = cost null,
 --   and 'ai_credit' is named in missing_prices when the quantity is not 0 (the SMS and WhatsApp rule); the row's total
 --   cost and margin include it.
@@ -63,9 +69,23 @@ begin
 
   select sn.bytes into v_bytes from app.storage_month_snapshots sn where sn.organization_id = p_org and sn.month = p_first;
 
-  -- AI (021982): the month's credits, the persons' and the automations' (AI-02's counter, AUT-14's automation_credits); no row = 0
-  select coalesce(sum(am.credits + am.automation_credits), 0)::bigint into v_ai
-    from app.ai_usage_months am where am.organization_id = p_org and am.month = p_first;
+  -- AI (021982): the month's included credits, the persons' and the automations' (AI-02's counter, AUT-14's
+  -- automation_credits; no row = 0), plus the credits drawn from bought packs (BIL-13's charges in the SMS line's window,
+  -- less the give-backs of those charges, whatever day they came), never below 0
+  with ai_charges as (
+    select m.usage_id, -m.amount as credits
+      from app.ai_credit_movements m
+     where m.organization_id = p_org and m.kind = 'charge' and m.created_at >= p_from and m.created_at < p_until
+  )
+  select coalesce((select sum(am.credits + am.automation_credits) from app.ai_usage_months am
+                    where am.organization_id = p_org and am.month = p_first), 0)
+         + greatest(
+             coalesce((select sum(c.credits) from ai_charges c), 0)
+             - coalesce((select sum(r.amount) from app.ai_credit_movements r
+                          where r.organization_id = p_org and r.kind = 'refund'
+                            and r.usage_id in (select c.usage_id from ai_charges c)), 0),
+             0)
+    into v_ai;
 
   select coalesce(sum(i.net_agorot) filter (where i.status = 'issued'), 0)::bigint,
          coalesce(sum(i.total_agorot) filter (where i.status = 'issued'), 0)::bigint,
