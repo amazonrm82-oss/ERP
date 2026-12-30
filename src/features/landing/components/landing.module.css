@@ -2284,3 +2284,38 @@
   color: var(--color-ln-link);
   text-decoration: underline;
 }
+
+/* owner (1068) ב: "ככה זה נראה", real screenshots under the hero. Computer: the computer shot large with the phone shot beside it.
+   Phone (up to 820px): only the phone shots, one below the other. */
+.shotPairs {
+  margin-top: 40px;
+  display: grid;
+  gap: clamp(24px, 4vw, 48px);
+}
+.shotPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.28fr);
+  gap: clamp(16px, 2.5vw, 32px);
+  align-items: center;
+}
+.shotImg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-ln-line);
+  border-radius: var(--ln-r);
+  box-shadow: var(--ln-shadow);
+  background: var(--color-ln-card);
+}
+@media (max-width: 820px) {
+  .shotPairs {
+    justify-items: center;
+  }
+  .shotPair {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 360px);
+  }
+  .shotComputer {
+    display: none;
+  }
+}

@@ -10,6 +10,7 @@ import { IndustryLinks } from "@/features/landing/components/industry-page";
 import styles from "@/features/landing/components/landing.module.css";
 import { LANDING_ROOT_ID } from "@/features/landing/components/motion";
 import { PricingSection } from "@/features/landing/components/pricing-section";
+import { Screenshots } from "@/features/landing/components/screenshots";
 import { Faq, Hero, LandingFooter, LandingNav, Marquee, ProductBlocks, Quote, Steps } from "@/features/landing/components/sections";
 import { StandaloneRedirect } from "@/features/landing/components/standalone-redirect";
 import { StickyBar } from "@/features/landing/components/sticky-bar";
@@ -76,6 +77,8 @@ export default async function LandingPage({ searchParams }: Props) {
       <main id={MAIN_CONTENT_ID} className="flex-1">
         <Hero signupHref={signupHref} />
         <Marquee />
+        {/* owner (1068) ב: real screenshots with sample data, before "שלושה דברים" */}
+        <Screenshots />
         {/* issue 31 (2.1, owner (1092) א): first what the system does, then how to start; trust before the price */}
         <ProductBlocks sending={sendingReady(readiness)} />
         <FlowSection ads={ads} />
