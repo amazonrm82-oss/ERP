@@ -261,7 +261,7 @@ export const SOURCE_SYSTEMS: readonly SourceSystem[] = [
     key: "monday",
     label: "monday.com",
     checked: false,
-    note: 'בקובץ שיוצא מ-monday.com יש שורות מעל הכותרות (שם הלוח, שם הקבוצה ו-"Powered by monday.com"). מחקו אותן לפני הייבוא, כך שהשורה הראשונה תהיה שורת הכותרות שמתחילה ב-"Name". בלוח עם כמה קבוצות מחקו גם את שורות שם הקבוצה ואת שורות הכותרות שחוזרות. עמודות שקראתם להן בשם משלכם לא ממופות מראש.',
+    note: 'בקובץ שיוצא מ-monday.com יש שורות מעל הכותרות (שם הלוח, שם הקבוצה ו-"Powered by monday.com"). מחקו אותן לפני הייבוא, כך שהשורה הראשונה תהיה שורת הכותרות שמתחילה ב-"Name". בלוח עם כמה קבוצות מחקו גם את שורות שם הקבוצה ואת שורות הכותרות שחוזרות. בעסקאות כדאי לייבא קודם את החברות (תא עם כמה חברות לא יותאם), ואת אנשי הקשר מקשרים לעסקאות אחר כך. עמודות שקראתם להן בשם משלכם לא ממופות מראש.',
     preset: {
       lead: [...MONDAY_PEOPLE, ["company_name", ["Company", "חברה"]], ["status", ["Status", "סטטוס"]], ["source", ["Source", "Lead source", "מקור"]]],
       contact: [...MONDAY_PEOPLE, ["company", ["Company", "Account", "Accounts", "חברה"]], ["skip", ["Status", "סטטוס"]]],
@@ -276,12 +276,12 @@ export const SOURCE_SYSTEMS: readonly SourceSystem[] = [
       deal: [
         ["name", ["Name", "שם", "שם העסקה"]],
         ["amount", ["Deal value", "Value", "Amount", "ערך העסקה", "ערך עסקה", "ערך", "סכום"]],
-        ["stage", ["Stage", "Deal stage", "שלב", "Status", "סטטוס"]],
+        ["stage", ["Stage", "Deal stage", "שלב"]],
         ["expected_close_date", ["Expected close date", "Close date", "תאריך סגירה צפוי"]],
         ["owner", ["Owner", "Person", "אחראי", "בעלים"]],
-        ["contact", ["Contacts", "Contact", "אנשי קשר", "איש קשר"]],
         ["company", ["Accounts", "Account", "Company", "חברה"]],
-        ["skip", ["Close probability", "סיכויי סגירה", ...MONDAY_SKIP]],
+        // monday's Contacts column holds item names, while a deal links a contact only by email or phone
+        ["skip", ["Contacts", "Contact", "אנשי קשר", "איש קשר", "Close probability", "סיכויי סגירה", ...MONDAY_SKIP]],
       ],
     },
   },

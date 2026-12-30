@@ -101,8 +101,12 @@ describe("CHN-05 presets", () => {
     expect(contact.marks).toEqual(["preset", "preset", "skip", "preset", "preset", "preset", "preset", "skip"]);
     expect(presetMapping(["אימייל", "מייל"], "monday", "lead", IMPORT_TARGETS.lead).mapping).toEqual(["email", ""]);
 
-    const deals = ["Name", "Stage", "Owner", "Deal value", "Expected close date", "Contacts", "Accounts", "Close probability"];
-    expect(presetMapping(deals, "monday", "deal", IMPORT_TARGETS.deal).mapping).toEqual(["name", "stage", "owner", "amount", "expected_close_date", "contact", "company", ""]);
+    const deals = ["Name", "Stage", "Owner", "Deal value", "Expected close date", "Contacts", "Accounts", "Close probability", "Status"];
+    const deal = presetMapping(deals, "monday", "deal", IMPORT_TARGETS.deal);
+    // Contacts holds item names (a deal links a contact by email or phone only); a board's Status is not a stage
+    expect(deal.mapping).toEqual(["name", "stage", "owner", "amount", "expected_close_date", "", "company", "", ""]);
+    expect(deal.marks).toEqual(["preset", "preset", "preset", "preset", "preset", "skip", "preset", "skip", null]);
+    expect(presetMapping(["סטטוס", "איש קשר"], "monday", "deal", IMPORT_TARGETS.deal).mapping).toEqual(["", ""]);
     expect(presetMapping(["שם", "שלב", "ערך העסקה"], "monday", "deal", IMPORT_TARGETS.deal).mapping).toEqual(["name", "stage", "amount"]);
     expect(presetMapping(["Name", "Domain", "Phone", "Deals"], "monday", "company", IMPORT_TARGETS.company).mapping).toEqual(["name", "website", "phone", ""]);
   });
