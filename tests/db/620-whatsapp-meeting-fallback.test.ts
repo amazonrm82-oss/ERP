@@ -215,6 +215,32 @@ describe("a meeting WhatsApp waiting on the wallet falls back to SMS or email (i
     }
   });
 
+  it("RVW-269: a customer who prefers English with no English SMS or email template ends no_channel and the owners are told", async () => {
+    const w = await waiting("Emma");
+    await asAdmin((q) => q("update public.contacts set preferred_locale = 'en' where id = $1", [w.contact]));
+    // the English system templates HEB-07 seeds for an English customer, switched off: no English SMS or email template
+    await asAdmin((q) => q("update public.message_templates set is_active = false where organization_id = $1 and locale = 'en' and notice_kind = 'meeting_confirm'", [org]));
+    await asAdmin((q) => q("update app.message_refusal_notices set notified_on = date '2000-01-01' where organization_id = $1 and reason = 'english_missing:meeting_confirm'", [org]));
+    await run();
+    expect(await jobsOf(w.meeting)).toHaveLength(1);
+    expect((await row(w.meeting)).whatsapp_fallback).toBe("no_channel");
+    const told = await asAdmin(async (q) =>
+      (
+        await q<{ user_id: string; body: string }>(
+          "select user_id, body from public.notifications where organization_id = $1 and title = 'הודעה ללקוח לא נשלחה' and body like '%אישור פגישה%'",
+          [org],
+        )
+      ).rows,
+    );
+    expect(told.map((t) => t.user_id)).toEqual([owner.id]);
+    expect(
+      await asAdmin(async (q) =>
+        (await one<{ d: string }>(q, "select notified_on::text as d from app.message_refusal_notices where organization_id = $1 and reason = 'english_missing:meeting_confirm'", [org])).d,
+      ),
+    ).not.toBe("2000-01-01");
+    await asAdmin((q) => q("update public.message_templates set is_active = true where organization_id = $1 and locale = 'en' and notice_kind = 'meeting_confirm'", [org]));
+  });
+
   it("never past a block: the customer's email blocklisted, or the number blocked on WhatsApp", async () => {
     const mail = await waiting("אלה");
     const address = await asAdmin(async (q) => (await one<{ e: string }>(q, "select email as e from public.contacts where id = $1", [mail.contact])).e);

@@ -1755,6 +1755,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_mfa_reset_api_keys_validate.sql",
       // RVW-266: app.approval_requests_erase() of _credit_approvals.sql last (requests a merge moved)
       "_merge_credit_approvals.sql",
+      // RVW-268..RVW-271: app.ticket_survey_low_score_notice, app.whatsapp_meeting_fallback_one, app.conversation_fold_repair,
+      // app.merge_held_message_notices and app.run_old_rows_purge last
+      "_review_1231_fixes.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

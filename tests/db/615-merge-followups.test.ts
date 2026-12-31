@@ -56,8 +56,18 @@ describe("merge follow-ups: the conversation fold retry and the held messages' n
       return { outcome: row.outcome, lead_id: row.lead_id, sender_id: row.sender_id };
     });
   const sweep = () => asAdmin((q) => q("select app.merge_held_message_notices(500)"));
-  const end = (job: string, status: "done" | "refused" | "dead", provider: string | null = null) =>
-    asAdmin((q) => q("update app.jobs set status = $2, lease_id = null, locked_until = null, finished_at = now(), provider = $3 where id = $1", [job, status, provider]));
+  // RVW-271 (a): a refused job carries the merge's refusal code unless the test names another (the send check's
+  // `refused:<code>`; a dead job's composer code in provider_error_code)
+  const end = (job: string, status: "done" | "refused" | "dead", provider: string | null = null, code: string | null = "record_gone") =>
+    asAdmin((q) =>
+      q(
+        `update app.jobs set status = $2, lease_id = null, locked_until = null, finished_at = now(), provider = $3,
+                last_error = case when $2 = 'refused' and $4::text is not null then 'refused:' || $4 when $2 = 'dead' and $4::text is not null then 'refused ' || $4 end,
+                provider_error_code = case when $2 = 'dead' and $3::text is null then $4 end
+          where id = $1`,
+        [job, status, provider, code],
+      ),
+    );
   const running = (job: string) =>
     asAdmin((q) => q("update app.jobs set status = 'running', lease_id = gen_random_uuid(), locked_until = now() + interval '2 minutes' where id = $1", [job]));
   /** Holds the job row as a worker does (FOR UPDATE in its own transaction) while `fn` runs. */
