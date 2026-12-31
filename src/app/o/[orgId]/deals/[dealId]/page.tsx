@@ -92,6 +92,7 @@ import { RecordPaymentsCard } from "@/features/payments/components/record-paymen
 import { CommissionSplitsCard } from "@/features/commissions/components/splits-card";
 import { issueDocumentOffered } from "@/features/invoicing/queries";
 import { getOrdersAccess } from "@/features/orders/access";
+import { getProjectsAccess } from "@/features/projects/queries";
 import { quoteAmountMark } from "@/features/quotes/accept-deal";
 import { getQuoteNumberDisplay } from "@/features/quotes/queries";
 import { getDealPricing, listDealLines } from "@/features/deal-lines/queries";
@@ -241,6 +242,8 @@ export default async function DealPage({ params, searchParams }: Props) {
     ),
     orders: ordersAccess.on,
     issueDocument: context.canWrite && issueOffered,
+    // DEAL-04 (owner 1112 א): "פתיחת פרויקט" while the projects module is on and the person writes
+    projects: context.canWrite && context.role !== "viewer" && (await getProjectsAccess(orgId)).on,
   };
   const [keptCosts, catalogCosts] = lineCostReads ?? [null, null];
   const lineCosts =

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { issueDocumentOffered } from "@/features/invoicing/queries";
 import { getOrdersAccess } from "@/features/orders/access";
+import { getProjectsAccess } from "@/features/projects/queries";
 import Form from "next/form";
 import Link from "next/link";
 
@@ -152,6 +153,8 @@ export default async function DealsPage({ params, searchParams }: Props) {
   const { canWrite } = context;
   // DEAL-04 wave 2: the close window also offers the deal's order while the orders module is on
   const ordersOn = canWrite && (await getOrdersAccess(orgId)).on;
+  // DEAL-04 (owner 1112 א): the close window also offers "פתיחת פרויקט" while the projects module is on
+  const projectsOn = canWrite && context.role !== "viewer" && (await getProjectsAccess(orgId)).on;
   // DEAL-04 / DOC-07: the close window also offers the issue page while the person may issue
   const issueOn = canWrite && (await issueDocumentOffered(orgId));
   const requested = firstParam(query.pipeline);
@@ -329,6 +332,7 @@ export default async function DealsPage({ params, searchParams }: Props) {
                 // DEAL-04 wave 2: the close window also offers the deal's order while the orders module is on
                 orders: ordersOn,
                 issueDocument: issueOn,
+                projects: projectsOn,
               }
             : null
         }
@@ -348,6 +352,7 @@ export default async function DealsPage({ params, searchParams }: Props) {
  */
 async function DealsTableView({ orgId, context, query }: { orgId: string; context: OrgContext; query: Query }) {
   const ordersOn = context.canWrite && (await getOrdersAccess(orgId)).on;
+  const projectsOn = context.canWrite && context.role !== "viewer" && (await getProjectsAccess(orgId)).on;
   const issueOn = context.canWrite && (await issueDocumentOffered(orgId));
   // FLD-10: the business's own words
   const { deal, lead } = await getOrgTerms(orgId);
@@ -498,7 +503,7 @@ async function DealsTableView({ orgId, context, query }: { orgId: string; contex
             editing={editing}
             tags={tags}
             lossReasons={activeLossReasons(lossReasons).map((reason) => reason.name)}
-            closeWindow={context.canWrite && calendar ? { ...closeWindowSetup(editing.owners, context.org.timeZone, calendar, context.user.id), orders: ordersOn, issueDocument: issueOn } : null}
+            closeWindow={context.canWrite && calendar ? { ...closeWindowSetup(editing.owners, context.org.timeZone, calendar, context.user.id), orders: ordersOn, issueDocument: issueOn, projects: projectsOn } : null}
           />
         </div>
       ) : (
