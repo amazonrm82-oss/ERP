@@ -72,6 +72,16 @@ export type MoneyRenewal = {
   ownerName: string | null;
 };
 
+export type MoneyDormant = {
+  kind: "contact" | "company";
+  id: string;
+  name: string | null;
+  lastPurchaseOn: string;
+  // the customer's cumulative value (CON-11)
+  value: number;
+  ownerName: string | null;
+};
+
 export type MoneyWaiting = {
   today: string;
   summary: MoneySummary;
@@ -83,6 +93,8 @@ export type MoneyWaiting = {
   quotes: MoneyQuote[] | null;
   debts: MoneyDebt[] | null;
   renewals: MoneyRenewal[];
+  // RET-01: at most 300, longest without a purchase first; null for anyone but owners and admins
+  dormant: { rows: MoneyDormant[]; value: number } | null;
 };
 
 /**
@@ -101,6 +113,7 @@ export async function getMoneyWaiting(orgId: string, ownerId: string | null): Pr
     ...(data.quotes?.rows ?? []).map((row) => row.owner_id),
     ...(data.debts?.rows ?? []).map((row) => row.owner_id),
     ...data.renewals.rows.map((row) => row.owner_id),
+    ...(data.dormant?.rows ?? []).map((row) => row.owner_id),
   ]);
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? null) : null);
   return {
@@ -163,6 +176,19 @@ export async function getMoneyWaiting(orgId: string, ownerId: string | null): Pr
       ownerId: row.owner_id,
       ownerName: nameOf(row.owner_id),
     })),
+    dormant: data.dormant
+      ? {
+          value: data.dormant.value,
+          rows: data.dormant.rows.map((row) => ({
+            kind: row.kind,
+            id: row.id,
+            name: row.name,
+            lastPurchaseOn: row.last_purchase_on,
+            value: row.value_agorot,
+            ownerName: nameOf(row.owner_id),
+          })),
+        }
+      : null,
   };
 }
 

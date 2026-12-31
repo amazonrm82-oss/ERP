@@ -886,6 +886,8 @@ const RERUN = [
   migrationFile("_merge_followups.sql"),
   // AUT-02 (rest): app.run_automation_actions() last (the create_project step)
   migrationFile("_automation_create_project.sql"),
+  // MNY-01 dormant group: public.report_money_waiting() last
+  migrationFile("_money_waiting_dormant.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

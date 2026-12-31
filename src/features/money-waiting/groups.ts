@@ -6,16 +6,16 @@
 // out). Built: overdue debts (part "owed", flags documents + payments), quotes sent and not answered
 // (part "to_close", flag quotes; a deal with an open quote is counted in quotes only, the SQL leaves it
 // out of stuck, overdue and renewals), stuck and overdue deals, renewals in the next 30 days (part
-// "to_close"; a deal counted elsewhere is not a renewal too) and unhandled leads (an estimate). Still to
-// come: dormant customers (RET-01) -> part "estimate", by the same average deal value. No placeholder is
-// shown for a group whose module does not exist.
+// "to_close"; a deal counted elsewhere is not a renewal too), unhandled leads (an estimate) and dormant
+// customers (RET-01, part "estimate", by the same average deal value; owners and admins only, the report answers
+// null for anyone else). No placeholder is shown for a group whose module does not exist.
 
 import type { ReportData } from "@/features/reports/schemas";
 
 /** The main number has two parts (money owed, money to close); the estimate is shown apart and never added. */
 export type MoneyPart = "owed" | "to_close" | "estimate";
 
-export type MoneyGroupKey = "debts" | "quotes" | "stuck" | "overdue" | "renewals" | "unhandled_leads";
+export type MoneyGroupKey = "debts" | "quotes" | "stuck" | "overdue" | "renewals" | "unhandled_leads" | "dormant";
 
 export type MoneyGroup = {
   key: MoneyGroupKey;
@@ -63,6 +63,12 @@ export const MONEY_GROUPS: readonly MoneyGroup[] = [
     part: "estimate",
     title: "לידים שלא טופלו",
     description: "לידים פתוחים שעוד לא קיבלו מענה, לפי ערך ממוצע של העסקאות שזכיתם בהן ב-90 הימים האחרונים ואתם רואים.",
+  },
+  {
+    key: "dormant",
+    part: "estimate",
+    title: "לקוחות רדומים",
+    description: "לקוחות שלא קנו כבר זמן מה, לפי ערך ממוצע של העסקאות שזכיתם בהן ב-90 הימים האחרונים. כל חברה פעם אחת, ואיש קשר רק כשאין לו חברה.",
   },
 ];
 
@@ -129,6 +135,7 @@ export function moneySummary(data: Money): MoneySummary {
         count: data.estimate.leads,
         amount: data.estimate.amount,
       },
+      dormant: data.dormant ? { count: data.dormant.count, amount: data.dormant.amount } : null,
     },
     estimate: {
       leads: data.estimate.leads,
