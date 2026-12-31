@@ -631,6 +631,9 @@ export const FIELD_LABELS: Record<string, string> = {
   company_link: "חברה מקושרת",
   // CON-06: this contact's relation to another one (the phrase of its side; the other person is not named)
   relation: "קשר לאיש קשר אחר",
+  // CON-03: a contact added to or removed from the deal (resolved to a name when read), and their role on it
+  deal_contact: "איש קשר בעסקה",
+  deal_contact_role: "תפקיד איש הקשר בעסקה",
   reverse_name: "הקשר מהצד השני",
   extra_email: "אימייל נוסף",
   // PRD-01, PRD-04 (products, product categories and units)
