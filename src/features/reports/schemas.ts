@@ -388,6 +388,25 @@ export const REPORT_SCHEMAS = {
         contact_id: id,
       }),
     ),
+    // RET-01 dormant customers (null for anyone but owners and admins): a company or a contact without a company; amount =
+    // count x the average won deal (null below five), value = their cumulative value (CON-11) on the same VAT basis, never added
+    dormant: z
+      .object({
+        count,
+        amount: amount.nullable(),
+        value: amount,
+        rows: z.array(
+          z.object({
+            kind: z.enum(["contact", "company"]),
+            id: uuid,
+            name: text,
+            owner_id: id,
+            last_purchase_on: day,
+            value_agorot: amount,
+          }),
+        ),
+      })
+      .nullable(),
   }),
   // GOL-03: one row per goal the caller reads, with what was done in its period
   report_goal_progress: z.array(

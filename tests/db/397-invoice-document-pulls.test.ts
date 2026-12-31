@@ -137,8 +137,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.report_debt_aging": "59de07c845905e7a99b323109867857f",
   // owner (472) ג: 021144's body plus `d.imported_at is null` only; review of (927) (_customer_price_review.sql): the quotes part
   // counts an unanswered quote with alternatives at its base plus its cheapest alternative (app.quote_alternatives_floor),
-  // rechecked: nothing else changed; MNY-01 follow-up (021944): sample leads left out of `l` (app.sample_lead_ids), rechecked
-  "public.report_money_waiting": "712534b59327c1ea8f6a1f18c4cf87d7",
+  // rechecked: nothing else changed; MNY-01 follow-up (021944): sample leads left out of `l` (app.sample_lead_ids), rechecked;
+  // MNY-01 dormant group (021987): one more CTE and key (app.money_waiting_dormant with the VAT rate), the debts part
+  // unchanged, rechecked
+  "public.report_money_waiting": "31ce3fb1d1fb5bc30fade3868893c3a8",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];

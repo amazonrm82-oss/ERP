@@ -62,7 +62,8 @@ const PLAIN_LINKS_ALLOWED: Record<string, number> = {
   "src/features/home/components/team-tasks-list.tsx": 0,
   "src/features/reports/components/forecast-overdue.tsx": 0,
   "src/features/reports/components/report-body.tsx": 0,
-  "src/features/money-waiting/components/money-view.tsx": 3,
+  // MNY-01: the fourth is the dormant group's link to the dormant list (not a record page)
+  "src/features/money-waiting/components/money-view.tsx": 4,
   "src/features/pipeline-cleanup/components/cleanup-list.tsx": 0,
   "src/features/documents/components/documents-table.tsx": 0,
   "src/features/payments/components/payments-table.tsx": 0,

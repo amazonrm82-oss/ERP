@@ -1739,6 +1739,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_merge_followups.sql",
       // AUT-02 (rest): app.run_automation_actions() of _customer_price_stamp_backfill.sql last (the create_project step)
       "_automation_create_project.sql",
+      // MNY-01 dormant group: public.report_money_waiting() of _money_waiting_no_sample_leads.sql last
+      "_money_waiting_dormant.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
