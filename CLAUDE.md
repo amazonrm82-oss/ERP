@@ -2653,7 +2653,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   365 ahead, at most 2,000, no notes; nothing for a suspended member or a suspended/cancelled/deleted org; read-only keeps
   working; 60 fetches per 10 minutes. The invite file `/o/[org]/calendar/invite/[meeting]` uses the user's session and
   the organizer's own address (or no ORGANIZER line). ICS builder: `src/features/calendar-feed/ics.ts`.
-  Since 021985 (owner 1116 א; an independent review) an admin's or support's two-step reset (`public.org_reset_member_mfa`,
+  Since 021985 (owner 1116 א; an independent review; applied by the courier and md5 checked 31 December 2026, with 021986-021990 and 021993) an admin's or support's two-step reset (`public.org_reset_member_mfa`,
   `public.platform_reset_mfa`, both last redefined there; `app.reset_user_mfa` unchanged) also clears the person's feed hash in every
   business through `app.calendar_feeds_revoke_user` (definer, no grants). Test 629.
 - Branding (FLD-04, migration 0103): `organizations.logo_path` (object in the PUBLIC bucket `org-logos`, `<org>/<uuid>`,
@@ -3339,6 +3339,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   static = members; members read; owners, admins and managers of a writable org write, `app.segments_writable`; flag `segments`,
   quota `max_segments`) and `public.segment_members` (one lead or contact, seen and removed only with a readable record; 10,000 per
   segment). A merge carries memberships through the `merged` entry; sample data and import undo count a membership as work.
+  Since 021995/021996 (owner 1116 א; an independent review and a delta review): a dynamic segment filters a custom multiple choice
+  (contains / not contains / empty / filled; an option no longer in the field = cannot judge, fail closed) and a custom date with time
+  (whole days and empty / filled, as the list) exactly as the list does (`app.segment_condition`, last redefined in 021995; shared fixture
+  `segment-filter.json`), so segments no longer leave such conditions out. A custom date with time is stored in `toISOString()` form
+  (UTC, milliseconds) on every write by triggers `*_cf_zz_datetime_canonical` (`app.custom_datetime_canonical`, leads, contacts,
+  companies, deals, products; forward only, stored rows are not rewritten). LST-04: a saved view is updated with the current list or
+  renamed from the views bar (the user's session). Tests 634, 635.
 - Record completeness (DQL-01, migration 0157; DQL-02 no migration): `public.completeness_settings` (one row per org and type
   lead|contact|company|deal, `fields` = built-in keys of `app.completeness_builtin_keys()` mirrored by `COMPLETENESS_BUILT_IN` in
   `src/features/data-quality/completeness.ts`, test 96, or `cf:<key>`; seeded by `organizations_seed_completeness`; members read,
