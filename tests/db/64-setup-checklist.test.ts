@@ -1753,6 +1753,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner 1118: api_keys_revoke_shape with mfa_reset after _api_sensitive_mode.sql's, then its validation
       "_mfa_reset_api_keys.sql",
       "_mfa_reset_api_keys_validate.sql",
+      // RVW-266: app.approval_requests_erase() of _credit_approvals.sql last (requests a merge moved)
+      "_merge_credit_approvals.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

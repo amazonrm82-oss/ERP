@@ -898,6 +898,8 @@ const RERUN = [
   // owner 1118: api_keys_revoke_shape with mfa_reset after _api_sensitive_mode.sql's, then its validation
   migrationFile("_mfa_reset_api_keys.sql"),
   migrationFile("_mfa_reset_api_keys_validate.sql"),
+  // RVW-266: app.approval_requests_erase() last (requests a merge moved)
+  migrationFile("_merge_credit_approvals.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
