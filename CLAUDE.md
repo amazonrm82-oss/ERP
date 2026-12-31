@@ -2656,6 +2656,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   Since 021985 (owner 1116 א; an independent review; applied by the courier and md5 checked 31 December 2026, with 021986-021990 and 021993) an admin's or support's two-step reset (`public.org_reset_member_mfa`,
   `public.platform_reset_mfa`, both last redefined there; `app.reset_user_mfa` unchanged) also clears the person's feed hash in every
   business through `app.calendar_feeds_revoke_user` (definer, no grants). Test 629.
+  Owner (1118): a backup-code recovery (`public.mfa_recover`, last redefined in 021998, which the owner pastes by hand because its body
+  removes rows; waiting for the paste) clears them too, only on success. Test 638.
 - Branding (FLD-04, migration 0103): `organizations.logo_path` (object in the PUBLIC bucket `org-logos`, `<org>/<uuid>`,
   owners/admins write, trigger `organizations_branding_check`, hint `branding:logo`) and `brand_color` (`#rrggbb`), column
   grants. `src/features/branding/`: `getOrgBranding()` (read separately, not via org_context); `BrandScope` replaces the
@@ -3287,7 +3289,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (`app.merge_pick_check`, last redefined in 021060); an automation's set_field source fills only an empty first source, else the
   warning 'the first source is already set' (`app.run_automation_actions`, last redefined in 021060). `public.report_revenue_by_source`
   (invoker; report_revenue's won rule, keep in step) attributes a deal to its lead's first source, else its contact's, else its own;
-  report key `source_revenue` (`public.log_export`, last redefined in 021060). Since 021997 (owner 1116 א, 1122, 1126 ב, 1127 ב; an independent review and two delta reviews) a merge moves
+  report key `source_revenue` (`public.log_export`, last redefined in 021060). Since 021997 (owner 1116 א, 1122, 1126 ב, 1127 ב; an independent review and two delta reviews; applied by the courier and md5 checked 31 December 2026) a merge moves
   the last source with the newer record (leads and contacts), offers the campaign block as one pick (leads: campaign, utm, referrer
   and landing pages, gclid, fbclid, ctwa_clid; contacts: campaign, utm; picking any part moves the whole block; a non-admin may not
   change it while the kept record's first source is set, nor wipe it with an empty duplicate block, hints `lead|contact:first_source_locked`;
@@ -3344,7 +3346,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   static = members; members read; owners, admins and managers of a writable org write, `app.segments_writable`; flag `segments`,
   quota `max_segments`) and `public.segment_members` (one lead or contact, seen and removed only with a readable record; 10,000 per
   segment). A merge carries memberships through the `merged` entry; sample data and import undo count a membership as work.
-  Since 021995/021996 (owner 1116 א; an independent review and a delta review): a dynamic segment filters a custom multiple choice
+  Since 021995/021996 (owner 1116 א; an independent review and a delta review; applied by the courier and md5 checked 31 December 2026): a dynamic segment filters a custom multiple choice
   (contains / not contains / empty / filled; an option no longer in the field = cannot judge, fail closed) and a custom date with time
   (whole days and empty / filled, as the list) exactly as the list does (`app.segment_condition`, last redefined in 021995; shared fixture
   `segment-filter.json`), so segments no longer leave such conditions out. A custom date with time is stored in `toISOString()` form
@@ -4441,6 +4443,11 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   read (owners/admins all, a member their own) and rename (owners/admins; names without control or invisible characters, `api_keys_guard`
   for every writer). Suspension or becoming a viewer revokes a member's keys (`memberships_api_keys_off`). Page `/settings/api-keys`.
   The key check is built (`app.api_key_check`, 021450; "In use (API-02 …)" in hard rule 5). The advisor's findings on the two definers and `app.api_key_secrets` are expected.
+  Since 021999/022000 (owner 1118; an independent review and a delta review) a two-step reset revokes the person's live keys
+  (`app.api_keys_revoke_mfa_reset`, definer, no grants; reason `mfa_reset`, constraint `api_keys_revoke_shape` validated in 022000):
+  `org_reset_member_mfa` in that business, `platform_reset_mfa` in every business (`revoked_by` null for support), with one `system`
+  notice per business to the person while an active member, never the key's name. A backup-code recovery revokes no key (lead's
+  reading of 'איפוס'). Test 639.
 - Weekly review of 7 December 2026 (migrations 021446-021449, applied by the courier and md5 checked 7 December 2026; an independent review and a delta review): RVW-157 an approval judges a
   document on a deal by the DEAL's customer (`app.approval_customer`), a quote keeps the customer it was sent for in
   `app.quote_sent_customers` (server only) and the `app.quote_win` exemption and `quote_accept_deal`'s automatic win hold only while the
