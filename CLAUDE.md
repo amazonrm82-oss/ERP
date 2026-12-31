@@ -253,6 +253,22 @@ and build this CRM here instead. The old code is preserved on the branch
    company, cascades with the customer) through `public.portal_link_create` / `_revoke` / `_status` (definer, owners and admins who read
    the customer; create needs a writable business and the key), audited `portal_link` without the token. Plan key `customer_portal` (pro and up, owner (967); in `plans_public`, last redefined in 021929). Never framed, no-referrer, no cookies. In the eslint allow-list. The advisor's findings on
    the three staff definers and the three app tables are expected.
+   In use (TKT-02 portal tickets, owner 31 December 2026, answer (1114) ב: "מאשר פתיחת פנייה מהפורטל, תחת תבנית הקישור הסודי של כלל 5", this
+   rule's secret-link pattern; migrations 021989 and 021990 (validates `tickets_opened_via_check`); an independent security review): the
+   customer opens a support ticket from their portal (`src/features/customer-portal/public-server.ts`, route
+   `POST /api/forms/portal/<token>/ticket`; no new service-key file), which calls only `public.portal_ticket_submit()` (service_role,
+   60 s): the portal's own lookup and counters through `app.portal_take` (`app.portal_link_usable`, the row locked; 120 per link and 60 per
+   sender, keyed IP hash scope `portal`, re-scoped per link, the page and opener together); not found without the `tickets` key; a
+   non-empty honeypot answered `{status:'received'}` with nothing stored or counted; subject 1..120 (one line) and text 1..2,000, cleaned
+   of control, bidi and invisible characters (`app.portal_ticket_text`), no files; an unwritable business answers `unavailable`; 5 opened
+   tickets per portal link in 10 minutes and 20 a calendar day in the business zone (`app.portal_ticket_counts`, no grants). The ticket
+   opens only on the portal's own contact, else its company (`app.portal_ticket_open`: channel `web`, `opened_via 'portal'`, server only
+   through `app.tickets_check`, last redefined in 021989, honoured only without a session while `app.ticket_auto` names
+   `portal:<customer>`; the customer's active non-viewer owner and team; under TKT-02's per-business lock and 200 automatic tickets a day,
+   else `rate_limited`). Answers only `received|invalid|unavailable` or `{rate_limited:true}`, never an id or a ticket number.
+   `public.portal_public` (last redefined in 021989) answers `ticket_form` (the key and a writable business), and the page shows the form
+   "פנייה חדשה" only then. OPS-02 guard first; no cookies, no visitor id, no-referrer. WhatsApp tickets wait for the provider (1114). Test
+   633. The advisor's finding on `app.portal_ticket_counts` is expected.
    In use (TKT-05 satisfaction survey, owner 28 December 2026, answer (1031) א, this rule's secret-link pattern; migrations 021951 and
    021952 (validates the template checks), applied by the courier in seven statement-boundary parts and md5 checked 29 December 2026; an
    independent review and a delta review): page `/f/csat/<token>` and route
@@ -2637,6 +2653,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   365 ahead, at most 2,000, no notes; nothing for a suspended member or a suspended/cancelled/deleted org; read-only keeps
   working; 60 fetches per 10 minutes. The invite file `/o/[org]/calendar/invite/[meeting]` uses the user's session and
   the organizer's own address (or no ORGANIZER line). ICS builder: `src/features/calendar-feed/ics.ts`.
+  Since 021985 (owner 1116 א; an independent review) an admin's or support's two-step reset (`public.org_reset_member_mfa`,
+  `public.platform_reset_mfa`, both last redefined there; `app.reset_user_mfa` unchanged) also clears the person's feed hash in every
+  business through `app.calendar_feeds_revoke_user` (definer, no grants). Test 629.
 - Branding (FLD-04, migration 0103): `organizations.logo_path` (object in the PUBLIC bucket `org-logos`, `<org>/<uuid>`,
   owners/admins write, trigger `organizations_branding_check`, hint `branding:logo`) and `brand_color` (`#rrggbb`), column
   grants. `src/features/branding/`: `getOrgBranding()` (read separately, not via org_context); `BrandScope` replaces the
@@ -2738,6 +2757,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   text; a link without `role_id` shows the list role with its old key. Merge carries `role_id` unchanged.
   Since 020030 a person may not write a non-null `role` code (insert, or a changed value; clearing stays), and may re-pick a hidden
   role whose key equals the link's old code; `app.deal_contact_role_check` was last redefined there.
+  Since 021986 (owner 1116 א; an independent review) adding, removing, moving or re-roling a deal contact writes one `update` audit
+  entry on the DEAL (trigger `deal_contacts_audit`, `app.audit_deal_contact`, `app.deal_contact_role_phrase`; no grants): ids and the
+  business's role names only (`deal_contact` {old,new}, `deal_contact_role`), never a name; nothing while the business, deal or contact is
+  being removed. Test 630.
 - Stage settings (DEAL-01, migration 0113): `stages.color` is null (by kind) or a palette key (`accent|success|warning|danger|neutral`,
   check `stages_color_token`, mirrored by `src/features/deals/stage-colors.ts`, unit test); `rot_days` is null (= 14, spec 22.9) or
   1..365 days without activity before an open deal counts as stuck (`stages_rot_days_max`). Board column rule and deal page chip
@@ -2917,6 +2940,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   analyzed tables its estimate passed every JIT threshold and compiling took 6.6 s of a 60 ms call (test 257 analyzes its bulk fixture;
   `scripts/perf/money-waiting*.sql`). Since 021586 (RVW-191 follow-up; applied by the courier and md5 checked 21 December 2026) `report_goal_progress`, `money_customer_credit`, `money_apply_credit`, `order_money_state` and `customer_ledger` carry it too (setting only; test 397's pin). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
   fixture first, because unanalyzed estimates hide JIT.
+  Since 021987 (owner 1116 א; an independent review and a delta review) `public.report_money_waiting` (last redefined there; 021944's
+  body plus one group; test 397's pin) answers `dormant` from `app.money_waiting_dormant(org, owner, average, rate)` (definer, owners/admins
+  else null): RET-01's dormant companies, and contacts without a live company, `amount` = count x the report's average won deal (null
+  below 5, the estimate part, never in the main number), `value` = their value so far on the same VAT basis, up to 300 rows. Test 631.
 - Stage-required built-in fields (DEAL-05, migration 020475): `stages.required_fields` (subset of amount | expected_close_date |
   contact_id, constraint `stages_required_fields_known`, mirrored by `STAGE_REQUIRED_FIELDS` in `src/features/deals/stage-required.ts`).
   App-only like FLD-09's "require": `requiredForMove` / `missingAfterChange` add pseudo fields `builtin:*` ahead of the custom ones,
@@ -2942,6 +2969,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   checked when the window opens and before insert); a close date more than 3 calendar months back asks first (`closeDateIsOld`,
   app only). A bulk move into a won stage opens `BulkWonDialog`: one date, tasks unchecked, `addBulkOnboardingTasks` only for
   deals entering won; the result reports `tasks {created, existing, failed}`; undo leaves the tasks.
+  Since 021993 (owner 1112 א; an independent review and a delta review) the won window offers "פתיחת פרויקט" (with `projects` and the
+  person's right), pre-ticked only when an active auto-open template matches the deal (`won-project.ts` mirrors `app.deals_project_auto`;
+  the automatic opening still runs when unticked). It calls `public.project_create_for_won_deal` (invoker: a won, live, readable deal; a
+  per-deal advisory lock; `app.won_deal_project_facts`, definer, members only, counts every project of the deal whatever the caller sees;
+  `project_create` from inside with the deal's usable owner, else the closer), answering created|exists|refused only. EXP-02 (021988):
+  `public.project_profitability` (invoker; the project read, keys `projects` + `expenses`, `app.can_view_costs`; revenue and product cost by
+  `app.deal_profit_rows` of the project's deal, a hidden deal = null figures; expenses linked to the project only, as `project_budget`).
+  Tests 632, 636.
 - New-lead push (SPD-01, migration 0122): `leads.taken_at` (server only; trigger `leads_reset_taken` clears it when the owner
   changes). `public.take_lead(org, lead)` (security definer; active owner/admin/manager/member of a writable org who reads the
   lead; open, unconverted, not in the bin): no owner → the caller becomes owner (first wins, `where owner_id is null`); own
