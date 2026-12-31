@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { Button } from "@/components/ui/button";
-import { FormError } from "@/components/ui/feedback";
+import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SelectField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
@@ -14,11 +14,12 @@ import { submitWith } from "@/lib/use-submit";
 
 import type { ColumnChoice } from "@/features/list-columns/columns";
 
-import { deleteViewAction, saveViewAction } from "../actions";
+import { deleteViewAction, renameViewAction, saveViewAction, updateViewAction } from "../actions";
 import type { ShareTeam } from "../queries";
 import { VIEW_FILTER_KEYS, viewHref, type ViewConfig, type ViewFilters, type ViewObject } from "../types";
 
-// shared: who else sees it ("לכולם", "צוות מכירות"), or null for a private view
+// shared: who else sees it ("לכולם", "צוות מכירות"), or null for a private view; deletable: the view's owner or an
+// admin, who may also change it (the same rule as the update policy, which also needs a business that takes changes)
 export type ViewChip = { id: string; name: string; shared: string | null; deletable: boolean; config: ViewConfig };
 
 type Props = {
@@ -40,6 +41,9 @@ type Props = {
 /** Saved views of a list (filters, sort and columns, LST-04), as links, plus "save the current view". */
 export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId, current, currentSort, currentColumns, teams, canSave, canShare }: Props) {
   const [saving, setSaving] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  // the view in use, when the person may change it: its name, and what the list shows now
+  const editable = canSave ? views.find((view) => view.id === activeViewId && view.deletable) : undefined;
 
   return (
     <div className="mb-4 space-y-3">
@@ -75,12 +79,27 @@ export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId
             </span>
           );
         })}
+        {editable && !renaming ? (
+          <UpdateViewButton
+            key={editable.id}
+            orgId={orgId}
+            objectType={objectType}
+            view={editable}
+            current={current}
+            currentSort={currentSort}
+            currentColumns={currentColumns}
+            onRename={() => setRenaming(true)}
+          />
+        ) : null}
         {canSave && !saving ? (
           <Button variant="secondary" size="sm" onClick={() => setSaving(true)}>
             שמירת התצוגה
           </Button>
         ) : null}
       </div>
+      {editable && renaming ? (
+        <RenameViewForm key={editable.id} orgId={orgId} objectType={objectType} view={editable} onDone={() => setRenaming(false)} />
+      ) : null}
       {saving ? (
         <SaveViewForm
           orgId={orgId}
@@ -94,6 +113,81 @@ export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId
         />
       ) : null}
     </div>
+  );
+}
+
+/** What the list shows now, as hidden inputs of a view form. */
+function CurrentInputs({ current, currentSort, currentColumns }: { current: ViewFilters; currentSort: string; currentColumns: ColumnChoice[] }) {
+  return (
+    <>
+      {VIEW_FILTER_KEYS.map((key) => (current[key] ? <input key={key} type="hidden" name={key} value={current[key]} /> : null))}
+      <input type="hidden" name="sort" value={currentSort} />
+      <input type="hidden" name="columns" value={JSON.stringify(currentColumns)} />
+    </>
+  );
+}
+
+type UpdateProps = {
+  orgId: string;
+  objectType: ViewObject;
+  view: ViewChip;
+  current: ViewFilters;
+  currentSort: string;
+  currentColumns: ColumnChoice[];
+  onRename: () => void;
+};
+
+/** The view in use: put the list's current filters, sort and columns into it, or rename it (LST-04). */
+function UpdateViewButton({ orgId, objectType, view, current, currentSort, currentColumns, onRename }: UpdateProps) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(updateViewAction.bind(null, orgId, objectType, view.id), null);
+  return (
+    <form action={formAction} className="inline-flex flex-wrap items-center gap-1">
+      <CurrentInputs current={current} currentSort={currentSort} currentColumns={currentColumns} />
+      <SubmitButton variant="secondary" size="sm" pending={pending}>
+        שמירת השינויים
+        <span className="sr-only">: {view.name}</span>
+      </SubmitButton>
+      <Button variant="ghost" size="sm" onClick={onRename}>
+        שינוי שם
+        <span className="sr-only">: {view.name}</span>
+      </Button>
+      {state?.ok ? <FormNotice message={state.message} className="py-1.5" /> : <FormError message={state && !state.ok ? state.message : null} className="py-1.5" />}
+    </form>
+  );
+}
+
+function RenameViewForm({ orgId, objectType, view, onDone }: { orgId: string; objectType: ViewObject; view: ViewChip; onDone: () => void }) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(async (prev, formData) => {
+    const result = await renameViewAction(orgId, objectType, view.id, prev, formData);
+    if (result?.ok) {
+      onDone();
+    }
+    return result;
+  }, null);
+  const failure = state && !state.ok ? state : null;
+  return (
+    <form action={formAction} className="flex flex-wrap items-start gap-2 rounded-md border border-line bg-surface p-3" noValidate>
+      <TextField
+        label="שם התצוגה"
+        name="name"
+        required
+        maxLength={80}
+        autoComplete="off"
+        controlSize="sm"
+        className="min-w-0 flex-[1_1_12rem]"
+        defaultValue={failure?.values?.name ?? view.name}
+        error={failure?.fieldErrors?.name}
+      />
+      <div className="flex gap-2 pt-6.5">
+        <SubmitButton size="sm" pending={pending}>
+          שמירה
+        </SubmitButton>
+        <Button variant="ghost" size="sm" onClick={onDone}>
+          ביטול
+        </Button>
+      </div>
+      <FormError message={failure && !failure.fieldErrors ? failure.message : null} className="basis-full" />
+    </form>
   );
 }
 
@@ -122,9 +216,7 @@ function SaveViewForm({ orgId, objectType, current, currentSort, currentColumns,
   return (
     // submitted by hand: the "for whom" select is controlled (see submitWith)
     <form onSubmit={submitWith(formAction)} className="flex flex-wrap items-start gap-2 rounded-md border border-line bg-surface p-3" noValidate>
-      {VIEW_FILTER_KEYS.map((key) => (current[key] ? <input key={key} type="hidden" name={key} value={current[key]} /> : null))}
-      <input type="hidden" name="sort" value={currentSort} />
-      <input type="hidden" name="columns" value={JSON.stringify(currentColumns)} />
+      <CurrentInputs current={current} currentSort={currentSort} currentColumns={currentColumns} />
       <TextField
         label="שם התצוגה"
         name="name"
