@@ -27,7 +27,11 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_events_lead_converted": "749910186732ae5e09b66f9d8c83b7b9",
   "app.sweep_ad_jobs": "4da24eef6ccd2b8029f374ee215d2fe0",
   "app.ad_event_queue": "7bd63e5c8b1997d30cf03e2f8e56c187",
-  "app.ad_event_refusal": "627ff4f0e9260b1179cb97b733abb95e",
+  // 022040 (rechecked: only the Google age line changed, the click is app.lead_gclid_arrived_at; needs a fresh review)
+  "app.ad_event_refusal": "1b24f2c5d467c764b52c000aba5a1728",
+  // 022040: when the lead's current click id arrived, and the deal's events re-queued for the kept lead of a merge
+  "app.lead_gclid_arrived_at": "dbddd42622631e39d8f023edf15bab44",
+  "app.ad_events_merge_requeue": "b81267f9b5440c822285f83a8c5c45a8",
   "app.ad_events_deal": "ead372fb12a95a2f08d0a6c042faab10",
   "app.ad_events_lead": "bee89bd9a77655a0ddcd67c9cd369025",
   "app.ad_job": "52ba2ea9fa77323663d0b7432bcfc0e6",

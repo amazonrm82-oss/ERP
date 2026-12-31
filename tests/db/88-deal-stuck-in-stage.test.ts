@@ -906,6 +906,8 @@ const RERUN = [
   migrationFile("_merge_ad_ids_before_picks.sql"),
   // DEAL-04 / AUT-02 follow-up: app.automation_create_project() last (the per-deal lock)
   migrationFile("_won_deal_project_one_lock.sql"),
+  // 022040: app.ad_event_refusal() last (Google's age from the click id's arrival)
+  migrationFile("_ad_events_merge_gaps.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
