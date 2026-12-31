@@ -12,6 +12,22 @@ export const WON_PROJECT_FAILED = "העסקה נסגרה, אבל הפרויקט 
 /** Owner (1125) ב: a closer who may not open a project in the deal owner's name gets no project in their own name. */
 export const WON_PROJECT_OWNER_ONLY = "העסקה נסגרה, אבל הפרויקט לא נפתח: אין לך הרשאה לפתוח פרויקט על שם האחראי על העסקה. האחראי יכול לפתוח אותו מדף העסקה.";
 
+/**
+ * project_create_for_won_deal's refusals by reason: the window's line for each. 'refused' and anything unknown read as
+ * WON_PROJECT_FAILED. Every line starts as WON_PROJECT_FAILED does, so the closer knows the deal itself was saved.
+ */
+const NOT_OPENED = "העסקה נסגרה, אבל הפרויקט לא נפתח";
+export const WON_PROJECT_REFUSALS: Readonly<Record<string, string>> = {
+  owner_only: WON_PROJECT_OWNER_ONLY,
+  not_writable: `${NOT_OPENED}: העסק במצב קריאה בלבד.`,
+  not_permitted: `${NOT_OPENED}: אין לך הרשאה לפתוח פרויקט.`,
+  feature_off: `${NOT_OPENED}: פרויקטים לא כלולים בחבילה של העסק.`,
+  module_off: `${NOT_OPENED}: מודול הפרויקטים כבוי.`,
+  not_found: `${NOT_OPENED}: העסקה לא נמצאה, או שהיא בסל המחזור.`,
+  not_won: `${NOT_OPENED}: העסקה לא סומנה כזכייה.`,
+  template_off: `${NOT_OPENED}: תבנית הפרויקט כבויה או נמחקה. אפשר לפתוח אותו מדף העסקה.`,
+};
+
 export type AutoTemplate = { id: string; name: string; isActive: boolean; autoOnWon: boolean; autoPipelineId: string | null; createdAt: string };
 
 /** The template that opens a project for a deal of this pipeline when it is won, or null (app.deals_project_auto's order). */
@@ -40,12 +56,12 @@ export function wonProjectHint(templateName: string | null): string {
 
 /**
  * The window's line for project_create_for_won_deal's answer. A project the template just opened is the one asked for:
- * nothing to say. Any other answer (or a failed call) is a refusal.
+ * nothing to say. A refusal gets its reason's line; anything else (or a failed call) the general one.
  */
 export function wonProjectAnswer(answer: unknown, templateMatched: boolean): { note: string | null; opened: boolean } {
   if (answer === "created") return { note: null, opened: true };
   if (answer === "exists") return { note: templateMatched ? null : WON_PROJECT_EXISTS, opened: false };
-  if (answer === "owner_only") return { note: WON_PROJECT_OWNER_ONLY, opened: false };
+  if (typeof answer === "string" && Object.hasOwn(WON_PROJECT_REFUSALS, answer)) return { note: WON_PROJECT_REFUSALS[answer], opened: false };
   return { note: WON_PROJECT_FAILED, opened: false };
 }
 

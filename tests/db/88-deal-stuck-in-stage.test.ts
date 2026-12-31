@@ -904,6 +904,8 @@ const RERUN = [
   migrationFile("_review_1231_fixes.sql"),
   // CAP-02 / ADS-01 follow-up: public.merge_records() last (ad lead ids before the picks)
   migrationFile("_merge_ad_ids_before_picks.sql"),
+  // DEAL-04 / AUT-02 follow-up: app.automation_create_project() last (the per-deal lock)
+  migrationFile("_won_deal_project_one_lock.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

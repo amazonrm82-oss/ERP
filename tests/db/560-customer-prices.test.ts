@@ -522,10 +522,13 @@ describe("special prices made before the stamp, and follow-up deals ((987) ב, (
     const sql = readFileSync(join(MIGRATIONS_DIR, migrationFile("_customer_price_stamp_backfill.sql")), "utf8");
     // AUT-02 (rest) redefines app.run_automation_actions() of _customer_price_stamp_backfill.sql last (the create_project step)
     const later = readFileSync(join(MIGRATIONS_DIR, migrationFile("_automation_create_project.sql")), "utf8");
+    // and the per-deal lock of the DEAL-04 / AUT-02 follow-up redefines its app.automation_create_project() last
+    const latest = readFileSync(join(MIGRATIONS_DIR, migrationFile("_won_deal_project_one_lock.sql")), "utf8");
     const runIt = () =>
       asAdmin(async (q) => {
         await q(sql);
         await q(later);
+        await q(latest);
         const n = await q<{ c: string }>("select count(*)::text as c from public.customer_prices where id = any ($1::uuid[]) and written_by_role is null", [ids]);
         notices.push(n.rows[0].c);
       });

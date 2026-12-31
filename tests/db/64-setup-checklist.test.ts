@@ -1760,6 +1760,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_review_1231_fixes.sql",
       // CAP-02 / ADS-01 follow-up: public.merge_records() of _merge_campaign_pick.sql last (ad lead ids before the picks)
       "_merge_ad_ids_before_picks.sql",
+      // DEAL-04 / AUT-02 follow-up: app.automation_create_project() of _automation_create_project.sql last (the per-deal lock)
+      "_won_deal_project_one_lock.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

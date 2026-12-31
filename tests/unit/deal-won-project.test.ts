@@ -1,6 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { matchingAutoTemplate, WON_PROJECT_EXISTS, WON_PROJECT_FAILED, WON_PROJECT_LABEL, WON_PROJECT_OWNER_ONLY, wonProjectAnswer, wonProjectDefault, wonProjectHint, type AutoTemplate } from "@/features/deals/won-project";
+import { matchingAutoTemplate, WON_PROJECT_EXISTS, WON_PROJECT_FAILED, WON_PROJECT_LABEL, WON_PROJECT_OWNER_ONLY, WON_PROJECT_REFUSALS, wonProjectAnswer, wonProjectDefault, wonProjectHint, type AutoTemplate } from "@/features/deals/won-project";
 
 // DEAL-04 (owner 1112 א): "פתיחת פרויקט" in the close window. Ticked only when a template opens a project by itself
 // (app.deals_project_auto's rule), and a ticked box never makes a second project.
@@ -49,5 +52,31 @@ describe("close window: open a project (DEAL-04)", () => {
     expect(wonProjectAnswer("exists", false)).toEqual({ note: WON_PROJECT_EXISTS, opened: false });
     expect(wonProjectAnswer("refused", false)).toEqual({ note: WON_PROJECT_FAILED, opened: false });
     expect(wonProjectAnswer(null, true)).toEqual({ note: WON_PROJECT_FAILED, opened: false });
+  });
+
+  it("every refusal code the database answers has its own line (follow-up of DEAL-04 / AUT-02)", () => {
+    const dir = join(process.cwd(), "supabase", "migrations");
+    const file = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .filter((f) => readFileSync(join(dir, f), "utf8").includes("create or replace function public.project_create_for_won_deal"))
+      .pop()!;
+    const sql = readFileSync(join(dir, file), "utf8");
+    const body = sql.slice(sql.indexOf("create or replace function public.project_create_for_won_deal"));
+    const fn = body.slice(0, body.indexOf("$$;"));
+    const codes = new Set([...fn.matchAll(/(?:return|then) '([a-z_]+)'/g)].map((m) => m[1]));
+    for (const ok of ["created", "exists", "refused"]) expect(codes.has(ok), ok).toBe(true);
+    codes.delete("created");
+    codes.delete("exists");
+    codes.delete("refused");
+    expect([...codes].sort()).toEqual(Object.keys(WON_PROJECT_REFUSALS).sort());
+    for (const code of codes) {
+      const answer = wonProjectAnswer(code, true);
+      expect(answer.opened).toBe(false);
+      expect(answer.note).toBe(WON_PROJECT_REFUSALS[code]);
+      expect(answer.note).not.toBe(WON_PROJECT_FAILED);
+      expect(answer.note!.startsWith("העסקה נסגרה, אבל הפרויקט לא נפתח")).toBe(true);
+    }
+    expect(wonProjectAnswer("toString", false)).toEqual({ note: WON_PROJECT_FAILED, opened: false });
   });
 });

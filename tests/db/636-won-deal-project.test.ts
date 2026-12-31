@@ -7,8 +7,9 @@ afterAll(closePool);
 /**
  * DEAL-04 (owner 1112 א; migration won_deal_project): the close window's "פתיחת פרויקט" makes the won deal's project only
  * while the deal holds NO project of any source, also one the closer cannot read (own visibility, a share), and two
- * closes at once make one. Refused without the key, the module or a won deal the caller reads; nothing of another
- * business; the answer never names a project.
+ * closes at once make one. Refused without the key, the module or a won deal the caller reads, each refusal by its own
+ * code; nothing of another business; the answer never names a project. The automation step create_project takes the same
+ * per-deal lock (migration won_deal_project_one_lock), so the step and the window never both make one.
  */
 type U = { id: string; email: string };
 
@@ -112,36 +113,124 @@ describe("the won deal's project, only while it has none (DEAL-04)", () => {
     expect(await projectsOf(deal)).toHaveLength(1);
   });
 
-  it("refused without a won deal, the right, the module or the key", async () => {
+  it("each refusal answers its reason (follow-up of DEAL-04 / AUT-02)", async () => {
     const openDeal = await newDeal(rep, open);
-    expect(await call(rep, openDeal)).toBe("refused");
+    expect(await call(rep, openDeal)).toBe("not_won");
     const deal = await newDeal(rep);
-    // a viewer reads nothing it may write; another member cannot read the rep's deal under own visibility
-    expect(await call(viewer, deal)).toBe("refused");
-    expect(await call(other, deal)).toBe("refused");
+    // a viewer may not write; another member cannot read the rep's deal under own visibility
+    expect(await call(viewer, deal)).toBe("not_permitted");
+    expect(await call(other, deal)).toBe("not_found");
     // under org visibility the viewer reads the deal, but may not create a project
     await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     expect(await asUser(viewer.id, async (q) => (await q("select id from public.deals where id = $1", [deal])).rowCount)).toBe(1);
-    expect(await call(viewer, deal)).toBe("refused");
+    expect(await call(viewer, deal)).toBe("not_permitted");
     await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    // a deal in the recycle bin
+    const binned = await newDeal(rep);
+    await asAdmin((q) => q("update public.deals set deleted_at = now() where id = $1", [binned]));
+    expect(await call(rep, binned)).toBe("not_found");
+    // a template that is no longer active
+    const template = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.project_templates (organization_id, name, is_active) values ($1, 'כבויה', false) returning id", [org])).id,
+    );
+    expect(await asUser(rep.id, async (q) => (await one<{ r: string }>(q, "select public.project_create_for_won_deal($1, $2, $3) as r", [org, deal, template])).r)).toBe("template_off");
     await asAdmin((q) => q("update public.org_modules set projects_enabled = false where organization_id = $1", [org]));
-    expect(await call(rep, deal)).toBe("refused");
+    expect(await call(rep, deal)).toBe("module_off");
     await asAdmin(async (q) => {
       await q("update public.org_modules set projects_enabled = true where organization_id = $1", [org]);
       await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ projects: false })]);
     });
-    expect(await call(rep, deal)).toBe("refused");
+    expect(await call(rep, deal)).toBe("feature_off");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, FEATURES]));
+    // a business that cannot write
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    expect(await call(rep, deal)).toBe("not_writable");
+    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
     expect(await projectsOf(deal)).toHaveLength(0);
+    expect(await projectsOf(binned)).toHaveLength(0);
   });
 
   it("nothing of another business", async () => {
     const deal = await newDeal(rep);
     expect(await call(stranger, deal)).toBe("refused");
-    expect(await call(stranger, deal, otherOrg)).toBe("refused");
+    // in the stranger's own business: its own module is off, and with it on the other business's deal is not found there
+    expect(await call(stranger, deal, otherOrg)).toBe("module_off");
+    await asAdmin((q) => q("insert into public.org_modules (organization_id, projects_enabled) values ($1, true) on conflict (organization_id) do update set projects_enabled = true", [otherOrg]));
+    expect(await call(stranger, deal, otherOrg)).toBe("not_found");
     expect(await projectsOf(deal)).toHaveLength(0);
     const facts = await asUser(stranger.id, async (q) => (await one<{ f: unknown }>(q, "select app.won_deal_project_facts($1, $2) as f", [org, deal])).f);
     expect(facts).toBeNull();
+  });
+
+  describe("one lock with the automation step create_project", () => {
+    let ruleId: string;
+    let runN = 0;
+    const runStep = (q: Query, deal: string) =>
+      q("select app.execute_automation(a, $2, $3) from public.automations a where a.id = $1", [ruleId, deal, `event:wdp-lock-${++runN}`]);
+    const lastStep = (deal: string) =>
+      asAdmin(async (q) =>
+        (await one<{ s: { status: string; warning?: string; project_id?: string } }>(
+          q,
+          "select steps -> 0 as s from public.automation_runs where automation_id = $1 and entity_id = $2 order by created_at desc, id desc limit 1",
+          [ruleId, deal],
+        )).s,
+      );
+
+    beforeAll(async () => {
+      ruleId = await asUser(owner.id, async (q) =>
+        (await one<{ id: string }>(
+          q,
+          `insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions, is_active)
+           values ($1, 'פרויקט לעסקה', 'deal', 'created', '{}', '[]', '[{"type":"create_project"}]', false) returning id`,
+          [org],
+        )).id,
+      );
+    });
+
+    // holds the first session open until the second one has waited a moment, then lets it go
+    async function race<A, B>(first: (q: Query) => Promise<A>, firstAs: "admin" | U, second: () => Promise<B>): Promise<[A, B]> {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const body = async (q: Query) => {
+        const r = await first(q);
+        started();
+        await gate;
+        return r;
+      };
+      const a = firstAs === "admin" ? asAdmin(body) : asUser(firstAs.id, body);
+      await ready;
+      const b = second();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      return [await a, await b];
+    }
+
+    it("the step first: the close window waits and answers exists", async () => {
+      const deal = await newDeal(rep);
+      const [, answer] = await race((q) => runStep(q, deal), "admin", () => call(rep, deal));
+      expect(answer).toBe("exists");
+      const rows = await projectsOf(deal);
+      expect(rows).toHaveLength(1);
+      expect((await lastStep(deal)).project_id).toBe(rows[0].id);
+    });
+
+    it("the close window first: the step waits and makes nothing", async () => {
+      const deal = await newDeal(rep);
+      const [answer] = await race(
+        async (q) => (await one<{ r: string }>(q, "select public.project_create_for_won_deal($1, $2) as r", [org, deal])).r,
+        rep,
+        () => asAdmin((q) => runStep(q, deal)),
+      );
+      expect(answer).toBe("created");
+      expect(await projectsOf(deal)).toHaveLength(1);
+      expect(await lastStep(deal)).toMatchObject({ status: "ok", warning: "the deal already has a project" });
+    });
   });
 
   it("is invoker, its helper definer; both granted to authenticated only", async () => {
