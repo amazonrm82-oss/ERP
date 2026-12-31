@@ -198,6 +198,9 @@ export type CloseWindowSetup = {
   // "what next" also offers to go to the issue page of the deal once it is closed. Nothing is ever issued automatically
   // (owner (466) א): the person issues on that page.
   issueDocument?: boolean;
+  // DEAL-04 (owner 1112 א): the plan holds `projects`, the module is on and the person writes, so "what next" also offers
+  // "פתיחת פרויקט" (ticked to start with only while a template would open one by itself)
+  projects?: boolean;
 };
 
 export const ISSUE_DOCUMENT_LABEL = "להפיק מסמך לעסקה";

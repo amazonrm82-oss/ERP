@@ -16,6 +16,7 @@ import { QuoteDealMoveCard } from "@/features/quotes/components/quote-deal-move-
 import { orderFromQuoteAction } from "@/features/orders/actions";
 import { issueDocumentOffered } from "@/features/invoicing/queries";
 import { getOrdersAccess } from "@/features/orders/access";
+import { getProjectsAccess } from "@/features/projects/queries";
 import { OrdersOffer } from "@/features/orders/components/orders-offer";
 import { orderPath } from "@/features/orders/paths";
 import { getQuoteOrder } from "@/features/orders/queries";
@@ -190,6 +191,8 @@ export default async function QuotePage({ params, searchParams }: Props) {
   const validity = canEdit ? { calendar: await getCalendarSettings(orgId), today: zoneDate(new Date(), context.org.timeZone) } : null;
   const ordersOn = offerMove ? (await getOrdersAccess(orgId)).on : false;
   const issueOn = offerMove ? await issueDocumentOffered(orgId) : false;
+  // DEAL-04 (owner 1112 א): "פתיחת פרויקט" while the projects module is on
+  const projectsOn = offerMove && context.canWrite && context.role !== "viewer" ? (await getProjectsAccess(orgId)).on : false;
   const moveSetup = offerMove
     ? await Promise.all([listMembers(orgId), getCalendarSettings(orgId)]).then(([members, calendar]) =>
         ({
@@ -202,6 +205,7 @@ export default async function QuotePage({ params, searchParams }: Props) {
           // DEAL-04 wave 2: the close window also offers the quote's order while the orders module is on
           orders: ordersOn,
           issueDocument: issueOn,
+          projects: projectsOn,
         }),
       )
     : null;

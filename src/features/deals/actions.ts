@@ -32,6 +32,8 @@ import { ordersPath } from "@/features/orders/paths";
 
 import { closedAtFor, ONBOARDING_EXISTS, parseCloseWon } from "./close-window";
 import { insertOnboardingTask, openOnboardingTask } from "./onboarding-server";
+import { openWonProject, wonProjectState } from "./won-project-server";
+import { projectsPath } from "@/features/projects/paths";
 import { RECURRING_FIELD_NAMES, recurringFormSchema, shownRecurringAmount, typedDealValue, type RecurringPatch } from "./recurring";
 import { createDealSchema, DEAL_CUSTOMER_APPROVAL_FIELD, DEAL_FIELD_NAMES, moveDealSchema, UPDATE_DEAL_FIELD_NAMES, updateDealSchema } from "./schema";
 import { snoozeSchema } from "./snooze";
@@ -397,6 +399,10 @@ async function closeWon(orgId: string, dealId: string, stageId: string, formData
     notes.push(wonOrderText(order, await getOrgTerms(orgId)));
     if (order.ok) revalidatePath(ordersPath(orgId));
   }
+  // DEAL-04 (owner 1112 א): "פתיחת פרויקט"; never a second project (a template's automatic opening ran in this save)
+  const project = await openWonProject(supabase, orgId, dealId, formData.get("open_project") === "on");
+  if (project.note) notes.push(project.note);
+  if (project.opened) revalidatePath(projectsPath(orgId));
   return notes.length > 0 ? { ok: true, message: notes.join(" ") } : ok();
 }
 
@@ -411,6 +417,19 @@ export async function dealOrderStateAction(orgId: string, dealId: string): Promi
     return fail(dbErrorMessage(found.error));
   }
   return ok({ has: found.has });
+}
+
+/** DEAL-04 (owner 1112 א): whether the deal has a project, and the template that would open one by itself. */
+export async function dealProjectStateAction(orgId: string, dealId: string): Promise<ActionResult<{ has: boolean; templateName: string | null }>> {
+  const context = await actionContext(orgId, dealId);
+  if (!context.ok) {
+    return context;
+  }
+  const found = await wonProjectState(context.supabase, orgId, dealId);
+  if ("error" in found) {
+    return fail(dbErrorMessage(found.error));
+  }
+  return ok({ has: found.has, templateName: found.templateName });
 }
 
 export async function updateDealAction(
