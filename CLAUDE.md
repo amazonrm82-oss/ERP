@@ -150,7 +150,7 @@ and build this CRM here instead. The old code is preserved on the branch
    read by `app.automation_send_sms`, `app.automation_send_email` (021614's bodies), the WhatsApp step, and at send time by the composer
    for the rule's own trigger. `app.job_payload_ok` (021630's body; pins in tests 381, 387, 397) allows `collection_document_id` and
    `automation_id` on whatsapp. Test 544. Tests 64 and 88 end with `_whatsapp_automatic.sql`, `_whatsapp_automatic_validate.sql`.
-   Accepted (review): a meeting WhatsApp that waits on an empty loaded wallet falls back once to SMS or email since 021967 (batch eight); a
+   Accepted (review): a meeting WhatsApp that waits on an empty or never-loaded wallet falls back once to SMS or email since 021967 (batch eight; for an English customer with no English SMS or email template the owners are told like CAL-12, 022004, RVW-269); a
    definer restore of a rule (version restore, copy) skips the save trigger, and the run and the composer still judge it; the chain rule
    reads each earlier rule's trigger as it is now. The advisor's findings on the new helpers, if any, are expected.
    Owner answers (881) ב, (882) ב, (883) ב, (884) ב, (896) ב, (895) א, (897) א (25 December 2026; migrations 021644 and 021645
@@ -3293,7 +3293,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   the last source with the newer record (leads and contacts), offers the campaign block as one pick (leads: campaign, utm, referrer
   and landing pages, gclid, fbclid, ctwa_clid; contacts: campaign, utm; picking any part moves the whole block; a non-admin may not
   change it while the kept record's first source is set, nor wipe it with an empty duplicate block, hints `lead|contact:first_source_locked`;
-  `app.merge_columns`, `app.merge_pick_check` and `public.merge_records` last redefined there), and gives the kept lead the duplicate's
+  `app.merge_columns` and `app.merge_pick_check` last redefined there, `public.merge_records` last redefined in 022010 (applied by the courier and md5 checked 31 December 2026: the ad lead ids move before the picks' update, the kept lead locked first, and the duplicate's queued or sent `app.ad_events` of the identifier the kept lead takes move with it, so a picked status never sends Meta or Google the same conversion twice; the screen trims spaces as SQL `btrim` does, `btrimSpaces`)), and gives the kept lead the duplicate's
   `meta_lead_id` / `google_lead_id` / `tiktok_lead_id` where its own are empty (server only, the duplicate's cleared first). Row label
   "פרטי הקמפיין והביקור", or "קמפיין" without visit data. Follow-up: a repeat booking's last source has no UTM.
 - Meeting conflicts (CAL-05, migration 0084): `public.meeting_busy()` (security definer, writers only) returns busy
@@ -5005,7 +5005,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   business and active (`app.project_apply_template_core`); owner as create_quote's (record owner, else the step's, else none with a
   warning); a deal rule makes a project only for a won deal with no project (else ok with a warning, lead's choice in DECISIONS.md);
   once per rule and record through `app.automation_projects` (no grants; cascades with the project and the rule; under a per rule and
-  record advisory lock). `app.run_automation_actions` was last redefined in 021984 (021862's body plus that branch; test 560 re-runs it).
+  record advisory lock; since 022002/022003 (RVW-267) the mark also keeps `contact_id` / `deal_id`, composite FKs on delete cascade filled by trigger `automation_projects_links`, and a contact merge moves the duplicate's marks to the kept contact under the same lock, trigger `activities_merge_automation_projects`, unless the kept contact holds that rule's mark). `app.run_automation_actions` was last redefined in 021984 (021862's body plus that branch; test 560 re-runs it).
   The advisor's finding on `app.automation_projects` is expected.
 - Automation conditions (AUT-05, migration 020785; owner 18 and 25 October 2026): `automations.conditions` items are a leaf
   {field, op, value?, on?} (`on`: contact|company|deal|lead = the record the rule's record's `<on>_id` points at), an "or" group
@@ -6307,7 +6307,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `whatsapp_media_paths_keep`, own exception block); `app.whatsapp_media_recheck_paths`, a step of `app.sweep_whatsapp_media` (021502's
   body plus one call; test 482's pin), looks once at each path minted more than 26 hours ago that is no longer a pending row's path and,
   when `record-files` holds an object there that no files row names, queues it again for the nightly orphan cleanup
-  (`app.quote_pdf_abandon`; 500 a run; `rechecked_at`, `requeued`); follow-up: rechecked rows wait for a hand-pasted delete. Tests 64
+  (`app.quote_pdf_abandon`; 500 a run; `rechecked_at`, `requeued`); since 022004/022005 (RVW-268) rechecked rows older than 13 months are removed nightly by `app.run_old_rows_purge` (never a pending row's current path). Tests 64
   and 88 end with `_whatsapp_media_late_uploads.sql`. The advisor's finding on `app.whatsapp_media_paths` is expected.
 - Wave 4 completion round, batch nine (owner 29 December 2026, answers (1059) א, (1060) ב, (1061) א, (1062) ג; items 8 and 10;
   migrations 021970-021972, applied by the courier (021971 in three statement-boundary parts) and md5 checked (29 functions) 29 December
@@ -6343,6 +6343,15 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   company's other contacts they do not read); an owner's or admin's credit takes no scope lock; a multi-row insert of credit invoices can
   meet another in 40P01. Test 624. Tests 64 and 88 end with `_credit_approvals_validate.sql`. The advisor's findings on
   `approval_credit_state` and `app.credit_scope_keys_kept` are expected.
+  Since 022001 (RVW-266; an independent review and a delta review; applied by the courier and md5 checked 31 December 2026) a contact or
+  company merge moves the duplicate's credit requests to the kept record (trigger `activities_merge_credit_approvals`,
+  `app.merge_credit_approvals`, definer, no grants): a request with an original document keeps its fingerprint; without one the fingerprint is
+  recomputed, a pending request stays pending (voided when the same requester already has one pending for it, under
+  `approval_credit_open`'s lock), an approved unused one is voided (the merging person in `decided_by`, the requester told); history moves.
+  Kept keys of the last 32 days gain the kept record's key (counts only grow). Moved requests are remembered in
+  `app.credit_request_former_customers` (RLS on, no grants) so an erasure of the duplicate reaches them (`app.approval_requests_erase`,
+  last redefined there). Accepted (review): 40P01 against a concurrent credit; a credit on the kept customer during the merge may count
+  the duplicate's past credits low once. Test 640. The advisor's finding on `app.credit_request_former_customers` is expected.
 - Weekly review of 29 December 2026 (migrations 021973-021975 and 021977, applied by the courier and md5 checked (15 functions) 29
   December 2026; 021976 pasted by hand by the owner, md5 checked 29 December 2026; owner (1063) א, (1064) א, (1065) ב; an independent
   review): RVW-256 a conversion moves the CAL-16 deposit hold (`app.booking_deposit_holds`) to the lead's contact (trigger
@@ -6403,8 +6412,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   or dead after reaching a provider, or left the queue tells nobody. pg_cron `crm-merge-followups` (`6-59/10 * * * *`,
   `app.run_merge_followups`: 200 repairs and 500 ended notes a run, each part in its own block, skip locked). No composer and no
   `app.jobs` trigger was redefined (tests 284, 352, 367, 479 pins unchanged; `app.merge_waiting_messages` unchanged, test 514).
-  `app.job_reference_columns()` (021951's body plus `app.merge_held_messages`) was last redefined in 021981. Follow-up: done rows of both
-  tables wait for a hand-pasted purge. Test 615. Tests 64 and 88 end with `_merge_followups.sql`. The advisor's findings on
+  `app.job_reference_columns()` (021951's body plus `app.merge_held_messages`) was last redefined in 021981. Since 022004/022005 (RVW-268) done rows of both
+  tables older than 13 months are removed nightly by `app.run_old_rows_purge` (022005 pasted by hand by the owner, md5 checked 31 December 2026); since 022004 (RVW-271) a held message's notice says "merged" only for a merge refusal (record_gone, no_customer, customer_changed, merged), else a neutral line, and the fold repair adopts the snapshot's assignee only when no person's audited change of the assignee came after it. Test 615. Tests 64 and 88 end with `_merge_followups.sql`. The advisor's findings on
   `app.conversation_fold_retries` and `app.merge_held_messages` are expected.
 ### Checklist for every new table (the tests enforce most of it)
 
