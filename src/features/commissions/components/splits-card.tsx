@@ -46,7 +46,8 @@ export async function CommissionSplitsCard({ orgId, dealId, ownerId, mayEdit, te
   const total = splits.reduce((sum, split) => sum + split.shareBp, 0);
   const choices = members.filter((m) => m.status === "active" && m.role !== "viewer").map((m) => ({ value: m.userId, label: m.name }));
   return (
-    <Card aria-labelledby={`splits-${dealId}`}>
+    // issue #32 1.4: data-has-content tells the collapsed section around the card (the deal card) to show it open while a share is set
+    <Card aria-labelledby={`splits-${dealId}`} data-has-content={splits.length > 0 ? "" : undefined}>
       <CardHeader id={`splits-${dealId}`} title="חלוקת עמלה" />
       <CardBody className="space-y-3 text-md">
         {splits.length === 0 ? (
