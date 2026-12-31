@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +11,7 @@ import { AddTaskForm } from "@/features/projects/components/add-task-form";
 import { BillHoursForm } from "@/features/projects/components/bill-hours-form";
 import { ProjectStatusCard } from "@/features/project-status/components/project-status-card";
 import { ProjectBudgetForm } from "@/features/projects/components/project-budget-form";
+import { ProjectProfitCard } from "@/features/expenses/components/project-profit-card";
 import { actualAgorot, budgetUsedPercent, minutesToHours } from "@/features/projects/budget";
 import { getOrdersAccess } from "@/features/orders/access";
 import { orderPath } from "@/features/orders/paths";
@@ -342,6 +344,13 @@ export default async function ProjectPage({ params }: Props) {
                 ) : null}
               </CardBody>
             </Card>
+          ) : null}
+
+          {/* EXP-02: revenue less product costs less direct expenses (cost rights and the expenses module only) */}
+          {access.inPlan ? (
+            <Suspense fallback={null}>
+              <ProjectProfitCard orgId={orgId} projectId={project.id} />
+            </Suspense>
           ) : null}
 
           {access.timeInPlan ? (
