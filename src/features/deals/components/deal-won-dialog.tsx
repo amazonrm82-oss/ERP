@@ -16,7 +16,8 @@ import type { FieldDefinition } from "@/features/custom-fields/types";
 import { missingForMoveAction } from "@/features/record-move/actions";
 import type { FormState } from "@/lib/action-result";
 
-import { closeDealWonAction, closeOpenDealWonAction, closeQuoteDealWonAction, dealOnboardingTaskAction, dealOrderStateAction } from "../actions";
+import { closeDealWonAction, closeOpenDealWonAction, closeQuoteDealWonAction, dealOnboardingTaskAction, dealOrderStateAction, dealProjectStateAction } from "../actions";
+import { WON_PROJECT_EXISTS, WON_PROJECT_LABEL, wonProjectDefault, wonProjectHint } from "../won-project";
 import {
   amountInputValue,
   type CloseWindowSetup,
@@ -124,8 +125,26 @@ function WonForm({
   const [amountRequired, setAmountRequired] = useState(false);
   // DEAL-04 wave 2: an order is offered while the orders module is on and the deal has none yet (the database checks again)
   const [orderState, setOrderState] = useState<"checking" | "has" | "none">(setup.orders ? "checking" : "has");
+  // DEAL-04 (owner 1112 א): "פתיחת פרויקט" while the projects module is on; ticked only when a template opens one anyway
+  const [projectState, setProjectState] = useState<{ status: "checking" | "has" | "none"; templateName: string | null }>({
+    status: setup.projects ? "checking" : "has",
+    templateName: null,
+  });
+  const [projectTicked, setProjectTicked] = useState(false);
   useEffect(() => {
     let cancelled = false;
+    if (setup.projects) {
+      dealProjectStateAction(orgId, target.dealId)
+        .then((result) => {
+          if (cancelled) return;
+          const templateName = result.ok ? (result.data?.templateName ?? null) : null;
+          setProjectState({ status: result.ok && result.data?.has ? "has" : "none", templateName });
+          setProjectTicked(wonProjectDefault(templateName));
+        })
+        .catch(() => {
+          if (!cancelled) setProjectState({ status: "none", templateName: null });
+        });
+    }
     if (setup.orders) {
       dealOrderStateAction(orgId, target.dealId)
         .then((result) => {
@@ -155,7 +174,7 @@ function WonForm({
     return () => {
       cancelled = true;
     };
-  }, [orgId, target.dealId, target.stageId, setup.orders]);
+  }, [orgId, target.dealId, target.stageId, setup.orders, setup.projects]);
 
   const [state, formAction] = useActionState<FormState, FormData>(async (prev, formData) => {
     const result = quoteId
@@ -264,6 +283,17 @@ function WonForm({
           />
         ) : setup.orders && orderState === "has" ? (
           <p className="text-sm text-ink-soft">לעסקה כבר יש הזמנה.</p>
+        ) : null}
+        {setup.projects && projectState.status === "none" ? (
+          <Checkbox
+            label={WON_PROJECT_LABEL}
+            hint={wonProjectHint(projectState.templateName)}
+            name="open_project"
+            checked={projectTicked}
+            onChange={(event) => setProjectTicked(event.target.checked)}
+          />
+        ) : setup.projects && projectState.status === "has" ? (
+          <p className="text-sm text-ink-soft">{WON_PROJECT_EXISTS}</p>
         ) : null}
         {setup.issueDocument ? (
           <Checkbox label={ISSUE_DOCUMENT_LABEL} hint={ISSUE_DOCUMENT_HINT} name="issue_document" defaultChecked={values?.issue_document === "on"} />
