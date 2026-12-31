@@ -3287,8 +3287,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (`app.merge_pick_check`, last redefined in 021060); an automation's set_field source fills only an empty first source, else the
   warning 'the first source is already set' (`app.run_automation_actions`, last redefined in 021060). `public.report_revenue_by_source`
   (invoker; report_revenue's won rule, keep in step) attributes a deal to its lead's first source, else its contact's, else its own;
-  report key `source_revenue` (`public.log_export`, last redefined in 021060). Follow-ups: a merge keeps the kept record's last
-  source; a repeat booking's last source has no UTM.
+  report key `source_revenue` (`public.log_export`, last redefined in 021060). Since 021997 (owner 1116 א, 1122, 1126 ב, 1127 ב; an independent review and two delta reviews) a merge moves
+  the last source with the newer record (leads and contacts), offers the campaign block as one pick (leads: campaign, utm, referrer
+  and landing pages, gclid, fbclid, ctwa_clid; contacts: campaign, utm; picking any part moves the whole block; a non-admin may not
+  change it while the kept record's first source is set, nor wipe it with an empty duplicate block, hints `lead|contact:first_source_locked`;
+  `app.merge_columns`, `app.merge_pick_check` and `public.merge_records` last redefined there), and gives the kept lead the duplicate's
+  `meta_lead_id` / `google_lead_id` / `tiktok_lead_id` where its own are empty (server only, the duplicate's cleared first). Row label
+  "פרטי הקמפיין והביקור", or "קמפיין" without visit data. Follow-up: a repeat booking's last source has no UTM.
 - Meeting conflicts (CAL-05, migration 0084): `public.meeting_busy()` (security definer, writers only) returns busy
   times of colleagues; id and title only for a meeting the caller may read, mirroring the `meetings_select` policy (keep
   the two in step). The app warns and lets the user save anyway.
