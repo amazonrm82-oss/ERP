@@ -55,7 +55,7 @@ export function ProductImageCard({ orgId, productId, name, image, canEdit }: Pro
       <CardHeader id="product-image-title" title="תמונה" />
       <CardBody className="space-y-3">
         {image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a ten-minute signed link of the private bucket, made for this page
+          // eslint-disable-next-line @next/next/no-img-element -- a one-minute signed link of the private bucket, made for this page
           <img src={image.url} alt={`תמונה של ${name}`} className="max-h-64 max-w-full rounded-md border border-line object-contain" />
         ) : (
           <p className="text-sm text-ink-soft">אין תמונה למוצר.</p>

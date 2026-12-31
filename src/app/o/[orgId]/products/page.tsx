@@ -275,7 +275,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
                 <li key={product.id} className="mb-2 rounded-lg border border-line bg-surface">
                   <Link href={productPath(orgId, product.id)} className="flex items-start gap-3 px-4 py-3">
                     {images.get(product.id) ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- a ten-minute signed link of the private bucket, made for this page
+                      // eslint-disable-next-line @next/next/no-img-element -- a one-minute signed link of the private bucket, made for this page
                       <img src={images.get(product.id)?.url} alt="" className="size-12 shrink-0 rounded-md border border-line object-cover" />
                     ) : null}
                     <span className="min-w-0 flex-1">

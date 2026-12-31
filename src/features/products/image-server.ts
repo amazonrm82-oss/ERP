@@ -9,12 +9,14 @@ import { currentImageRows, type ProductImage } from "./image";
 
 // a page shows at most a list page of products at once; a larger set is read in chunks
 const CHUNK = 200;
-// the link is made for this page only (a reload makes new ones)
-const LINK_SECONDS = 600;
+// the link is made for this page only (a reload makes new ones); one minute like every other file link (RVW-272): the
+// <img> loads it as soon as the page arrives (no lazy loading), and the object's own Cache-Control (Storage's default, an
+// hour) keeps a loaded image showing after the link ran out
+const LINK_SECONDS = 60;
 
 /**
  * PRD-01 follow-up: the current image of each product, read with the user's session (files_select: the products' readers,
- * every member), with a ten-minute signed link. An image is a nicety: a failed read or signing leaves the products without one
+ * every member), with a one-minute signed link. An image is a nicety: a failed read or signing leaves the products without one
  * (one redacted line), never breaks the page.
  */
 export async function readProductImages(orgId: string, productIds: readonly string[]): Promise<Map<string, ProductImage>> {

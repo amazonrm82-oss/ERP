@@ -76,7 +76,7 @@ export function ProductsTable({ orgId, products, columns, catalog, fields = [], 
           <div className="flex items-start gap-2">
             <RowCheck id={product.id} label={product.name} />
             {images?.get(product.id) ? (
-              // eslint-disable-next-line @next/next/no-img-element -- a ten-minute signed link of the private bucket, made for this page
+              // eslint-disable-next-line @next/next/no-img-element -- a one-minute signed link of the private bucket, made for this page
               <img src={images.get(product.id)?.url} alt="" className="size-9 shrink-0 rounded-md border border-line object-cover" />
             ) : null}
             <div className="min-w-0">
