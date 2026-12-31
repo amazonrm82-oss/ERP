@@ -86,6 +86,8 @@ export const REVOKED_REASON_LABELS: Record<string, string> = {
   member_viewer: "בוטל אוטומטית: המשתמש הפך למשתמש צפייה",
   // ANS-659: turning sensitive information mode on revokes every live key of the business
   sensitive_mode: "בוטל אוטומטית: העסק עבר למצב מידע רגיש",
+  // owner 1118: a two-step verification reset by an admin or support revokes the person's keys
+  mfa_reset: "בוטל אוטומטית: האימות הדו-שלבי של המשתמש אופס",
 };
 
 /** "קריאה בלבד · לידים, עסקאות" */
