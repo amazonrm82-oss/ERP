@@ -6,8 +6,10 @@
 -- close window (public.project_create_for_won_deal, 021993) under 'won_deal_project:<org>:<deal>'. Different locks, so both
 -- could see no project and both make one.
 -- * app.automation_create_project: 021984's body plus, for a deal rule only, the close window's per-deal lock taken right
---   after the rule's own lock (always in that order; the merge trigger of 022002 takes rule locks of contacts only), before
---   the step judges the mark and "the deal already has a project". Nothing else changed.
+--   BEFORE the rule's own lock (deal, then rule: every path that takes both takes the deal's first, so two create_project
+--   rules on one deal cannot cycle; the close window takes the deal's only; the merge trigger of 022002 takes rule locks of
+--   contacts only, never a deal's), before the step judges the mark and "the deal already has a project". Nothing else
+--   changed.
 -- * public.project_create_for_won_deal: 021993's body, the same lock and the same count under it (app.won_deal_project_facts
 --   is unchanged), but its refusals answer a code instead of one 'refused':
 --   'refused'      no session, no business or deal named, or the caller is not a member of the business (nothing about
@@ -77,12 +79,13 @@ begin
   end if;
 
   -- once per rule and record: the mark of a project this rule made for this record (it cascades with the project)
-  perform pg_advisory_xact_lock(hashtextextended('automation_create_project:' || p_auto.id::text || ':' || p_id::text, 0));
-  -- a deal: also the close window's per-deal lock (public.project_create_for_won_deal), always after the rule's lock, so the
-  -- two paths judge "the deal has no project" one after the other and a deal gets one project at most
+  -- a deal: first the close window's per-deal lock (public.project_create_for_won_deal), then the rule's own lock, so the
+  -- two paths judge "the deal has no project" one after the other, a deal gets one project at most, and every path that
+  -- takes both takes the deal's lock first (no cycle between two rules on the same deal)
   if p_entity = 'deal' then
     perform pg_advisory_xact_lock(hashtextextended('won_deal_project:' || v_org::text || ':' || p_id::text, 0));
   end if;
+  perform pg_advisory_xact_lock(hashtextextended('automation_create_project:' || p_auto.id::text || ':' || p_id::text, 0));
   if exists (select 1 from app.automation_projects a
               where a.organization_id = v_org and a.automation_id = p_auto.id and a.entity_type = p_entity and a.entity_id = p_id) then
     return jsonb_build_object('warning', 'a project from this rule already exists for this record');

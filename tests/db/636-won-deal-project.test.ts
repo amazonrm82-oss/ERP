@@ -206,8 +206,21 @@ describe("the won deal's project, only while it has none (DEAL-04)", () => {
       const a = firstAs === "admin" ? asAdmin(body) : asUser(firstAs.id, body);
       await ready;
       const b = second();
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // the second session must be waiting on an advisory lock before the first lets go, so the test proves the wait
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        waiting = await asAdmin(async (q) =>
+          (await one<{ w: boolean }>(
+            q,
+            `select exists (select 1 from pg_stat_activity
+                             where wait_event_type = 'Lock' and wait_event = 'advisory'
+                               and (query like '%project_create_for_won_deal%' or query like '%app.execute_automation%')) as w`,
+          )).w,
+        );
+      }
       release();
+      expect(waiting).toBe(true);
       return [await a, await b];
     }
 

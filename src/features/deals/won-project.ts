@@ -19,7 +19,7 @@ export const WON_PROJECT_OWNER_ONLY = "העסקה נסגרה, אבל הפרוי�
 const NOT_OPENED = "העסקה נסגרה, אבל הפרויקט לא נפתח";
 export const WON_PROJECT_REFUSALS: Readonly<Record<string, string>> = {
   owner_only: WON_PROJECT_OWNER_ONLY,
-  not_writable: `${NOT_OPENED}: העסק במצב קריאה בלבד.`,
+  not_writable: `${NOT_OPENED}: העסק לא פתוח לשינויים כרגע.`,
   not_permitted: `${NOT_OPENED}: אין לך הרשאה לפתוח פרויקט.`,
   feature_off: `${NOT_OPENED}: פרויקטים לא כלולים בחבילה של העסק.`,
   module_off: `${NOT_OPENED}: מודול הפרויקטים כבוי.`,
