@@ -70,7 +70,13 @@ describe("money waiting (MNY-01)", () => {
     expect(summary.groups.debts).toBeNull();
     expect(summary.parts).toEqual([{ part: "to_close", amount: data.to_close.amount + data.renewals.amount, mark: 'כולל מע"מ' }]);
     expect(summary.total).toBe(data.to_close.amount + data.renewals.amount);
-    expect(shownGroups(summary).map((g) => g.key)).toEqual(["stuck", "overdue", "renewals", "unhandled_leads"]);
+    expect(shownGroups(summary).map((g) => g.key)).toEqual(["stuck", "overdue", "renewals", "unhandled_leads", "dormant"]);
+    // RET-01: the dormant group is null for anyone but owners and admins, and never in the main number
+    const member = moneySummary({ ...data, dormant: null });
+    expect(member.groups.dormant).toBeNull();
+    expect(shownGroups(member).map((g) => g.key)).not.toContain("dormant");
+    expect(moneySummary(data).groups.dormant).toEqual({ count: data.dormant!.count, amount: data.dormant!.amount });
+    expect(moneySummary(data).total).toBe(moneySummary({ ...data, dormant: null }).total);
   });
 
   it("a deal is listed once: stuck wins over overdue", () => {
@@ -80,8 +86,8 @@ describe("money waiting (MNY-01)", () => {
   });
 
   it("only the groups whose module exists: owed first, money to close, then the estimate", () => {
-    expect(MONEY_GROUPS.map((g) => g.key)).toEqual(["debts", "quotes", "stuck", "overdue", "renewals", "unhandled_leads"]);
-    expect(MONEY_GROUPS.map((g) => g.part)).toEqual(["owed", "to_close", "to_close", "to_close", "to_close", "estimate"]);
+    expect(MONEY_GROUPS.map((g) => g.key)).toEqual(["debts", "quotes", "stuck", "overdue", "renewals", "unhandled_leads", "dormant"]);
+    expect(MONEY_GROUPS.map((g) => g.part)).toEqual(["owed", "to_close", "to_close", "to_close", "to_close", "estimate", "estimate"]);
   });
 
   it("an overdue debt's customer with a number gets a WhatsApp reminder first", () => {

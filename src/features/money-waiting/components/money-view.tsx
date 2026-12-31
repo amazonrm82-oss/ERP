@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+import { dormantCustomersPath } from "@/features/customer-status/paths";
 import { documentsPath } from "@/features/documents/paths";
 import { cleanupReasons, type CleanupDeal } from "@/features/pipeline-cleanup/rules";
 import { quotePath, quotesPath } from "@/features/quotes/paths";
@@ -13,7 +14,7 @@ import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
 
 import { dealGroup, groupVatMark, MONEY_PART_LABELS, shownGroups, vatMark, type MoneyGroup, type MoneyGroupKey } from "../groups";
-import type { MoneyDebt, MoneyLead, MoneyQuote, MoneyRenewal, MoneyWaiting } from "../queries";
+import type { MoneyDebt, MoneyDormant, MoneyLead, MoneyQuote, MoneyRenewal, MoneyWaiting } from "../queries";
 
 // rows shown per group; the rest are on the full lists (the cleanup, the waiting leads)
 export const ROWS_SHOWN = 50;
@@ -128,6 +129,17 @@ export function MoneyView({ orgId, money, owner, dealAction, leadAction, recordA
               return <QuotesCard key={group.key} orgId={orgId} group={group} quotes={money.quotes ?? []} count={line.count} amount={line.amount ?? 0} action={recordAction} />;
             case "debts":
               return <DebtsCard key={group.key} orgId={orgId} group={group} debts={money.debts ?? []} count={line.count} amount={line.amount ?? 0} action={recordAction} />;
+            case "dormant":
+              return (
+                <DormantCard
+                  key={group.key}
+                  orgId={orgId}
+                  group={group}
+                  dormant={money.dormant ?? { rows: [], value: 0 }}
+                  count={line.count}
+                  amount={line.amount}
+                />
+              );
             case "renewals":
               return <RenewalsCard key={group.key} orgId={orgId} group={group} renewals={money.renewals} count={line.count} amount={line.amount ?? 0} action={recordAction} />;
             default:
@@ -511,5 +523,61 @@ function RenewalsCard({
         );
       })}
     </RowsCard>
+  );
+}
+
+function DormantCard({
+  orgId,
+  group,
+  dormant,
+  count,
+  amount,
+}: {
+  orgId: string;
+  group: MoneyGroup;
+  dormant: { rows: MoneyDormant[]; value: number };
+  count: number;
+  amount: number | null;
+}) {
+  const shown = dormant.rows.slice(0, ROWS_SHOWN);
+  return (
+    <Card aria-labelledby={`money-${group.key}-title`}>
+      <CardHeader id={`money-${group.key}-title`} title={group.title} action={<Badge>{MONEY_PART_LABELS.estimate}</Badge>} />
+      <GroupHeader group={group} count={count} amount={amount === null ? null : `${formatMoney(amount)} (הערכה)`} />
+      {count > 0 ? (
+        <p className="border-b border-line px-4 py-2 text-sm text-ink-soft sm:px-5">
+          ערך הלקוחות עד היום: <span className="tabular-nums">{formatMoney(dormant.value)}</span>
+        </p>
+      ) : null}
+      {shown.length === 0 ? (
+        <p className="px-4 py-4 text-md text-ink-soft sm:px-5">אין כרגע לקוחות רדומים.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {shown.map((row) => (
+            <li key={`${row.kind}-${row.id}`} className="px-4 py-3 sm:px-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <IntentLink
+                  href={row.kind === "contact" ? paths.contact(orgId, row.id) : paths.company(orgId, row.id)}
+                  className="min-w-0 break-words font-medium underline-offset-4 hover:underline"
+                >
+                  <bdi>{row.name || (row.kind === "contact" ? "איש קשר ללא שם" : "חברה ללא שם")}</bdi>
+                </IntentLink>
+                <span className="text-sm font-medium tabular-nums">{formatMoney(row.value)}</span>
+              </div>
+              <p className="mt-0.5 text-sm text-ink-soft">
+                {row.ownerName ? <bdi>{row.ownerName}</bdi> : "בלי אחראי"} · קנייה אחרונה: <time dateTime={row.lastPurchaseOn}>{formatDate(row.lastPurchaseOn)}</time>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {count > 0 ? (
+        <p className="border-t border-line px-4 py-2.5 text-sm sm:px-5">
+          <Link href={dormantCustomersPath(orgId)} className="text-accent-strong underline underline-offset-4">
+            לכל הלקוחות הרדומים
+          </Link>
+        </p>
+      ) : null}
+    </Card>
   );
 }

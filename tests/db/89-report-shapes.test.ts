@@ -244,6 +244,17 @@ describe("report result shapes (FXC-12)", () => {
       await q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, 5000)", [org, payment, paidDoc]);
     });
 
+    // MNY-01 / RET-01: a dormant customer (a contact without a company whose last purchase, a payment, was 8 months ago)
+    await asUser(owner.id, async (q) => {
+      const quiet = (
+        await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'רדום', $2) returning id", [org, owner.id])
+      ).rows[0].id;
+      await q(
+        "insert into public.payments (organization_id, contact_id, amount_agorot, paid_on, method) values ($1, $2, 3000, ((now() at time zone 'Asia/Jerusalem')::date - 240), 'cash')",
+        [org, quiet],
+      );
+    });
+
     // SEG-03: a cost of this month for the winter campaign of the source the converted lead came from, and one with a campaign
     // and no source (an 'all_sources' campaign row and the 'unsourced_costs' source row)
     await asUser(owner.id, (q) =>
