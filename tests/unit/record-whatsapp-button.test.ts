@@ -42,7 +42,7 @@ describe("the conversation page's WhatsApp send button", () => {
     expect(getRecordWhatsAppSetup).toHaveBeenCalledWith(ORG, "lead", LEAD);
   });
 
-  it("opens the dialog for the record with its phone, window and approved templates only", async () => {
+  it("opens the dialog for the record with the setup's phone, window and templates (the approved filter: record-whatsapp-setup.test.ts)", async () => {
     getRecordWhatsAppSetup.mockResolvedValue({
       phone: "050-1234567",
       lastInboundAt: "2026-12-31T08:00:00Z",
@@ -103,7 +103,14 @@ describe("the conversation page's WhatsApp send button", () => {
 
   it("is offered on the conversation page to who can write, for the conversation's record", () => {
     const page = readFileSync(join(__dirname, "../../src/app/o/[orgId]/inbox/[kind]/[recordId]/page.tsx"), "utf8");
-    const writers = page.slice(page.indexOf("context.canWrite ?"), page.indexOf(": null"));
-    expect(writers).toContain('<SendWhatsAppButton orgId={orgId} kind={kind} recordId={recordId} timeZone={context.org.timeZone} />');
+    const button = '<SendWhatsAppButton orgId={orgId} kind={kind} recordId={recordId} timeZone={context.org.timeZone} />';
+    // drawn once, inside the actions' `context.canWrite ? (…) : null` branch
+    expect(page.split("<SendWhatsAppButton").length - 1).toBe(1);
+    const start = page.indexOf("context.canWrite ? (");
+    const end = page.indexOf(") : null", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const at = page.indexOf(button);
+    expect(at > start && at < end).toBe(true);
   });
 });

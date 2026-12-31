@@ -73,8 +73,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // body: the hours, rate and cap moves also skip jobs covered by a finished platform hold of more than 24 hours, and both
   // coverage checks use app.job_waited_through (made by the end, first due time by the end); a pause move keeps
   // app.jobs.pause_due_at; the WhatsApp reply line and every other line unchanged. Reviewed 31 December 2026 (RVW-273: diffed
-  // against 021498's body: only v_released from app.platform_sending_holds, the two app.job_waited_through skips and the
-  // pause move's pause_due_at = coalesce(old pause_due_at, old next_run_at) were added).
+  // against 021498's body: its skip `j.created_at <= v_resumed and j.next_run_at <= v_resumed` was REPLACED by
+  // app.job_waited_through(…, v_resumed); a second skip of the same rule for v_released (a finished platform hold, read
+  // from app.platform_sending_holds) and the pause move's pause_due_at = coalesce(old pause_due_at, old next_run_at) were
+  // added; nothing else changed).
   // Wave 5 merge (021781-785 renumbered to 021703-707): only the migration numbers in the body's comments changed (was
   // 0ae8f08c…); rechecked: the lane's body with its numbers mapped equals this one
   "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "da054d537e59476674a6968e1a687f2b",

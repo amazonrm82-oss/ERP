@@ -8,6 +8,11 @@
 -- outcome from one that took the same status otherwise. Now the ids move first, so every trigger of the picks' update
 -- sees the kept lead's final ids, whatever is picked. (gclid is part of the campaign block, a pick, and moves in the
 -- same update as the status, so the Google side was already consistent.)
+-- Review of this file: with the ids in place first, a picked status the duplicate had already reported would be queued
+-- again for the same Meta lead id (app.ad_events_once is per record, and the duplicate's row cascades away). So the
+-- duplicate's events whose identifier the kept lead holds after the merge move to the kept lead first (skipping one the
+-- kept lead already has for the same platform, kind and target); the picks' trigger then meets them and does nothing.
+-- This is the smaller change: app.ad_event_queue and the worker's claim (pinned by test 489) stay as they are.
 --
 -- public.merge_records is 021997's body with the one marked block moved up, unchanged otherwise. Grants unchanged
 -- (authenticated). No statement starts with drop; no row is removed. Safe to run twice.
@@ -125,6 +130,28 @@ begin
            google_lead_id = coalesce(k.google_lead_id, v_merge ->> 'google_lead_id'),
            tiktok_lead_id = coalesce(k.tiktok_lead_id, v_merge ->> 'tiktok_lead_id')
      where k.organization_id = p_org and k.id = p_keep;
+  end if;
+
+  -- 022010 (review): the duplicate's ad conversion events follow its platform identifier to the kept lead, so a picked
+  -- status the duplicate already reported is not queued again for the same Meta lead id or click id (app.ad_events_once is
+  -- per record; the picks' trigger then meets the moved row and does nothing). Only an event whose identifier the kept
+  -- lead holds after this merge moves (Meta: the id moved just above; Google: the click id, a pick of the campaign
+  -- block); one the kept lead already has for the same platform, kind and target stays and goes with the duplicate. A
+  -- queued event's job names the event id only, and the worker's claim judges it again against the kept lead.
+  if p_type = 'lead' then
+    update app.ad_events e
+       set lead_id = p_keep
+     where e.organization_id = p_org and e.lead_id = p_merge
+       and ((e.platform = 'meta' and (v_merge ->> 'meta_lead_id') is not null
+             and coalesce(v_keep ->> 'meta_lead_id', v_merge ->> 'meta_lead_id') = (v_merge ->> 'meta_lead_id'))
+            or (e.platform = 'google' and (v_merge ->> 'gclid') is not null
+                and (case when 'gclid' = any (v_cols) then v_merge ->> 'gclid' else v_keep ->> 'gclid' end) = (v_merge ->> 'gclid')))
+       and not exists (select 1 from app.ad_events k
+                        where k.organization_id = e.organization_id and k.id <> e.id
+                          and k.platform = e.platform and k.trigger_kind = e.trigger_kind
+                          and coalesce(k.target_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                              = coalesce(e.target_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                          and coalesce(k.deal_id, k.lead_id) = coalesce(e.deal_id, p_keep));
   end if;
 
   if cardinality(v_cols) > 0 then

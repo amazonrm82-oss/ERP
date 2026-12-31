@@ -351,21 +351,97 @@ describe("merge: a lead's campaign block is one pick (CAP-02 / ADS-01)", () => {
       };
       const metaEvents = (id: string) =>
         asAdmin(async (q) =>
-          (await q<{ n: number }>("select count(*)::int as n from app.ad_events where lead_id = $1 and platform = 'meta' and trigger_kind = 'lead_status'", [id])).rows[0].n,
+          (
+            await q<{ id: string; state: string }>(
+              "select id, state from app.ad_events where lead_id = $1 and platform = 'meta' and trigger_kind = 'lead_status' order by created_at, id",
+              [id],
+            )
+          ).rows,
         );
+      // a duplicate that never reported the mapped status: its status is set first, its Meta lead id after
+      const unreported = async (meta: string) => {
+        const id = await adLead(mapped, null);
+        await asAdmin((q) => q("update public.leads set meta_lead_id = $2 where id = $1", [id, meta]));
+        expect(await metaEvents(id)).toEqual([]);
+        return id;
+      };
       const pickSets: Record<string, string>[] = [{ status_id: "merge" }, { status_id: "merge", campaign: "merge", full_name: "merge" }];
       for (const [i, picks] of pickSets.entries()) {
         const keep = await adLead(first, null);
-        const dup = await adLead(mapped, `m-${i}-${process.pid}`);
+        const dup = await unreported(`m-${i}-${process.pid}`);
         await merge(adsOwner, keep, dup, picks, adsOrg);
         expect(await idsOf(keep)).toMatchObject({ meta: `m-${i}-${process.pid}` });
-        expect(await metaEvents(keep)).toBe(1);
+        expect((await metaEvents(keep)).length).toBe(1);
       }
-      // no status pick: the kept lead's status stays, and nothing is queued
+      // no status pick: the kept lead's status stays, and nothing new is queued
       const keep = await adLead(first, null);
-      const dup = await adLead(mapped, `m-9-${process.pid}`);
+      const dup = await unreported(`m-9-${process.pid}`);
       await merge(adsOwner, keep, dup, {}, adsOrg);
-      expect(await metaEvents(keep)).toBe(0);
+      expect(await metaEvents(keep)).toEqual([]);
+
+      // review of 022010: a duplicate that already reported the mapped status (here sent) keeps that one event, which
+      // follows its Meta lead id to the kept lead; picking the status queues no second event for the same Meta lead id
+      for (const state of ["sent", "queued"]) {
+        const keep2 = await adLead(first, null);
+        const meta = `m-sent-${state}-${process.pid}`;
+        const dup2 = await adLead(mapped, meta);
+        const [prior] = await metaEvents(dup2);
+        expect(prior).toBeDefined();
+        if (state === "sent") await asAdmin((q) => q("update app.ad_events set state = 'sent', done_at = now() where id = $1", [prior.id]));
+        await merge(adsOwner, keep2, dup2, { status_id: "merge" }, adsOrg);
+        expect(await metaEvents(keep2)).toEqual([{ id: prior.id, state }]);
+        expect(
+          await asAdmin(async (q) =>
+            (
+              await q<{ n: number }>(
+                "select count(*)::int as n from app.ad_events e join public.leads l on l.organization_id = e.organization_id and l.id = e.lead_id where e.organization_id = $1 and e.platform = 'meta' and l.meta_lead_id = $2",
+                [adsOrg, meta],
+              )
+            ).rows[0].n,
+          ),
+        ).toBe(1);
+      }
+
+      // a kept lead with its own Meta lead id: the duplicate's events (another person at Meta) are not moved onto it
+      const keep3 = await adLead(first, `m-own-${process.pid}`);
+      const dup3 = await adLead(mapped, `m-other-${process.pid}`);
+      expect((await metaEvents(dup3)).length).toBe(1);
+      await merge(adsOwner, keep3, dup3, {}, adsOrg);
+      expect(await metaEvents(keep3)).toEqual([]);
+      expect(await idsOf(keep3)).toMatchObject({ meta: `m-own-${process.pid}` });
+
+      // Google: the duplicate's event follows its click id only when the campaign block (with gclid) is picked
+      await asUser(adsOwner.id, async (q) => {
+        const conn = (
+          await q<{ id: string }>(
+            "insert into public.integrations (organization_id, provider, external_id, name, config) values ($1, 'google_ads', $2, 'חשבון מודעות', '{}') returning id",
+            [adsOrg, String(process.pid % 1000000000).padStart(10, "7")],
+          )
+        ).rows[0].id;
+        await q("select public.integration_secret_set($1, $2, $3, 1)", [adsOrg, conn, `ps1.1.AAAAAAAAAAAAAAAA.R29vZzM3.BBBBBBBBBBBBBBBBBBBBBB`]);
+        await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, status_id, event_name) values ($1, 'google', 'lead_status', $2, 'Qualified')", [adsOrg, mapped]);
+      });
+      const googleEvents = (id: string) =>
+        asAdmin(async (q) =>
+          (await q<{ id: string }>("select id from app.ad_events where lead_id = $1 and platform = 'google' and trigger_kind = 'lead_status'", [id])).rows,
+        );
+      const clicked = async (gclid: string) => {
+        const id = await lead(adsOrg, adsOwner.id, { ...empty, gclid });
+        await asAdmin((q) => q("update public.leads set status_id = $2 where id = $1", [id, mapped]));
+        return id;
+      };
+      const gKeep = await adLead(first, null);
+      const gDup = await clicked(`gc-${process.pid}`);
+      const [gPrior] = await googleEvents(gDup);
+      expect(gPrior).toBeDefined();
+      await merge(adsOwner, gKeep, gDup, { status_id: "merge", campaign: "merge" }, adsOrg);
+      expect(await googleEvents(gKeep)).toEqual([{ id: gPrior.id }]);
+      // the block not picked: the kept lead has no click id, so the duplicate's Google event does not follow
+      const gKeep2 = await adLead(first, null);
+      const gDup2 = await clicked(`gc2-${process.pid}`);
+      expect((await googleEvents(gDup2)).length).toBe(1);
+      await merge(adsOwner, gKeep2, gDup2, { status_id: "merge" }, adsOrg);
+      expect(await googleEvents(gKeep2)).toEqual([]);
     });
 
     it("a member's merge carries them too (not a pick), and a pick of an id column is refused", async () => {
