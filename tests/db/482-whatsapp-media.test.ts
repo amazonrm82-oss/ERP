@@ -514,7 +514,9 @@ describe("WhatsApp inbound media (WA-05)", () => {
 const REVIEWED_MD5: Record<string, string> = {
   // wave 4 completion item 10 (c) (_whatsapp_media_late_uploads.sql, was 0eca4d4b…): 021502's body, then
   // app.whatsapp_media_recheck_paths in its own block (a released path whose cut upload landed after the cleanup goes to the
-  // cleanup again); NEEDS a fresh review
+  // cleanup again); reviewed 31 December 2026 (RVW-273: 021969's sweep is 021502's body plus only the recheck call in its own
+  // block; the keep trigger only inserts the minted path and never fails the claim; the recheck queues only a record-files
+  // object at a path no pending row and no file uses, through app.quote_pdf_abandon's `<org>/<uuid>` rule)
   "app.sweep_whatsapp_media": "5bef7b4c1166ee97b99f731d42c44f82",
   "app.whatsapp_media_paths_keep": "6506cdf94e67b451ab3c0719471303a4",
   "app.whatsapp_media_recheck_paths": "2972f17b806ae9eea070e5b666b7b6f4",
