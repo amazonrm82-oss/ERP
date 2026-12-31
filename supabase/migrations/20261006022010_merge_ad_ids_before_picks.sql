@@ -13,6 +13,9 @@
 -- duplicate's events whose identifier the kept lead holds after the merge move to the kept lead first (skipping one the
 -- kept lead already has for the same platform, kind and target); the picks' trigger then meets them and does nothing.
 -- This is the smaller change: app.ad_event_queue and the worker's claim (pinned by test 489) stay as they are.
+-- Only queued and sent events move; a refused or failed event of the duplicate still goes with it, so it never holds
+-- the kept lead's once-row against a later event (for example after a marketing grant is recorded). The kept lead's row
+-- is locked FOR UPDATE before the move (merge_records held no lock on it until the picks' update).
 --
 -- public.merge_records is 021997's body with the one marked block moved up, unchanged otherwise. Grants unchanged
 -- (authenticated). No statement starts with drop; no row is removed. Safe to run twice.
@@ -136,12 +139,16 @@ begin
   -- status the duplicate already reported is not queued again for the same Meta lead id or click id (app.ad_events_once is
   -- per record; the picks' trigger then meets the moved row and does nothing). Only an event whose identifier the kept
   -- lead holds after this merge moves (Meta: the id moved just above; Google: the click id, a pick of the campaign
-  -- block); one the kept lead already has for the same platform, kind and target stays and goes with the duplicate. A
-  -- queued event's job names the event id only, and the worker's claim judges it again against the kept lead.
+  -- block), and only while queued or sent; one the kept lead already has for the same platform, kind and target stays and
+  -- goes with the duplicate. A queued event's job names the event id only, and the worker's claim judges it again
+  -- against the kept lead.
   if p_type = 'lead' then
+    -- the kept lead's row first, so a status write racing the merge waits and then meets the moved rows
+    perform 1 from public.leads l where l.organization_id = p_org and l.id = p_keep for update;
     update app.ad_events e
        set lead_id = p_keep
      where e.organization_id = p_org and e.lead_id = p_merge
+       and e.state in ('queued', 'sent')
        and ((e.platform = 'meta' and (v_merge ->> 'meta_lead_id') is not null
              and coalesce(v_keep ->> 'meta_lead_id', v_merge ->> 'meta_lead_id') = (v_merge ->> 'meta_lead_id'))
             or (e.platform = 'google' and (v_merge ->> 'gclid') is not null

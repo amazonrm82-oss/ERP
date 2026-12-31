@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LEAD_CAMPAIGN_BLOCK, MERGE_COMPANIONS, mergePicks } from "../../src/features/merge/fields";
 import fixture from "../unit/fixtures/merge-campaign-block.json";
-import { addMember, asAdmin, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, defaultPipeline, pgError } from "./helpers";
 
 afterAll(closePool);
 
@@ -442,6 +442,100 @@ describe("merge: a lead's campaign block is one pick (CAP-02 / ADS-01)", () => {
       expect((await googleEvents(gDup2)).length).toBe(1);
       await merge(adsOwner, gKeep2, gDup2, { status_id: "merge" }, adsOrg);
       expect(await googleEvents(gKeep2)).toEqual([]);
+
+      // delta review (a): a kept lead with the same click id (block not picked) and its own Google event for the same
+      // target: the duplicate's row stays and goes with it, and the merge succeeds (no unique clash)
+      const sameClick = `gc3-${process.pid}`;
+      const gKeep3 = await clicked(sameClick);
+      const gDup3 = await clicked(sameClick);
+      const [ownEvent] = await googleEvents(gKeep3);
+      const [dupEvent] = await googleEvents(gDup3);
+      expect(ownEvent && dupEvent).toBeTruthy();
+      await merge(adsOwner, gKeep3, gDup3, { status_id: "merge" }, adsOrg);
+      expect(await googleEvents(gKeep3)).toEqual([{ id: ownEvent.id }]);
+      expect(await asAdmin(async (q) => (await q("select 1 from app.ad_events where id = $1", [dupEvent.id])).rowCount)).toBe(0);
+
+      // (d) a duplicate's refused event does not move: it goes with the duplicate, and the picked status queues a new one
+      const keepR = await adLead(first, null);
+      const dupR = await adLead(mapped, `m-refused-${process.pid}`);
+      const [refused] = await metaEvents(dupR);
+      await asAdmin((q) => q("update app.ad_events set state = 'refused', code = 'no_consent', done_at = now() where id = $1", [refused.id]));
+      await merge(adsOwner, keepR, dupR, {}, adsOrg);
+      expect(await metaEvents(keepR)).toEqual([]);
+      const keepR2 = await adLead(first, null);
+      const dupR2 = await adLead(mapped, `m-refused2-${process.pid}`);
+      const [refused2] = await metaEvents(dupR2);
+      await asAdmin((q) => q("update app.ad_events set state = 'refused', code = 'no_consent', done_at = now() where id = $1", [refused2.id]));
+      await merge(adsOwner, keepR2, dupR2, { status_id: "merge" }, adsOrg);
+      const afterR2 = await metaEvents(keepR2);
+      expect(afterR2).toHaveLength(1);
+      expect(afterR2[0]).toMatchObject({ state: "queued" });
+      expect(afterR2[0].id).not.toBe(refused2.id);
+
+      // (b) a converted duplicate's deal-stage event moves with it (keyed by its deal)
+      const { stages } = await defaultPipeline(adsOrg);
+      const firstOpen = stages.find((st) => st.kind === "open")!.id;
+      await asUser(adsOwner.id, (q) =>
+        q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, stage_id, event_name) values ($1, 'meta', 'deal_stage', $2, 'Opportunity')", [adsOrg, firstOpen]),
+      );
+      const keepC = await adLead(first, null);
+      const dupC = await unreported(`m-conv-${process.pid}`);
+      const conv = await asUser(adsOwner.id, async (q) =>
+        (await q<{ r: { deal_id: string } }>("select public.convert_lead($1, true, 'עסקה', 50000) as r", [dupC])).rows[0].r,
+      );
+      const dealEvents = () =>
+        asAdmin(async (q) =>
+          (await q<{ id: string; lead_id: string }>("select id, lead_id from app.ad_events where deal_id = $1 and trigger_kind = 'deal_stage'", [conv.deal_id])).rows,
+        );
+      const [dealEvent] = await dealEvents();
+      expect(dealEvent).toMatchObject({ lead_id: dupC });
+      await merge(adsOwner, keepC, dupC, {}, adsOrg);
+      expect(await dealEvents()).toEqual([{ id: dealEvent.id, lead_id: keepC }]);
+
+      // (c) a moved queued event is judged by the worker's claim against the kept lead: the duplicate's marketing grant
+      // (on its own email, which the merge does not pick) does not carry, so it is refused no_consent
+      const prevFake = await asAdmin(async (q) =>
+        (await q<{ value: string }>("select value from app.settings where key = 'ads_fake'")).rows[0]?.value ?? null,
+      );
+      await asAdmin((q) => q("insert into app.settings (key, value) values ('ads_fake', 'on') on conflict (key) do update set value = excluded.value"));
+      try {
+        const keepG = await adLead(first, null);
+        const dupG = await unreported(`m-grant-${process.pid}`);
+        const email = `grant-${process.pid}@example.com`;
+        await asAdmin((q) => q("update public.leads set email = $2 where id = $1", [dupG, email]));
+        await asUser(adsOwner.id, (q) =>
+          q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')", [adsOrg, dupG]),
+        );
+        // the duplicate reports the mapped status now (its status moves away and back while it holds the Meta id)
+        await asAdmin((q) => q("update public.leads set status_id = $2 where id = $1", [dupG, first]));
+        await asAdmin((q) => q("update public.leads set status_id = $2 where id = $1", [dupG, mapped]));
+        const [queued] = await asAdmin(async (q) =>
+          (await q<{ id: string; job_id: string }>("select id, job_id from app.ad_events where lead_id = $1 and platform = 'meta' and state = 'queued'", [dupG])).rows,
+        );
+        expect(queued?.job_id).toBeTruthy();
+        await merge(adsOwner, keepG, dupG, {}, adsOrg);
+        expect(await metaEvents(keepG)).toEqual([{ id: queued.id, state: "queued" }]);
+        const lease = await asAdmin(async (q) =>
+          (
+            await q<{ lease: string }>(
+              `update app.jobs set status = 'running', attempts = attempts + 1, lease_id = gen_random_uuid(),
+                      locked_until = now() + interval '5 minutes', started_at = now()
+                where id = $1 returning lease_id as lease`,
+              [queued.job_id],
+            )
+          ).rows[0].lease,
+        );
+        const answer = await asService(async (q) =>
+          (await q<{ r: Record<string, unknown> }>("select public.ad_event_claim($1, $2) as r", [queued.job_id, lease])).rows[0].r,
+        );
+        expect(answer).toEqual({ refused: "no_consent" });
+      } finally {
+        await asAdmin((q) =>
+          prevFake === null
+            ? q("update app.settings set value = 'off' where key = 'ads_fake'")
+            : q("update app.settings set value = $1 where key = 'ads_fake'", [prevFake]),
+        );
+      }
     });
 
     it("a member's merge carries them too (not a pick), and a pick of an id column is refused", async () => {
