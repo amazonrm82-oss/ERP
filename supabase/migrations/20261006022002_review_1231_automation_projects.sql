@@ -26,7 +26,7 @@ alter table app.automation_projects add column if not exists deal_id uuid;
 create index if not exists automation_projects_contact_idx on app.automation_projects (organization_id, contact_id);
 create index if not exists automation_projects_deal_idx on app.automation_projects (organization_id, deal_id);
 
--- the existing marks, only where the record still exists (an FK is checked on these updates even while not valid)
+-- the existing marks, only where the record still exists (filled before the constraints are added; orphans keep null columns)
 update app.automation_projects a set contact_id = a.entity_id
  where a.entity_type = 'contact' and a.contact_id is null
    and exists (select 1 from public.contacts c where c.organization_id = a.organization_id and c.id = a.entity_id);
