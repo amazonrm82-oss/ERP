@@ -198,8 +198,8 @@ describe("project billing and portal answers (1009, 1010, 1012)", () => {
     expect(item.note).toBe("מתחילים עיצוב לוגו");
     expect(JSON.stringify(p)).not.toContain("פנימי בלבד");
     expect(JSON.stringify(p)).not.toContain(project);
-    // the other sections are unchanged in shape
-    expect(Object.keys(p).sort()).toEqual(["accepted_quotes", "balance", "brand", "built_with", "business", "currency", "customer", "documents", "orders", "payment_links", "projects", "quotes", "tickets"]);
+    // the other sections are unchanged in shape (TKT-02 portal tickets adds ticket_form, a boolean)
+    expect(Object.keys(p).sort()).toEqual(["accepted_quotes", "balance", "brand", "built_with", "business", "currency", "customer", "documents", "orders", "payment_links", "projects", "quotes", "ticket_form", "tickets"]);
     // turning the link off takes it out
     await asUser(owner.id, (q) => q("select public.project_status_link_revoke($1, $2)", [org, project]));
     expect((await page()).projects).toEqual({ items: [], more: 0 });

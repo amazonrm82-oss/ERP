@@ -4,10 +4,11 @@ import { notAVisit } from "@/features/landing/measure";
 import { errorCode } from "@/lib/db-read";
 import { clientIp, keyedIpHash } from "@/lib/keyed-ip-hash";
 import { markNotFound } from "@/lib/public-not-found";
-import { RATE_LIMITED_PAGE_TEXT, rateLimitedText } from "@/lib/public-rate-limit";
+import { serverLog } from "@/lib/log-server";
+import { RATE_LIMITED_PAGE_TEXT, RATE_LIMITED_TEXT, rateLimitedJson, rateLimitedText } from "@/lib/public-rate-limit";
 import { createServiceClient } from "@/lib/supabase/service";
 
-import { PORTAL_ITEM_PATH, PORTAL_ITEM_REF, PORTAL_LINK_TOKEN, publicPortalFrom, publicPortalPath, type PublicPortal } from "./public";
+import { PORTAL_ITEM_PATH, PORTAL_ITEM_REF, PORTAL_LINK_TOKEN, portalTicketFrom, publicPortalFrom, publicPortalPath, type PublicPortal } from "./public";
 
 // PTL-02..PTL-04 (owner (904) ב, 26 December 2026; CLAUDE.md hard rule 5's approved pattern for public secret-link pages): the
 // customer's portal reads only through public.portal_public() and opens an item only through public.portal_open() (both
@@ -73,4 +74,55 @@ export async function handlePortalOpen(request: Request, token: string, ref: str
   if (typeof answer.path === "string" && PORTAL_ITEM_PATH.test(answer.path)) return redirect(answer.path);
   if (answer.gone === true) return redirect(`${back}?gone=1`);
   throw new Error("portal_open answered an unexpected shape");
+}
+
+export type PortalTicketReply =
+  | { ok: true }
+  | { ok: false; reason: "not_found" | "not_configured" | "bad_request" | "too_large" | "invalid" | "unavailable" | "rate_limited" | "error"; field?: "subject" | "body"; message?: string };
+
+const MAX_TICKET_BYTES = 16 * 1024;
+
+const json = (status: number, reply: PortalTicketReply) =>
+  Response.json(reply, { status, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+
+/**
+ * POST /api/forms/portal/<token>/ticket (TKT-02 portal tickets, owner 31 December 2026): the customer opens a support ticket
+ * from the portal, JSON {subject, body, website_url?} (the honeypot), posted by the portal page's own script. Only
+ * public.portal_ticket_submit is called (service_role only): the portal's own not-found rule and counters, the tickets key,
+ * 5 tickets per portal in 10 minutes and 20 a day, the ticket opened on the portal's customer only. No cookies, no visitor id.
+ */
+export async function handlePortalTicketSubmit(request: Request, token: string): Promise<Response> {
+  if (!PORTAL_LINK_TOKEN.test(token)) return markNotFound(json(404, { ok: false, reason: "not_found" }));
+  const service = createServiceClient();
+  if (!service) return json(503, { ok: false, reason: "not_configured" });
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_TICKET_BYTES) return json(413, { ok: false, reason: "too_large" });
+  let ticket: ReturnType<typeof portalTicketFrom>;
+  try {
+    const raw = await request.text();
+    if (raw.length > MAX_TICKET_BYTES) return json(413, { ok: false, reason: "too_large" });
+    ticket = portalTicketFrom(JSON.parse(raw));
+  } catch {
+    ticket = null;
+  }
+  if (!ticket) return json(400, { ok: false, reason: "bad_request" });
+
+  const { data, error } = await service.rpc("portal_ticket_submit", {
+    p_token: token,
+    p_ip_hash: keyedIpHash(clientIp(request.headers), "portal"),
+    p_subject: ticket.subject,
+    p_body: ticket.body,
+    p_honeypot: ticket.honeypot,
+  });
+  if (error) {
+    if (error.code === "P0002") return markNotFound(json(404, { ok: false, reason: "not_found" }));
+    await serverLog("error", "portal.ticket_failed", { code: error.code });
+    return json(500, { ok: false, reason: "error" });
+  }
+  const reply = (data && typeof data === "object" && !Array.isArray(data) ? data : {}) as { status?: unknown; rate_limited?: unknown; field?: unknown };
+  if (reply.rate_limited === true) return rateLimitedJson({ ok: false, reason: "rate_limited", message: RATE_LIMITED_TEXT });
+  if (reply.status === "received") return json(200, { ok: true });
+  if (reply.status === "unavailable") return json(409, { ok: false, reason: "unavailable" });
+  if (reply.status === "invalid") return json(400, { ok: false, reason: "invalid", field: reply.field === "body" ? "body" : "subject" });
+  await serverLog("error", "portal.ticket_shape", {});
+  return json(500, { ok: false, reason: "error" });
 }
