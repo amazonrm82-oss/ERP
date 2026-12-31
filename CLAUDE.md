@@ -4945,7 +4945,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   Since 021035 (owner's answer (ב)) the quote's owner is the record's usable owner first, else the step's `owner_id` as a fallback,
   else none with 'the record owner is not usable, the quote has no owner'; the 'chosen owner' warning is retired
   (`RETIRED_STEP_WARNINGS`). `app.run_automation_actions` was last redefined in 021035.
-  Since 021984 (AUT-02 rest; an independent review and a delta review) action `create_project` {template_id?, name?, owner_id?} on deal and
+  Since 021984 (AUT-02 rest; an independent review and a delta review; applied by the courier and md5 checked 31 December 2026) action `create_project` {template_id?, name?, owner_id?} on deal and
   contact rules (`app.automation_create_project`, definer, no grants): written as the server (claims set aside and restored), needs a
   writable business, plan key `projects` and the projects module on (else the step fails and AUT-06 retries); a template only of the
   business and active (`app.project_apply_template_core`); owner as create_quote's (record owner, else the step's, else none with a
@@ -5120,7 +5120,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
-  Since 021982 (an independent review and a delta review) `app.platform_org_cost_row` (last redefined there) fills the AI line:
+  Since 021982 (an independent review and a delta review; applied by the lead and md5 checked 31 December 2026) `app.platform_org_cost_row` (last redefined there) fills the AI line:
   the plan's and automations' credits from `app.ai_usage_months` (the business's month) plus bought credits charged in the Jerusalem
   window less their refunds (`app.ai_credit_movements`, index `ai_credit_movements_org_charge_time_idx`), priced by `ai_credit`.
 - Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 (applied by the lead in three statement-boundary parts, md5 checked (7 functions) 16 December 2026) and 021519 (pasted by hand by the owner, md5 checked 17 December 2026); an independent review and two
