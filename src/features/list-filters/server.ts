@@ -32,10 +32,12 @@ const FILTER_KINDS: Record<FieldType, FilterKind | null> = {
   select: "select",
   status: "select",
   user: "select",
-  multi_select: null,
+  // LST-05: holds an option or not (a JSON array of the field's options)
+  multi_select: "multi",
   checkbox: "checkbox",
   date: "day",
-  datetime: null,
+  // LST-05: by whole days in the business's zone, as a timestamp column (the stored value is an ISO time in UTC)
+  datetime: "date",
   phone: "text",
   email: "text",
   url: "text",
@@ -85,7 +87,13 @@ type Lookups = {
   members: Option[];
   tags: Option[];
   fields: FieldDefinition[];
+  // a dynamic segment (SEG-01) is judged again at send time by the SQL port app.segment_filter_holds, which does not
+  // filter a multiple choice or a date with time yet: a segment leaves those conditions out too, so both agree
+  segment?: boolean;
 };
+
+// the custom field types a segment leaves out (app.segment_filter_holds answers "not filterable" for them)
+const SEGMENT_LEFT_OUT: ReadonlySet<FieldType> = new Set<FieldType>(["multi_select", "datetime"]);
 
 /** Every field a list can be filtered by, with the choices for list-like fields. */
 export function filterFields(object: FilterObject, lookups: Lookups): ServerField[] {
@@ -300,16 +308,18 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
     ],
   };
 
-  // a multiple choice (a JSON array) and a date with time are not filterable yet (FILTER_KINDS: null)
+  // FILTER_KINDS: null = not filterable
   const custom = lookups.fields
     .filter((field) => FILTER_KINDS[field.type] !== null)
+    .filter((field) => !(lookups.segment && SEGMENT_LEFT_OUT.has(field.type)))
     // FLD-12: a formula or roll-up only where it has a stored column for this reader
     .filter((field) => (field.type !== "formula" && field.type !== "rollup") || computedListColumn(field) !== null)
     .map((field): ServerField => {
       const kind = FILTER_KINDS[field.type] as FilterKind;
-      // numbers and true/false compare as JSON; everything else as text; a formula or roll-up reads its stored column
+      // numbers, true/false and a multiple choice compare as JSON; everything else as text; a formula or roll-up reads its stored column
       const column =
-        computedListColumn(field) ?? (kind === "number" || kind === "checkbox" ? `custom_fields->${field.key}` : `custom_fields->>${field.key}`);
+        computedListColumn(field) ??
+        (kind === "number" || kind === "checkbox" || kind === "multi" ? `custom_fields->${field.key}` : `custom_fields->>${field.key}`);
       // FLD-12: a currency formula and a money roll-up are stored in agorot, as a sum field
       const money =
         field.type === "currency" ||
@@ -326,7 +336,7 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
         options:
           field.type === "user"
             ? lookups.members
-            : kind === "select"
+            : kind === "select" || kind === "multi"
               ? field.options.map((option) => ({ value: option, label: option }))
               : undefined,
       };
@@ -343,6 +353,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // a value inside a PostgREST filter: double-quoted, so commas and parentheses cannot break out
 const quote = (value: string) => `"${value.replace(/["\\]/g, "")}"`;
+
+// a JSON array of one option, double-quoted for PostgREST: inside the quotes a quote and a backslash are escaped with a
+// backslash, so the option's text (the business's own) stays one value whatever it holds
+const jsonOption = (option: string) => `"${JSON.stringify([option]).replace(/["\\]/g, (m) => `\\${m}`)}"`;
 
 function addDays(day: string, days: number): string {
   const date = new Date(`${day}T12:00:00Z`);
@@ -362,9 +376,11 @@ function conditionFilter(field: ServerField, op: FilterOp, rawValue: string, ctx
 
   if (op === "empty") {
     if (field.kind === "tag") return `${c}.eq.{}`;
+    if (field.kind === "multi") return `or(${c}.is.null,${c}.eq."[]")`;
     return field.kind === "text" || field.kind === "presence" ? `or(${c}.is.null,${c}.eq."")` : `${c}.is.null`;
   }
   if (op === "not_empty") {
+    if (field.kind === "multi") return `and(${c}.not.is.null,${c}.neq."[]")`;
     return field.kind === "text" || field.kind === "presence" ? `and(${c}.not.is.null,${c}.neq."")` : `${c}.not.is.null`;
   }
 
@@ -386,6 +402,12 @@ function conditionFilter(field: ServerField, op: FilterOp, rawValue: string, ctx
     case "tag":
       if (!UUID.test(value) || !field.options?.some((option) => option.value === value)) return null;
       return op === "has" ? `${c}.cs.{${value}}` : `${c}.not.cs.{${value}}`;
+    case "multi": {
+      // the field's own options only; "not contains" also takes a record where the field is empty
+      if (!field.options?.some((option) => option.value === value)) return null;
+      const literal = jsonOption(value);
+      return op === "contains" ? `${c}.cs.${literal}` : `or(${c}.is.null,${c}.not.cs.${literal})`;
+    }
     case "number": {
       const typed = Number(value.replace(/,/g, ""));
       if (!Number.isFinite(typed)) return null;

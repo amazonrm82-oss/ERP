@@ -7,7 +7,8 @@ import { z } from "zod";
 
 // "idle": days since the last contact (LEAD-02); a record never contacted counts from its creation
 // "presence": only filled or empty (FLD-06 part B: a record link or a file field holds an id, not a value to compare)
-export type FilterKind = "text" | "select" | "user" | "tag" | "date" | "number" | "checkbox" | "day" | "idle" | "presence";
+// "multi": a custom multiple choice (a JSON array of the field's options): holds an option or not, or is empty
+export type FilterKind = "text" | "select" | "user" | "tag" | "date" | "number" | "checkbox" | "day" | "idle" | "presence" | "multi";
 
 export type FilterOp =
   | "contains"
@@ -43,6 +44,7 @@ export const OPS_BY_KIND: Record<FilterKind, FilterOp[]> = {
   day: ["on_or_after", "before", "last_days", "older_than_days", "this_week", "this_month", "empty", "not_empty"],
   idle: ["idle_days"],
   presence: ["not_empty", "empty"],
+  multi: ["contains", "not_contains", "empty", "not_empty"],
 };
 
 export const OP_LABELS: Record<FilterOp, string> = {
@@ -79,7 +81,7 @@ export function valueKind(kind: FilterKind, op: FilterOp): "none" | "text" | "nu
   if (["empty", "not_empty", "this_week", "this_month", "is_true", "is_false"].includes(op)) return "none";
   if (op === "last_days" || op === "older_than_days" || op === "idle_days") return "days";
   if (op === "on_or_after" || op === "before") return "date";
-  if (kind === "select" || kind === "user" || kind === "tag") return "option";
+  if (kind === "select" || kind === "user" || kind === "tag" || kind === "multi") return "option";
   if (kind === "number") return "number";
   return "text";
 }
