@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import fixture from "./fixtures/merge-campaign-block.json";
 import {
+  btrimSpaces,
   campaignBlockKey,
   campaignBlockLabel,
   campaignBlockText,
@@ -8,6 +10,7 @@ import {
   hasVisitData,
   MORE_DETAILS,
 } from "../../src/features/merge/campaign-block";
+import { firstSourceEmpty } from "../../src/features/merge/first-source-lock";
 
 // CAP-02 / ADS-01 (021997): the merge screen's row for a lead's campaign block
 describe("merge: the campaign block row", () => {
@@ -81,5 +84,30 @@ describe("merge: a contact's campaign block (owner 1126 ב)", () => {
     expect(campaignBlockText(a)).toContain("קמפיין: חורף");
     expect(campaignBlockLabel(a, { campaign: null, utm: null })).toBe("קמפיין");
     expect(campaignBlockKey({ campaign: null, utm: null })).toBeNull();
+  });
+});
+
+// CAP-02 / ADS-01 follow-up: the screen's normalization is app.merge_pick_check's, case by case (the same fixture runs
+// through the database in tests/db/637-merge-campaign-pick.test.ts)
+describe("merge: the campaign block's shared cases (= app.merge_pick_check)", () => {
+  const { base, cases } = fixture as {
+    base: Record<string, unknown>;
+    cases: { name: string; keep: Record<string, unknown>; dup: Record<string, unknown>; same: boolean }[];
+  };
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(campaignBlockKey({ ...base, ...c.dup }) === campaignBlockKey({ ...base, ...c.keep })).toBe(c.same);
+    });
+  }
+
+  it("trims only the space character, as Postgres btrim", () => {
+    expect(btrimSpaces("  a b  ")).toBe("a b");
+    expect(btrimSpaces("\ta\n")).toBe("\ta\n");
+    expect(btrimSpaces("\u00a0a")).toBe("\u00a0a");
+    // a value of white space other than spaces is not empty for the database, so not for the screen either
+    expect(campaignBlockKey({ campaign: "\t", utm: {} })).not.toBeNull();
+    expect(hasVisitData({ gclid: "\n" })).toBe(true);
+    expect(firstSourceEmpty({ source_id: null, campaign: "\t", utm: {} })).toBe(false);
+    expect(firstSourceEmpty({ source_id: null, campaign: "   ", utm: {} })).toBe(true);
   });
 });

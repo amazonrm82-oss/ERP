@@ -1,0 +1,68 @@
+{
+  "comment": "CAP-02 / ADS-01 (021997, 022010 follow-up): the campaign block's normalization, judged the same by campaignBlockKey() (src/features/merge/campaign-block.ts) and app.merge_pick_check (tests/db/637). Each case's keep and dup are laid over base.",
+  "base": {
+    "campaign": "חורף",
+    "utm": {
+      "utm_source": "google"
+    },
+    "referrer_url": "https://www.google.com/",
+    "landing_url": null,
+    "gclid": "g-111",
+    "fbclid": null,
+    "ctwa_clid": null
+  },
+  "cases": [
+    {
+      "name": "spaces around a text are trimmed",
+      "keep": {},
+      "dup": {
+        "campaign": "  חורף ",
+        "gclid": " g-111"
+      },
+      "same": true
+    },
+    {
+      "name": "an empty utm.extra is dropped",
+      "keep": {
+        "utm": {
+          "utm_source": "google",
+          "extra": {}
+        }
+      },
+      "dup": {},
+      "same": true
+    },
+    {
+      "name": "a tab is not trimmed (btrim trims spaces only)",
+      "keep": {},
+      "dup": {
+        "campaign": "\tחורף"
+      },
+      "same": false
+    },
+    {
+      "name": "a new line is not trimmed",
+      "keep": {},
+      "dup": {
+        "gclid": "g-111\n"
+      },
+      "same": false
+    },
+    {
+      "name": "a no-break space is not trimmed",
+      "keep": {},
+      "dup": {
+        "campaign": "חורף "
+      },
+      "same": false
+    },
+    {
+      "name": "a different click id differs",
+      "keep": {},
+      "dup": {
+        "gclid": "g-222"
+      },
+      "same": false
+    }
+  ]
+}

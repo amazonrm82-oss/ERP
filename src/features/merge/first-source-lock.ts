@@ -2,14 +2,14 @@
 // app.merge_pick_check would refuse the pick with lead:first_source_locked / contact:first_source_locked. The screen shows
 // them read-only, keeping the kept record's value. Owners and admins keep the free choice. No server-only imports here.
 
-import { campaignBlockKey } from "./campaign-block";
+import { btrimSpaces, campaignBlockKey } from "./campaign-block";
 import type { MergeType } from "./fields";
 
 type Row = Record<string, unknown>;
 
 /** = app.first_source_empty(source_id, campaign, utm): no source, no campaign, no utm key but `extra`. */
 export function firstSourceEmpty(r: Row): boolean {
-  const campaign = typeof r.campaign === "string" ? r.campaign.trim() : "";
+  const campaign = typeof r.campaign === "string" ? btrimSpaces(r.campaign) : "";
   const utm = r.utm && typeof r.utm === "object" && !Array.isArray(r.utm) ? Object.keys(r.utm as Row).filter((k) => k !== "extra") : [];
   return (r.source_id === null || r.source_id === undefined) && campaign === "" && utm.length === 0;
 }

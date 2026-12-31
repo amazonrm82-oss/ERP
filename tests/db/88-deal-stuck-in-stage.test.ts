@@ -902,6 +902,8 @@ const RERUN = [
   migrationFile("_merge_credit_approvals.sql"),
   // RVW-268..RVW-271: the low-score notice, the meeting fallback, the fold repair, the held-message notices and the old-rows purge last
   migrationFile("_review_1231_fixes.sql"),
+  // CAP-02 / ADS-01 follow-up: public.merge_records() last (ad lead ids before the picks)
+  migrationFile("_merge_ad_ids_before_picks.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

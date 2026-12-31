@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LEAD_CAMPAIGN_BLOCK, MERGE_COMPANIONS, mergePicks } from "../../src/features/merge/fields";
+import fixture from "../unit/fixtures/merge-campaign-block.json";
 import { addMember, asAdmin, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
 
 afterAll(closePool);
@@ -191,6 +192,21 @@ describe("merge: a lead's campaign block is one pick (CAP-02 / ADS-01)", () => {
     expect((await blockOf(keep)).campaign).toBe(" חורף ");
   });
 
+  // the shared fixture: the same cases campaignBlockKey() judges in tests/unit/merge-campaign-block.test.ts. A manager's
+  // pick over a kept lead whose first source is set passes only when the two blocks count as the same.
+  describe("the block's normalization equals the screen's (shared cases)", () => {
+    const { base, cases } = fixture as { base: Block; cases: { name: string; keep: Block; dup: Block; same: boolean }[] };
+    for (const c of cases) {
+      it(c.name, async () => {
+        const keep = await lead(org, manager.id, { ...base, ...c.keep });
+        const dup = await lead(org, manager.id, { ...base, ...c.dup });
+        const done = merge(manager, keep, dup, { campaign: "merge" });
+        if (c.same) await done;
+        else expect((await pgError(done)).hint).toBe("lead:first_source_locked");
+      });
+    }
+  });
+
   it("contacts: the last source follows the newer of the two", async () => {
     const contact = (at: string | null, campaign: string | null) =>
       asAdmin(async (q) =>
@@ -301,6 +317,55 @@ describe("merge: a lead's campaign block is one pick (CAP-02 / ADS-01)", () => {
       // the moved id is unique again for the business: a new lead cannot take it
       const another = await lead(org, manager.id, empty);
       expect((await pgError(setIds(another, { meta: "dup-m" }))).code).toBe("23505");
+    });
+
+    // review of 021997, fixed by 022010: the ids move before the picks' update, so a picked status that a Meta conversion is
+    // mapped to (ADS-02, leads_ad_events_update) sees the kept lead's new Meta lead id, and the outcome does not depend
+    // on what else is picked
+    it("a picked mapped status queues the Meta conversion for the kept lead with the moved id", async () => {
+      const adsOwner = await createUser("mcp-ads-owner");
+      const adsOrg = await createOrg(adsOwner.id, "עסק מיזוג מודעות");
+      await asAdmin((q) => q(`update public.subscriptions set feature_overrides = '{"ad_platforms": true}' where organization_id = $1`, [adsOrg]));
+      await asUser(adsOwner.id, async (q) => {
+        const conn = (
+          await q<{ id: string }>(
+            "insert into public.integrations (organization_id, provider, external_id, name, config) values ($1, 'meta_ads', $2, 'חשבון מודעות', '{}') returning id",
+            [adsOrg, `9${process.pid}637`],
+          )
+        ).rows[0].id;
+        await q("select public.integration_secret_set($1, $2, $3, 1)", [adsOrg, conn, `ps1.1.AAAAAAAAAAAAAAAA.QWRzMzc2.BBBBBBBBBBBBBBBBBBBBBB`]);
+        await q("insert into public.ad_platform_settings (organization_id, conversions_on) values ($1, true)", [adsOrg]);
+      });
+      const statuses = await asAdmin(async (q) =>
+        (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and kind = 'open' order by position", [adsOrg])).rows.map((r) => r.id),
+      );
+      expect(statuses.length).toBeGreaterThan(1);
+      const [first, mapped] = statuses;
+      await asUser(adsOwner.id, (q) =>
+        q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, status_id, event_name) values ($1, 'meta', 'lead_status', $2, 'Qualified')", [adsOrg, mapped]),
+      );
+      const adLead = async (status: string, meta: string | null) => {
+        const id = await lead(adsOrg, adsOwner.id, empty);
+        await asAdmin((q) => q("update public.leads set status_id = $2, meta_lead_id = $3 where id = $1", [id, status, meta]));
+        return id;
+      };
+      const metaEvents = (id: string) =>
+        asAdmin(async (q) =>
+          (await q<{ n: number }>("select count(*)::int as n from app.ad_events where lead_id = $1 and platform = 'meta' and trigger_kind = 'lead_status'", [id])).rows[0].n,
+        );
+      const pickSets: Record<string, string>[] = [{ status_id: "merge" }, { status_id: "merge", campaign: "merge", full_name: "merge" }];
+      for (const [i, picks] of pickSets.entries()) {
+        const keep = await adLead(first, null);
+        const dup = await adLead(mapped, `m-${i}-${process.pid}`);
+        await merge(adsOwner, keep, dup, picks, adsOrg);
+        expect(await idsOf(keep)).toMatchObject({ meta: `m-${i}-${process.pid}` });
+        expect(await metaEvents(keep)).toBe(1);
+      }
+      // no status pick: the kept lead's status stays, and nothing is queued
+      const keep = await adLead(first, null);
+      const dup = await adLead(mapped, `m-9-${process.pid}`);
+      await merge(adsOwner, keep, dup, {}, adsOrg);
+      expect(await metaEvents(keep)).toBe(0);
     });
 
     it("a member's merge carries them too (not a pick), and a pick of an id column is refused", async () => {

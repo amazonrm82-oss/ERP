@@ -8,7 +8,15 @@ import { CAMPAIGN_ONLY_LABEL, CAMPAIGN_VISIT_LABEL, LEAD_CAMPAIGN_BLOCK } from "
 
 type Row = Record<string, unknown>;
 
-const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
+/**
+ * = Postgres btrim(text): only the space character (U+0020) is trimmed, never tabs, new lines or other white space, so
+ * the screen judges a value empty, and two values equal, exactly as app.merge_pick_check and app.first_source_empty do.
+ */
+export function btrimSpaces(value: string): string {
+  return value.replace(/^ +| +$/g, "");
+}
+
+const text = (v: unknown): string | null => (typeof v === "string" && btrimSpaces(v) !== "" ? v : null);
 
 /** The lead's utm as the block compares it: not an object = {}, an empty or null `extra` dropped (as merge_pick_check). */
 function blockUtm(value: unknown): Record<string, unknown> {
@@ -34,7 +42,8 @@ export function campaignBlockKey(r: Row): string | null {
       if (Object.keys(utm).length > 0) any = true;
       parts.utm = sortKeys(utm);
     } else {
-      const value = text(r[key])?.trim() ?? null;
+      const raw = text(r[key]);
+      const value = raw === null ? null : btrimSpaces(raw);
       if (value !== null) any = true;
       parts[key] = value;
     }
@@ -85,7 +94,7 @@ const VISIT_KEYS = ["landing_url", "referrer_url", "gclid", "fbclid", "ctwa_clid
 
 /** Whether a lead carries any visit data (texts trimmed). */
 export function hasVisitData(r: Row): boolean {
-  return VISIT_KEYS.some((key) => (text(r[key])?.trim() ?? "") !== "");
+  return VISIT_KEYS.some((key) => text(r[key]) !== null);
 }
 
 /**

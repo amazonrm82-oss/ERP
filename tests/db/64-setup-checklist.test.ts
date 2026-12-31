@@ -1758,6 +1758,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-268..RVW-271: app.ticket_survey_low_score_notice, app.whatsapp_meeting_fallback_one, app.conversation_fold_repair,
       // app.merge_held_message_notices and app.run_old_rows_purge last
       "_review_1231_fixes.sql",
+      // CAP-02 / ADS-01 follow-up: public.merge_records() of _merge_campaign_pick.sql last (ad lead ids before the picks)
+      "_merge_ad_ids_before_picks.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
