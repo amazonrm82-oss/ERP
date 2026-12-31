@@ -198,6 +198,69 @@ export function stalePolicies(files: string[], dir: string = MIGRATIONS_DIR): st
     .map(([policy, file]) => `${policy}: list ends with ${file}, latest is ${latest.get(policy)}`);
 }
 
+// drop constraint [if exists] <name>: a migration that drops a constraint before it adds it again resets it on every run. An
+// `add constraint` guarded by `if not exists (select … from pg_constraint …)` only adds a missing constraint, so a re-run of it
+// changes nothing once the constraint exists (the fresh build made it), and only resets count for staleConstraints.
+const CONSTRAINT_DROP = /\bdrop\s+constraint\s+(?:if\s+exists\s+)?"?([a-z_][a-z0-9_]*)"?/gi;
+
+/** The constraints a migration drops (and so, with an add of the same name, sets afresh on every run), lower case. */
+export function droppedConstraints(sql: string): Set<string> {
+  return new Set([...sql.matchAll(CONSTRAINT_DROP)].map((m) => m[1].toLowerCase()));
+}
+
+/**
+ * For a hand-picked list of migrations re-run in the given order: every constraint a listed file drops and adds again (so a
+ * re-run puts back that file's check, and leaves it NOT VALID when it was added so) whose last reset or `validate constraint`
+ * in the list is not its latest among all migrations, as "<constraint>: list ends with <file>, latest is <file>". The
+ * constraint twin of staleRestores (the owner 1118 lists of tests 64 and 88 once ended with 021459's api_keys_revoke_shape
+ * and lacked 021999/022000; only the global teardown named it). Matched by name alone, like the closure.
+ */
+export function staleConstraints(files: string[], dir: string = MIGRATIONS_DIR): string[] {
+  const resets = (sql: string) => {
+    const added = addedConstraints(sql);
+    return new Set([...droppedConstraints(sql)].filter((name) => added.has(name)));
+  };
+  // a later file that only drops it (no add) counts too: a re-run of the list's reset would bring the removed check back
+  const touched = (sql: string) => new Set([...droppedConstraints(sql), ...validatedConstraints(sql)]);
+  const reset = new Set<string>();
+  const lastInList = new Map<string, string>();
+  for (const file of files) {
+    const sql = readFileSync(join(dir, file), "utf8");
+    for (const name of resets(sql)) reset.add(name);
+    for (const name of touched(sql)) if (reset.has(name)) lastInList.set(name, file);
+  }
+  const latest = new Map<string, string>();
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const name of touched(readFileSync(join(dir, file), "utf8"))) {
+      if (lastInList.has(name)) latest.set(name, file);
+    }
+  }
+  return [...lastInList]
+    .filter(([name, file]) => latest.get(name) !== file)
+    .map(([name, file]) => `${name}: list ends with ${file}, latest is ${latest.get(name)}`);
+}
+
+/**
+ * For a hand-picked list of migrations re-run in the given order: every trigger they create whose last `create … trigger`
+ * in the list is not its latest among all migrations, as "<trigger>: list ends with <file>, latest is <file>". The trigger
+ * twin of staleRestores (a re-run `create or replace trigger` puts back older events or WHEN). Matched by name alone.
+ */
+export function staleTriggers(files: string[], dir: string = MIGRATIONS_DIR): string[] {
+  const lastInList = new Map<string, string>();
+  for (const file of files) {
+    for (const name of createdTriggers(readFileSync(join(dir, file), "utf8"))) lastInList.set(name, file);
+  }
+  const latest = new Map<string, string>();
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const name of createdTriggers(readFileSync(join(dir, file), "utf8"))) {
+      if (lastInList.has(name)) latest.set(name, file);
+    }
+  }
+  return [...lastInList]
+    .filter(([name, file]) => latest.get(name) !== file)
+    .map(([name, file]) => `${name}: list ends with ${file}, latest is ${latest.get(name)}`);
+}
+
 // revoke <privileges> on [table] public.<t> with no column list (`revoke all …`, `revoke insert, update …`): a table-level
 // revoke also drops every column grant of those privileges a later migration added to that table. A column revoke,
 // `revoke insert (x) …`, has a parenthesis in its privilege list and does not match.

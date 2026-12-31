@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asUser, closePool, createOrg, createUser, defaultPipeline, pgError } from "./helpers";
-import { MIGRATIONS_DIR, migrationFile, staleGrants, stalePolicies, staleRestores } from "./rerun";
+import { MIGRATIONS_DIR, migrationFile, staleConstraints, staleGrants, stalePolicies, staleRestores, staleTriggers } from "./rerun";
 
 afterAll(closePool);
 
@@ -1269,6 +1269,8 @@ describe("stuck deals by time in stage", () => {
       expect(staleRestores(RERUN)).toEqual([]);
       expect(stalePolicies(RERUN)).toEqual([]);
       expect(staleGrants(RERUN)).toEqual([]);
+      expect(staleConstraints(RERUN)).toEqual([]);
+      expect(staleTriggers(RERUN)).toEqual([]);
     });
   });
 });

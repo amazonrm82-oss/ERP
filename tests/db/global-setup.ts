@@ -178,6 +178,8 @@ export default async function setup(): Promise<() => Promise<void>> {
   // (table, column, function), trigger and constraint its fresh definition: a test that re-runs an older migration must
   // re-run the later ones that redefine the same functions or reset the same grants and policies (tests/db/rerun.ts), or
   // every test after it runs against an old state. An object a test added or dropped counts too.
+  // Vitest prints this failure as "error during close" AFTER its "Test Files … passed" summary and exits 1: read the
+  // exit code or the end of the log, not the summary line (owner 1118: a stale constraint was missed that way).
   return async () => {
     const after = new Client({ connectionString: TEST_DB_URL });
     await after.connect();
@@ -197,7 +199,7 @@ export default async function setup(): Promise<() => Promise<void>> {
       throw new Error(
         `The database tests left functions, policies, grants, triggers or constraints that differ from a fresh build ` +
           `(a test that re-runs a migration must also re-run the later ones: rerunClosure / staleRestores / stalePolicies / ` +
-          `staleGrants in tests/db/rerun.ts):\n${problems.join("\n")}`,
+          `staleGrants / staleConstraints / staleTriggers in tests/db/rerun.ts):\n${problems.join("\n")}`,
       );
     }
   };

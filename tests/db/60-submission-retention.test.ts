@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { asAdmin, asService, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
-import { migrationFile, stalePolicies, staleRestores } from "./rerun";
+import { migrationFile, staleConstraints, stalePolicies, staleRestores, staleTriggers } from "./rerun";
 
 afterAll(closePool);
 
@@ -60,6 +60,8 @@ describe("inquiries of a deleted form are kept 12 months (CAP-04)", () => {
     // migration that redefines one of them fails here by name, not at teardown and not by test order.
     expect(staleRestores([RETENTION_FILE, PURGE_FILE])).toEqual([]);
     expect(stalePolicies([RETENTION_FILE, PURGE_FILE])).toEqual([]);
+    expect(staleConstraints([RETENTION_FILE, PURGE_FILE])).toEqual([]);
+    expect(staleTriggers([RETENTION_FILE, PURGE_FILE])).toEqual([]);
   });
 
   it("the connector-applied migration holds no drop statement and no delete, the purge file only its function", () => {

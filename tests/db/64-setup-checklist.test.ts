@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asAnon, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
-import { staleGrants, stalePolicies, staleRestores } from "./rerun";
+import { staleConstraints, staleGrants, stalePolicies, staleRestores, staleTriggers } from "./rerun";
 
 afterAll(closePool);
 
@@ -1772,6 +1772,9 @@ describe("setup checklist and sample data (USR-04)", () => {
     expect(staleGrants(files, dir)).toEqual([]);
     // and every policy a listed file alters (record_files_delete of _payment_files.sql) ends at its latest definition
     expect(stalePolicies(files, dir)).toEqual([]);
+    // and every constraint and trigger a listed file adds or creates ends at its latest definition (and validation)
+    expect(staleConstraints(files, dir)).toEqual([]);
+    expect(staleTriggers(files, dir)).toEqual([]);
     for (const file of files) {
       await asAdmin((q) => q(readFileSync(path.join(dir, file), "utf8")));
     }

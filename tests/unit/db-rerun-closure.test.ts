@@ -4,7 +4,16 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { createdTriggers, definedFunctions, definedPolicies, rerunClosure, stalePolicies } from "../db/rerun";
+import {
+  createdTriggers,
+  definedFunctions,
+  definedPolicies,
+  droppedConstraints,
+  rerunClosure,
+  staleConstraints,
+  stalePolicies,
+  staleTriggers,
+} from "../db/rerun";
 
 // tests/db/rerun.ts: which later migrations a test re-runs after an older one (the closure).
 describe("rerunClosure", () => {
@@ -92,5 +101,60 @@ describe("rerunClosure over triggers", () => {
   it("brings in every later file that creates a trigger of the set", () => {
     expect(rerunClosure(["0100_a.sql"], undefined, dir).files).toEqual(["0100_a.sql", "0200_c.sql"]);
     expect(rerunClosure(["0150_b.sql"], undefined, dir).files).toEqual(["0150_b.sql", "0300_d.sql"]);
+  });
+
+  it("names a trigger a hand-picked list leaves at an older definition", () => {
+    expect(staleTriggers(["0100_a.sql"], dir)).toEqual(["things_audit: list ends with 0100_a.sql, latest is 0200_c.sql"]);
+    expect(staleTriggers(["0100_a.sql", "0200_c.sql"], dir)).toEqual([]);
+  });
+});
+
+// Constraints: a hand-picked list that re-runs a `drop constraint if exists … add constraint` must end with the latest file
+// that resets or validates it (owner 1118: tests 64 and 88 re-ran 021459's api_keys_revoke_shape without 021999 and 022000,
+// and only the global teardown named it).
+describe("staleConstraints", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rerun-constraints-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const reset = (reasons: string) =>
+    `alter table public.keys drop constraint if exists keys_shape,\n  add constraint keys_shape check (reason in (${reasons})) not valid;`;
+  const files: Record<string, string> = {
+    "0100_add.sql": reset("'a'"),
+    "0110_validate.sql": "alter table public.keys validate constraint keys_shape;",
+    // a guarded add changes nothing on a re-run once the constraint exists, so it never asks for more files
+    "0150_guarded.sql":
+      "do $$ begin if not exists (select 1 from pg_constraint where conname = 'other_fk') then\n" +
+      "  alter table public.other add constraint other_fk foreign key (x) references public.keys (id) not valid; end if; end $$;",
+    "0160_validate_other.sql": "alter table public.other validate constraint other_fk;",
+    "0200_widen.sql": reset("'a', 'b'"),
+    "0210_validate.sql": 'alter table public.keys validate constraint "keys_shape";',
+    // a later removal: a re-run of a list that adds it again brings the removed check back
+    "0300_gone_add.sql": "alter table public.gone drop constraint if exists gone_check, add constraint gone_check check (true);",
+    "0400_gone_drop.sql": "alter table public.gone drop constraint if exists gone_check;",
+  };
+  for (const [name, sql] of Object.entries(files)) writeFileSync(join(dir, name), sql);
+
+  it("reads the constraints a migration drops", () => {
+    expect([...droppedConstraints(files["0200_widen.sql"])]).toEqual(["keys_shape"]);
+    expect([...droppedConstraints(files["0150_guarded.sql"])]).toEqual([]);
+  });
+
+  it("names a reset the list leaves older or not valid", () => {
+    // the stale list of the incident: ends with the first validation, misses the later reset and its validation
+    expect(staleConstraints(["0100_add.sql", "0110_validate.sql"], dir)).toEqual([
+      "keys_shape: list ends with 0110_validate.sql, latest is 0210_validate.sql",
+    ]);
+    // the later reset without its own validation leaves the check NOT VALID: still stale
+    expect(staleConstraints(["0100_add.sql", "0110_validate.sql", "0200_widen.sql"], dir)).toEqual([
+      "keys_shape: list ends with 0200_widen.sql, latest is 0210_validate.sql",
+    ]);
+    expect(staleConstraints(["0100_add.sql", "0110_validate.sql", "0200_widen.sql", "0210_validate.sql"], dir)).toEqual([]);
+    expect(staleConstraints(["0300_gone_add.sql"], dir)).toEqual([
+      "gone_check: list ends with 0300_gone_add.sql, latest is 0400_gone_drop.sql",
+    ]);
+  });
+
+  it("ignores a guarded add and a validation alone", () => {
+    expect(staleConstraints(["0150_guarded.sql"], dir)).toEqual([]);
+    expect(staleConstraints(["0110_validate.sql"], dir)).toEqual([]);
   });
 });
