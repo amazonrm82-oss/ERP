@@ -7643,6 +7643,8 @@ export type Database = {
       // PRJ-05 (migration project_billing): billable hours into a line of a draft order (invoker)
       // PRJ-06 (migration project_budget): budget vs actual of a project (invoker)
       project_budget: { Args: { p_org: string; p_project: string }; Returns: Json };
+      // EXP-02 (migration project_profitability): a project's revenue, product cost, direct expenses and profit (invoker)
+      project_profitability: { Args: { p_org: string; p_project: string }; Returns: Json };
       // PRJ-07 (migration project_status_links): the project's secret status link (definer; the page's function is service_role)
       project_status_link_create: { Args: { p_org: string; p_project: string }; Returns: string };
       project_status_link_revoke: { Args: { p_org: string; p_project: string }; Returns: boolean };
