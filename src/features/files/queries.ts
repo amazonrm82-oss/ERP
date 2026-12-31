@@ -8,6 +8,10 @@ import { FILES_BUCKET, opensInBrowser, SUBJECT_COLUMN } from "./types";
 import { versionGroups } from "./versions";
 import { errorCode } from "@/lib/db-read";
 
+// One-minute signed links, like every other file link of the private bucket (RVW-272 for product images). The
+// thumbnails are drawn per request by a server component into eager <img> tags, so a minute is enough.
+const THUMBNAIL_LINK_SECONDS = 60;
+
 export type RecordFile = {
   id: string;
   name: string;
@@ -67,7 +71,7 @@ export async function listFiles(orgId: string, subject: TimelineSubject): Promis
   if (images.length > 0) {
     const { data: signed, error: signError } = await supabase.storage.from(FILES_BUCKET).createSignedUrls(
       images.map((f) => f.storage_path),
-      600,
+      THUMBNAIL_LINK_SECONDS,
     );
     // a thumbnail is a nicety: when the links cannot be made, the files are listed without one
     if (!signError) for (const s of signed) if (s.path && s.signedUrl) thumbs.set(s.path, s.signedUrl);

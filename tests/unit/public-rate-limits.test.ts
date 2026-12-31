@@ -831,42 +831,93 @@ function appEntries(): string[] {
   return out.sort();
 }
 
+// The files of src/ do not change while this file runs, so the walk of src/app, file reads, existence checks and import
+// closures are made once and shared by every case (each case asked again per entry, and the database-limited case alone
+// took over 2 s, past vitest's 5 s timeout under a loaded machine). The assertions are unchanged.
+let appFilesByPattern: Map<string, string[]> | null = null;
+
 /** The page or route file of a URL pattern (route groups searched too). */
 function entryFile(pattern: string): string {
-  const files: string[] = [];
-  const walk = (dir: string, url: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path, /^\(.*\)$/.test(entry.name) ? url : `${url}/${entry.name}`);
-      else if (/^(page|route)\.tsx?$/.test(entry.name) && (url === "" ? "/" : url) === pattern) files.push(path);
-    }
-  };
-  walk(APP, "");
+  if (!appFilesByPattern) {
+    const byPattern = new Map<string, string[]>();
+    const walk = (dir: string, url: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path, /^\(.*\)$/.test(entry.name) ? url : `${url}/${entry.name}`);
+        else if (/^(page|route)\.tsx?$/.test(entry.name)) {
+          const key = url === "" ? "/" : url;
+          byPattern.set(key, [...(byPattern.get(key) ?? []), path]);
+        }
+      }
+    };
+    walk(APP, "");
+    appFilesByPattern = byPattern;
+  }
+  const files = appFilesByPattern.get(pattern) ?? [];
   if (files.length !== 1) throw new Error(`${pattern}: ${files.length} files`);
   return files[0];
 }
 
+const sourceTexts = new Map<string, string>();
+/** A file's text, read once. */
+function readSource(file: string): string {
+  let text = sourceTexts.get(file);
+  if (text === undefined) {
+    text = readFileSync(file, "utf8");
+    sourceTexts.set(file, text);
+  }
+  return text;
+}
+
+const fileChecks = new Map<string, boolean>();
+/** Whether a path exists and is a file, checked once. */
+function isSourceFile(path: string): boolean {
+  let known = fileChecks.get(path);
+  if (known === undefined) {
+    known = existsSync(path) && statSync(path).isFile();
+    fileChecks.set(path, known);
+  }
+  return known;
+}
+
 const IMPORT = /\bfrom\s+"(@\/[^"]+|\.{1,2}\/[^"]+)"/g;
 
-/** The file and every file of src/ it imports, directly or not (the code a request to it can run). */
+const existence = new Map<string, boolean>();
+/** Whether a path exists (a file or a folder, as existsSync), checked once. */
+function fileExists(path: string): boolean {
+  let known = existence.get(path);
+  if (known === undefined) {
+    known = existsSync(path);
+    existence.set(path, known);
+  }
+  return known;
+}
+
+const closures = new Map<string, Map<string, string>>();
+
+/** The file and every file of src/ it imports, directly or not (the code a request to it can run). Read only by callers. */
 function importClosure(start: string, stop: ReadonlySet<string> = new Set()): Map<string, string> {
+  const key = `${start}\0${[...stop].sort().join("\0")}`;
+  const cached = closures.get(key);
+  if (cached) return cached;
   const seen = new Map<string, string>();
   const resolve = (spec: string, from: string): string | null => {
     const base = spec.startsWith("@/") ? join(ROOT, "src", spec.slice(2)) : join(from, "..", spec);
     const candidates = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")];
-    return candidates.find((candidate) => /\.tsx?$/.test(candidate) && existsSync(candidate) && statSync(candidate).isFile()) ?? null;
+    return candidates.find((candidate) => /\.tsx?$/.test(candidate) && isSourceFile(candidate)) ?? null;
   };
   const stack = [start];
   while (stack.length > 0) {
     const file = stack.pop() as string;
     if (seen.has(file)) continue;
-    const text = readFileSync(file, "utf8");
+    const text = readSource(file);
     seen.set(file, text);
     for (const match of text.matchAll(IMPORT)) {
       const next = resolve(match[1], file);
       if (next && !seen.has(next) && !stop.has(relative(ROOT, next))) stack.push(next);
     }
   }
+  closures.set(key, seen);
   return seen;
 }
 
@@ -929,17 +980,20 @@ describe("OPS-02: every public path has a named limit", () => {
     }
   });
 
-  const factsByFunction = new Map<string, { defined: boolean; grantedToService: boolean }>();
+  // One pass over the joined migrations for every name, instead of two scans of the whole text per function named (most
+  // functions are defined late, so each scan read nearly all of it). The same facts as the per-function patterns
+  // `function public\.<fn>\s*\(` and `grant execute on function public\.<fn>\s*\([^)]*\) to service_role`.
+  let migrationIndex: { defined: Set<string>; grantedToService: Set<string> } | null = null;
   const migrationFacts = (fn: string) => {
-    let facts = factsByFunction.get(fn);
-    if (!facts) {
-      facts = {
-        defined: new RegExp(`function public\\.${fn}\\s*\\(`).test(migrations),
-        grantedToService: new RegExp(`grant execute on function public\\.${fn}\\s*\\([^)]*\\) to service_role`).test(migrations),
+    if (!migrationIndex) {
+      migrationIndex = {
+        defined: new Set([...migrations.matchAll(/function public\.(\w+)\s*\(/g)].map((m) => m[1])),
+        grantedToService: new Set(
+          [...migrations.matchAll(/grant execute on function public\.(\w+)\s*\([^)]*\) to service_role/g)].map((m) => m[1]),
+        ),
       };
-      factsByFunction.set(fn, facts);
     }
-    return facts;
+    return { defined: migrationIndex.defined.has(fn), grantedToService: migrationIndex.grantedToService.has(fn) };
   };
 
   it("a database-limited entry names functions that exist and are for the service role only", () => {
@@ -1012,7 +1066,7 @@ describe("OPS-02: every public path has a named limit", () => {
       for (const fn of entry.functions ?? []) {
         // the page or route really reaches it: an .rpc("<fn>" call in the file or in what it imports
         expect(new RegExp(`\\.rpc\\(\\s*"${fn}"`).test(code), `${path} calls .rpc("${fn}"`).toBe(true);
-        // judged once per function across the entries (the joined migrations are large; a function is named by many entries)
+        // judged from one index of the joined migrations (they are large; a function is named by many entries)
         expect(migrationFacts(fn).defined, `${path}: public.${fn}`).toBe(true);
         expect(migrationFacts(fn).grantedToService, `${path}: public.${fn} granted to service_role`).toBe(true);
       }
@@ -1025,14 +1079,14 @@ describe("OPS-02: every public path has a named limit", () => {
     const PREVIEW_PATH = new Set(["isPreviewBotRequest", "loadBotPreview", "botPreviewMetadata", "BotPreviewPage"]);
     const resolve = (spec: string, from: string): string | null => {
       const base = spec.startsWith("@/") ? join(ROOT, "src", spec.slice(2)) : join(from, "..", spec);
-      return [`${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((c) => existsSync(c)) ?? null;
+      return [`${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((c) => fileExists(c)) ?? null;
     };
     const IMPORTS = /^import\s+(?!type\b)\{([^}]*)\}\s+from\s+"([^"]+)";/gm;
     for (const [path, entry] of Object.entries(PUBLIC_ENTRY_POINTS)) {
       if (entry.guard !== "database") continue;
       expect(entry.sender, `${path}: say "first" or why it is left out`).toBeDefined();
       const file = entryFile(path);
-      const text = readFileSync(file, "utf8");
+      const text = readSource(file);
       const body = text.replace(IMPORTS, "");
       const helperAt = Math.min(...HELPERS.map((h) => body.indexOf(`${h}(`)).filter((i) => i >= 0));
       if (entry.sender !== "first") {
