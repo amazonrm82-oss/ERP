@@ -10,6 +10,7 @@ import { getUserNames } from "@/features/shell/queries";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
+import { campaignBlockTexts } from "./campaign-block";
 import { MERGE_FIELDS, MERGE_TABLE, type MergeType } from "./fields";
 import { must, errorCode } from "@/lib/db-read";
 
@@ -140,11 +141,14 @@ export async function loadMergePair(orgId: string, type: MergeType, keepId: stri
   // a "not relevant" status is shown with its reason, which is merged with it (RVW-9)
   const disqualified = new Set(((statuses.data ?? []) as Array<{ id: string; kind?: string }>).filter((s) => s.kind === "disqualified").map((s) => s.id));
 
+  // CAP-02 / ADS-01 (021997): a lead's or a contact's `campaign` row stands for the whole campaign block of its visit
+  const campaignTexts = type === "lead" || type === "contact" ? campaignBlockTexts(keep, dup) : null;
   const side = (r: Row): MergeSide => {
     const values: Record<string, string | null> = {};
     for (const { key } of MERGE_FIELDS[type]) {
       const v = r[key];
-      if (v === null || v === undefined || v === "") values[key] = null;
+      if (campaignTexts && key === "campaign") values[key] = r === keep ? campaignTexts[0] : campaignTexts[1];
+      else if (v === null || v === undefined || v === "") values[key] = null;
       else if (key === "branch_id" && r === dup && !pickableBranches.has(String(v))) values[key] = null;
       else if (key === "status_id" && disqualified.has(String(v)) && str(r.disqualify_reason))
         values[key] = `${lookups[key].get(String(v)) ?? "—"}: ${str(r.disqualify_reason)}`;

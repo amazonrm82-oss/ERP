@@ -1747,6 +1747,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_portal_ticket_submit_validate.sql",
       // LST-05 completion: app.segment_condition of _campaign_segment_judge.sql last (multiple choice, date with time)
       "_segment_filter_multi_datetime.sql",
+      // CAP-02 / ADS-01 redefines app.merge_columns() of _merge_gender_pick.sql, app.merge_pick_check() of
+      // _merge_branch_pick.sql and public.merge_records() of _merge_keep_old_primary.sql last (the campaign block is one pick)
+      "_merge_campaign_pick.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

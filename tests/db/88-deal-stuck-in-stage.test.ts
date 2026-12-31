@@ -893,6 +893,8 @@ const RERUN = [
   migrationFile("_portal_ticket_submit_validate.sql"),
   // LST-05 completion: app.segment_condition last (multiple choice, date with time)
   migrationFile("_segment_filter_multi_datetime.sql"),
+  // CAP-02 / ADS-01: app.merge_columns(), app.merge_pick_check() and public.merge_records() last (the campaign block)
+  migrationFile("_merge_campaign_pick.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

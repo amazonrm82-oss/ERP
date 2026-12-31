@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
+import { FIRST_SOURCE_LOCKED_HINT } from "@/features/attribution/first-source-lock";
 import { byGender, DEFAULT_TERMS, type OrgTerms } from "@/features/terminology/terms";
 import { CheckedTextField } from "@/features/data-quality/components/checked-field";
 import { useEditFocus } from "@/features/data-quality/use-edit-focus";
@@ -193,8 +194,6 @@ function RequestedProductValue({ orgId, product }: { orgId: string; product: Req
   );
 }
 
-// DQL-04: under a locked part of the first source
-export const FIRST_SOURCE_LOCKED_HINT = "המקור הראשון נעול. רק בעלים או מנהל מערכת יכולים לשנות אותו.";
 
 type EditProps = { orgId: string; lead: LeadDetailsView; sources: LeadSourceOption[]; onDone: () => void; terms: OrgTerms };
 

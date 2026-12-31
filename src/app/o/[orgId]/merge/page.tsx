@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { isMergeType, TYPE_LABELS } from "@/features/merge/fields";
 import { MergeForm } from "@/features/merge/components/merge-form";
 import { MergePicker } from "@/features/merge/components/merge-picker";
+import { campaignBlockLabel } from "@/features/merge/campaign-block";
+import { lockedMergeKeys } from "@/features/merge/first-source-lock";
 import { loadMergePair } from "@/features/merge/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid, paths } from "@/lib/paths";
@@ -27,7 +29,7 @@ export default async function MergePage({ params, searchParams }: Props) {
   const keep = typeof query.keep === "string" ? query.keep : "";
   const merge = typeof query.merge === "string" ? query.merge : "";
   if (!isMergeType(type) || !isUuid(keep)) notFound();
-  const { canDelete } = await getOrgContext(orgId);
+  const { canDelete, role } = await getOrgContext(orgId);
   const back = { href: RECORD_PATH[type](orgId, keep), label: "חזרה לרשומה" };
 
   if (!canDelete) {
@@ -55,6 +57,11 @@ export default async function MergePage({ params, searchParams }: Props) {
   const pair = await loadMergePair(orgId, type, keep, merge);
   if (!pair) notFound();
   const [kept, dup] = pair;
+  // SEG-02 / DQL-04 (021997): rows a non-admin may not take from the duplicate stay the kept record's, read-only
+  const isAdmin = role === "owner" || role === "admin";
+  const locked = lockedMergeKeys(type, kept.raw, dup.raw, isAdmin);
+  // owner 1122: the campaign block row's label depends on whether either lead carries visit data
+  const labels: Record<string, string> = type === "company" ? {} : { campaign: campaignBlockLabel(kept.raw, dup.raw) };
 
   return (
     <>
@@ -70,7 +77,7 @@ export default async function MergePage({ params, searchParams }: Props) {
           }
         />
         <CardBody>
-          <MergeForm orgId={orgId} type={type} keep={{ id: kept.id, title: kept.title, values: kept.values }} dup={{ id: dup.id, title: dup.title, values: dup.values }} />
+          <MergeForm orgId={orgId} type={type} keep={{ id: kept.id, title: kept.title, values: kept.values }} dup={{ id: dup.id, title: dup.title, values: dup.values }} locked={locked} labels={labels} />
         </CardBody>
       </Card>
     </>

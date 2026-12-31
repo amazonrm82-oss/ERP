@@ -1,13 +1,25 @@
 import { RECORD_TYPES } from "@/lib/record-types";
 
 // What can be merged, and how each field is named on the merge screen.
-// MERGE_FIELDS plus MERGE_COMPANIONS must match app.merge_columns() (latest in migration 021942, HEB-01: gender);
+// MERGE_FIELDS plus MERGE_COMPANIONS must match app.merge_columns() (latest in migration 021997, CAP-02: the campaign block);
 // tests/db/61-disqualify-reason-everywhere.test.ts compares them.
 
 export const MERGE_TYPES = ["lead", "contact", "company"] as const;
 export type MergeType = (typeof MERGE_TYPES)[number];
 
 export const MERGE_TABLE = { lead: RECORD_TYPES.lead.table, contact: RECORD_TYPES.contact.table, company: RECORD_TYPES.company.table } as const;
+
+/**
+ * CAP-02 / ADS-01 (021997): what the intake recorded about a lead's visit, merged as one block so the kept lead's
+ * attribution is never a mix of two visits. merge_records adds the rest of the block to a pick of any of its columns.
+ */
+export const LEAD_CAMPAIGN_BLOCK = ["campaign", "utm", "referrer_url", "landing_url", "gclid", "fbclid", "ctwa_clid"] as const;
+/** Owner 1126 ב: a contact's campaign block, its server-kept first-source campaign and utm (SEG-02), one pick too. */
+export const CONTACT_CAMPAIGN_BLOCK = ["campaign", "utm"] as const;
+
+/** Owner 1122: the campaign block row's label; "קמפיין" when neither lead has visit data (campaignBlockLabel()). */
+export const CAMPAIGN_VISIT_LABEL = "פרטי הקמפיין והביקור";
+export const CAMPAIGN_ONLY_LABEL = "קמפיין";
 
 export const MERGE_FIELDS: Record<MergeType, Array<{ key: string; label: string }>> = {
   lead: [
@@ -18,7 +30,8 @@ export const MERGE_FIELDS: Record<MergeType, Array<{ key: string; label: string 
     { key: "job_title", label: "תפקיד" },
     { key: "status_id", label: "סטטוס" },
     { key: "source_id", label: "מקור" },
-    { key: "campaign", label: "קמפיין" },
+    // CAP-02 / ADS-01 (021997): the whole campaign attribution of the visit, one pick (its columns in MERGE_COMPANIONS)
+    { key: "campaign", label: CAMPAIGN_VISIT_LABEL },
     { key: "budget_agorot", label: "תקציב" },
     { key: "message", label: "הודעה" },
     { key: "owner_id", label: "אחראי" },
@@ -51,6 +64,8 @@ export const MERGE_FIELDS: Record<MergeType, Array<{ key: string; label: string 
     { key: "payment_terms", label: "תנאי תשלום" },
     { key: "price_list_id", label: "מחירון" },
     { key: "gender", label: "מגדר" },
+    // owner 1126 ב (021997): the contact's campaign block, one pick (utm travels with it, MERGE_COMPANIONS)
+    { key: "campaign", label: CAMPAIGN_VISIT_LABEL },
   ],
   company: [
     { key: "name", label: "שם החברה" },
@@ -74,15 +89,21 @@ export const MERGE_FIELDS: Record<MergeType, Array<{ key: string; label: string 
 
 // Columns that travel with a picked field and are not offered on their own: the "not relevant"
 // reason goes with the status it explains (RVW-9); a phone or email with its type, the preferred channel with
-// where it came from, payment terms with their days, a company number with its country (RVW-26).
+// where it came from, payment terms with their days, a company number with its country (RVW-26), a lead's campaign text
+// with the rest of its visit's attribution (CAP-02).
 // merge_records writes every picked column in one update, so a pair is judged as a whole.
 export const MERGE_COMPANIONS: Record<MergeType, Record<string, readonly string[]>> = {
-  lead: { status_id: ["disqualify_reason"], preferred_channel: ["preferred_channel_source"] },
+  lead: {
+    status_id: ["disqualify_reason"],
+    preferred_channel: ["preferred_channel_source"],
+    campaign: LEAD_CAMPAIGN_BLOCK.filter((key) => key !== "campaign"),
+  },
   contact: {
     phone: ["phone_type"],
     email: ["email_type"],
     preferred_channel: ["preferred_channel_source"],
     payment_terms: ["payment_days"],
+    campaign: CONTACT_CAMPAIGN_BLOCK.filter((key) => key !== "campaign"),
   },
   company: { tax_id: ["country"], payment_terms: ["payment_days"] },
 };
