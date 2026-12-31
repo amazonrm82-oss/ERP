@@ -1764,6 +1764,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_won_deal_project_one_lock.sql",
       // 022040: app.ad_event_refusal() of _ad_platforms.sql last (Google's age from the click id's arrival)
       "_ad_events_merge_gaps.sql",
+      // backlog item 9 L1: app.merge_credit_approvals() of _merge_credit_approvals.sql last (the scope locks first)
+      "_merge_credit_scope_lock.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
