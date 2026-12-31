@@ -1741,6 +1741,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_automation_create_project.sql",
       // MNY-01 dormant group: public.report_money_waiting() of _money_waiting_no_sample_leads.sql last
       "_money_waiting_dormant.sql",
+      // TKT-02 portal tickets redefine app.tickets_check() of _ticket_auto_open.sql and public.portal_public() of
+      // _portal_balance_tickets.sql last, then validate the ticket's opened_via check
+      "_portal_ticket_submit.sql",
+      "_portal_ticket_submit_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

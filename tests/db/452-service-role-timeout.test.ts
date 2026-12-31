@@ -44,6 +44,8 @@ const EXCEPTIONS = {
   "public.tiktok_lead_finish": "60s",
   // TKT-05 (migration _ticket_satisfaction_survey.sql, owner (1031) א): the customer's answer on a secret link ((660) א's rule)
   "public.ticket_survey_public_submit": "60s",
+  // TKT-02 portal tickets (migration _portal_ticket_submit.sql): the customer opens a ticket on a secret link ((660) א's rule)
+  "public.portal_ticket_submit": "60s",
 };
 
 describe("ANS-645: the server role's statement timeout", () => {

@@ -888,6 +888,9 @@ const RERUN = [
   migrationFile("_automation_create_project.sql"),
   // MNY-01 dormant group: public.report_money_waiting() last
   migrationFile("_money_waiting_dormant.sql"),
+  // TKT-02 portal tickets: app.tickets_check() and public.portal_public() last, then the validation
+  migrationFile("_portal_ticket_submit.sql"),
+  migrationFile("_portal_ticket_submit_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
