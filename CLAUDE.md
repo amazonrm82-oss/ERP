@@ -2657,7 +2657,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.platform_reset_mfa`, both last redefined there; `app.reset_user_mfa` unchanged) also clears the person's feed hash in every
   business through `app.calendar_feeds_revoke_user` (definer, no grants). Test 629.
   Owner (1118): a backup-code recovery (`public.mfa_recover`, last redefined in 021998, which the owner pastes by hand because its body
-  removes rows; waiting for the paste) clears them too, only on success. Test 638.
+  removes rows; pasted by hand by the owner, md5 checked 31 December 2026) clears them too, only on success. Test 638.
 - Branding (FLD-04, migration 0103): `organizations.logo_path` (object in the PUBLIC bucket `org-logos`, `<org>/<uuid>`,
   owners/admins write, trigger `organizations_branding_check`, hint `branding:logo`) and `brand_color` (`#rrggbb`), column
   grants. `src/features/branding/`: `getOrgBranding()` (read separately, not via org_context); `BrandScope` replaces the
