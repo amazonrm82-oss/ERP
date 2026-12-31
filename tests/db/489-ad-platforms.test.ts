@@ -31,7 +31,11 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_event_refusal": "1b24f2c5d467c764b52c000aba5a1728",
   // 022040: when the lead's current click id arrived, and the deal's events re-queued for the kept lead of a merge
   "app.lead_gclid_arrived_at": "dbddd42622631e39d8f023edf15bab44",
-  "app.ad_events_merge_requeue": "b81267f9b5440c822285f83a8c5c45a8",
+  // review of bed1da17: a platform whose identifier the duplicate held too is skipped (never a second event under a new id)
+  "app.ad_events_merge_requeue": "738109823d8a8fb5278db0edf6836d12",
+  // review of bed1da17: the arrival row (a cleared click id keeps the row with no gclid) and the merge's carry of it
+  "app.lead_gclid_arrival_note": "3a5c8278e52934ae1874af11f2dd0def",
+  "app.merge_lead_gclid_arrival": "ea7ed2329c55181ea70efc82fe7cd22c",
   "app.ad_events_deal": "ead372fb12a95a2f08d0a6c042faab10",
   "app.ad_events_lead": "bee89bd9a77655a0ddcd67c9cd369025",
   "app.ad_job": "52ba2ea9fa77323663d0b7432bcfc0e6",

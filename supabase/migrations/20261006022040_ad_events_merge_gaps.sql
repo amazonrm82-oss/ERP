@@ -24,8 +24,10 @@
 --     (AFTER DELETE of a converted lead, named after the cascade's own trigger, so the duplicate's rows are already gone)
 --     queues, when the deleted lead was merged in this transaction into the deal's first lead (its `merged` entry on that
 --     lead), the deal's current stage and, when won, its won event, for that lead, through app.ad_event_queue (unchanged:
---     the kept lead's identifier, a live account, once per deal). A duplicate's event that moved (the same identifier)
---     still holds the once-row, so nothing is queued twice for one identifier. public.merge_records is unchanged.
+--     the kept lead's identifier, a live account, once per deal). A platform whose identifier the duplicate held too (the
+--     same Meta lead id or gclid, read from the duplicate's row and from the merge's snapshot of it, since the merge clears a
+--     Meta lead id it moves) is skipped: that identifier's event moved or was refused or failed (maybe after reaching the
+--     platform), and is never queued again under a new id. public.merge_records is unchanged.
 --
 -- app.ad_event_refusal (pinned by test 489) changes only in its age line. No statement starts with drop; no row is
 -- removed. Safe to run twice.
@@ -54,7 +56,8 @@ as $$
 $$;
 revoke all on function app.lead_gclid_arrived_at(public.leads) from public, anon, authenticated, service_role;
 
--- a lead's click id changed after it was made (a merge's pick of the campaign block): it arrived now
+-- a lead's click id changed after it was made (a merge's pick of the campaign block): it arrived now. A cleared click id
+-- keeps the row with no gclid (no row is removed), so no identifier lingers after the lead dropped it.
 create or replace function app.lead_gclid_arrival_note() returns trigger
 language plpgsql volatile security definer
 set search_path = ''
@@ -69,7 +72,7 @@ $$;
 revoke all on function app.lead_gclid_arrival_note() from public, anon, authenticated, service_role;
 
 create or replace trigger leads_gclid_arrival after update of gclid on public.leads
-  for each row when (new.gclid is not null and old.gclid is distinct from new.gclid)
+  for each row when (old.gclid is distinct from new.gclid)
   execute function app.lead_gclid_arrival_note();
 
 -- the `merged` entry of a lead merge (inserted while the duplicate still exists): the kept lead holding the duplicate's
@@ -247,7 +250,8 @@ set search_path = ''
 as $$
 declare
   v_deal public.deals;
-  v_first uuid;
+  v_first public.leads;
+  v_snap jsonb;
   v_mapping public.ad_event_mappings;
 begin
   if not exists (select 1 from public.ad_event_mappings m
@@ -263,15 +267,21 @@ begin
     if v_deal.id is null or v_deal.deleted_at is not null then
       return null;
     end if;
-    select l.id into v_first from public.leads l
+    select l.* into v_first from public.leads l
      where l.organization_id = old.organization_id and l.converted_deal_id = v_deal.id
        and (l.meta_lead_id is not null or l.gclid is not null)
      order by l.converted_at nulls last, l.id
      limit 1;
-    if v_first is null
-       or not exists (select 1 from public.activities a
-                       where a.organization_id = old.organization_id and a.lead_id = v_first and a.type = 'system'
-                         and a.metadata ->> 'merged_id' = old.id::text and a.created_at = now()) then
+    if v_first.id is null then
+      return null;
+    end if;
+    -- the merge's own entry on that lead (this transaction), with its snapshot of the duplicate taken before the merge
+    select a.metadata -> 'merged' into v_snap from public.activities a
+     where a.organization_id = old.organization_id and a.lead_id = v_first.id and a.type = 'system'
+       and a.metadata ->> 'merged_id' = old.id::text and a.created_at = now()
+     order by a.id
+     limit 1;
+    if not found then
       return null;
     end if;
     for v_mapping in
@@ -281,7 +291,13 @@ begin
               or (m.trigger_kind = 'deal_won' and v_deal.status = 'won'))
        order by m.platform, m.id
     loop
-      perform app.ad_event_queue(old.organization_id, v_mapping, v_first, v_deal.id);
+      -- the duplicate held the kept lead's identifier for this platform: its event moved, or was refused or failed and
+      -- may have reached the platform; never a second event under a new id
+      continue when v_mapping.platform = 'meta' and v_first.meta_lead_id is not null
+                    and v_first.meta_lead_id in (old.meta_lead_id, v_snap ->> 'meta_lead_id');
+      continue when v_mapping.platform = 'google' and v_first.gclid is not null
+                    and v_first.gclid in (old.gclid, v_snap ->> 'gclid');
+      perform app.ad_event_queue(old.organization_id, v_mapping, v_first.id, v_deal.id);
     end loop;
   exception when others then
     if sqlstate in ('40P01', '40001', '55P03') then

@@ -83,6 +83,7 @@ describe("ad events after a merge (022040)", () => {
       await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, status_id, event_name) values ($1, 'google', 'lead_status', $2, 'Qualified')", [org, mapped]);
       await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, stage_id, event_name) values ($1, 'meta', 'deal_stage', $2, 'Opportunity')", [org, firstOpen]);
       await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'meta', 'deal_won', 'Purchase')", [org]);
+      await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, stage_id, event_name) values ($1, 'google', 'deal_stage', $2, 'Opportunity')", [org, firstOpen]);
     });
   });
 
@@ -169,12 +170,96 @@ describe("ad events after a merge (022040)", () => {
     expect(after.map((e) => [e.trigger_kind, e.lead_id])).toEqual([["deal_won", keepW]]);
   });
 
-  it("(b) deleting a converted lead outside a merge queues nothing", async () => {
+  const allDealEvents = (deal: string) =>
+    asAdmin(async (q) =>
+      (await q<{ id: string; lead_id: string; platform: string; trigger_kind: string; state: string }>(
+        "select id, lead_id, platform, trigger_kind, state from app.ad_events where deal_id = $1 order by platform, trigger_kind, created_at",
+        [deal],
+      )).rows,
+    );
+
+  it("(b) the same Meta lead id with a failed (maybe delivered) deal event: nothing is queued again under a new id", async () => {
+    for (const code of ["provider", "no_consent"]) {
+      const keep = await lead({});
+      const dup = await lead({ meta: `mf-${code}-${n}` });
+      const deal = await convert(dup);
+      const [prior] = await dealEvents(deal);
+      const state = code === "provider" ? "failed" : "refused";
+      await asAdmin((q) => q("update app.ad_events set state = $2, code = $3, done_at = now() where id = $1", [prior.id, state, code]));
+      await merge(keep, dup, {});
+      // the Meta lead id moved to the kept lead (merge_records clears the duplicate's first); the failed row went with the duplicate
+      expect(await asAdmin(async (q) => (await q<{ m: string }>("select meta_lead_id as m from public.leads where id = $1", [keep])).rows[0].m)).toBe(`mf-${code}-${n}`);
+      expect(await allDealEvents(deal)).toEqual([]);
+    }
+  });
+
+  it("(b) Google: another click id gets the deal's stage for the kept lead; the same click id is never queued twice", async () => {
+    const keep = await lead({ gclid: `gk-${n}` });
+    const dup = await lead({ gclid: `gx-${n}` });
+    const deal = await convert(dup);
+    const [prior] = await allDealEvents(deal);
+    expect(prior).toMatchObject({ platform: "google", lead_id: dup, trigger_kind: "deal_stage" });
+    await asAdmin((q) => q("update app.ad_events set state = 'sent', done_at = now() where id = $1", [prior.id]));
+    await merge(keep, dup, {});
+    const after = await allDealEvents(deal);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ platform: "google", lead_id: keep, trigger_kind: "deal_stage", state: "queued" });
+    expect(after[0].id).not.toBe(prior.id);
+
+    // the same click on both (block not picked): the duplicate's failed event is not followed by a new one
+    const click = `gs-${n}`;
+    const keep2 = await lead({ gclid: click });
+    const dup2 = await lead({ gclid: click });
+    const deal2 = await convert(dup2);
+    const [prior2] = await allDealEvents(deal2);
+    await asAdmin((q) => q("update app.ad_events set state = 'failed', code = 'provider', done_at = now() where id = $1", [prior2.id]));
+    await merge(keep2, dup2, {});
+    expect(await allDealEvents(deal2)).toEqual([]);
+  });
+
+  it("(b) a merge in one business queues nothing in another", async () => {
+    const otherOwner = await createUser("adm-other");
+    const other = await createOrg(otherOwner.id, "עסק אחר מודעות");
+    const otherCount = () =>
+      asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int as n from app.ad_events where organization_id = $1", [other])).rows[0].n);
+    const before = await otherCount();
+    const keep = await lead({ meta: `mok-${n}` });
+    const dup = await lead({ meta: `mod-${n}` });
+    const deal = await convert(dup);
+    await merge(keep, dup, {});
+    expect((await dealEvents(deal)).map((e) => e.lead_id)).toEqual([keep]);
+    expect(await otherCount()).toBe(before);
+    expect(
+      await asAdmin(async (q) =>
+        (await q<{ n: number }>("select count(*)::int as n from app.ad_events e join public.leads l on l.id = e.lead_id where l.organization_id <> e.organization_id")).rows[0].n,
+      ),
+    ).toBe(0);
+  });
+
+  it("(b) a purge of a converted lead outside a merge queues nothing, even when another lead could take the deal's events", async () => {
     const solo = await lead({ meta: `mo-${n}` });
     const deal = await convert(solo);
     expect(await dealEvents(deal)).toHaveLength(1);
+    // a second lead with its own Meta lead id is linked to the same deal (as an older conversion would leave it), so after
+    // the purge it is the deal's first lead: there IS something a re-queue could send, and nothing is sent
+    const second = await lead({ meta: `mo2-${n}` });
+    await asAdmin((q) =>
+      q("update public.leads set converted_at = now() + interval '1 minute', converted_deal_id = $2 where id = $1", [second, deal]),
+    );
+    expect(await dealEvents(deal)).toHaveLength(1);
     await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [solo]));
     await asAdmin((q) => q("select app.merge_delete_duplicate($1, 'leads', $2)", [org, solo]));
-    expect(await dealEvents(deal)).toEqual([]);
+    expect(await allDealEvents(deal)).toEqual([]);
+    expect(await asAdmin(async (q) => (await q("select 1 from app.ad_events where lead_id = $1", [second])).rowCount)).toBe(0);
+  });
+
+  it("(a) a cleared click id keeps the row with no identifier", async () => {
+    const keep = await lead({});
+    const dup = await lead({ gclid: `gz-${n}` });
+    await merge(keep, dup, { campaign: "merge" });
+    await asAdmin((q) => q("update public.leads set gclid = null where id = $1", [keep]));
+    expect(
+      (await asAdmin(async (q) => (await q<{ gclid: string | null }>("select gclid from app.lead_gclid_arrivals where lead_id = $1", [keep])).rows)),
+    ).toEqual([{ gclid: null }]);
   });
 });
