@@ -174,7 +174,7 @@ jobs:
         if: inputs.card_shots == true
         env:
           E2E_SHOTS_WIDTHS: "375,1440"
-        run: node tests/e2e/screens.mjs "$E2E_ARTIFACTS/card-shots" lead contact company
+        run: node tests/e2e/screens.mjs "$E2E_ARTIFACTS/card-shots" lead deal contact company
       - name: Upload record card screenshots
         if: always() && steps.card_shots.outcome == 'success'
         uses: actions/upload-artifact@v7
