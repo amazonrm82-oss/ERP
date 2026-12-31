@@ -4,7 +4,9 @@ import { headers } from "next/headers";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
+import { PortalTicketForm } from "@/features/customer-portal/components/portal-ticket-form";
 import { PortalView } from "@/features/customer-portal/components/portal-view";
+import { portalTicketPath } from "@/features/customer-portal/public";
 import { getPublicPortal, PORTAL_MESSAGES } from "@/features/customer-portal/public-server";
 import { isPreviewBotRequest } from "@/features/link-preview/bot-request";
 import { clientIp } from "@/lib/keyed-ip-hash";
@@ -69,6 +71,8 @@ export default async function PublicPortalPage({ params, searchParams }: Props) 
           </p>
         ) : null}
         <PortalView token={token} portal={page} />
+        {/* TKT-02 portal tickets: only while a ticket can be opened (the tickets key and a writable business) */}
+        {page.ticketForm ? <PortalTicketForm submitPath={portalTicketPath(token)} /> : null}
         <PublicPageFooter builtWith={page.builtWith} />
       </main>
     </BrandScope>

@@ -18,6 +18,7 @@ const TOKEN_PREFIXES = [
   "/api/forms/fill/",
   "/api/forms/nps/",
   "/api/forms/csat/",
+  "/api/forms/portal/",
   "/api/forms/lib/",
   "/api/forms/order/",
   "/api/forms/prefs/",
@@ -66,7 +67,7 @@ const TOKEN_PREFIXES = [
 ] as const;
 // a form's own link (/f/<token>, /api/forms/<token>): the next segment, unless it is one of the fixed words above
 const FORM_PREFIXES: { prefix: string; fixed: readonly string[] }[] = [
-  { prefix: "/api/forms/", fixed: ["biz", "booking", "card", "csat", "digest-stop", "doc", "lib", "nps", "order", "prefs", "privacy", "quote", "sign", "statement", "unsub", "waitlist-stop", "widget"] },
+  { prefix: "/api/forms/", fixed: ["biz", "booking", "card", "csat", "digest-stop", "doc", "lib", "nps", "order", "portal", "prefs", "privacy", "quote", "sign", "statement", "unsub", "waitlist-stop", "widget"] },
   { prefix: "/f/", fixed: ["ads", "agency", "biz", "book", "card", "csat", "digest-stop", "doc", "lib", "nps", "order", "portal", "prefs", "privacy", "project", "quote", "q", "sign", "statement", "unsub", "w", "waitlist-stop", "widget", "embed.js"] },
 ];
 

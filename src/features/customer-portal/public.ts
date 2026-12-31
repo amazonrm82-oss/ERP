@@ -76,6 +76,9 @@ const answerSchema = z.object({
     .object({ open_agorot: money, overdue_agorot: money, credit_agorot: money })
     .nullable()
     .optional(),
+  // TKT-02 portal tickets: the form "פנייה חדשה" shows only while a ticket can be opened (the key and a writable business);
+  // optional so the page keeps working against a database without it
+  ticket_form: z.boolean().optional(),
   built_with: z.boolean(),
 });
 
@@ -120,6 +123,7 @@ export type PublicPortal = {
   projects: Section<PortalProject>;
   tickets: Section<PortalTicket>;
   balance: PortalBalance | null;
+  ticketForm: boolean;
   builtWith: boolean;
 };
 
@@ -183,6 +187,7 @@ export function publicPortalFrom(data: unknown): PublicPortal | null {
       replies: t.replies.map((r) => ({ on: r.on, channelLabel: TICKET_CHANNEL_LABELS[r.channel as TicketChannel] ?? "אחר" })),
     })),
     balance: a.balance ? { openAgorot: a.balance.open_agorot, overdueAgorot: a.balance.overdue_agorot, creditAgorot: a.balance.credit_agorot } : null,
+    ticketForm: a.ticket_form === true,
     builtWith: a.built_with,
   };
 }
@@ -192,3 +197,37 @@ export function portalEmpty(p: PublicPortal): boolean {
   const balanceShown = p.balance !== null && (p.balance.openAgorot > 0 || p.balance.creditAgorot > 0);
   return !balanceShown && [p.quotes, p.documents, p.payments, p.acceptedQuotes, p.orders, p.projects, p.tickets].every((s) => !s || s.items.length === 0);
 }
+
+// TKT-02 portal tickets (owner, 31 December 2026): the customer opens a support ticket from the portal: subject and text only
+// (no files), through public.portal_ticket_submit (service_role only).
+export const PORTAL_TICKET_SUBJECT_MAX = 120;
+export const PORTAL_TICKET_BODY_MAX = 2000;
+export const portalTicketPath = (token: string) => `/api/forms/portal/${token}/ticket`;
+
+const ticketBodySchema = z.object({
+  subject: z.string().max(PORTAL_TICKET_SUBJECT_MAX * 4),
+  body: z.string().max(PORTAL_TICKET_BODY_MAX * 4),
+  website_url: z.string().max(500).optional().nullable(),
+});
+
+/** The posted ticket {subject, body, website_url?} (the honeypot), or null for any other shape. */
+export function portalTicketFrom(data: unknown): { subject: string; body: string; honeypot: string | null } | null {
+  const parsed = ticketBodySchema.safeParse(data);
+  if (!parsed.success) return null;
+  return { subject: parsed.data.subject, body: parsed.data.body, honeypot: parsed.data.website_url ?? null };
+}
+
+export const PORTAL_TICKET_TEXTS = {
+  title: "פנייה חדשה",
+  intro: "יש שאלה או בעיה? כתבו לנו כאן ונחזור אליכם.",
+  subject: "נושא",
+  body: "תוכן הפנייה",
+  submit: "שליחה",
+  pending: "שולחים…",
+  sent: "הפנייה התקבלה. נחזור אליכם בהקדם.",
+  subjectError: `נא לכתוב נושא, עד ${PORTAL_TICKET_SUBJECT_MAX} תווים.`,
+  bodyError: `נא לכתוב את תוכן הפנייה, עד ${PORTAL_TICKET_BODY_MAX} תווים.`,
+  unavailable: "אי אפשר לפתוח פנייה מכאן כרגע. לפרטים פנו לעסק.",
+  notFound: "הקישור אינו זמין. לקבלת קישור פנו לעסק ששלח אותו.",
+  error: "השליחה לא הצליחה. נסו שוב בעוד רגע.",
+} as const;

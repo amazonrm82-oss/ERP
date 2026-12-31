@@ -347,6 +347,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: PAGE_TEXT,
     sender: "first",
   },
+  // TKT-02 portal tickets (owner, 31 December 2026): the customer opens a support ticket from the portal
+  "/api/forms/portal/[token]/ticket": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "portal_ticket_submit"],
+    limit: SENDER + "a view of the portal (the page's counters: 120 per link, 60 per sender in 10 min, after the lookup), then 5 tickets per portal link in 10 min and 20 a day; honeypot answered like a success",
+    refusal: JSON_429,
+    sender: "first",
+  },
   "/f/portal/[token]/go/[ref]": {
     guard: "database",
     functions: ["public_sender_check", "public_sender_miss", "portal_open"],

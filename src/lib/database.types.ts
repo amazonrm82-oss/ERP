@@ -7557,6 +7557,11 @@ export type Database = {
       portal_link_status: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: Json };
       portal_open: { Args: { p_token: string; p_ref: string; p_ip_hash?: string | null }; Returns: Json };
       portal_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      // TKT-02 portal tickets (service_role only): the customer opens a support ticket from their portal
+      portal_ticket_submit: {
+        Args: { p_token: string; p_ip_hash?: string | null; p_subject?: string | null; p_body?: string | null; p_honeypot?: string | null };
+        Returns: Json;
+      };
       statement_link_create: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: string };
       statement_link_revoke: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: boolean };
       statement_link_status: { Args: { p_org: string; p_contact?: string | null; p_company?: string | null }; Returns: Json };
