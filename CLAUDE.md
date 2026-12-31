@@ -2973,7 +2973,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   person's right), pre-ticked only when an active auto-open template matches the deal (`won-project.ts` mirrors `app.deals_project_auto`;
   the automatic opening still runs when unticked). It calls `public.project_create_for_won_deal` (invoker: a won, live, readable deal; a
   per-deal advisory lock; `app.won_deal_project_facts`, definer, members only, counts every project of the deal whatever the caller sees;
-  `project_create` from inside with the deal's usable owner, else the closer), answering created|exists|refused only. EXP-02 (021988):
+  `project_create` from inside with the deal's usable owner, else the closer; owner (1125) ב: when the closer may not write a project in that owner's name, nothing is made and the answer is `owner_only`, never the closer's name instead), answering created|exists|owner_only|refused only; only a person `app.can_write` allows. EXP-02 (021988):
   `public.project_profitability` (invoker; the project read, keys `projects` + `expenses`, `app.can_view_costs`; revenue and product cost by
   `app.deal_profit_rows` of the project's deal, a hidden deal = null figures; expenses linked to the project only, as `project_budget`).
   Tests 632, 636.
