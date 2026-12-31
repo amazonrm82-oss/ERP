@@ -20,12 +20,17 @@ import { FollowButton } from "@/features/followers/components/follow-button";
 import { ShareButton } from "@/features/record-shares/components/share-button";
 import { getFollowState } from "@/features/followers/queries";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { TrashRecordButton } from "@/components/trash-record-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
+import { CollapsibleCard } from "@/components/ui/collapsible-card";
+import { BackIcon } from "@/components/ui/icons";
+import { MoreActions } from "@/components/ui/more-actions";
+import { RecordStickyBar } from "@/features/record-card/components/record-sticky-bar";
+import { DEAL_JUMP_LINKS, DEAL_SECTION_IDS } from "@/features/deals/jump-links";
 import { PrintButton } from "@/features/print/components/print-button";
 import { PrintHeader } from "@/features/print/components/print-header";
 import { Timeline } from "@/features/activities/components/timeline";
@@ -269,81 +274,115 @@ export default async function DealPage({ params, searchParams }: Props) {
     <>
       {/* GAP-11: the card on paper (business name, printed at; the screen tools are left out) */}
       <PrintHeader orgName={context.org.name} timeZone={context.org.timeZone} />
-      <PageHeader
-        title={deal.name}
-        description={deal.pipelineName ? `תהליך המכירה "${deal.pipelineName}"` : undefined}
-        back={{ href: paths.deals(orgId), label: terms.deal.plural }}
-        actions={
-          <>
-            <Badge tone={status.tone}>{status.label}</Badge>
-            <PrintButton />
-            <FollowButton orgId={orgId} subject={{ kind: "deal", id: deal.id }} state={follow} />
-            {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
-            <Suspense fallback={null}>
-              <ShareButton orgId={orgId} kind="deal" recordId={deal.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
-            </Suspense>
-            {dealBillingId ? (
-              <TextLink href={recurringBillingPath(orgId, dealBillingId)} className="text-sm">
-                החיוב החוזר
-              </TextLink>
-            ) : recurringAccess.canManage && deal.status === "won" && hasRecurringLines ? (
-              <BillingFromDealButton orgId={orgId} dealId={deal.id} texts={billingFromDealTexts(terms)} />
-            ) : null}
-            {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="deal" recordId={deal.id} /></Suspense> : null}
-            {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
-                Suspense so the page renders first */}
-            {context.canWrite ? (
-              <Suspense fallback={null}>
-                <SendEmailButton
-                  orgId={orgId}
-                  kind="deal"
-                  recordId={deal.id}
-                  userName={context.user.displayName}
-                  businessName={context.org.name}
-                  timeZone={context.org.timeZone}
-                  canManageTemplates={isAdminRole(context.role)}
+      {/* the link back to the list, as PageHeader drew it (left out of the sticky part, to keep it small) */}
+      <Link href={paths.deals(orgId)} className="mb-2 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink print:hidden">
+        <BackIcon className="size-4" />
+        {terms.deal.plural}
+      </Link>
+      {/* issue #32 1.2 (owner 30 December 2026): the name, the status badge and the actions stay in place while the page
+          scrolls, with the WhatsApp button to the deal's contact (the deal's contact details) under them; 1.3: the jump links */}
+      <RecordStickyBar
+        links={DEAL_JUMP_LINKS}
+        head={
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-title leading-tight text-balance break-words">{deal.name}</h1>
+              {deal.pipelineName ? <p className="mt-1 text-md text-ink-soft">{`תהליך המכירה "${deal.pipelineName}"`}</p> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={status.tone}>{status.label}</Badge>
+              {/* issue #32 1.6, the lead card's pattern (issue #30): one main action ("שליחת אימייל"), one secondary ("מעקב"),
+                  and every other action of the card in "עוד פעולות" (the same components; an action that opens a window opens it
+                  from there) */}
+              {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
+                  Suspense so the page renders first */}
+              {context.canWrite ? (
+                <Suspense fallback={null}>
+                  <SendEmailButton
+                    orgId={orgId}
+                    kind="deal"
+                    recordId={deal.id}
+                    userName={context.user.displayName}
+                    businessName={context.org.name}
+                    timeZone={context.org.timeZone}
+                    canManageTemplates={isAdminRole(context.role)}
+                    primary
+                  />
+                </Suspense>
+              ) : null}
+              <FollowButton orgId={orgId} subject={{ kind: "deal", id: deal.id }} state={follow} />
+              {/* in the sticky top part: the panel scrolls inside when the window is short (issue #32) */}
+              <MoreActions panelClassName="sm:max-h-[calc(100dvh-8rem)] sm:overflow-y-auto">
+                {/* SMS-02: an SMS to the customer from a template; its reads wait in Suspense too */}
+                {context.canWrite ? (
+                  <Suspense fallback={null}>
+                    <SendSmsButton
+                      orgId={orgId}
+                      kind="deal"
+                      recordId={deal.id}
+                      userName={context.user.displayName}
+                      businessName={context.org.name}
+                      timeZone={context.org.timeZone}
+                      canManageTemplates={isAdminRole(context.role)}
+                    />
+                  </Suspense>
+                ) : null}
+                {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
+                {context.canWrite ? (
+                  <Suspense fallback={null}>
+                    <SendWhatsAppButton orgId={orgId} kind="deal" recordId={deal.id} timeZone={context.org.timeZone} />
+                  </Suspense>
+                ) : null}
+                {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
+                <Suspense fallback={null}>
+                  <ShareButton orgId={orgId} kind="deal" recordId={deal.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
+                </Suspense>
+                {context.canWrite ? <Suspense fallback={null}><ManualAutomationsButton orgId={orgId} entity="deal" recordId={deal.id} /></Suspense> : null}
+                {dealBillingId ? (
+                  <TextLink href={recurringBillingPath(orgId, dealBillingId)} className="text-sm">
+                    החיוב החוזר
+                  </TextLink>
+                ) : recurringAccess.canManage && deal.status === "won" && hasRecurringLines ? (
+                  <BillingFromDealButton orgId={orgId} dealId={deal.id} texts={billingFromDealTexts(terms)} />
+                ) : null}
+                {/* GAP-04: the record's summary to send outside the system (before in its own row under the header) */}
+                <ShareSummary
+                  text={recordSummary(deal.name, [
+                    [terms.contact.singular, deal.contactName],
+                    ["טלפון", deal.contactPhone],
+                    ["חברה", deal.companyName],
+                    ["שלב", stage?.name],
+                    ["סכום", amount ? formatMoney(amount) : null],
+                    ["תאריך סגירה צפוי", deal.expected_close_date ? formatDate(deal.expected_close_date) : null],
+                    ["הכנסה חוזרת", recurringText(deal.billing_kind, shownRecurringAmount(deal.recurring_amount_agorot, deal.recurring_amount_auto))],
+                    ["תאריך חידוש", deal.renewal_date ? formatDate(deal.renewal_date) : null],
+                  ])}
                 />
-              </Suspense>
-            ) : null}
-            {/* SMS-02: an SMS to the customer from a template; its reads wait in Suspense too */}
-            {context.canWrite ? (
-              <Suspense fallback={null}>
-                <SendSmsButton
-                  orgId={orgId}
-                  kind="deal"
-                  recordId={deal.id}
-                  userName={context.user.displayName}
-                  businessName={context.org.name}
-                  timeZone={context.org.timeZone}
-                  canManageTemplates={isAdminRole(context.role)}
-                />
-              </Suspense>
-            ) : null}
-            {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
-            {context.canWrite ? (
-              <Suspense fallback={null}>
-                <SendWhatsAppButton orgId={orgId} kind="deal" recordId={deal.id} timeZone={context.org.timeZone} />
-              </Suspense>
-            ) : null}
-            {/* AI-04 (705) א: a WhatsApp message to the deal's contact (WA-01's window), with the AI draft written from the
-                deal; (708) א logged on the deal's and the contact's timelines */}
-            {context.canWrite && deal.contactWhatsapp ? (
-              <WhatsappButton
-                phoneE164={deal.contactWhatsapp.phoneE164}
-                orgId={orgId}
-                subject={{ kind: "deal", id: deal.id }}
-                name={deal.contactName ?? deal.contactWhatsapp.fullName ?? ""}
-                values={recordTemplateValues(
-                  { firstName: deal.contactWhatsapp.firstName, fullName: deal.contactWhatsapp.fullName, gender: deal.contactWhatsapp.gender },
-                  context,
-                )}
-                ai={aiDraftOn ? { kind: "deal", recordId: deal.id, tone: aiDraftOn.tone } : undefined}
-                logContactId={deal.contactWhatsapp.id}
-              />
-            ) : null}
-          </>
+                <PrintButton />
+              </MoreActions>
+            </div>
+          </header>
         }
-      />
+      >
+        <div className="mt-2 empty:hidden print:hidden">
+          {/* AI-04 (705) א: a WhatsApp message to the deal's contact (WA-01's window), with the AI draft written from the
+              deal; (708) א logged on the deal's and the contact's timelines */}
+          {context.canWrite && deal.contactWhatsapp ? (
+            <WhatsappButton
+              phoneE164={deal.contactWhatsapp.phoneE164}
+              orgId={orgId}
+              subject={{ kind: "deal", id: deal.id }}
+              name={deal.contactName ?? deal.contactWhatsapp.fullName ?? ""}
+              values={recordTemplateValues(
+                { firstName: deal.contactWhatsapp.firstName, fullName: deal.contactWhatsapp.fullName, gender: deal.contactWhatsapp.gender },
+                context,
+              )}
+              ai={aiDraftOn ? { kind: "deal", recordId: deal.id, tone: aiDraftOn.tone } : undefined}
+              logContactId={deal.contactWhatsapp.id}
+            />
+          ) : null}
+        </div>
+      </RecordStickyBar>
 
       {copyNotice ? (
         <p role="status" className="mb-4 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
@@ -359,20 +398,6 @@ export default async function DealPage({ params, searchParams }: Props) {
               : "כדאי לקבוע משימה הבאה או לתעד מה קרה."}</span>
         </p>
       ) : null}
-      <div className="mb-5 print:hidden">
-        <ShareSummary
-          text={recordSummary(deal.name, [
-            [terms.contact.singular, deal.contactName],
-            ["טלפון", deal.contactPhone],
-            ["חברה", deal.companyName],
-            ["שלב", stage?.name],
-            ["סכום", amount ? formatMoney(amount) : null],
-            ["תאריך סגירה צפוי", deal.expected_close_date ? formatDate(deal.expected_close_date) : null],
-            ["הכנסה חוזרת", recurringText(deal.billing_kind, shownRecurringAmount(deal.recurring_amount_agorot, deal.recurring_amount_auto))],
-            ["תאריך חידוש", deal.renewal_date ? formatDate(deal.renewal_date) : null],
-          ])}
-        />
-      </div>
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* On phones the record's own details come before its history. */}
@@ -407,14 +432,19 @@ export default async function DealPage({ params, searchParams }: Props) {
             <RecordQuotesCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={hasQuotes && canEdit} />
           </Suspense>
           {/* ORD-01: the deal's orders while the orders module is on */}
-          {/* SGN-02: documents sent from this deal for signature, and the signed PDFs */}
-          <Suspense fallback={null}>
-            <RecordSignaturesCard orgId={orgId} kind="deal" recordId={deal.id} canEdit={canEdit} />
-          </Suspense>
-          {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
-          <Suspense fallback={null}>
-            <LibraryLinksCard orgId={orgId} record={{ kind: "deal", id: deal.id }} recipient={{ name: null, phoneE164: null, email: null }} canEditRecord={canEdit} />
-          </Suspense>
+          {/* SGN-02: documents sent from this deal for signature, and the signed PDFs; issue #32 1.4: collapsed (CollapsibleCard),
+              open by itself while the card marks it holds something */}
+          <CollapsibleCard titleId={`signatures-${deal.id}`}>
+            <Suspense fallback={null}>
+              <RecordSignaturesCard orgId={orgId} kind="deal" recordId={deal.id} canEdit={canEdit} />
+            </Suspense>
+          </CollapsibleCard>
+          {/* LIB-02: library items sent by a tracked link, and when the customer opened them; issue #32 1.4: collapsed */}
+          <CollapsibleCard titleId={`library-links-${deal.id}`}>
+            <Suspense fallback={null}>
+              <LibraryLinksCard orgId={orgId} record={{ kind: "deal", id: deal.id }} recipient={{ name: null, phoneE164: null, email: null }} canEditRecord={canEdit} />
+            </Suspense>
+          </CollapsibleCard>
           <Suspense fallback={null}>
             <RecordOrdersCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit} dealWon={deal.status === "won"} />
           </Suspense>
@@ -434,24 +464,33 @@ export default async function DealPage({ params, searchParams }: Props) {
           <Suspense fallback={null}>
             <DealProfitCard orgId={orgId} dealId={deal.id} />
           </Suspense>
-          {/* CMS-03: the commission split (only with the commissions key); owner (931) ב: owners and admins split it */}
-          <Suspense fallback={null}>
-            <CommissionSplitsCard
-              orgId={orgId}
-              dealId={deal.id}
-              ownerId={deal.owner_id}
-              mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin")}
-              teamId={deal.team_id}
-              viewer={{ userId: context.user.id, role: context.role }}
-            />
-          </Suspense>
-          <Suspense fallback={null}>
-            <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
-          </Suspense>
+          {/* CMS-03: the commission split (only with the commissions key); owner (931) ב: owners and admins split it;
+              issue #32 1.4: collapsed, open by itself while a share is set */}
+          <CollapsibleCard titleId={`splits-${deal.id}`}>
+            <Suspense fallback={null}>
+              <CommissionSplitsCard
+                orgId={orgId}
+                dealId={deal.id}
+                ownerId={deal.owner_id}
+                mayEdit={context.canWrite && (context.role === "owner" || context.role === "admin")}
+                teamId={deal.team_id}
+                viewer={{ userId: context.user.id, role: context.role }}
+              />
+            </Suspense>
+          </CollapsibleCard>
+          {/* issue #32 1.3: "פעילות" */}
+          <div id={DEAL_SECTION_IDS.activity}>
+            <Suspense fallback={null}>
+              <Timeline orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} filter={tl} chatImport={canEdit} />
+            </Suspense>
+          </div>
           {/* GAP-11: the files list prints (names, dates, uploaders); the card hides itself on paper when empty */}
-          <Suspense fallback={null}>
-            <RecordFiles orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
-          </Suspense>
+          {/* issue #32 1.3: "מסמכים" */}
+          <div id={DEAL_SECTION_IDS.documents} className="empty:hidden">
+            <Suspense fallback={null}>
+              <RecordFiles orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} userId={context.user.id} isAdmin={isAdminRole(context.role)} />
+            </Suspense>
+          </div>
           <div className="space-y-5 print:hidden empty:hidden">
             <Suspense fallback={null}>
               <RecordHistory orgId={orgId} entityType="deals" entityId={deal.id} />
@@ -460,37 +499,60 @@ export default async function DealPage({ params, searchParams }: Props) {
         </div>
 
         <div className="order-1 space-y-5 lg:order-2">
-
-          {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
-          <Suspense fallback={null}>
-            <AiRecordCard
+          {/* issue #32 1.1 (owner 30 December 2026): the deal's details, its stage, tasks and meetings first; then the rest in its
+              old order */}
+          {/* issue #32 1.3: "פרטים" */}
+          <div id={DEAL_SECTION_IDS.details}>
+            <DealDetailsCard
+              layout={cardLayout}
+              key={focus ?? "view"}
+              focus={focus}
               orgId={orgId}
-              kind="deal"
-              recordId={deal.id}
-              role={context.role}
-              canWrite={context.canWrite}
-              userId={context.user.id}
               canEdit={canEdit}
-              timeZone={context.org.timeZone}
+              companies={companies}
+              lossReasons={lossOptions}
               deal={{
+                id: deal.id,
                 name: deal.name,
-                amountAgorot: amount,
-                ownerId: deal.owner_id,
-                stageKind: stage?.kind ?? null,
-                closeWindow,
-                lossReasons: lossOptions,
-                competitor: deal.competitor,
+                status: deal.status,
+                contactId: deal.contact_id,
+                contactName: deal.contactName,
+                companyId: deal.company_id,
+                companyName: deal.companyName,
+                lostReason: lossReason?.name ?? deal.lost_reason,
                 lossReason: lossReason ? { id: lossReason.id, name: lossReason.name } : null,
-                term: terms.deal,
+                competitor: deal.competitor,
+                branch: { id: deal.branch_id, name: branchName(branchPicker.options, deal.branch_id), pick: branchPicker.pick, options: branchPicker.options },
+                amountText: formatMoney(amount),
+                // a one-time deal's 0 is "empty" (DEAL-07): left empty, a deal made recurring gets its first-year value
+                amountInput: amount === 0 && !deal.billing_kind ? "" : agorotInput(amount),
+                amountAuto: deal.amount_auto === true,
+                amountSource: deal.amount_source,
+                amountQuoteMark: amountQuote === undefined ? null : quoteAmountMark(amountQuote),
+                expectedCloseDate: deal.expected_close_date,
+                expectedCloseText: deal.expected_close_date ? formatDate(deal.expected_close_date) : null,
+                recurring: {
+                  kind: deal.billing_kind,
+                  kindText: BILLING_KIND_LABELS[billingKindOf(deal.billing_kind)],
+                  amountText: recurringText(deal.billing_kind, shownRecurringAmount(deal.recurring_amount_agorot, deal.recurring_amount_auto)),
+                  amountInput: agorotInput(shownRecurringAmount(deal.recurring_amount_agorot, deal.recurring_amount_auto)),
+                  amountAuto: deal.recurring_amount_auto === true,
+                  startDate: deal.recurring_start_date,
+                  startText: deal.recurring_start_date ? formatDate(deal.recurring_start_date) : null,
+                  renewalDate: deal.renewal_date,
+                  renewalText: deal.renewal_date ? formatDate(deal.renewal_date) : null,
+                },
+                // DEAL-04: a day the close window picked is kept at midday, so the day is shown, not the hour
+                closedAtText: deal.closed_at ? formatDate(zoneDate(new Date(deal.closed_at), context.org.timeZone)) : null,
+                ownerName: deal.ownerName,
+                // GAP-12: an imported record shows its original creation day first
+                createdAtText: createdLineText(formatDateTime(deal.created_at), deal.original_created_on ? formatDate(deal.original_created_on) : null),
+                custom: { definitions: fields, values: { ...asCustomValues(deal.custom_fields), ...computed[deal.id] }, builtins: { "builtin:stage": deal.stage_id, "builtin:pipeline": deal.pipeline_id } },
               }}
+              terms={terms}
             />
-          </Suspense>
-          <Suspense fallback={null}>
-            <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
-          </Suspense>
-          <Suspense fallback={null}>
-            <RecordMeetings orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
-          </Suspense>
+          </div>
+
           <Card aria-labelledby="deal-stage-title">
             <CardHeader id="deal-stage-title" title="שלב" />
             <CardBody>
@@ -527,99 +589,100 @@ export default async function DealPage({ params, searchParams }: Props) {
             </CardBody>
           </Card>
 
-          {/* PLB-01: the current stage's checklist (only with the plan key and items); its reads wait in Suspense */}
-          {stage && stage.kind === "open" && deal.status === "open" ? (
+          {/* issue #32 1.3: "משימות ופגישות" */}
+          <div id={DEAL_SECTION_IDS.tasks} className="space-y-5 empty:hidden">
             <Suspense fallback={null}>
-              <DealChecklistSection orgId={orgId} dealId={deal.id} stageId={stage.id} stageName={stage.name} canEdit={canEdit && context.canWrite} />
+              <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} whatsapp={whatsappListContext(context)} />
             </Suspense>
-          ) : null}
-          {/* PLB-02: the call scripts and objection answers of the current stage (only with the plan key) */}
-          {stage && deal.status === "open" ? (
             <Suspense fallback={null}>
-              <DealScriptsSection orgId={orgId} stageId={stage.id} stageName={stage.name} />
+              <RecordMeetings orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
             </Suspense>
-          ) : null}
-          {/* GOL-05: the rep's forecast category (only with the plan key, open deals) */}
-          {deal.status === "open" ? (
-            <Suspense fallback={null}>
-              <ForecastCategorySection orgId={orgId} dealId={deal.id} value={deal.forecast_category} canEdit={canEdit && context.canWrite} />
-            </Suspense>
-          ) : null}
-          {/* DQL-01: what is still missing matters while the deal is open */}
-          <div className="print:hidden empty:hidden">
-            {deal.status === "open" ? <Suspense fallback={null}><CompletenessCard orgId={orgId} type="deal" id={deal.id} editBase={canEdit ? paths.deal(orgId, deal.id) : null} /></Suspense> : null}
           </div>
-          <DealDetailsCard
-            layout={cardLayout}
-            key={focus ?? "view"}
-            focus={focus}
-            orgId={orgId}
-            canEdit={canEdit}
-            companies={companies}
-            lossReasons={lossOptions}
-            deal={{
-              id: deal.id,
-              name: deal.name,
-              status: deal.status,
-              contactId: deal.contact_id,
-              contactName: deal.contactName,
-              companyId: deal.company_id,
-              companyName: deal.companyName,
-              lostReason: lossReason?.name ?? deal.lost_reason,
-              lossReason: lossReason ? { id: lossReason.id, name: lossReason.name } : null,
-              competitor: deal.competitor,
-              branch: { id: deal.branch_id, name: branchName(branchPicker.options, deal.branch_id), pick: branchPicker.pick, options: branchPicker.options },
-              amountText: formatMoney(amount),
-              // a one-time deal's 0 is "empty" (DEAL-07): left empty, a deal made recurring gets its first-year value
-              amountInput: amount === 0 && !deal.billing_kind ? "" : agorotInput(amount),
-              amountAuto: deal.amount_auto === true,
-              amountSource: deal.amount_source,
-              amountQuoteMark: amountQuote === undefined ? null : quoteAmountMark(amountQuote),
-              expectedCloseDate: deal.expected_close_date,
-              expectedCloseText: deal.expected_close_date ? formatDate(deal.expected_close_date) : null,
-              recurring: {
-                kind: deal.billing_kind,
-                kindText: BILLING_KIND_LABELS[billingKindOf(deal.billing_kind)],
-                amountText: recurringText(deal.billing_kind, shownRecurringAmount(deal.recurring_amount_agorot, deal.recurring_amount_auto)),
-                amountInput: agorotInput(shownRecurringAmount(deal.recurring_amount_agorot, deal.recurring_amount_auto)),
-                amountAuto: deal.recurring_amount_auto === true,
-                startDate: deal.recurring_start_date,
-                startText: deal.recurring_start_date ? formatDate(deal.recurring_start_date) : null,
-                renewalDate: deal.renewal_date,
-                renewalText: deal.renewal_date ? formatDate(deal.renewal_date) : null,
-              },
-              // DEAL-04: a day the close window picked is kept at midday, so the day is shown, not the hour
-              closedAtText: deal.closed_at ? formatDate(zoneDate(new Date(deal.closed_at), context.org.timeZone)) : null,
-              ownerName: deal.ownerName,
-              // GAP-12: an imported record shows its original creation day first
-              createdAtText: createdLineText(formatDateTime(deal.created_at), deal.original_created_on ? formatDate(deal.original_created_on) : null),
-              custom: { definitions: fields, values: { ...asCustomValues(deal.custom_fields), ...computed[deal.id] }, builtins: { "builtin:stage": deal.stage_id, "builtin:pipeline": deal.pipeline_id } },
-            }}
-            terms={terms}
-          />
 
-          <DealContactsCard
-            orgId={orgId}
-            dealId={deal.id}
-            canEdit={canEdit}
-            items={dealContacts}
-            roles={contactRoles}
-            exclude={dealContactExclude(
-              dealContacts.map((item) => item.contactId),
-              deal.contact_id,
-            )}
-            terms={terms}
-          />
+          {/* issue #32 1.3: "עוד", the side column's other sections; 1.4: the secondary ones collapsed (CollapsibleCard), open
+              by themselves while they hold something; the AI assistant always starts collapsed (owner) */}
+          <div id={DEAL_SECTION_IDS.more} className="space-y-5 empty:hidden">
+            {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
+            <CollapsibleCard titleId="ai-card-title">
+              <Suspense fallback={null}>
+                <AiRecordCard
+                  orgId={orgId}
+                  kind="deal"
+                  recordId={deal.id}
+                  role={context.role}
+                  canWrite={context.canWrite}
+                  userId={context.user.id}
+                  canEdit={canEdit}
+                  timeZone={context.org.timeZone}
+                  deal={{
+                    name: deal.name,
+                    amountAgorot: amount,
+                    ownerId: deal.owner_id,
+                    stageKind: stage?.kind ?? null,
+                    closeWindow,
+                    lossReasons: lossOptions,
+                    competitor: deal.competitor,
+                    lossReason: lossReason ? { id: lossReason.id, name: lossReason.name } : null,
+                    term: terms.deal,
+                  }}
+                />
+              </Suspense>
+            </CollapsibleCard>
 
-          <DealContinuationCard
-            orgId={orgId}
-            deal={{ id: deal.id, name: deal.name, pipelineId: deal.pipeline_id, stageName: stage?.name ?? null, stageOpen: stage?.kind === "open" }}
-            links={links}
-            pipelines={pipelines}
-          />
+            {/* PLB-01: the current stage's checklist (only with the plan key and items); its reads wait in Suspense */}
+            {stage && stage.kind === "open" && deal.status === "open" ? (
+              <Suspense fallback={null}>
+                <DealChecklistSection orgId={orgId} dealId={deal.id} stageId={stage.id} stageName={stage.name} canEdit={canEdit && context.canWrite} />
+              </Suspense>
+            ) : null}
+            {/* PLB-02: the call scripts and objection answers of the current stage (only with the plan key); shown only while
+                the stage has scripts, so it opens with them */}
+            <CollapsibleCard titleId="deal-scripts-title" hasContent>
+              {stage && deal.status === "open" ? (
+                <Suspense fallback={null}>
+                  <DealScriptsSection orgId={orgId} stageId={stage.id} stageName={stage.name} />
+                </Suspense>
+              ) : null}
+            </CollapsibleCard>
+            {/* GOL-05: the rep's forecast category (only with the plan key, open deals); open while a category is set */}
+            <CollapsibleCard titleId="deal-forecast-title" hasContent={Boolean(deal.forecast_category)}>
+              {deal.status === "open" ? (
+                <Suspense fallback={null}>
+                  <ForecastCategorySection orgId={orgId} dealId={deal.id} value={deal.forecast_category} canEdit={canEdit && context.canWrite} />
+                </Suspense>
+              ) : null}
+            </CollapsibleCard>
+            {/* DQL-01: what is still missing matters while the deal is open */}
+            <div className="print:hidden empty:hidden">
+              {deal.status === "open" ? <Suspense fallback={null}><CompletenessCard orgId={orgId} type="deal" id={deal.id} editBase={canEdit ? paths.deal(orgId, deal.id) : null} /></Suspense> : null}
+            </div>
+            <DealContactsCard
+              orgId={orgId}
+              dealId={deal.id}
+              canEdit={canEdit}
+              items={dealContacts}
+              roles={contactRoles}
+              exclude={dealContactExclude(
+                dealContacts.map((item) => item.contactId),
+                deal.contact_id,
+              )}
+              terms={terms}
+            />
 
-          <TagPicker orgId={orgId} kind="deal" recordId={deal.id} allTags={tags} selectedIds={deal.tag_ids} canEdit={canEdit} />
+            {/* open while the deal continues another or has follow-ups */}
+            <CollapsibleCard titleId="deal-continuation-title" hasContent={Boolean(links.previous) || links.followUps.length > 0}>
+              <DealContinuationCard
+                orgId={orgId}
+                deal={{ id: deal.id, name: deal.name, pipelineId: deal.pipeline_id, stageName: stage?.name ?? null, stageOpen: stage?.kind === "open" }}
+                links={links}
+                pipelines={pipelines}
+              />
+            </CollapsibleCard>
 
+            <CollapsibleCard titleId={`tags-${deal.id}`} hasContent={deal.tag_ids.length > 0}>
+              <TagPicker orgId={orgId} kind="deal" recordId={deal.id} allTags={tags} selectedIds={deal.tag_ids} canEdit={canEdit} />
+            </CollapsibleCard>
+          </div>
         </div>
       </div>
       {/* FXU-03: out of the way of the daily work, at the very end */}

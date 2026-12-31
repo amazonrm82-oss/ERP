@@ -135,6 +135,8 @@ export async function runWave5Flow({ newPage, errors, step }) {
   const scripts = page.locator('[aria-labelledby="deal-scripts-title"]');
   await scripts.getByText("המחיר גבוה מהמתחרים").first().click();
   await scripts.getByText("מה שנכלל במחיר").waitFor();
+  // issue #32 1.4: the forecast section starts collapsed while no category is set; its title opens it
+  await page.getByRole("button", { name: "תחזית", exact: true }).click();
   await page.getByLabel("קטגוריית תחזית").selectOption("commit");
   await eventually("the forecast category", async () => (await one("select forecast_category as c from public.deals where id = $1", [deal.id])).c === "commit");
   await page.goto(`${org}/reports/leaderboard`);
