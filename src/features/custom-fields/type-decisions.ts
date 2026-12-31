@@ -100,7 +100,7 @@ export const FIELD_TYPE_SWITCHES: Record<string, SwitchPlace> = {
   "src/features/list-filters/server.ts": {
     what: "list filters",
     decisions: ALL_HANDLED,
-    note: "rich text as text, duration in minutes, status as a list. Part B: an address as text; a record link or a file holds an id, so only 'filled' / 'empty' (kind 'presence', owner 26 October 2026). Of the baseline types every one filters since LST-05's completion: a multiple choice holds an option or not, or is empty (kind 'multi'); a date with time by whole days in the business's zone (kind 'date'); a dynamic segment still leaves those two out, as app.segment_filter_holds does",
+    note: "rich text as text, duration in minutes, status as a list. Part B: an address as text; a record link or a file holds an id, so only 'filled' / 'empty' (kind 'presence', owner 26 October 2026). Of the baseline types every one filters since LST-05's completion: a multiple choice holds an option or not, or is empty (kind 'multi'); a date with time by whole days in the business's zone (kind 'date'); app.segment_filter_holds judges both the same way (021995)",
   },
   "src/features/list-columns/components/list-table.tsx": {
     what: "list cells",

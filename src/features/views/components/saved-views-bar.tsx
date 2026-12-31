@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,8 @@ type Props = {
 export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId, current, currentSort, currentColumns, teams, canSave, canShare }: Props) {
   const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  // after the rename form closes, focus goes back to its "שינוי שם" button
+  const [renameClosed, setRenameClosed] = useState(false);
   // the view in use, when the person may change it: its name, and what the list shows now
   const editable = canSave ? views.find((view) => view.id === activeViewId && view.deletable) : undefined;
 
@@ -88,7 +90,11 @@ export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId
             current={current}
             currentSort={currentSort}
             currentColumns={currentColumns}
-            onRename={() => setRenaming(true)}
+            focusRename={renameClosed}
+            onRename={() => {
+              setRenameClosed(false);
+              setRenaming(true);
+            }}
           />
         ) : null}
         {canSave && !saving ? (
@@ -98,7 +104,16 @@ export function SavedViewsBar({ orgId, objectType, listPath, views, activeViewId
         ) : null}
       </div>
       {editable && renaming ? (
-        <RenameViewForm key={editable.id} orgId={orgId} objectType={objectType} view={editable} onDone={() => setRenaming(false)} />
+        <RenameViewForm
+          key={editable.id}
+          orgId={orgId}
+          objectType={objectType}
+          view={editable}
+          onDone={() => {
+            setRenaming(false);
+            setRenameClosed(true);
+          }}
+        />
       ) : null}
       {saving ? (
         <SaveViewForm
@@ -134,11 +149,17 @@ type UpdateProps = {
   current: ViewFilters;
   currentSort: string;
   currentColumns: ColumnChoice[];
+  // the rename form just closed: the "שינוי שם" button takes the focus back
+  focusRename: boolean;
   onRename: () => void;
 };
 
 /** The view in use: put the list's current filters, sort and columns into it, or rename it (LST-04). */
-function UpdateViewButton({ orgId, objectType, view, current, currentSort, currentColumns, onRename }: UpdateProps) {
+function UpdateViewButton({ orgId, objectType, view, current, currentSort, currentColumns, focusRename, onRename }: UpdateProps) {
+  const renameRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusRename) renameRef.current?.focus();
+  }, [focusRename]);
   const [state, formAction, pending] = useActionState<FormState, FormData>(updateViewAction.bind(null, orgId, objectType, view.id), null);
   return (
     <form action={formAction} className="inline-flex flex-wrap items-center gap-1">
@@ -147,7 +168,7 @@ function UpdateViewButton({ orgId, objectType, view, current, currentSort, curre
         שמירת השינויים
         <span className="sr-only">: {view.name}</span>
       </SubmitButton>
-      <Button variant="ghost" size="sm" onClick={onRename}>
+      <Button ref={renameRef} variant="ghost" size="sm" onClick={onRename}>
         שינוי שם
         <span className="sr-only">: {view.name}</span>
       </Button>
@@ -176,6 +197,7 @@ function RenameViewForm({ orgId, objectType, view, onDone }: { orgId: string; ob
         controlSize="sm"
         className="min-w-0 flex-[1_1_12rem]"
         defaultValue={failure?.values?.name ?? view.name}
+        autoFocus
         error={failure?.fieldErrors?.name}
       />
       <div className="flex gap-2 pt-6.5">

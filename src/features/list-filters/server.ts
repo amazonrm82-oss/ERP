@@ -36,7 +36,8 @@ const FILTER_KINDS: Record<FieldType, FilterKind | null> = {
   multi_select: "multi",
   checkbox: "checkbox",
   date: "day",
-  // LST-05: by whole days in the business's zone, as a timestamp column (the stored value is an ISO time in UTC)
+  // LST-05: by whole days in the business's zone, as a timestamp column (the stored value is an ISO time in UTC, made
+  // canonical on every write by app.custom_datetime_canonical, 021996, so its text compares as its instant)
   datetime: "date",
   phone: "text",
   email: "text",
@@ -87,13 +88,7 @@ type Lookups = {
   members: Option[];
   tags: Option[];
   fields: FieldDefinition[];
-  // a dynamic segment (SEG-01) is judged again at send time by the SQL port app.segment_filter_holds, which does not
-  // filter a multiple choice or a date with time yet: a segment leaves those conditions out too, so both agree
-  segment?: boolean;
 };
-
-// the custom field types a segment leaves out (app.segment_filter_holds answers "not filterable" for them)
-const SEGMENT_LEFT_OUT: ReadonlySet<FieldType> = new Set<FieldType>(["multi_select", "datetime"]);
 
 /** Every field a list can be filtered by, with the choices for list-like fields. */
 export function filterFields(object: FilterObject, lookups: Lookups): ServerField[] {
@@ -311,7 +306,6 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
   // FILTER_KINDS: null = not filterable
   const custom = lookups.fields
     .filter((field) => FILTER_KINDS[field.type] !== null)
-    .filter((field) => !(lookups.segment && SEGMENT_LEFT_OUT.has(field.type)))
     // FLD-12: a formula or roll-up only where it has a stored column for this reader
     .filter((field) => (field.type !== "formula" && field.type !== "rollup") || computedListColumn(field) !== null)
     .map((field): ServerField => {
@@ -376,11 +370,12 @@ function conditionFilter(field: ServerField, op: FilterOp, rawValue: string, ctx
 
   if (op === "empty") {
     if (field.kind === "tag") return `${c}.eq.{}`;
-    if (field.kind === "multi") return `or(${c}.is.null,${c}.eq."[]")`;
+    // no key, JSON null or an empty array (021995's segment judge reads the same)
+    if (field.kind === "multi") return `or(${c}.is.null,${c}.eq.null,${c}.eq."[]")`;
     return field.kind === "text" || field.kind === "presence" ? `or(${c}.is.null,${c}.eq."")` : `${c}.is.null`;
   }
   if (op === "not_empty") {
-    if (field.kind === "multi") return `and(${c}.not.is.null,${c}.neq."[]")`;
+    if (field.kind === "multi") return `and(${c}.not.is.null,${c}.neq.null,${c}.neq."[]")`;
     return field.kind === "text" || field.kind === "presence" ? `and(${c}.not.is.null,${c}.neq."")` : `${c}.not.is.null`;
   }
 

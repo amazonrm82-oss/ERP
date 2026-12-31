@@ -50,9 +50,13 @@ describe("multiple choice", () => {
     expect(one("cf:interests", "contains", "a\\b").logic).toBe('and(and(custom_fields->interests.cs."[\\"a\\\\\\\\b\\"]"))');
   });
 
-  it("empty and not empty cover null and an empty array", () => {
-    expect(one("cf:interests", "empty").logic).toBe('and(and(or(custom_fields->interests.is.null,custom_fields->interests.eq."[]")))');
-    expect(one("cf:interests", "not_empty").logic).toBe('and(and(and(custom_fields->interests.not.is.null,custom_fields->interests.neq."[]")))');
+  it("empty and not empty cover no key, JSON null and an empty array", () => {
+    expect(one("cf:interests", "empty").logic).toBe(
+      'and(and(or(custom_fields->interests.is.null,custom_fields->interests.eq.null,custom_fields->interests.eq."[]")))',
+    );
+    expect(one("cf:interests", "not_empty").logic).toBe(
+      'and(and(and(custom_fields->interests.not.is.null,custom_fields->interests.neq.null,custom_fields->interests.neq."[]")))',
+    );
   });
 
   it("only the field's own options; anything else, an injection attempt or another kind's operator is skipped", () => {
@@ -103,10 +107,8 @@ describe("date with time", () => {
 });
 
 describe("a dynamic segment", () => {
-  it("leaves both out, as app.segment_filter_holds does, so the list and the send-time judge agree", () => {
-    const segmentFields = filterFields("lead", { statuses: [], sources: [], members: [], tags: [], fields: defs, segment: true });
-    expect(segmentFields.some((f) => f.key === "cf:interests" || f.key === "cf:meeting_at")).toBe(false);
+  it("filters both like the list (021995's segment judge agrees; the shared fixture segment-filter.json proves it)", () => {
     const tree = { match: "all", groups: [{ match: "all", conditions: [{ field: "cf:interests", op: "contains", value: "ספורט" }] }] } as FilterTree;
-    expect(filterToPostgrest(tree, segmentFields, ctx)).toEqual({ logic: null, skipped: 1 });
+    expect(filterToPostgrest(tree, fields, ctx).logic).toBe('and(and(custom_fields->interests.cs."[\\"ספורט\\"]"))');
   });
 });

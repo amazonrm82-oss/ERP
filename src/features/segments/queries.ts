@@ -130,7 +130,7 @@ export async function listSegmentMembers(
 export async function countDynamicSegment(orgId: string, segment: Segment, userId: string): Promise<{ count: number; skipped: number } | null> {
   if (!segment.filter) return null;
   const columns = await getListColumns(orgId, segment.objectType);
-  const prepared = await prepareListFilter(orgId, segment.objectType, JSON.stringify(segment.filter), userId, columns.fields, { segment: true });
+  const prepared = await prepareListFilter(orgId, segment.objectType, JSON.stringify(segment.filter), userId, columns.fields);
   const supabase = await createClient();
   let query = supabase.from(segment.objectType === "lead" ? "leads" : "contacts").select("id", { count: "exact", head: true }).eq("organization_id", orgId).is("deleted_at", null);
   if (prepared.logic) query = query.or(prepared.logic);

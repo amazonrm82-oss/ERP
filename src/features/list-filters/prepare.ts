@@ -65,8 +65,8 @@ export async function prepareListFilter(
   param: string,
   userId: string,
   customFields: FieldDefinition[],
-  // the deals table: the stages of the pipeline on screen; `segment`: a dynamic segment's filter (filterFields' lookups)
-  extra: { stages?: Array<{ id: string; name: string }>; segment?: boolean } = {},
+  // the deals table: the stages of the pipeline on screen
+  extra: { stages?: Array<{ id: string; name: string }> } = {},
 ): Promise<PreparedFilter> {
   // memoized per request: the page has already read the context, and started the rest (startListFilterLookups)
   const [context, [lookups, members, tags, types, activityTypes, money, debt, customer, branches], companies, [categories, units]] = await Promise.all([
@@ -93,7 +93,6 @@ export async function prepareListFilter(
     members: members.map((m) => ({ value: m.userId, label: m.name })),
     tags: tags.map((t) => ({ value: t.id, label: t.name })),
     fields: customFields,
-    segment: extra.segment,
   });
   const tree = parseFilterParam(param);
   const ctx = { userId, now: new Date(), timeZone: context.org.timeZone };

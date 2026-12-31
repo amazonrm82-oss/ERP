@@ -1745,6 +1745,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _portal_balance_tickets.sql last, then validate the ticket's opened_via check
       "_portal_ticket_submit.sql",
       "_portal_ticket_submit_validate.sql",
+      // LST-05 completion: app.segment_condition of _campaign_segment_judge.sql last (multiple choice, date with time)
+      "_segment_filter_multi_datetime.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

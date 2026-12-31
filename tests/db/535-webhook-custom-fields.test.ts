@@ -111,7 +111,8 @@ describe("webhook custom fields (CAP-13, 819)", () => {
       agree: true,
       when_day: "2026-12-31",
       amount: 15050,
-      visit: "2026-12-01T08:00:00Z",
+      // 021996: a date with time is stored in toISOString()'s form
+      visit: "2026-12-01T08:00:00.000Z",
     });
     expect(lead.message).toBeNull();
   });

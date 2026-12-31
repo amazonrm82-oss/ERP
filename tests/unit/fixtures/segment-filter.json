@@ -8,7 +8,9 @@
     { "object": "lead", "key": "vip", "type": "checkbox" },
     { "object": "lead", "key": "renew", "type": "date" },
     { "object": "lead", "key": "budget", "type": "currency" },
-    { "object": "lead", "key": "note", "type": "text" }
+    { "object": "lead", "key": "note", "type": "text" },
+    { "object": "lead", "key": "interests", "type": "multi_select", "options": ["רכב", "דירה", "א\"ב, (ג)"] },
+    { "object": "lead", "key": "meet", "type": "datetime" }
   ],
   "records": {
     "L1": {
@@ -16,21 +18,22 @@
       "full_name": "דנה כהן", "phone": "050-1234567", "email": "dana@shop.test", "company_name": "חנות הפרחים",
       "status_id": "$status_new", "source_id": "$source_fb", "owner_id": "$me", "tag_ids": ["$tag_hot"], "score": 40,
       "created_at": "2026-12-20T08:00:00Z", "last_contacted_at": "2026-12-26T09:00:00Z",
-      "custom_fields": { "size": 12, "tier": "gold", "vip": true, "renew": "2027-01-05", "budget": 150000, "note": "לקוח 50% הנחה" }
+      "custom_fields": { "size": 12, "tier": "gold", "vip": true, "renew": "2027-01-05", "budget": 150000, "note": "לקוח 50% הנחה",
+                         "interests": ["רכב", "דירה"], "meet": "2026-12-27T08:30:00.000Z" }
     },
     "L2": {
       "object": "lead",
       "full_name": "יוסי לוי", "phone": null, "email": "yosi@x.test", "company_name": null,
       "status_id": "$status_won", "source_id": null, "owner_id": "$other", "tag_ids": [], "score": 10,
       "created_at": "2026-10-01T08:00:00Z", "last_contacted_at": null,
-      "custom_fields": { "size": "12", "tier": "silver", "vip": false }
+      "custom_fields": { "size": "12", "tier": "silver", "vip": false, "interests": null, "meet": "2026-12-26T22:30:00.000Z" }
     },
     "L3": {
       "object": "lead",
       "full_name": "רונית מזרחי", "phone": "052-7654321", "email": null, "company_name": "",
       "status_id": "$status_new", "source_id": "$source_fb", "owner_id": null, "tag_ids": ["$tag_cold", "$tag_hot"], "score": 0,
       "created_at": "2026-12-27T07:00:00Z", "last_contacted_at": "2026-11-01T10:00:00Z",
-      "custom_fields": {}
+      "custom_fields": { "interests": ["א\"ב, (ג)"] }
     },
     "C1": {
       "object": "contact",
@@ -117,6 +120,20 @@
     { "name": "contact type is", "object": "contact", "c": [["type", "is", "$type_a"]], "expect": ["C1"] },
     { "name": "contact type empty", "object": "contact", "c": [["type", "empty"]], "expect": ["C2"] },
     { "name": "contact owner is me", "object": "contact", "c": [["owner", "is", "me"]], "expect": ["C1"] },
-    { "name": "contact credit without the money keys: the list leaves it out, the database cannot judge it", "object": "contact", "c": [["has_credit", "is_true"]], "expect": "all", "sql": "unjudged" }
+    { "name": "contact credit without the money keys: the list leaves it out, the database cannot judge it", "object": "contact", "c": [["has_credit", "is_true"]], "expect": "all", "sql": "unjudged" },
+    { "name": "multiple choice contains an option", "object": "lead", "c": [["cf:interests", "contains", "רכב"]], "expect": ["L1"] },
+    { "name": "multiple choice does not contain an option (no key and JSON null included)", "object": "lead", "c": [["cf:interests", "not_contains", "רכב"]], "expect": ["L2", "L3"] },
+    { "name": "multiple choice option with a quote, a comma and parentheses", "object": "lead", "c": [["cf:interests", "contains", "א\"ב, (ג)"]], "expect": ["L3"] },
+    { "name": "multiple choice empty (JSON null)", "object": "lead", "c": [["cf:interests", "empty"]], "expect": ["L2"] },
+    { "name": "multiple choice not empty", "object": "lead", "c": [["cf:interests", "not_empty"]], "expect": ["L1", "L3"] },
+    { "name": "multiple choice with a value not among the options: the list leaves it out, the database cannot judge it", "object": "lead", "c": [["cf:interests", "contains", "אופנוע"]], "expect": "all", "sql": "unjudged" },
+    { "name": "multiple choice with another kind's operator is left out", "object": "lead", "c": [["cf:interests", "is", "רכב"]], "expect": "all" },
+    { "name": "date with time from a day: the business's zone decides (00:30 on the 27th in Jerusalem)", "object": "lead", "c": [["cf:meet", "on_or_after", "2026-12-27"]], "expect": ["L1", "L2"] },
+    { "name": "date with time before a day", "object": "lead", "c": [["cf:meet", "before", "2026-12-27"]], "expect": [] },
+    { "name": "date with time between two days", "object": "lead", "c": [["cf:meet", "on_or_after", "2026-12-26"], ["cf:meet", "before", "2026-12-27"]], "expect": [] },
+    { "name": "date with time this week", "object": "lead", "c": [["cf:meet", "this_week"]], "expect": ["L1", "L2"] },
+    { "name": "date with time empty", "object": "lead", "c": [["cf:meet", "empty"]], "expect": ["L3"] },
+    { "name": "date with time not empty", "object": "lead", "c": [["cf:meet", "not_empty"]], "expect": ["L1", "L2"] },
+    { "name": "date with time with a date that does not read is left out", "object": "lead", "c": [["cf:meet", "before", "27/12/2026"]], "expect": "all" }
   ]
 }

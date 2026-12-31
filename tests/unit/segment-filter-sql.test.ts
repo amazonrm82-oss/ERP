@@ -81,7 +81,9 @@ function splitTop(text: string): string[] {
   let start = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (ch === '"') quoted = !quoted;
+    // inside quotes a backslash escapes the next character (PostgREST's quoted value)
+    if (quoted && ch === "\\") i++;
+    else if (ch === '"') quoted = !quoted;
     else if (!quoted && ch === "(") depth++;
     else if (!quoted && ch === ")") depth--;
     else if (!quoted && depth === 0 && ch === ",") {
@@ -119,7 +121,7 @@ function leaf(text: string, record: Record<string, unknown>): V {
   const m = /^(custom_fields->>?[a-z0-9_]+|[a-z_]+)\.(not\.)?(eq|neq|gt|lt|gte|lte|is|ilike|cs)\.([^]*)$/.exec(text);
   if (!m) throw new Error(`cannot read ${text}`);
   const [, column, negate, op, rawValue] = m;
-  const value = rawValue.startsWith('"') && rawValue.endsWith('"') ? rawValue.slice(1, -1) : rawValue;
+  const value = rawValue.startsWith('"') && rawValue.endsWith('"') ? rawValue.slice(1, -1).replace(/\\(.)/g, "$1") : rawValue;
   let result: V;
   if (column.startsWith("custom_fields->>")) {
     const v = (record.custom_fields as Record<string, unknown>)[column.slice(16)];
@@ -130,6 +132,12 @@ function leaf(text: string, record: Record<string, unknown>): V {
     const j = v === undefined ? undefined : v;
     if (op === "is") result = value === "null" ? j === undefined : j !== undefined;
     else if (j === undefined) result = null;
+    // jsonb @> an array: every wanted element is in the stored array (a stored non-array contains none)
+    else if (op === "cs") result = Array.isArray(j) && (JSON.parse(value) as unknown[]).every((w) => j.some((x: unknown) => JSON.stringify(x) === JSON.stringify(w)));
+    else if (Array.isArray(j) || Array.isArray(JSON.parse(value))) {
+      const same = JSON.stringify(j) === JSON.stringify(JSON.parse(value));
+      result = op === "eq" ? same : op === "neq" ? !same : null;
+    }
     else {
       const c = jsonCompare(j, JSON.parse(value));
       result = op === "eq" ? c === 0 : op === "neq" ? c !== 0 : op === "gt" ? c > 0 : op === "lt" ? c < 0 : op === "gte" ? c >= 0 : c <= 0;

@@ -55,7 +55,7 @@ export async function segmentRecordIds(
   const filter = segmentFilter(segment.filter);
   if (!filter) return { error: "הסינון של הסגמנט כבר לא תקין. פתחו את הסגמנט ושמרו אותו מחדש." };
   const columns = await getListColumns(orgId, objectType);
-  const prepared = await prepareListFilter(orgId, objectType, JSON.stringify(filter), userId, columns.fields, { segment: true });
+  const prepared = await prepareListFilter(orgId, objectType, JSON.stringify(filter), userId, columns.fields);
   const records = await readAllPages(
     async (from, to) => {
       let query = supabase.from(table).select("id").eq("organization_id", orgId).is("deleted_at", null);
