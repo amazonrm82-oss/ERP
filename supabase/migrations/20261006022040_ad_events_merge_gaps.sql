@@ -27,7 +27,8 @@
 --     the kept lead's identifier, a live account, once per deal). A platform whose identifier the duplicate held too (the
 --     same Meta lead id or gclid, read from the duplicate's row and from the merge's snapshot of it, since the merge clears a
 --     Meta lead id it moves) is skipped: that identifier's event moved or was refused or failed (maybe after reaching the
---     platform), and is never queued again under a new id. public.merge_records is unchanged.
+--     platform), and is never queued again under a new id; also when the duplicate never had an event for it (the same
+--     outcome as with no merge, the safe side). public.merge_records is unchanged.
 --
 -- app.ad_event_refusal (pinned by test 489) changes only in its age line. No statement starts with drop; no row is
 -- removed. Safe to run twice.
