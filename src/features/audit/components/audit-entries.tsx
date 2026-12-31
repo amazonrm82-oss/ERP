@@ -55,9 +55,16 @@ export function AuditEntries({ items, names, showEntity = true }: Props) {
                 {changes.map((c) => (
                   <li key={c.field} className="break-words">
                     <span className="text-ink-soft">{FIELD_LABELS[c.field] ?? c.field}: </span>
-                    <span dir="auto">{show(c.old, c.field, names)}</span>
-                    <span aria-label="שונה ל"> ← </span>
-                    <span dir="auto">{show(c.new, c.field, names)}</span>
+                    {/* CON-03: the same value on both sides names the subject of the entry (whose role changed) */}
+                    {c.old !== null && c.old === c.new ? (
+                      <span dir="auto">{show(c.new, c.field, names)}</span>
+                    ) : (
+                      <>
+                        <span dir="auto">{show(c.old, c.field, names)}</span>
+                        <span aria-label="שונה ל"> ← </span>
+                        <span dir="auto">{show(c.new, c.field, names)}</span>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
