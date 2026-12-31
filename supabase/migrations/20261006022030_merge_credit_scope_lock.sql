@@ -6,19 +6,36 @@
 -- 30 days. It did so without the scope lock app.credit_approval_take takes (app.credit_scope_lock, 021971): a credit of the
 -- kept customer judged at the same moment could sum without the duplicate's credits and commit after the merge.
 --
--- Now the function first takes app.credit_scope_lock(org, array['<type>:<dup>', '<type>:<keep>']) (one advisory lock per key,
--- in hash order, the helper's own order), BEFORE it locks any approval request row, and only then reads and moves the
--- requests and widens the kept keys. Lock order (checked against app.credit_approval_take, 021971): take locks the scope keys
--- first, then an approval request row `for update`; the merge now does the same (scope keys, then request rows, then the
--- requester's advisory lock as 022001), so the two never wait on each other in opposite orders. A credit of the kept or the
--- duplicate customer that holds a scope key makes the merge wait until it commits, so the widening update (a later
--- statement, a fresh snapshot) sees that credit's kept keys; a credit that comes after waits for the merge and sums with the
--- widened keys. Both keys are taken because a credit of the duplicate made in a still-open transaction keeps its row with
--- 'contact:<dup>' only.
--- Accepted (lead's check, review asked): a transaction that already holds a scope key from an earlier credit in the same
--- transaction and then waits for a row the merge holds (one of the two merged records) can meet the merge in 40P01; the
--- app runs each credit and each merge in its own call, so this needs a hand-written transaction; the merge is simply tried
--- again (nothing is lost).
+-- Now the function first locks both customer rows (the duplicate's and the kept record's contacts or companies row) FOR
+-- UPDATE in id order, then takes app.credit_scope_lock(org, array['<type>:<dup>', '<type>:<keep>']) (one advisory lock per
+-- key, in hash order, the helper's own order), BEFORE it locks any approval request row, and only then reads and moves the
+-- requests and widens the kept keys.
+-- Why the rows first (review of 1f56ddd1): a hand credit invoice naming either customer takes KEY SHARE on that row in its
+-- FK check, which runs before its credit trigger (app.credit_approval_take, scope locks); the merge later needs FOR UPDATE
+-- on both rows anyway (app.merge_delete_duplicate deletes the duplicate; app.merge_external_id may change the kept record's
+-- unique external_id). Holding the scope keys first would let that credit wait for them while the merge waits for its KEY
+-- SHARE: a 40P01 in normal single-call use. With the rows first, the merge waits for such a credit to commit, and a credit
+-- that comes later waits at its FK check for the merge, before it holds any scope key.
+-- Checked against what runs before this trigger in the same merge: public.merge_records updates the kept row (tags and
+-- custom fields; FOR NO KEY UPDATE, so this is an upgrade of its own lock) and app.merge_move_links and the `merged`-entry
+-- triggers that sort before this one move rows that reference the customers (their FK checks take KEY SHARE on the kept
+-- row in this same transaction, no conflict; test 647 sees the duplicate's row already locked FOR UPDATE before this
+-- trigger, so for the duplicate this lock is the merge's own); none of them locks a scope key or an approval request, and
+-- nothing a hand credit takes after its FK checks (the per-original advisory lock, the scope keys, a request row) is held
+-- by the merge at this point. The case the row lock adds is the kept record: a credit holding KEY SHARE on it, while the
+-- kept record then takes the duplicate's external_id (app.merge_external_id, FOR UPDATE), deadlocked before (test 647). Two merges that take each other's records (keep X / dup Y and keep Y / dup X) already
+-- meet in 40P01 at the duplicate's delete; the id order here adds no new cycle.
+-- Lock order against app.credit_approval_take (021971): take locks the scope keys first, then an approval request row
+-- `for update`; the merge now does the same (customer rows, scope keys, request rows, then the requester's advisory lock as
+-- 022001), so the two never wait on each other in opposite orders. A credit of the kept or the duplicate customer that holds
+-- a scope key makes the merge wait until it commits, so the widening update (a later statement, a fresh snapshot) sees that
+-- credit's kept keys; a credit that comes after waits for the merge and sums with the widened keys. Both keys are taken
+-- because a credit of the duplicate made in a still-open transaction keeps its row with 'contact:<dup>' only.
+-- A provider credit request (invoice_issue_requests: its customer is in a jsonb source, no FK on the customer row) is not
+-- stopped at the customer row, but its scope keys are taken by its AFTER INSERT trigger, after everything it read or locked
+-- first, and after them it only locks an approval request row the merge does not hold yet; so it only makes the merge wait. A hand-written transaction that already holds a scope key from an
+-- earlier credit and then waits for one of the two merged rows can still meet the merge in 40P01 (the app runs each credit
+-- and each merge in its own call); the merge is simply tried again (nothing is lost).
 --
 -- Body: 022001's, changed only where marked L1. No statement starts with drop; nothing is deleted. Safe to run twice.
 -- =============================================================================
@@ -59,6 +76,16 @@ begin
   end if;
   v_old_key := v_type || ':' || v_merged::text;
   v_new_key := v_type || ':' || v_keep::text;
+  -- L1 (review of 1f56ddd1): both customer rows FOR UPDATE first, in id order. A hand credit invoice of either customer
+  -- holds KEY SHARE on the row (its FK check runs before its credit trigger), so the merge waits here for it to commit
+  -- instead of holding the scope keys while that credit waits for them.
+  if v_type = 'contact' then
+    perform 1 from public.contacts c
+     where c.organization_id = new.organization_id and c.id in (v_merged, v_keep) order by c.id for update;
+  else
+    perform 1 from public.companies c
+     where c.organization_id = new.organization_id and c.id in (v_merged, v_keep) order by c.id for update;
+  end if;
   -- L1: both customers' credit scope locks (app.credit_approval_take's), before any request row is locked
   perform app.credit_scope_lock(new.organization_id, array[v_old_key, v_new_key]);
 
