@@ -6,6 +6,7 @@ import { Meter } from "@/components/ui/chart";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { AI_OUTCOME_LABELS, aiActionLabel } from "@/features/ai/actions";
 import { AiSwitchForm } from "@/features/ai/components/ai-switch-form";
+import { AiKnowledgeForm } from "@/features/ai/components/ai-knowledge-form";
 import { AiToneForm } from "@/features/ai/components/ai-tone-form";
 import { getAiAvailability, getAiSettings, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
 import { AI_TONE_LABELS } from "@/features/ai/tone";
@@ -25,7 +26,7 @@ export default async function AiSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   const admin = isAdminRole(context.role);
-  const [availability, { enabled, tone, toneNote }, summary, lines] = await Promise.all([
+  const [availability, { enabled, tone, toneNote, knowledge }, summary, lines] = await Promise.all([
     // review M1: a failed read never breaks the page; the line is then left out (the database still refuses a credit)
     getAiAvailability().catch(() => null),
     getAiSettings(orgId),
@@ -62,6 +63,16 @@ export default async function AiSettingsPage({ params }: Props) {
                   {AI_TEXTS.toneNoteTitle}: {toneNote ?? AI_TEXTS.toneNoteNone}
                 </p>
               </div>
+            )}
+          </div>
+          {/* AIX-05: what reply drafts to customers may answer from */}
+          <div className="border-t border-line pt-4">
+            {admin ? (
+              <AiKnowledgeForm orgId={orgId} knowledge={knowledge} />
+            ) : (
+              <p className="break-words whitespace-pre-line text-sm text-ink-soft">
+                {AI_TEXTS.knowledgeTitle}: {knowledge ?? AI_TEXTS.knowledgeNone}
+              </p>
             )}
           </div>
         </CardBody>

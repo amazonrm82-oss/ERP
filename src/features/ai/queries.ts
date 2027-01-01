@@ -81,14 +81,16 @@ export async function getAiEnabled(orgId: string): Promise<boolean> {
   return row?.enabled === true;
 }
 
-/** AI-01 / AI-04: the switch, the tone and the business's own voice for message drafts (no row = off, none). */
-export async function getAiSettings(orgId: string): Promise<{ enabled: boolean; tone: AiTone | null; toneNote: string | null }> {
+/** AI-01 / AI-04 / AIX-05: the switch, the tone, the business's own voice and its knowledge for drafts (no row = off, none). */
+export async function getAiSettings(orgId: string): Promise<{ enabled: boolean; tone: AiTone | null; toneNote: string | null; knowledge: string | null }> {
   const supabase = await createClient();
-  const row = must(await supabase.from("ai_settings").select("enabled, tone, tone_note").eq("organization_id", orgId).maybeSingle(), "ai settings");
+  const row = must(await supabase.from("ai_settings").select("enabled, tone, tone_note, knowledge_text").eq("organization_id", orgId).maybeSingle(), "ai settings");
   return {
     enabled: row?.enabled === true,
     tone: isAiTone(row?.tone) ? row.tone : null,
     toneNote: typeof row?.tone_note === "string" && row.tone_note !== "" ? row.tone_note : null,
+    // AIX-05: what reply drafts may answer from
+    knowledge: typeof row?.knowledge_text === "string" && row.knowledge_text !== "" ? row.knowledge_text : null,
   };
 }
 

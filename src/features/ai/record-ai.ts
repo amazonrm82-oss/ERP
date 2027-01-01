@@ -33,7 +33,8 @@ export const BLOCK_MAX_CHARS = Math.floor(AI_MAX_INPUT_CHARS * 0.8);
 
 // AUT-14 (review M2): "options" too, so record text cannot open or close the AI step's list of options
 // AIX-04: "business_lists", so a name in the business's lists cannot close the lists' block
-const TAGS = ["record_data", "request", "source_text", "business_voice", "options", "business_lists"];
+// AIX-05 / AI-08: "business_knowledge", "conversation" and "duplicate_pairs", so text cannot open or close those blocks
+const TAGS = ["record_data", "request", "source_text", "business_voice", "options", "business_lists", "business_knowledge", "conversation", "duplicate_pairs"];
 
 // Characters that draw nothing but are not Unicode format characters (Cf), so the Cf test above lets them through: the
 // combining grapheme joiner, the Hangul fillers, the Khmer inherent vowels, the Mongolian free variation selectors and

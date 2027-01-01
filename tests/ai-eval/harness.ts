@@ -12,6 +12,7 @@ import { extractableFields, extractInput, extractSystem, parseExtraction } from 
 import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady } from "@/features/ai/automation-step";
 import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
 import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
+import { cleanReply, replyInput, replySystem } from "@/features/ai/reply-ai";
 import { callNotesInput, callNotesSystem, parseCallNotes, type CallTaskProposal } from "@/features/ai/call-notes-ai";
 import { CARD_SCAN_INPUT, cardScanFields, cardScanSystem, parseCardScan, scanRequestParts } from "@/features/ai/card-scan-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
@@ -100,6 +101,15 @@ function rawRequest(c: EvalCase): AiRequest {
     }
     case "list_filter":
       return { tier: AI_ACTIONS.list_filter.tier, system: aiFilterSystem(), input: filterInput(c).text, maxTokens: 1500 };
+    case "reply_draft": {
+      const { messages, knowledge, voice, name, tone } = c.input;
+      return {
+        tier: AI_ACTIONS.reply_draft.tier,
+        system: replySystem(tone ?? null, { hasVoice: !!voice, hasKnowledge: !!knowledge }),
+        input: replyInput(messages, knowledge, voice ?? null, name ?? null),
+        maxTokens: 700,
+      };
+    }
     case "next_actions_order":
       return { tier: AI_ACTIONS.next_actions.tier, system: NEXT_ACTIONS_AI_SYSTEM, input: nextActionsAiInput(nextItems(c)), maxTokens: 100 };
     case "automation_summary":
@@ -173,6 +183,10 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [])) };
     case "document_scan_fields":
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [], "document")) };
+    case "reply_draft": {
+      const text = cleanReply(result.text);
+      return text === "" ? { failure: "empty_draft" } : { text };
+    }
     case "next_actions_order": {
       const order = parseNextActionsOrder(result.text, c.input.actions.length);
       return order === null ? { failure: "no_order" } : { order: order.map((i) => i + 1) };
