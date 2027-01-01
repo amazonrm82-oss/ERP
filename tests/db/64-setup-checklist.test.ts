@@ -1781,6 +1781,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_field_service.sql",
       "_assets_work.sql",
       // FSM-02: app.sample_untouched() and app.import_record_worked() of _assets_work.sql last (a service call is work)
+      // FSM-02 review L4: _service_calls.sql alters assets_select after _field_service.sql
+      "_service_calls.sql",
       "_service_calls_work.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));

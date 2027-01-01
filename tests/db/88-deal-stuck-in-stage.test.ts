@@ -924,6 +924,8 @@ const RERUN = [
   migrationFile("_field_service.sql"),
   migrationFile("_assets_work.sql"),
   // FSM-02: app.sample_untouched() and app.import_record_worked() of _assets_work.sql last (a service call is work)
+  // FSM-02 review L4: _service_calls.sql alters assets_select after _field_service.sql
+  migrationFile("_service_calls.sql"),
   migrationFile("_service_calls_work.sql"),
 ];
 

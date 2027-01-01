@@ -17,6 +17,9 @@
 --   reading that record under its own RLS (custom roles and pipeline rules included); writing is app.can_edit_record on it
 --   and app.my_record_edit_ok (PRM-03 / PRM-04), in a writable business. An asset left with no record (its customer purged)
 --   is read by owners, admins and managers by role and written by owners and admins.
+--   A record in the recycle bin makes its assets read-only for everyone, owners and admins too (review L3: as quotes and
+--   orders, app.quote_editable / app.order_editable judge only a live parent); restoring the record opens them again, and
+--   a purge detaches them (former_contact_id / former_company_id), after which owners and admins write them.
 -- * A person's write (invoker app.assets_links_check): a new asset names a contact or a company (hint asset:customer);
 --   every record it links is live and read by the person (hint asset:link); a newly picked product is an active,
 --   unarchived product of the business (hint asset:product).

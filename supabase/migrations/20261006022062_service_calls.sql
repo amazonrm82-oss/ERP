@@ -144,11 +144,39 @@ grant insert (organization_id, type_id, asset_id, technician_id, window_start, w
 grant update (type_id, asset_id, technician_id, window_start, window_end, status, description, contact_id, company_id, deal_id, ticket_id)
   on public.service_calls to authenticated;
 
+-- The technician's own path (review L1, L4): the call's technician reads it, and moves its status only, only while an
+-- active non-viewer member of the business by app.membership_role (a suspended person, a viewer, a closed business or a
+-- session that still owes the second step get nothing). A PRM-03 custom role does not narrow this path: the technician
+-- reads the call assigned to them (lead's choice).
+create or replace function app.field_service_technician(p_org uuid, p_technician uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_technician is not null and p_technician = auth.uid()
+     and coalesce(app.membership_role(p_org) <> 'viewer', false);
+$$;
+revoke all on function app.field_service_technician(uuid, uuid) from public, anon;
+grant execute on function app.field_service_technician(uuid, uuid) to authenticated, service_role;
+
+-- The technician of a live call (not done, not cancelled) on an asset reads that asset (review L4; definer, so the assets
+-- policy never reads service_calls through its own RLS)
+create or replace function app.field_service_technician_asset(p_org uuid, p_asset uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.service_calls sc
+                  where sc.organization_id = p_org and sc.asset_id = p_asset
+                    and sc.technician_id = auth.uid() and sc.status not in ('done', 'cancelled'))
+     and app.field_service_technician(p_org, auth.uid());
+$$;
+revoke all on function app.field_service_technician_asset(uuid, uuid) from public, anon;
+grant execute on function app.field_service_technician_asset(uuid, uuid) to authenticated, service_role;
+
 do $$
 begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'service_calls' and policyname = 'service_calls_select') then
     create policy service_calls_select on public.service_calls for select to authenticated
-      using ((service_calls.technician_id = (select auth.uid()) and app.is_member(service_calls.organization_id))
+      using (app.field_service_technician(service_calls.organization_id, service_calls.technician_id)
              or case when service_calls.contact_id is not null
                      then exists (select 1 from public.contacts c where c.organization_id = service_calls.organization_id and c.id = service_calls.contact_id)
                      when service_calls.company_id is not null
@@ -165,9 +193,9 @@ begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'service_calls' and policyname = 'service_calls_update') then
     create policy service_calls_update on public.service_calls for update to authenticated
       using (app.field_service_editable(organization_id, contact_id, company_id, deal_id)
-             or (technician_id = (select auth.uid()) and app.can_write(organization_id)))
+             or (app.field_service_technician(organization_id, technician_id) and app.can_write(organization_id)))
       with check (app.field_service_editable(organization_id, contact_id, company_id, deal_id)
-                  or (technician_id = (select auth.uid()) and app.can_write(organization_id)));
+                  or (app.field_service_technician(organization_id, technician_id) and app.can_write(organization_id)));
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'service_calls' and policyname = 'service_calls_delete') then
     create policy service_calls_delete on public.service_calls for delete to authenticated
@@ -175,6 +203,18 @@ begin
   end if;
 end;
 $$;
+
+-- L4: the technician of a live call on an asset reads the asset (FSM-01's policy, one more branch)
+alter policy assets_select on public.assets
+  using (case when assets.contact_id is not null
+              then exists (select 1 from public.contacts c where c.organization_id = assets.organization_id and c.id = assets.contact_id)
+              when assets.company_id is not null
+              then exists (select 1 from public.companies c where c.organization_id = assets.organization_id and c.id = assets.company_id)
+              when assets.deal_id is not null
+              then exists (select 1 from public.deals d where d.organization_id = assets.organization_id and d.id = assets.deal_id)
+              else coalesce(app.role_in(assets.organization_id) in ('owner', 'admin', 'manager'), false)
+         end
+         or app.field_service_technician_asset(assets.organization_id, assets.id));
 
 create or replace trigger service_calls_touch before update on public.service_calls
   for each row execute function app.touch_row();
@@ -200,6 +240,12 @@ begin
     raise exception 'the technician is not an active member' using errcode = 'P0001', hint = 'service_call:technician';
   end if;
   -- the technician who may not edit the customer record changes the status only (a person's direct write)
+  if tg_op = 'UPDATE' and auth.uid() is not null and pg_trigger_depth() = 1
+     and old.technician_id = auth.uid()
+     and not app.field_service_editable(old.organization_id, old.contact_id, old.company_id, old.deal_id)
+     and not app.field_service_technician(old.organization_id, old.technician_id) then
+    raise exception 'the technician is no longer an active member' using errcode = '42501';
+  end if;
   if tg_op = 'UPDATE' and auth.uid() is not null and pg_trigger_depth() = 1
      and old.technician_id = auth.uid()
      and not app.field_service_editable(old.organization_id, old.contact_id, old.company_id, old.deal_id)
@@ -260,6 +306,31 @@ begin
   if new.ticket_id is not null and (tg_op = 'INSERT' or new.ticket_id is distinct from old.ticket_id)
      and not exists (select 1 from public.tickets t where t.organization_id = new.organization_id and t.id = new.ticket_id and t.deleted_at is null) then
     raise exception 'the ticket cannot be linked' using errcode = 'P0001', hint = 'service_call:link';
+  end if;
+  -- L2: the asset, the ticket and the deal belong to the call's own customer (judged whenever a link or the customer changes)
+  if tg_op = 'INSERT' or row(new.contact_id, new.company_id, new.deal_id, new.asset_id, new.ticket_id)
+                         is distinct from row(old.contact_id, old.company_id, old.deal_id, old.asset_id, old.ticket_id) then
+    if new.asset_id is not null and not exists (
+         select 1 from public.assets a
+          where a.organization_id = new.organization_id and a.id = new.asset_id
+            and ((new.contact_id is not null and a.contact_id = new.contact_id)
+                 or (new.company_id is not null and a.company_id = new.company_id))) then
+      raise exception 'the asset belongs to another customer' using errcode = 'P0001', hint = 'service_call:asset_customer';
+    end if;
+    if new.ticket_id is not null and exists (
+         select 1 from public.tickets t
+          where t.organization_id = new.organization_id and t.id = new.ticket_id
+            and ((t.contact_id is not null and new.contact_id is not null and t.contact_id <> new.contact_id)
+                 or (t.company_id is not null and new.company_id is not null and t.company_id <> new.company_id))) then
+      raise exception 'the ticket belongs to another customer' using errcode = 'P0001', hint = 'service_call:ticket_customer';
+    end if;
+    if new.deal_id is not null and exists (
+         select 1 from public.deals d
+          where d.organization_id = new.organization_id and d.id = new.deal_id
+            and ((d.contact_id is not null and new.contact_id is not null and d.contact_id <> new.contact_id)
+                 or (d.company_id is not null and new.company_id is not null and d.company_id <> new.company_id))) then
+      raise exception 'the deal belongs to another customer' using errcode = 'P0001', hint = 'service_call:deal_customer';
+    end if;
   end if;
   if tg_op = 'INSERT' and ((new.source = 'ticket' and new.ticket_id is null) or (new.source = 'deal' and new.deal_id is null)) then
     raise exception 'the source does not match the links' using errcode = 'P0001', hint = 'service_call:source';
