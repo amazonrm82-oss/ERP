@@ -9,6 +9,7 @@ import { publicBookingPath } from "@/features/booking/paths";
 import { TEAM_PAGE_MAX_REPS } from "@/features/booking/schema";
 import { bookingPageTeams, listBookingPages, listWaitlistEntries, managedBookingReps, myTeamBookingOptOut, repHasHours } from "@/features/booking/queries";
 import { BookingWaitlist } from "@/features/booking/components/booking-waitlist";
+import { getDoNotCallKeys } from "@/features/do-not-call/queries";
 import { TeamBookingOptOut } from "@/features/booking/components/team-booking-opt-out";
 import { getLeadLookups } from "@/features/leads/queries";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
@@ -48,6 +49,8 @@ export default async function BookingPagesPage({ params }: Props) {
   ]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: org.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const waitlist = waitlistKey || pages.some((p) => p.waitlistEnabled) ? await listWaitlistEntries(orgId, today, new Map(pages.map((p) => [p.id, p.title]))) : [];
+  // CNS-12: the waiting people whose phone is marked "אל תתקשר"
+  const waitlistDoNotCall = [...(await getDoNotCallKeys(orgId, waitlist.filter((e) => e.phone).map((e) => ({ kind: e.kind, id: e.recordId }))))];
   const managed = manager ? await managedBookingReps(orgId, user.id) : null;
   const managedTeamList = admin || manager ? await bookingPageTeams(orgId, user.id, admin) : [];
   const teams = teamPages ? managedTeamList : [];
@@ -123,7 +126,7 @@ export default async function BookingPagesPage({ params }: Props) {
         </CardBody>
       ) : null}
     </Card>
-    {waitlistKey || waitlist.length > 0 ? <BookingWaitlist orgId={orgId} entries={waitlist} editable={canWrite} /> : null}
+    {waitlistKey || waitlist.length > 0 ? <BookingWaitlist orgId={orgId} entries={waitlist} editable={canWrite} doNotCall={waitlistDoNotCall} /> : null}
     {(manager && teamPages) || optedOut ? <TeamBookingOptOut orgId={orgId} optedOut={optedOut} manager={manager} /> : null}
     </>
   );

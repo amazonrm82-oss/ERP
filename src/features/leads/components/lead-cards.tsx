@@ -25,10 +25,12 @@ type Props = {
   // "מגע אחרון" reads as a relative time ("לפני 3 שעות") in the business's zone, measured from this moment
   timeZone?: string;
   now?: Date;
+  // CNS-12: the ids whose phone is marked "אל תתקשר"
+  doNotCall?: ReadonlySet<string>;
 };
 
 /** Leads on a phone (FXU-02): name, status, company and owner, with call / WhatsApp. */
-export function LeadCards({ orgId, leads, statuses, showScore, className, whatsapp = null, canWrite = false, hrefFor, timeZone, now }: Props) {
+export function LeadCards({ orgId, leads, statuses, showScore, className, whatsapp = null, canWrite = false, hrefFor, timeZone, now, doNotCall }: Props) {
   const at = now ?? new Date();
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   return (
@@ -52,6 +54,7 @@ export function LeadCards({ orgId, leads, statuses, showScore, className, whatsa
           ],
           phone: lead.phone,
           phoneE164: lead.phoneE164,
+          doNotCall: doNotCall?.has(lead.id) ?? false,
           whatsappLog: listWhatsappLog(whatsapp, {
             subject: { kind: "lead", id: lead.id },
             name: leadDisplayName(lead),

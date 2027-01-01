@@ -4,6 +4,7 @@ import Form from "next/form";
 import { ListTools } from "@/components/list-tools";
 import { contactDisplayName } from "@/features/contacts/display";
 import { RecordCards } from "@/components/record-cards";
+import { getDoNotCall } from "@/features/do-not-call/queries";
 import { Pagination } from "@/components/ui/pagination";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
@@ -92,6 +93,8 @@ export default async function ContactsPage({ params, searchParams }: Props) {
   ]);
 
   const views = viewData.chips;
+  // CNS-12: the phone cards' call buttons ask first for a marked number
+  const doNotCall = await getDoNotCall(orgId, "contact", contacts.filter((c) => c.phoneE164).map((c) => c.id));
   // a saved view in use (LST-04): its columns replace the user's own while it is open
   const activeView = views.find((view) => view.id === firstParam(query.sv)) ?? null;
   const shownColumns = activeView?.config.columns ? resolveColumns("contact", activeView.config.columns, listColumns.catalog) : listColumns.columns;
@@ -227,6 +230,7 @@ export default async function ContactsPage({ params, searchParams }: Props) {
               details: [contact.typeName, contact.companyName, contact.jobTitle, contact.ownerName ? `אחראי: ${contact.ownerName}` : null],
               phone: contact.phone,
               phoneE164: contact.phoneE164,
+              doNotCall: doNotCall.has(contact.id),
               whatsappLog: listWhatsappLog(whatsappListContext(context), {
                 subject: { kind: "contact", id: contact.id },
                 name: contactDisplayName(contact),

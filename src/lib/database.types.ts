@@ -7298,6 +7298,11 @@ export type Database = {
         Args: { p_org: string; p_kind: string; p_ids: string[] };
         Returns: string[];
       };
+      // CNS-12: the contact_channels ids of a contact's further phones that are marked (security invoker)
+      do_not_call_channels: {
+        Args: { p_org: string; p_contact: string };
+        Returns: string[];
+      };
       // CNS-12: mark a record's phone "אל תתקשר" (whoever may edit the record) / remove the mark (owners and admins)
       do_not_call_mark: {
         Args: { p_org: string; p_kind: string; p_id: string; p_reason?: string };

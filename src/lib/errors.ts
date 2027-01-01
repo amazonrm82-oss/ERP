@@ -1420,6 +1420,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // CNS-12: the "אל תתקשר" mark
   "do_not_call:no_phone": "לרשומה אין מספר טלפון לסמן. הוסיפו טלפון ברשומה ונסו שוב.",
   "do_not_call:too_many": "אפשר לבדוק עד 200 רשומות בבת אחת.",
+  "do_not_call:rate": "סימנתם הרבה מספרים בשעה האחרונה. נסו שוב בעוד שעה, או בקשו מבעלים או ממנהל מערכת להוסיף אותם לרשימת החסימה.",
   // CNS-05 (import_jobs_consent_check, public.import_record_consents)
   "import_consent:note": "כשמייבאים הסכמות צריך לבחור איך התקבלו ולכתוב פרטים על המקור. בחרו וכתבו, ונסו שוב.",
   "import_consent:entity": "הסכמות לדיוור מייבאים רק עם לידים או אנשי קשר. הסירו את עמודת ההסכמה מהייבוא הזה.",

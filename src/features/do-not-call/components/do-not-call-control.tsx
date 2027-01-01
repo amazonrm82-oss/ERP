@@ -88,7 +88,8 @@ export function DoNotCallControl({ orgId, kind, id, marked, canMark, canUnmark }
         description={
           marked
             ? "אחרי ההסרה אפשר יהיה שוב להתקשר למספר בלחיצה אחת."
-            : "כפתורי החיוג ישאלו לפני כל שיחה, והמספר ייחסם לשיחות שיווק בכל העסק."
+            : // DRAFT wording
+              "בכל העסק, כפתורי החיוג למספר הזה ישאלו לפני כל שיחה. שום הודעה או שליחה לא נחסמת בגלל הסימון."
         }
         footer={
           <>

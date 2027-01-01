@@ -26,6 +26,10 @@
 --   deputies and shares included), plus SPD-01's offered unowned leads through app.do_not_call_unowned. The answer
 --   is per record the caller reads, never per number, so the list cannot be searched with it (as consent_record_blocks).
 --   Display only: the call buttons ask before dialling; nothing here decides a send.
+-- * public.do_not_call_channels(org, contact): the same for a contact's further phones (CON-01), by contact_channels row
+--   id, under the caller's RLS.
+-- * Review: at most 100 marks an hour per person in a business (hint do_not_call:rate), beside the owners' 100,000; the
+--   "already marked" check matches entries exactly as app.consent_listed (app.do_not_call_entry_matches).
 -- Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -51,6 +55,22 @@ $$;
 revoke all on function app.do_not_call_listed(uuid, text) from public, anon;
 -- public.do_not_call_records is security invoker; schema app is not in the API
 grant execute on function app.do_not_call_listed(uuid, text) to authenticated, service_role;
+
+-- One entry's match with a number, exactly app.consent_listed's condition (keep the two in step): a hash of version 1,
+-- or an entry still waiting for its hash by its stored value, compared as is or hashed now
+create or replace function app.do_not_call_entry_matches(p_org uuid, p_entry uuid, p_entry_hash text, p_entry_version smallint,
+                                                         p_hash text, p_value text) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select (p_hash is not null and p_entry_hash = p_hash and p_entry_version = 1)
+      or (p_entry_hash is null and exists (
+            select 1 from app.consent_blocklist_pending p
+             where p.entry_id = p_entry and p.organization_id = p_org and p.value is not null
+               and (p.value = p_value
+                    or (p_hash is not null and app.consent_address_hash(p_org, p.kind, p.value, 1::smallint) = p_hash))));
+$$;
+revoke all on function app.do_not_call_entry_matches(uuid, uuid, text, smallint, text, text) from public, anon, authenticated;
 
 -- SPD-01: a lead offered to take (unowned) is read through narrow definers, not RLS; the same rule here
 create or replace function app.do_not_call_unowned(p_org uuid, p_id uuid) returns boolean
@@ -98,6 +118,24 @@ end;
 $$;
 revoke all on function public.do_not_call_records(uuid, text, uuid[]) from public, anon;
 grant execute on function public.do_not_call_records(uuid, text, uuid[]) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- A contact's further phones (CON-01): which of its contact_channels rows hold a marked number
+-- ----------------------------------------------------------------------------
+-- Security invoker: contact_channels follow their contact under the caller's RLS, so only rows (and numbers) the card
+-- already shows are answered, by row id; never a number the caller did not already read.
+create or replace function public.do_not_call_channels(p_org uuid, p_contact uuid)
+returns setof uuid
+language sql stable
+set search_path = ''
+as $$
+  select ch.id from public.contact_channels ch
+   where ch.organization_id = p_org and ch.contact_id = p_contact and ch.kind = 'phone' and ch.value_e164 is not null
+     and app.do_not_call_listed(p_org, ch.value_e164)
+   limit 200;
+$$;
+revoke all on function public.do_not_call_channels(uuid, uuid) from public, anon;
+grant execute on function public.do_not_call_channels(uuid, uuid) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- Mark a record's phone "do not call"
@@ -148,15 +186,22 @@ begin
   if app.consent_key_present() then
     v_hash := app.consent_address_hash(p_org, 'phone', v_phone, 1::smallint);
   end if;
-  -- already marked: an active entry of the number on 'phone' or 'all' (an unsubscribe link's own entry is marketing only)
+  -- already marked: an active entry of the number on 'phone' or 'all', matched exactly as app.consent_listed matches
+  -- (hash version 1, or a pending entry by its value or its value hashed now); an unsubscribe link's own entry is
+  -- marketing only and does not count (as consent_blocklist_add_noted)
   if exists (
     select 1 from public.consent_blocklist b
      where b.organization_id = p_org and b.removed_at is null and b.kind = 'phone' and b.channel in ('all', 'phone')
        and b.reason <> 'unsubscribe_link'
-       and ((v_hash is not null and b.address_hash = v_hash)
-            or (b.address_hash is null and exists (select 1 from app.consent_blocklist_pending p
-                                                    where p.entry_id = b.id and p.organization_id = p_org and p.value = v_phone)))) then
+       and app.do_not_call_entry_matches(p_org, b.id, b.address_hash, b.hash_version, v_hash, v_phone)) then
     return jsonb_build_object('status', 'exists');
+  end if;
+  -- review: at most 100 marks an hour per person in a business, so one member cannot fill the owners' 100,000
+  -- (counted from the person's own do_not_call_mark audit entries, read through audit_log_org_time_idx)
+  if (select count(*) from public.audit_log a
+       where a.organization_id = p_org and a.created_at > now() - interval '1 hour'
+         and a.action = 'do_not_call_mark' and a.actor_id = auth.uid()) >= 100 then
+    raise exception 'too many marks in an hour' using errcode = 'P0001', hint = 'do_not_call:rate';
   end if;
   -- the owners' 100,000 (entries the customer's own replies and links added are not counted, as consent_blocklist_add_noted)
   if (select count(*) from public.consent_blocklist b
@@ -234,9 +279,7 @@ begin
   for v_entry in
     select b.id from public.consent_blocklist b
      where b.organization_id = p_org and b.removed_at is null and b.kind = 'phone' and b.channel = 'phone'
-       and ((v_hash is not null and b.address_hash = v_hash)
-            or (b.address_hash is null and exists (select 1 from app.consent_blocklist_pending p
-                                                    where p.entry_id = b.id and p.organization_id = p_org and p.value = v_phone)))
+       and app.do_not_call_entry_matches(p_org, b.id, b.address_hash, b.hash_version, v_hash, v_phone)
      order by b.created_at, b.id
   loop
     -- the one removal path: its audit entry and its restore of a superseded link entry

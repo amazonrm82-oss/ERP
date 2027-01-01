@@ -21,7 +21,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 
 import { ContactActions } from "@/components/contact-actions";
 import { DoNotCallControl } from "@/features/do-not-call/components/do-not-call-control";
-import { isDoNotCall } from "@/features/do-not-call/queries";
+import { getDoNotCallChannels, isDoNotCall } from "@/features/do-not-call/queries";
 import { recordTemplateValues } from "@/features/whatsapp/templates";
 import { ShareSummary } from "@/features/share/components/share-summary";
 import { recordSummary } from "@/features/share/summary";
@@ -153,13 +153,15 @@ export default async function ContactPage({ params, searchParams }: Props) {
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
   // PRV-05: a view of the contact (logged only in sensitive information mode)
-  const [fields, aiDraftOn, , doNotCall] = await Promise.all([
+  const [fields, aiDraftOn, , doNotCall, doNotCallChannels] = await Promise.all([
     withFieldRefs(orgId, fieldDefs, [contact.custom_fields]),
     // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
     aiDraftDefaults(orgId),
     logRecordView(orgId, "contact", contact.id),
     // CNS-12: the phone's "אל תתקשר" mark
     contact.phone_e164 ? isDoNotCall(orgId, "contact", contact.id) : Promise.resolve(false),
+    // CNS-12: the further phones (CON-01) that are marked
+    (contact.channels ?? []).some((ch) => ch.kind === "phone") ? getDoNotCallChannels(orgId, contact.id) : Promise.resolve([] as string[]),
   ]);
   const canEdit = canEditRecordHint(context, contact.owner_id);
   // LEAD-08: with companies switched off, the company field, the companies card and the domain note are left out
@@ -334,6 +336,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
             canEdit={canEdit}
             companies={companies}
             types={types}
+            doNotCall={{ primary: doNotCall, channelIds: doNotCallChannels }}
             contact={{
               ...contact,
               // GAP-12: an imported record shows its original creation day first

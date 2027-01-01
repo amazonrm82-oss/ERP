@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { PlusIcon, InboxIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
+import { getDoNotCall } from "@/features/do-not-call/queries";
 import { ScreenHelp } from "@/features/guide/components/screen-help";
 import { ScreenMoreMenu } from "@/features/guide/components/screen-more-menu";
 import { inlineEditing } from "@/features/inline-edit/server";
@@ -100,6 +101,8 @@ export default async function LeadsPage({ params, searchParams }: Props) {
     segmentWriter && !boardView ? staticSegmentOptions(orgId, "lead") : null,
   ]);
   const leads = list?.leads ?? [];
+  // CNS-12: the phone cards' call buttons ask first for a marked number
+  const doNotCall = await getDoNotCall(orgId, "lead", leads.filter((lead) => lead.phoneE164).map((lead) => lead.id));
   const hasMore = list?.hasMore ?? false;
   // OPS-09: the sort the list was read with (a large list falls back from the owner sort)
   const sort = list?.sort ?? requestedSort;
@@ -254,7 +257,7 @@ export default async function LeadsPage({ params, searchParams }: Props) {
         <LeadsBoard orgId={orgId} board={board} canWrite={canWrite} reasons={reasons} peek={peek.rows} />
       ) : leads.length > 0 ? (
         <>
-          <LeadCards orgId={orgId} hrefFor={peekFor} leads={leads} statuses={lookups.statuses} showScore={shownColumns.some((c) => c.key === "score")} className="md:hidden" whatsapp={whatsappListContext(context)} canWrite={canWrite} timeZone={context.org.timeZone} />
+          <LeadCards orgId={orgId} hrefFor={peekFor} leads={leads} statuses={lookups.statuses} showScore={shownColumns.some((c) => c.key === "score")} className="md:hidden" whatsapp={whatsappListContext(context)} canWrite={canWrite} timeZone={context.org.timeZone} doNotCall={doNotCall} />
           <div data-list-body="" className="hidden md:block">
             <LeadsTable
               orgId={orgId}

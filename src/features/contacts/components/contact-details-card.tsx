@@ -22,6 +22,7 @@ import { Detail, DetailList } from "@/components/detail-list";
 import { paths } from "@/lib/paths";
 import type { AttributionRow } from "@/features/intake/attribution";
 
+import { DialLink } from "@/features/do-not-call/components/dial-link";
 import { genderLabel } from "@/features/gender/gender";
 
 import { updateContactAction } from "../actions";
@@ -52,6 +53,8 @@ export type ContactDetailsView = ContactValues & {
 };
 
 // layout: the business's card layout (FLD-08); null or missing = the default layout
+type DoNotCallMarks = { primary: boolean; channelIds: string[] };
+
 type Props = {
   orgId: string;
   contact: ContactDetailsView;
@@ -63,10 +66,12 @@ type Props = {
   layout?: CardLayoutGroup[] | null;
   // FLD-10: the business's words
   terms?: OrgTerms;
+  // CNS-12: which of the contact's phones are marked "אל תתקשר" (the primary, and further ones by contact_channels id)
+  doNotCall?: DoNotCallMarks;
 };
 
 /** Contact details that switch in place between reading and editing. */
-export function ContactDetailsCard({ orgId, contact, companies, types, canEdit, focus, layout = null, terms = DEFAULT_TERMS }: Props) {
+export function ContactDetailsCard({ orgId, contact, companies, types, canEdit, focus, layout = null, terms = DEFAULT_TERMS, doNotCall }: Props) {
   // DQL-01: a missing field on the completeness card opens the card for editing at that input
   const [editing, setEditing] = useState(Boolean(focus) && canEdit);
   useEditFocus("contact-details-title", focus, editing);
@@ -97,7 +102,7 @@ export function ContactDetailsCard({ orgId, contact, companies, types, canEdit, 
           custom={contact.custom}
           builtIn={{
             full_name: { value: contact.full_name },
-            phone: { value: <ChannelList kind="phone" contact={contact} /> },
+            phone: { value: <ChannelList kind="phone" contact={contact} doNotCall={doNotCall} /> },
             email: { value: <ChannelList kind="email" contact={contact} /> },
             job_title: { value: contact.job_title },
             company_id: companies
@@ -194,7 +199,7 @@ function ContactEditForm({ orgId, contact, companies, types, onDone, terms }: Ed
  * CON-01: the primary phone (or email) first, marked, then the further ones, each with its
  * type and a link that dials or writes. The call and WhatsApp buttons at the top use the primary.
  */
-function ChannelList({ kind, contact }: { kind: ChannelKind; contact: ContactDetailsView }) {
+function ChannelList({ kind, contact, doNotCall }: { kind: ChannelKind; contact: ContactDetailsView; doNotCall?: DoNotCallMarks }) {
   const rows = draftsFrom(kind, kind === "phone" ? contact.phone : contact.email, kind === "phone" ? contact.phone_type : contact.email_type, contact.channels ?? []);
   if (rows.length === 0) {
     return (
@@ -214,9 +219,20 @@ function ChannelList({ kind, contact }: { kind: ChannelKind; contact: ContactDet
         const href = kind === "phone" ? `tel:${row.value.replace(/[^\d+]/g, "")}` : `mailto:${row.value}`;
         return (
           <li key={`${row.id ?? "primary"}-${row.value}`} className="flex flex-wrap items-baseline gap-x-2">
-            <a href={href} dir="ltr" className="break-all text-accent underline underline-offset-4">
-              {row.value}
-            </a>
+            {kind === "phone" ? (
+              // CNS-12: a marked number (the primary or a further one) asks before it dials
+              <DialLink
+                tel={href}
+                doNotCall={row.primary ? (doNotCall?.primary ?? false) : (doNotCall?.channelIds.includes(row.id ?? "") ?? false)}
+                className="inline-flex items-center gap-1 break-all text-accent underline underline-offset-4"
+              >
+                <span dir="ltr">{row.value}</span>
+              </DialLink>
+            ) : (
+              <a href={href} dir="ltr" className="break-all text-accent underline underline-offset-4">
+                {row.value}
+              </a>
+            )}
             {type || row.primary ? (
               <span className="text-sm text-ink-soft">{[type, row.primary && rows.length > 1 ? "ראשי" : null].filter(Boolean).join(" · ")}</span>
             ) : null}

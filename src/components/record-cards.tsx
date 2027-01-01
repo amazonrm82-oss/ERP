@@ -18,6 +18,8 @@ export type RecordCard = {
   phoneE164: string | null;
   // WA-01 follow-up: the WhatsApp templates for someone who can write (listWhatsappLog)
   whatsappLog?: WhatsappLog;
+  // CNS-12: the phone is marked "אל תתקשר" (the call button asks first)
+  doNotCall?: boolean;
   // one more control on its own line under the card (SPD-01: "לקחתי" on a lead nobody owns)
   action?: ReactNode;
 };
@@ -50,7 +52,7 @@ export function RecordCards({ label, cards, className }: { label: string; cards:
               ) : null}
             </span>
           </IntentLink>
-          <ContactActions phone={card.phone} phoneE164={card.phoneE164} email={null} compact={{ name: card.title }} whatsappLog={card.whatsappLog} />
+          <ContactActions phone={card.phone} phoneE164={card.phoneE164} email={null} compact={{ name: card.title }} whatsappLog={card.whatsappLog} doNotCall={card.doNotCall} />
           {card.action ? <div className="basis-full">{card.action}</div> : null}
         </li>
       ))}

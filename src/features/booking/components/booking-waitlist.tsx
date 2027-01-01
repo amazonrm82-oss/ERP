@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { ActionButton } from "@/components/action-button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { DialLink } from "@/features/do-not-call/components/dial-link";
 import { recordPage } from "@/lib/record-types";
 
 import { closeWaitlistEntryAction } from "../actions";
@@ -18,7 +19,8 @@ function dayText(day: string): string {
  * CAL-16: who waits for a day of the user's booking pages (RLS: the pages they read). The page's managers mark an entry
  * as booked (a time was set for the person) or remove it. Nothing is sent to the customer: the business calls them.
  */
-export function BookingWaitlist({ orgId, entries, editable }: { orgId: string; entries: WaitlistEntryItem[]; editable: boolean }) {
+// doNotCall (CNS-12): the keys `lead:<id>` / `contact:<id>` whose phone is marked "אל תתקשר"
+export function BookingWaitlist({ orgId, entries, editable, doNotCall = [] }: { orgId: string; entries: WaitlistEntryItem[]; editable: boolean; doNotCall?: string[] }) {
   return (
     <Card aria-labelledby="booking-waitlist-title" className="mt-4">
       <CardHeader id="booking-waitlist-title" title="רשימת המתנה" />
@@ -46,9 +48,13 @@ export function BookingWaitlist({ orgId, entries, editable }: { orgId: string; e
                     {e.phone ? (
                       <>
                         {" · "}
-                        <a href={`tel:${e.phone.replace(/[^\d+]/g, "")}`} dir="ltr" className="text-accent underline underline-offset-4">
-                          {e.phone}
-                        </a>
+                        <DialLink
+                          tel={`tel:${e.phone.replace(/[^\d+]/g, "")}`}
+                          doNotCall={doNotCall.includes(`${e.kind}:${e.recordId}`)}
+                          className="inline-flex items-center gap-1 text-accent underline underline-offset-4"
+                        >
+                          <span dir="ltr">{e.phone}</span>
+                        </DialLink>
                       </>
                     ) : null}
                   </p>

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
 
 // the owner fills app.settings 'consent_hash_key' per environment; the tests use their own (as 242, 244)
 const KEY = "test-consent-key";
@@ -11,8 +11,10 @@ const setKey = (value: string | null) =>
       : q("insert into app.settings (key, value) values ('consent_hash_key', $1) on conflict (key) do update set value = excluded.value", [value]),
   );
 beforeAll(() => setKey(KEY));
+const staffIds: string[] = [];
 afterAll(async () => {
   await setKey(KEY);
+  await asAdmin((q) => q("delete from app.platform_staff where user_id = any($1)", [staffIds]));
   await closePool();
 });
 
@@ -149,6 +151,102 @@ describe("do-not-call mark (CNS-12)", () => {
     } finally {
       await setKey(KEY);
     }
+  });
+
+  it("a lead offered to take (SPD-01) is answered through the offered-lead rule, not RLS", async () => {
+    const free = await insertLead(owner.id, org, { full_name: "ליד בלי אחראי", phone: "050-7200009" });
+    expect(await mark(owner, "lead", free)).toEqual({ status: "marked" });
+    await asAdmin(async (q) => {
+      await q("update public.leads set owner_id = null where id = $1", [free]);
+      await q("update public.organizations set record_visibility = 'own' where id = $1", [org]);
+    });
+    try {
+      // member2 does not read it under RLS now, but it is offered to them to take
+      expect(await asUser(member2.id, (q) => count(q, "select 1 from public.leads where id = $1", [free]))).toBe(0);
+      expect(await marked(member2, "lead", [free])).toEqual([free]);
+      // a viewer is never offered a lead
+      expect(await marked(viewer, "lead", [free])).toEqual([]);
+    } finally {
+      await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
+  });
+
+  it("a custom role without lead edit (PRM-03) and a support session cannot mark", async () => {
+    const lead = await insertLead(member.id, org, { full_name: "ליד לתפקיד", phone: "050-7200010" });
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"custom_roles\": true}' where organization_id = $1", [org]),
+    );
+    const role = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'בלי עריכה', 'member', $2) returning id",
+          [org, JSON.stringify({ lead: { view: "own", edit: "none" } })],
+        )
+      ).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, member.id, role]));
+    try {
+      expect((await pgError(mark(member, "lead", lead))).code).toBe("42501");
+    } finally {
+      await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, member.id]));
+    }
+    expect(await mark(member, "lead", lead)).toEqual({ status: "marked" });
+
+    const support = await createUser("dnc-support");
+    staffIds.push(support.id);
+    await asAdmin(async (q) => {
+      await q("insert into app.platform_staff (user_id, role) values ($1, 'support') on conflict (user_id) do update set role = excluded.role", [support.id]);
+      await q("insert into public.support_access_grants (organization_id, expires_at) values ($1, now() + interval '1 hour')", [org]);
+    });
+    await asMfaUser(support.id, (q) => q("select public.platform_open_support($1)", [org]));
+    try {
+      const other = await insertLead(owner.id, org, { full_name: "ליד לתמיכה", phone: "050-7200011" });
+      expect((await pgError(asMfaUser(support.id, (q) => q("select public.do_not_call_mark($1, 'lead', $2)", [org, other])))).code).toBe("42501");
+      expect((await pgError(asMfaUser(support.id, (q) => q("select public.do_not_call_unmark($1, 'lead', $2, 'other')", [org, lead])))).code).toBe("42501");
+    } finally {
+      await asAdmin((q) => q("update public.support_access_grants set revoked_at = now() where organization_id = $1", [org]));
+    }
+  });
+
+  it("a contact's further phones are judged by their own row, under the reader's rights", async () => {
+    const channel = await asUser(member.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.contact_channels (organization_id, contact_id, kind, label, value) values ($1, $2, 'phone', 'mobile', '050-7200012') returning id",
+          [org, contact],
+        )
+      ).rows[0].id,
+    );
+    const channels = (who: U) =>
+      asUser(who.id, async (q) => (await q<{ id: string }>("select id from public.do_not_call_channels($1, $2) as id", [org, contact])).rows.map((r) => r.id));
+    expect(await channels(member)).toEqual([]);
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'phone', array['050-7200012'], 'person_request')", [org]));
+    expect(await channels(member)).toEqual([channel]);
+    expect(await channels(outsider)).toEqual([]);
+  });
+
+  it("at most 100 marks an hour per person in a business", async () => {
+    const busy = await addMember(org, owner.id, "member", "dnc-busy");
+    await asAdmin((q) =>
+      q(
+        `insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+         select $1, $2, 'do_not_call_mark', 'leads', gen_random_uuid(), '{"reason": "other"}'::jsonb from generate_series(1, 100)`,
+        [org, busy.id],
+      ),
+    );
+    const lead = await insertLead(busy.id, org, { full_name: "ליד עמוס", phone: "050-7200013" });
+    expect((await pgError(mark(busy, "lead", lead))).hint).toBe("do_not_call:rate");
+    // someone else is not held back
+    expect(await mark(owner, "lead", lead)).toEqual({ status: "marked" });
+  });
+
+  it("no audit entry of the business holds a phone number", async () => {
+    const hits = await asAdmin((q) =>
+      count(q, "select 1 from public.audit_log where organization_id = $1 and action in ('do_not_call_mark', 'do_not_call_unmark', 'consent_blocklist_add', 'consent_blocklist_remove') and changes::text ~ '72000|7200[0-9]{2}|\\+972'", [org]),
+    );
+    expect(hits).toBe(0);
+    const any = await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action like 'do_not_call%'", [org]));
+    expect(any).toBeGreaterThan(0);
   });
 
   it("a record in the bin is not marked", async () => {

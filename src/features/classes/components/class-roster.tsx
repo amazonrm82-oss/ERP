@@ -10,6 +10,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ContactPicker } from "@/features/contacts/components/contact-picker";
+import { DialLink } from "@/features/do-not-call/components/dial-link";
 import type { FormState } from "@/lib/action-result";
 import { recordPage } from "@/lib/record-types";
 
@@ -30,10 +31,12 @@ type Props = {
   // the class is still ahead (enrolment open), and it has started (attendance open)
   open: boolean;
   started: boolean;
+  // CNS-12: the keys `lead:<id>` / `contact:<id>` whose phone is marked "אל תתקשר"
+  doNotCall?: string[];
 };
 
 /** PKG-05: a class's roster: enrol a contact, cancel, move a waiting one up, and mark who came. */
-export function ClassRoster({ orgId, meetingId, capacity, enrolledTotal, waitingTotal, enrollments, editable, open, started }: Props) {
+export function ClassRoster({ orgId, meetingId, capacity, enrolledTotal, waitingTotal, enrollments, editable, open, started, doNotCall = [] }: Props) {
   const [enrollState, enrollAction] = useActionState<FormState, FormData>(enrollContactAction.bind(null, orgId, meetingId), null);
   const [capacityState, capacityAction] = useActionState<FormState, FormData>(setClassCapacityAction.bind(null, orgId, meetingId), null);
   const [pickerKey, setPickerKey] = useState(0);
@@ -98,9 +101,13 @@ export function ClassRoster({ orgId, meetingId, capacity, enrolledTotal, waiting
                       "רשומה שאין לך הרשאה לראות"
                     )}
                     {e.phone ? (
-                      <a href={`tel:${e.phone.replace(/[^\d+]/g, "")}`} dir="ltr" className="ms-2 text-sm text-ink-soft underline underline-offset-4">
-                        {e.phone}
-                      </a>
+                      <DialLink
+                        tel={`tel:${e.phone.replace(/[^\d+]/g, "")}`}
+                        doNotCall={doNotCall.includes(`${e.kind}:${e.recordId}`)}
+                        className="ms-2 inline-flex items-center gap-1 text-sm text-ink-soft underline underline-offset-4"
+                      >
+                        <span dir="ltr">{e.phone}</span>
+                      </DialLink>
                     ) : null}
                   </p>
                   <p className="flex flex-wrap gap-1.5">
