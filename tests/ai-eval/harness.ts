@@ -12,7 +12,7 @@ import { extractableFields, extractInput, extractSystem, parseExtraction } from 
 import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady } from "@/features/ai/automation-step";
 import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
 import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
-import { cleanReply, replyInput, replySystem } from "@/features/ai/reply-ai";
+import { cleanReply, replyInHebrew, replyInput, replySystem } from "@/features/ai/reply-ai";
 import { mergeInput, mergeSystem, parseMergeSuggestions, type MergeSuggestion } from "@/features/data-quality/ai-merge";
 import { parseQuestion, questionInput, questionSystem, type QuestionAnswer } from "@/features/reports/ai-question";
 import { callNotesInput, callNotesSystem, parseCallNotes, type CallTaskProposal } from "@/features/ai/call-notes-ai";
@@ -115,7 +115,7 @@ function rawRequest(c: EvalCase): AiRequest {
       const { messages, knowledge, voice, name, tone } = c.input;
       return {
         tier: AI_ACTIONS.reply_draft.tier,
-        system: replySystem(tone ?? null, { hasVoice: !!voice, hasKnowledge: !!knowledge }),
+        system: replySystem(tone ?? null, { hasVoice: !!voice, hasKnowledge: !!knowledge, hebrew: replyInHebrew(messages) }),
         input: replyInput(messages, knowledge, voice ?? null, name ?? null),
         maxTokens: 700,
       };

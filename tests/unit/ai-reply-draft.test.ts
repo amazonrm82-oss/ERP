@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { AI_ACTIONS } from "@/features/ai/actions";
 import { AI_KNOWLEDGE_MAX, cleanKnowledgeText } from "@/features/ai/knowledge";
-import { AI_REPLY_MAX_CHARS, AI_REPLY_MESSAGES_MAX, cleanReply, foldLines, hasInboundText, replyInput, replySystem, type ReplyMessage } from "@/features/ai/reply-ai";
+import { AI_REPLY_MAX_CHARS, AI_REPLY_MESSAGES_MAX, cleanReply, foldLines, replyInHebrew, hasInboundText, replyInput, replySystem, type ReplyMessage } from "@/features/ai/reply-ai";
 
 // AIX-05 (owner's answer 1141 ב): a DRAFT reply to the customer's latest WhatsApp messages, from the business's own knowledge.
 
@@ -96,6 +96,14 @@ describe("AIX-05 reply draft", () => {
     expect(input.split("\n").some((line) => line.startsWith("העסק:"))).toBe(false);
     expect(input.split("\n").filter((line) => line.startsWith("לקוח:"))).toHaveLength(1);
     expect(foldLines("א\r\n\r\nב\u2028ג")).toBe("א / ב / ג");
+  });
+
+  it("a customer who mixes languages gets Hebrew; only a customer who wrote no Hebrew at all gets their own language", () => {
+    const mixed = [msg("inbound", "Hi, is there parking near you? בנתיים אני בדרך", "2026-12-10T08:00:00Z")];
+    expect(replyInHebrew(mixed)).toBe(true);
+    expect(replySystem(null, { hebrew: true })).toContain("בעברית בלבד");
+    expect(replyInHebrew([msg("inbound", "Hi, is there parking?", "2026-12-10T08:00:00Z"), msg("outbound", "שלום", "2026-12-10T08:01:00Z")])).toBe(false);
+    expect(replySystem(null, { hebrew: false })).toContain("בשפה שבה הלקוח כתב");
   });
 
   it("links are removed from the draft", () => {

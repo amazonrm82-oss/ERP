@@ -12,7 +12,7 @@ import { logRecordView } from "@/features/record-views/log-server";
 import { getOrgContext } from "@/features/shell/queries";
 
 import { voiceText } from "./draft-ai";
-import { AI_REPLY_MESSAGES_MAX, AI_REPLY_TEXTS, cleanReply, hasInboundText, knowledgeText, replyInput, replySystem, type ReplyMessage } from "./reply-ai";
+import { AI_REPLY_MESSAGES_MAX, AI_REPLY_TEXTS, cleanReply, hasInboundText, knowledgeText, replyInHebrew, replyInput, replySystem, type ReplyMessage } from "./reply-ai";
 import { runAiAction } from "./run-server";
 import { AI_TONES, isAiTone } from "./tone";
 
@@ -72,7 +72,7 @@ export async function replyDraftAction(orgId: string, kind: string, recordId: st
   // the first word of the name only, for the greeting
   const name = record.data.full_name?.trim().split(/\s+/)[0] || null;
 
-  const system = replySystem(tone, { hasVoice: voice !== "", hasKnowledge: knowledge !== "" });
+  const system = replySystem(tone, { hasVoice: voice !== "", hasKnowledge: knowledge !== "", hebrew: replyInHebrew(conversation) });
   const result = await runAiAction(orgId, "reply_draft", replyInput(conversation, knowledge || null, voice || null, name), { system, maxTokens: 700 });
   if (!result.ok) return fail(result.message);
   const text = cleanReply(result.text);
