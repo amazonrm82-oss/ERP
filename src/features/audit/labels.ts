@@ -300,6 +300,8 @@ export const ACTION_LABELS: Record<string, string> = {
   // RVW-50: PRV-03, and the customer links of quotes (QUO-08) and orders (ORD-05); the details are in the entry's note
   person_erase: "מחיקת אדם מכל מקום (בקשת פרטיות)",
   quote_link: "קישור ללקוח להצעה",
+  // owner (1132) ב: a merge replaced the customer a quote was sent for (app.merge_quote_sent_customers; ids only)
+  customer_merged: "הלקוח של ההצעה הוחלף במיזוג",
   order_link: "קישור ללקוח להזמנה",
   // SGN-02: a document for signature sent, given a new link or cancelled (ids and codes only; never the token or the text)
   signature_document: "מסמך לחתימה",
