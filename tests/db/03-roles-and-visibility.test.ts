@@ -4638,3 +4638,73 @@ describe("survey answers, comments and sequence enrollments by role (RET-03, TKT
     }
   });
 });
+
+// FLD-13: custom object types (owners and admins write, every member reads) and records (an owned record follows the
+// business's visibility and the owner / team rules; a linked record follows its contact).
+describe("custom objects by role (FLD-13)", () => {
+  let org: string;
+  let typeId: string;
+  let team: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("corole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `corole-${role}`);
+    }
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"custom_objects\": true}' where organization_id = $1", [org]);
+      team = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות') returning id", [org])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true), ($1, $2, $4, false)", [org, team, people.manager.id, people.member.id]);
+    });
+  });
+
+  it("owners and admins add and change types; managers, members and viewers only read them", async () => {
+    for (const [role, user] of Object.entries(people)) {
+      const insert = asUser(user.id, async (q) =>
+        (await q<{ id: string }>("insert into public.custom_object_types (organization_id, name_singular, name_plural) values ($1, $2, $3) returning id", [org, `סוג ${role}`, `סוגים ${role}`])).rows[0].id,
+      );
+      if (role === "owner" || role === "admin") {
+        const id = await insert;
+        if (role === "owner") typeId = id;
+      } else expect((await pgError(insert)).code, role).toBe("42501");
+    }
+    for (const [role, user] of Object.entries(people)) {
+      expect(await asUser(user.id, (q) => count(q, "select 1 from public.custom_object_types where organization_id = $1", [org])), role).toBe(2);
+      const changed = await asUser(user.id, async (q) => (await q("update public.custom_object_types set position = position where organization_id = $1", [org])).rowCount);
+      expect(changed, role).toBe(role === "owner" || role === "admin" ? 2 : 0);
+      if (role !== "owner" && role !== "admin") {
+        expect(await asUser(user.id, async (q) => (await q("delete from public.custom_object_types where organization_id = $1", [org])).rowCount), role).toBe(0);
+      }
+    }
+  });
+
+  it("records: writers add their own; with 'own' visibility a member sees theirs, the team's manager the team's, owners and admins all; viewers write nothing", async () => {
+    const add = (who: string, title: string) =>
+      asUser(people[who].id, (q) =>
+        q("insert into public.custom_object_records (organization_id, object_type_id, title, team_id) values ($1, $2, $3, $4)", [org, typeId, title, who === "member" || who === "manager" ? team : null]),
+      );
+    for (const role of ["owner", "admin", "manager", "member"]) await add(role, `רשומה ${role}`);
+    expect((await pgError(add("viewer", "x"))).code).toBe("42501");
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const seen = async (role: string) =>
+      (await asUser(people[role].id, async (q) => (await q<{ title: string }>("select title from public.custom_object_records where organization_id = $1 order by title", [org])).rows)).map((r) => r.title);
+    expect(await seen("owner")).toHaveLength(4);
+    expect(await seen("admin")).toHaveLength(4);
+    expect(await seen("manager")).toEqual(["רשומה manager", "רשומה member"]);
+    expect(await seen("member")).toEqual(["רשומה member"]);
+    expect(await seen("viewer")).toEqual([]);
+    // a member edits their own only; a manager the team's; a member removes nothing (as records), a manager the team's
+    const edit = async (role: string) =>
+      asUser(people[role].id, async (q) => (await q("update public.custom_object_records set title = title where organization_id = $1", [org])).rowCount);
+    expect(await edit("member")).toBe(1);
+    expect(await edit("manager")).toBe(2);
+    expect(await edit("viewer")).toBe(0);
+    expect(await asUser(people.member.id, async (q) => (await q("delete from public.custom_object_records where organization_id = $1", [org])).rowCount)).toBe(0);
+    expect(await asUser(people.viewer.id, async (q) => (await q("delete from public.custom_object_records where organization_id = $1", [org])).rowCount)).toBe(0);
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    expect(await seen("viewer")).toHaveLength(4);
+  });
+});

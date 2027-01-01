@@ -92,6 +92,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   project_stages: "שלב פרויקט",
   project_templates: "תבנית פרויקט",
   projects: "פרויקט",
+  // FLD-13
+  custom_object_types: "סוג אובייקט מותאם",
+  custom_object_records: "רשומת אובייקט מותאם",
   time_entries: "רישום שעות",
   member_hourly_rates: "תעריף שעתי לעובד",
   // PRM-03

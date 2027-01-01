@@ -914,6 +914,10 @@ const RERUN = [
   migrationFile("_ai_reply_draft.sql"),
   // AI-08: app.ai_action_credits() last (report_question, merge_suggest)
   migrationFile("_ai_merge_report_questions.sql"),
+  // FLD-13: app.sample_untouched(), app.import_record_worked() of _message_sequences.sql, app.plan_key_defaults() of
+  // _shared_inbox.sql and the custom field functions (check, recheck, uses) last; then its validation
+  migrationFile("_custom_objects.sql"),
+  migrationFile("_custom_objects_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

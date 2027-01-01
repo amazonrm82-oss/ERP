@@ -3,7 +3,7 @@ import { z } from "zod";
 import { checkbox, optionalText, requiredText } from "@/lib/validation";
 
 import { canBeUnique } from "./settings";
-import { FIELD_OWNERS, FIELD_TYPES, LINK_TARGETS, PRODUCT_FIELD_EXCLUDED_TYPES, TYPES_WITH_OPTIONS } from "./types";
+import { FIELD_OWNERS, FIELD_TYPES, isCustomFieldOwner, LINK_TARGETS, PRODUCT_FIELD_EXCLUDED_TYPES, TYPES_WITH_OPTIONS } from "./types";
 
 /** One choice per line; blank lines and repeats dropped. */
 const optionLines = z.preprocess(
@@ -32,7 +32,7 @@ export const createFieldSchema = z
   .object({
     ...fieldFields,
     // PRD-01 follow-up: products too
-    object_type: z.enum(FIELD_OWNERS),
+    object_type: z.union([z.enum(FIELD_OWNERS), z.string().refine(isCustomFieldOwner).transform((value) => value as `custom:${string}`)]),
     field_type: z.enum(FIELD_TYPES, { error: "יש לבחור סוג שדה." }),
     // FLD-06 part B: what a record link points at (only for that type; never changed later)
     link_target: z.preprocess((value) => (value === "" || value === null ? undefined : value), z.enum(LINK_TARGETS).optional()),
@@ -44,6 +44,15 @@ export const createFieldSchema = z
   .refine((field) => field.object_type !== "product" || !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(field.field_type), {
     path: ["field_type"],
     error: "שדה של מוצר לא יכול להיות מהסוג הזה.",
+  })
+  // FLD-13: a custom object's field follows the product rule
+  .refine((field) => !isCustomFieldOwner(field.object_type) || !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(field.field_type), {
+    path: ["field_type"],
+    error: "שדה של אובייקט מותאם לא יכול להיות מהסוג הזה.",
+  })
+  .refine((field) => !isCustomFieldOwner(field.object_type) || !field.is_unique, {
+    path: ["is_unique"],
+    error: "שדה של אובייקט מותאם לא יכול להיות ייחודי.",
   })
   .refine((field) => field.object_type !== "product" || !field.is_unique, {
     path: ["is_unique"],

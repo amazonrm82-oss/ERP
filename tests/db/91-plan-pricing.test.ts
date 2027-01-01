@@ -162,6 +162,8 @@ describe("plan prices and states", () => {
       await q("select app.carry_api_feature()");
       // owner (750) ב (migration whatsapp_inbound): whatsapp_inbox from Basic up, so personal holds false again
       await q(migration("_whatsapp_inbound.sql"));
+      // FLD-13 (migration custom_objects): the seed's custom_objects in pro and business is off again everywhere
+      await q(migration("_custom_objects.sql"));
       expect(await snapshot(false)).toEqual(values);
       await q("rollback to savepoint s");
     });

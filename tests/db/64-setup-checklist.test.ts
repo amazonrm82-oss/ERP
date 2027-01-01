@@ -1770,6 +1770,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ai_reply_draft.sql",
       // AI-08 redefines app.ai_action_credits() of _ai_reply_draft.sql last (report_question, merge_suggest)
       "_ai_merge_report_questions.sql",
+      // FLD-13: app.sample_untouched(), app.import_record_worked() of _message_sequences.sql, app.plan_key_defaults() of
+      // _shared_inbox.sql and the custom field functions (check, recheck, uses) last; then its validation
+      "_custom_objects.sql",
+      "_custom_objects_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

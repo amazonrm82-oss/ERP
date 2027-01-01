@@ -2468,6 +2468,57 @@ export type FieldDefinitionRow = {
   privacy_class: string | null;
   // FLD-12: a formula, rollup or autonumber field's settings (app.field_definitions_computed_check); null for every other type
   computed: Json | null;
+  // FLD-13: the custom object type of a field whose object_type is 'custom:<id>' (server-derived from object_type)
+  custom_object_type_id: string | null;
+};
+
+// FLD-13 (migration custom_objects): an object type the business defines; owners and admins write (column grants)
+export type CustomObjectTypeRow = {
+  id: string;
+  organization_id: string;
+  name_singular: string;
+  name_plural: string;
+  icon: string | null;
+  is_active: boolean;
+  position: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type CustomObjectTypeInsert = {
+  organization_id: string;
+  name_singular: string;
+  name_plural: string;
+  icon?: string | null;
+  is_active?: boolean;
+  position?: number;
+};
+
+// FLD-13: a record of a custom object type; rights follow its deal, else its contact, else its owner and team
+export type CustomObjectRecordRow = {
+  id: string;
+  organization_id: string;
+  object_type_id: string;
+  title: string;
+  custom_fields: Json;
+  contact_id: string | null;
+  deal_id: string | null;
+  owner_id: string | null;
+  team_id: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type CustomObjectRecordInsert = {
+  organization_id: string;
+  object_type_id: string;
+  title: string;
+  custom_fields?: Json;
+  contact_id?: string | null;
+  deal_id?: string | null;
+  owner_id?: string | null;
+  team_id?: string | null;
 };
 
 export type SavedViewRow = {
@@ -5436,6 +5487,9 @@ export type Database = {
         { name?: string; description?: string | null; stage_id?: string | null; due_days?: number | null; tasks?: Json; auto_on_won?: boolean; auto_pipeline_id?: string | null; is_active?: boolean }
       >;
       // PRJ-01: the organization and template are fixed (column-level grants)
+      // FLD-13: the organization is fixed (column-level grants); a record's type never changes
+      custom_object_types: Table<CustomObjectTypeRow, CustomObjectTypeInsert, Partial<Omit<CustomObjectTypeInsert, "organization_id">>>;
+      custom_object_records: Table<CustomObjectRecordRow, CustomObjectRecordInsert, Partial<Omit<CustomObjectRecordInsert, "organization_id" | "object_type_id">>>;
       projects: Table<ProjectRow, ProjectInsert, Partial<Omit<ProjectInsert, "organization_id" | "template_id">> & { customer_status_note?: string | null }>;
       // PRJ-02: written only by the server
       project_events: ReadOnlyTable<ProjectEventRow>;

@@ -23,17 +23,32 @@ export const FIELD_OBJECT_LABELS: Record<FieldObject, string> = {
 // trigger field_definitions_aa_product_check), so FIELD_OBJECTS (the record types) stays as it is and the screens that
 // manage fields take a FieldOwner.
 export const FIELD_OWNERS = [...FIELD_OBJECTS, "product"] as const;
-export type FieldOwner = (typeof FIELD_OWNERS)[number];
+// FLD-13: a custom object type's fields live under field_definitions.object_type 'custom:<type id>'. Like a product, a
+// custom object is not one of the record types: plain field types only, no conditions, unique values or computed values
+// (trigger field_definitions_ab_custom_object_check).
+export type CustomFieldOwner = `custom:${string}`;
+export type FieldOwner = (typeof FIELD_OWNERS)[number] | CustomFieldOwner;
 
-export const FIELD_OWNER_LABELS: Record<FieldOwner, string> = { ...FIELD_OBJECT_LABELS, product: "מוצרים" };
+export const FIELD_OWNER_LABELS: Record<(typeof FIELD_OWNERS)[number], string> = { ...FIELD_OBJECT_LABELS, product: "מוצרים" };
 
-export function isFieldOwner(value: unknown): value is FieldOwner {
-  return typeof value === "string" && (FIELD_OWNERS as readonly string[]).includes(value);
+const CUSTOM_OWNER = /^custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** FLD-13: the field owner of a custom object type (its id, lower case). */
+export function customFieldOwner(typeId: string): CustomFieldOwner {
+  return `custom:${typeId.toLowerCase()}`;
 }
 
-/** True for a record type (lead, contact, company, deal), false for products. */
+export function isCustomFieldOwner(value: unknown): value is CustomFieldOwner {
+  return typeof value === "string" && CUSTOM_OWNER.test(value);
+}
+
+export function isFieldOwner(value: unknown): value is FieldOwner {
+  return typeof value === "string" && ((FIELD_OWNERS as readonly string[]).includes(value) || CUSTOM_OWNER.test(value));
+}
+
+/** True for a record type (lead, contact, company, deal), false for products and custom objects. */
 export function isRecordFieldObject(owner: FieldOwner): owner is FieldObject {
-  return owner !== "product";
+  return (FIELD_OBJECTS as readonly string[]).includes(owner);
 }
 
 // Every field type the database accepts (FLD-01 added eight to the screens; FLD-06 part A added rich_text,
@@ -84,7 +99,8 @@ export const PRODUCT_FIELD_EXCLUDED_TYPES = ["user", "record_link", "file", "for
 
 /** The field types offered for an owner's new field. */
 export function fieldTypesFor(owner: FieldOwner): readonly FieldType[] {
-  return owner === "product" ? FIELD_TYPES.filter((type) => !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(type)) : FIELD_TYPES;
+  // FLD-13: a custom object's fields follow the product rule (the same list in field_definitions_ab_custom_object_check)
+  return owner === "product" || isCustomFieldOwner(owner) ? FIELD_TYPES.filter((type) => !(PRODUCT_FIELD_EXCLUDED_TYPES as readonly string[]).includes(type)) : FIELD_TYPES;
 }
 
 // FLD-06 part B: what a record_link field may point at (field_definitions.link_target, constraint

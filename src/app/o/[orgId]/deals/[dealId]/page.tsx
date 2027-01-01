@@ -1,3 +1,4 @@
+import { LinkedCustomObjectsCard } from "@/features/custom-objects/components/linked-records-card";
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
@@ -454,6 +455,10 @@ export default async function DealPage({ params, searchParams }: Props) {
           {/* PRJ-01: the deal's projects while the projects module is on */}
           <Suspense fallback={null}>
             <DealProjectsCard orgId={orgId} dealId={deal.id} dealWon={deal.status === "won"} canCreate={canEdit} />
+          </Suspense>
+          {/* FLD-13: the custom object records linked to the deal (renders nothing while the business has no types) */}
+          <Suspense fallback={null}>
+            <LinkedCustomObjectsCard orgId={orgId} link={{ dealId: deal.id }} canAdd={canEdit} />
           </Suspense>
           {/* DOC-01: documents issued outside the system and recorded here */}
           <Suspense fallback={null}>

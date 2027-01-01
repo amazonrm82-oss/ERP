@@ -131,6 +131,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "projects", file: "projects.csv" },
   { table: "project_events", file: "project_events.csv" },
   { table: "time_entries", file: "time_entries.csv" },
+  // FLD-13: the custom object types and their records (their fields are in field_definitions)
+  { table: "custom_object_types", file: "custom_object_types.csv" },
+  { table: "custom_object_records", file: "custom_object_records.csv" },
   // PRJ-05 (1019) ב: the employees' hourly rates (the export is the owner's; RLS reads them to owners and admins)
   { table: "member_hourly_rates", file: "member_hourly_rates.csv" },
   { table: "pipelines", file: "pipelines.csv" },

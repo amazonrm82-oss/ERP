@@ -31,6 +31,7 @@ import { validationRulesPath } from "@/features/validation-rules/paths";
 import { branchesPath } from "@/features/branches/paths";
 import { commissionSettingsPath } from "@/features/commissions/paths";
 import { projectSettingsPath } from "@/features/projects/paths";
+import { customObjectsSettingsPath } from "@/features/custom-objects/paths";
 import { customRolesPath } from "@/features/custom-roles/paths";
 import { pipelineAccessPath } from "@/features/pipeline-access/paths";
 import { approvalRulesPath } from "@/features/approvals/paths";
@@ -232,6 +233,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
       label: "התאמה אישית",
       sections: [
         ...(access.admin ? [{ href: paths.settingsFields(orgId), label: "שדות", description: "שדות משלכם בכרטיסים ובטפסים", icon: PencilIcon }] : []),
+        // FLD-13
+        ...(access.admin ? [{ href: customObjectsSettingsPath(orgId), label: "אובייקטים מותאמים", description: "ישויות משלכם, כמו נכס, פוליסה או קורס, עם רשימה, כרטיס ושדות", icon: TagIcon }] : []),
         // FLD-08
         ...(access.admin ? [{ href: cardLayoutSettingsPath(orgId), label: "תצוגת כרטיס", description: "קבוצות של שדות בכרטיס של כל רשומה, בסדר שלכם", icon: FormIcon }] : []),
         ...(access.admin ? [{ href: conversionMapSettingsPath(orgId), label: "שדות בהמרת ליד", description: "לאיזה שדה של איש קשר ועסקה עובר כל שדה של ליד", icon: InboxIcon }] : []),

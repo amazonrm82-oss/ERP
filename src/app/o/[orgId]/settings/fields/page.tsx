@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PencilIcon } from "@/components/ui/icons";
@@ -11,7 +12,9 @@ import { getNumberingRuns } from "@/features/computed-fields/numbering-server";
 import type { NumberingRun } from "@/features/computed-fields/numbering";
 import { CreateFieldForm, FieldList } from "@/features/custom-fields/components/field-editor";
 import { getAiFieldValues, getFieldUsage, listFieldDefinitions } from "@/features/custom-fields/queries";
-import { FIELD_OWNER_LABELS, FIELD_OWNERS, isFieldOwner, isRecordFieldObject, type FieldOwner } from "@/features/custom-fields/types";
+import { FIELD_OWNER_LABELS, FIELD_OWNERS, isCustomFieldOwner, isFieldOwner, isRecordFieldObject, type FieldOwner } from "@/features/custom-fields/types";
+import { customObjectsSettingsPath } from "@/features/custom-objects/paths";
+import { getCustomObjectType } from "@/features/custom-objects/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { cn } from "@/lib/cn";
@@ -31,6 +34,10 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
   const requested = firstParam((await searchParams).object);
   // PRD-01 follow-up: products have fields too
   const objectType: FieldOwner = isFieldOwner(requested) ? requested : "lead";
+  // FLD-13: a custom object type's fields ('custom:<type id>'), reached from the custom objects settings
+  const customType = isCustomFieldOwner(objectType) ? await getCustomObjectType(orgId, objectType.slice("custom:".length)) : null;
+  if (isCustomFieldOwner(objectType) && !customType) notFound();
+  const ownerLabel = customType ? customType.plural : FIELD_OWNER_LABELS[objectType as keyof typeof FIELD_OWNER_LABELS];
   const editable = isAdminRole(role) && canWrite;
   const [fields, hideWarnings, builtins, usage] = await Promise.all([
     listFieldDefinitions(orgId, objectType, { includeInactive: true }),
@@ -71,8 +78,15 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
         ))}
       </nav>
 
+      {customType ? (
+        <p className="text-sm">
+          <Link href={customObjectsSettingsPath(orgId)} className="font-medium text-accent underline underline-offset-4">
+            חזרה לאובייקטים המותאמים
+          </Link>
+        </p>
+      ) : null}
       <Card aria-labelledby="fields-title">
-        <CardHeader id="fields-title" title={`שדות של ${FIELD_OWNER_LABELS[objectType]}`} />
+        <CardHeader id="fields-title" title={`שדות של ${ownerLabel}`} />
         {fields.length === 0 ? (
           <EmptyState icon={<PencilIcon />} title="עוד אין שדות" description="שדה חדש מוסיפים בטופס שלמטה." />
         ) : (

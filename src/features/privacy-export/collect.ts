@@ -316,6 +316,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const projectEvents = await readByIds(supabase, orgId, "project_events", "*", "project_id", uniqueIds(projects.map((p) => p.id)), "created_at");
   // PRJ-02 owner (936) ב: and their own files, listed and stored like the records' files
   files.push(...(await readByIds(supabase, orgId, "files", FILE_COLUMNS, "project_id", uniqueIds(projects.map((p) => p.id)))));
+  // FLD-13: the custom object records linked to the person's contacts or deals (the same filter as projects)
+  const customObjectRecords = await readLinked(supabase, orgId, "custom_object_records", "*", projectFilter || null);
 
   // SGN-02: the documents sent to the person for signature (their filled text) from their leads, contacts and deals, and the
   // documents on other records (a company's, another deal's) that name them (`people`, review 1); the signatures on them
@@ -426,6 +428,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     library_links: libraryLinks,
     projects,
     project_events: projectEvents,
+    custom_object_records: customObjectRecords,
     signature_documents: signatureDocuments,
     signature_signatures: signatureSignatures,
     segment_members: segmentMembers,

@@ -108,6 +108,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - email_tracking: כמה פעמים נפתחו האימיילים שנשלחו אליו מהכרטיס ונלחץ בהם קישור, ומתי (רק כשהעסק הפעיל מעקב; בלי כתובת IP)
 - library_links: פריטים מספריית התוכן שנשלחו אליו בקישור אישי, ומתי נפתחו
 - projects, project_events: הפרויקטים שנפתחו לאיש הקשר או לעסקאות שלו, וציר הזמן שלהם (שינויי שלב, תאריכים, משימות שבוצעו)
+- custom_object_records: רשומות של אובייקטים מותאמים (למשל נכס או פוליסה) שמקושרות לאיש הקשר או לעסקאות שלו, עם השדות שלהן
 - signature_documents: מסמכים שנשלחו לחתימה, עם הנוסח המלא כפי שנשלח והמצב שלהם
 - signature_signatures: החתימות על המסמכים האלה: שם החותם, מספר זהות, החתימה, כתובת IP והדפדפן
 - segment_members: הסגמנטים (רשימות ידניות) שהאדם הוכנס אליהם
@@ -185,6 +186,8 @@ export const PERSON_EXPORT_TABLES = [
   "library_links",
   "projects",
   "project_events",
+  // FLD-13
+  "custom_object_records",
   "signature_documents",
   "signature_signatures",
   "segment_members",
@@ -200,6 +203,7 @@ export const PERSON_EXPORT_TABLES = [
 
 /** Tables of the full export that reach a person but stay out of the person's export, and why. */
 export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
+  custom_object_types: "FLD-13: the business's own object types (names and icon), not the person's data; the person's records are in",
   cancellation_policies: "PKG-04: the business's own policy settings, not the person's data",
   deal_stage_checks: "PLB-01: which checklist items of the stage the staff ticked on a deal (ids and the staff member), not the person's data",
   order_deliveries: "ORD-07: a delivery's status, carrier and tracking number; no personal detail (the orders are in)",

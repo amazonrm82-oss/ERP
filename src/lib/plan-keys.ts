@@ -184,7 +184,9 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   api_access: PRO_UP,
   view_seats: PRO_UP,
   telephony: PRO_UP,
-  custom_objects: PRO_UP,
+  // FLD-13 (migration custom_objects): off in every plan until the owner assigns it (owner (902) ב / (1133) א); the
+  // pricing of 13 October 2026 had it in pro and business
+  custom_objects: byPlan(false, false, false, false),
   remove_built_with: PRO_UP,
   booking_team_pages: PRO_UP,
   // FLD-11 (owner, 26 November 2026, answer (527) ב): validation rules, pro and up
@@ -371,6 +373,8 @@ const WAVE2_FEATURE_LIST = [
   "agency_reports",
   // EML-07 (migration shared_inbox)
   "shared_inbox",
+  // FLD-13 (migration custom_objects)
+  "custom_objects",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

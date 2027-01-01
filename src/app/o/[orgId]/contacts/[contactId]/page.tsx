@@ -1,3 +1,4 @@
+import { LinkedCustomObjectsCard } from "@/features/custom-objects/components/linked-records-card";
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
@@ -413,6 +414,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
           <RecordQuotesCard orgId={orgId} subject={{ kind: "contact", id: contact.id }} canCreate={hasQuotes && canEdit} />
           {/* ORD-01: the contact's orders while the orders module is on */}
           <RecordOrdersCard orgId={orgId} subject={{ kind: "contact", id: contact.id }} canCreate={canEdit} />
+          {/* FLD-13: the custom object records linked to the contact (renders nothing while the business has no types) */}
+          <LinkedCustomObjectsCard orgId={orgId} link={{ contactId: contact.id }} canAdd={canEdit} />
           {/* SGN-02: documents sent from this contact for signature, and the signed PDFs */}
           <RecordSignaturesCard orgId={orgId} kind="contact" recordId={contact.id} canEdit={canEdit} phoneE164={contact.phone_e164} />
           {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
