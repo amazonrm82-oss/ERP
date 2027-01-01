@@ -676,7 +676,11 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
   });
 
   it("the clocks stop while the ticket waits for the customer, and the due times move by the working time waited", async () => {
-    // a business without working hours: every minute is working time
+    // a business without working hours and without rest days: every minute is working time, whatever today is
+    // (the default calendar rests on Friday, Saturday and holidays, which made this test fail on those days)
+    await asAdmin((q) => q(
+      "insert into public.org_calendar_settings (organization_id, rest_weekdays, holidays_rest) values ($1, '{}', false)", [org]));
+    try {
     const id = await open(owner, "ממתינה", { priority: "urgent" });
     const row = () =>
       asAdmin(async (q) => (await q<{ response_due_at: string; resolve_due_at: string; waiting_since: string | null; rp: number; sp: number }>(
@@ -713,6 +717,9 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
     const late = (await row()).response_due_at;
     await asUser(owner.id, (q) => q("update public.tickets set status = 'open' where id = $1", [id]));
     expect((await row()).response_due_at).toEqual(late);
+    } finally {
+      await asAdmin((q) => q("delete from public.org_calendar_settings where organization_id = $1", [org]));
+    }
   });
 
   it("a reply logged during a wait counts the wait so far, so it meets a target that was still in time", async () => {
@@ -804,9 +811,13 @@ describe("support tickets: the owner's answers (938, 942, 944)", () => {
   });
 
   it("working minutes follow the business's working hours and rest days", async () => {
-    const m = await asAdmin(async (q) => (await q<{ a: string; b: string }>(
-      "select app.ticket_working_minutes($1, now() - interval '90 minutes', now()) as a, app.ticket_working_minutes($1, now(), now() - interval '1 hour') as b", [org])).rows[0]);
+    // fixed moments in Asia/Jerusalem, never now(): Monday 16 November 2026 is a working day, Friday 20 November a rest day
+    const m = await asAdmin(async (q) => (await q<{ a: string; b: string; c: string }>(
+      `select app.ticket_working_minutes($1, '2026-11-16 10:00+02', '2026-11-16 11:30+02') as a,
+              app.ticket_working_minutes($1, '2026-11-16 11:30+02', '2026-11-16 10:30+02') as b,
+              app.ticket_working_minutes($1, '2026-11-20 10:00+02', '2026-11-20 11:30+02') as c`, [org])).rows[0]);
     expect(Math.round(Number(m.a))).toBe(90);
     expect(Number(m.b)).toBe(0);
+    expect(Number(m.c)).toBe(0);
   });
 });
