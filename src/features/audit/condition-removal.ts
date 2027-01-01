@@ -99,6 +99,16 @@ export function auditEntryNote(action: string, changes: Json, terms: OrgTerms = 
     if (changes.step === "cancelled") return "בעל העסק ביטל את מחיקת העסק";
     return null;
   }
+  // owner (1132) ב: a merge moved the customer a quote was sent for to the kept record (ids only, never shown)
+  if (action === "customer_merged") {
+    if (changes.kind === "contact") {
+      // in the business's own words (FLD-10)
+      const contact = terms.contact;
+      return `${contact.theSingular} של ההצעה ${byGender(contact, "הוחלף", "הוחלפה")} במיזוג רשומות כפולות; הפטור מאישור עבר לרשומה שנשארה`;
+    }
+    if (changes.kind === "company") return "החברה של ההצעה הוחלפה במיזוג רשומות כפולות; הפטור מאישור עבר לרשומה שנשארה";
+    return "הלקוח של ההצעה הוחלף במיזוג רשומות כפולות";
+  }
   if (action === "email_attachments") return emailAttachmentsNote(changes);
   if (action === "retention_policy") return retentionPolicyNote(changes);
   if (action === "retention_purge" && typeof changes.count === "number") {

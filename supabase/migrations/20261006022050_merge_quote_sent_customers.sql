@@ -15,7 +15,8 @@
 -- public.merge_records, shared ground, are not redefined), app.merge_quote_sent_customers takes every row of the entry's
 -- own business that names the duplicate (contact merge: contact_id; company merge: company_id), in quote order, and:
 --   * when the customer price lists agree: moves the column to the kept id and writes ONE audit entry on the quote
---     (action 'customer_merged', entity 'quotes', changes {kind, from, to}: ids only), as the server (no actor);
+--     (action 'customer_merged', entity 'quotes', changes {kind, from, to}: ids only); its actor is the person who
+--     merged (the merge entry's created_by), else none;
 --   * otherwise leaves the row alone: it names a record that no longer exists, so app.quote_sent_customer_holds is false
 --     and the deal's win is judged by the ordinary approval rule (fail closed).
 -- One row per quote (primary key (organization_id, quote_id)), so moving a column never clashes.
@@ -27,9 +28,14 @@
 -- duplicate is deleted only after the entry). The duplicate is read as it stands (a merge never writes the duplicate's own
 -- row; contacts moved off a duplicate company do not change the company's own list); the kept record is read as the merge
 -- left it (after the picks: a picked price list or company is the list every later approval of that customer reads).
--- Comparing the record's own list (not the quote's whole customer) is exact for the quote: the customer the deal carries
--- after the merge is the same pair with only the merged side replaced, and app.approval_customer_list gives that pair the
--- same answer when the replaced side's list is the same.
+-- Comparing one record's list (not the quote's whole customer pair) is exact for a contact merge: the pair the deal carries
+-- after the merge is the same pair with only the contact replaced, and app.approval_customer_list answers a pair by the
+-- contact's own list, else its company's, so two contacts with the same (contact, no company) answer give every pair the
+-- same answer. For a company merge it is stricter than needed (fails closed): the two companies' own lists are compared,
+-- so a quote whose contact has a list of its own is still judged again when the companies' lists differ. (Rebuilding the
+-- pair is not possible there: app.merge_move_links has already moved the duplicate's contacts to the kept company.)
+-- Without the plan key `price_lists` both sides count as "no list" and the row moves: app.approval_reference_price then
+-- uses the catalog price whatever list a customer holds.
 --
 -- Locks: merge_records holds both records; the rows are taken `for update` in quote order. Only rows of the entry's own
 -- business are read or written (organization_id from the entry). A person writes no `system` activity, so only the
@@ -73,15 +79,20 @@ begin
     return null;
   end if;
 
-  -- the approvals' day: today in the business's zone
-  v_day := (now() at time zone app.intake_zone((select o.timezone from public.organizations o
-                                                 where o.id = new.organization_id)))::date;
-  if v_type = 'contact' then
-    v_same := app.approval_customer_list(new.organization_id, v_merged, null, v_day)
-              is not distinct from app.approval_customer_list(new.organization_id, v_keep, null, v_day);
+  -- without price_lists the approvals' reference is always the catalog (app.approval_reference_price): no list on either side
+  if not coalesce(app.org_has_feature(new.organization_id, 'price_lists'), false) then
+    v_same := true;
   else
-    v_same := app.approval_customer_list(new.organization_id, null, v_merged, v_day)
-              is not distinct from app.approval_customer_list(new.organization_id, null, v_keep, v_day);
+    -- the approvals' day: today in the business's zone
+    v_day := (now() at time zone app.intake_zone((select o.timezone from public.organizations o
+                                                   where o.id = new.organization_id)))::date;
+    if v_type = 'contact' then
+      v_same := app.approval_customer_list(new.organization_id, v_merged, null, v_day)
+                is not distinct from app.approval_customer_list(new.organization_id, v_keep, null, v_day);
+    else
+      v_same := app.approval_customer_list(new.organization_id, null, v_merged, v_day)
+                is not distinct from app.approval_customer_list(new.organization_id, null, v_keep, v_day);
+    end if;
   end if;
   if not v_same then
     -- the lists differ: the row keeps naming the duplicate, so the quote's win is judged again (fail closed)
@@ -101,7 +112,7 @@ begin
            company_id = case when v_type = 'company' then v_keep else s.company_id end
      where s.organization_id = new.organization_id and s.quote_id = v_quote;
     insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
-    values (new.organization_id, null, 'customer_merged', 'quotes', v_quote,
+    values (new.organization_id, new.created_by, 'customer_merged', 'quotes', v_quote,
             jsonb_build_object('kind', v_type, 'from', v_merged, 'to', v_keep));
   end loop;
   return null;

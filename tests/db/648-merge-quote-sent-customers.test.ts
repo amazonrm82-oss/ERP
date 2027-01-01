@@ -60,10 +60,23 @@ describe("a merge carries a quote's sent-for customer when the price lists agree
     });
   });
 
-  const contact = (name: string, list: string | null) =>
+  const contact = (name: string, list: string | null, companyId: string | null = null) =>
     asUser(owner.id, async (q) =>
-      (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, price_list_id) values ($1, $2, $3) returning id", [org, name, list])).id,
+      (
+        await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, price_list_id, company_id) values ($1, $2, $3, $4) returning id", [
+          org,
+          name,
+          list,
+          companyId,
+        ])
+      ).id,
     );
+  const newList = (name: string) =>
+    asUser(owner.id, async (q) => {
+      const id = (await one<{ id: string }>(q, "insert into public.price_lists (organization_id, name) values ($1, $2) returning id", [org, name])).id;
+      await q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, 1000)", [org, id, product]);
+      return id;
+    });
   const company = (name: string, list: string | null) =>
     asUser(owner.id, async (q) =>
       (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, price_list_id) values ($1, $2, $3) returning id", [org, name, list])).id,
@@ -105,6 +118,8 @@ describe("a merge carries a quote's sent-for customer when the price lists agree
     });
     return { deal, quote };
   };
+  const contactOf = (id: string) =>
+    asAdmin(async (q) => (await one<{ c: string | null }>(q, "select company_id as c from public.contacts where id = $1", [id])).c);
   const merge = (type: "contact" | "company", keep: string, dup: string, picks: Record<string, string> = {}) =>
     asUser(owner.id, (q) => q("select public.merge_records($1, $2, $3, $4, $5)", [org, type, keep, dup, JSON.stringify(picks)]));
   const winFromQuote = (quote: string) =>
@@ -130,7 +145,7 @@ describe("a merge carries a quote's sent-for customer when the price lists agree
     const { deal, quote } = await acceptedQuote({ contact: dup }, vip);
     await merge("contact", keep, dup);
     expect(await sent(quote)).toEqual({ contact_id: keep, company_id: null });
-    expect(await audits(quote)).toEqual([{ actor_id: null, changes: { kind: "contact", from: dup, to: keep } }]);
+    expect(await audits(quote)).toEqual([{ actor_id: owner.id, changes: { kind: "contact", from: dup, to: keep } }]);
     await winFromQuote(quote);
     expect(await dealStatus(deal)).toBe("won");
   });
@@ -183,7 +198,7 @@ describe("a merge carries a quote's sent-for customer when the price lists agree
     const same = await acceptedQuote({ company: dup }, vip);
     await merge("company", keep, dup);
     expect(await sent(same.quote)).toEqual({ contact_id: null, company_id: keep });
-    expect(await audits(same.quote)).toEqual([{ actor_id: null, changes: { kind: "company", from: dup, to: keep } }]);
+    expect(await audits(same.quote)).toEqual([{ actor_id: owner.id, changes: { kind: "company", from: dup, to: keep } }]);
     await winFromQuote(same.quote);
     expect(await dealStatus(same.deal)).toBe("won");
 
@@ -212,5 +227,118 @@ describe("a merge carries a quote's sent-for customer when the price lists agree
     expect(await sent(quote)).toEqual({ contact_id: keep, company_id: null });
     expect(await sent(foreign)).toEqual({ contact_id: dup, company_id: null });
     expect(await audits(foreign)).toEqual([]);
+  });
+  it("a contact's list through its company: the same company list moves, a different one stays", async () => {
+    const coA = await company("חברה א", vip);
+    const coB = await company("חברה ב", vip);
+    const coC = await company("חברה ג", other);
+    const dup = await contact("כפול דרך חברה", null, coA);
+    const keep = await contact("שמור דרך חברה", null, coB);
+    const same = await acceptedQuote({ contact: dup }, vip);
+    await merge("contact", keep, dup);
+    expect(await sent(same.quote)).toEqual({ contact_id: keep, company_id: null });
+    await winFromQuote(same.quote);
+    expect(await dealStatus(same.deal)).toBe("won");
+
+    const dup2 = await contact("כפול דרך חברה 2", null, coA);
+    const keep2 = await contact("שמור דרך חברה אחרת", null, coC);
+    const diff = await acceptedQuote({ contact: dup2 }, vip);
+    await merge("contact", keep2, dup2);
+    expect(await sent(diff.quote)).toEqual({ contact_id: dup2, company_id: null });
+    expect((await pgError(winFromQuote(diff.quote))).hint).toBe("approval:deal_required");
+  });
+
+  it("a (contact, company) pair: a contact merge changes only the contact, a company merge only the company", async () => {
+    const co = await company("חברה לזוג", vip);
+    const keep = await contact("שמור בזוג", vip);
+    const dup = await contact("כפול בזוג", vip);
+    const a = await acceptedQuote({ contact: dup, company: co }, vip);
+    await merge("contact", keep, dup);
+    expect(await sent(a.quote)).toEqual({ contact_id: keep, company_id: co });
+    await winFromQuote(a.quote);
+    expect(await dealStatus(a.deal)).toBe("won");
+
+    const person = await contact("איש בזוג", null);
+    const keepCo = await company("חברה שמורה לזוג", vip);
+    const dupCo = await company("חברה כפולה לזוג", vip);
+    const b = await acceptedQuote({ contact: person, company: dupCo }, vip);
+    await merge("company", keepCo, dupCo);
+    expect(await sent(b.quote)).toEqual({ contact_id: person, company_id: keepCo });
+    expect(await audits(b.quote)).toEqual([{ actor_id: owner.id, changes: { kind: "company", from: dupCo, to: keepCo } }]);
+    await winFromQuote(b.quote);
+    expect(await dealStatus(b.deal)).toBe("won");
+  });
+
+  it("a company merge that moves the duplicate's contacts: the same list moves the row, a different one leaves it", async () => {
+    const dupCo = await company("חברה כפולה עם אנשים", vip);
+    const keepCo = await company("חברה שמורה עם אנשים", vip);
+    const person = await contact("עובד", null, dupCo);
+    const a = await acceptedQuote({ contact: person, company: dupCo }, vip);
+    await merge("company", keepCo, dupCo);
+    expect(await contactOf(person)).toBe(keepCo);
+    expect(await sent(a.quote)).toEqual({ contact_id: person, company_id: keepCo });
+    await winFromQuote(a.quote);
+    expect(await dealStatus(a.deal)).toBe("won");
+
+    const dupCo2 = await company("חברה כפולה עם אנשים 2", vip);
+    const keepCo2 = await company("חברה שמורה אחרת", other);
+    const person2 = await contact("עובד 2", null, dupCo2);
+    const b = await acceptedQuote({ contact: person2, company: dupCo2 }, vip);
+    await merge("company", keepCo2, dupCo2);
+    expect(await contactOf(person2)).toBe(keepCo2);
+    expect(await sent(b.quote)).toEqual({ contact_id: person2, company_id: dupCo2 });
+    expect((await pgError(winFromQuote(b.quote))).hint).toBe("approval:deal_required");
+  });
+
+  it("an inactive or an expired list counts as no list", async () => {
+    const inactive = await newList("לא פעיל");
+    const expired = await newList("פג תוקף");
+    const dup = await contact("כפול לא פעיל", inactive);
+    const keep = await contact("שמור פג", expired);
+    await asUser(owner.id, async (q) => {
+      await q("update public.price_lists set is_active = false where id = $1", [inactive]);
+      await q("update public.price_lists set valid_from = date '2020-01-01', valid_to = date '2020-12-31' where id = $1", [expired]);
+    });
+    const { deal, quote } = await acceptedQuote({ contact: dup }, null);
+    await merge("contact", keep, dup);
+    expect(await sent(quote)).toEqual({ contact_id: keep, company_id: null });
+    await winFromQuote(quote);
+    expect(await dealStatus(deal)).toBe("won");
+    // an active list against an inactive one: they differ
+    const dup2 = await contact("כפול פעיל", vip);
+    const keep2 = await contact("שמור לא פעיל", inactive);
+    const b = await acceptedQuote({ contact: dup2 }, vip);
+    await merge("contact", keep2, dup2);
+    expect(await sent(b.quote)).toEqual({ contact_id: dup2, company_id: null });
+  });
+
+  it("without the price_lists plan key both sides count as no list, so the row moves", async () => {
+    const keep = await contact("שמור בלי מפתח", other);
+    const dup = await contact("כפול בלי מפתח", vip);
+    const { deal, quote } = await acceptedQuote({ contact: dup }, vip);
+    await features(org, { price_lists: false });
+    try {
+      await merge("contact", keep, dup);
+      expect(await sent(quote)).toEqual({ contact_id: keep, company_id: null });
+      await winFromQuote(quote);
+      expect(await dealStatus(deal)).toBe("won");
+    } finally {
+      await features(org, { price_lists: true });
+    }
+  });
+
+  it("a merge entry with no person (written by the server) names nobody", async () => {
+    const keep = await contact("שמור שרת", vip);
+    const dup = await contact("כפול שרת", vip);
+    const { quote } = await acceptedQuote({ contact: dup }, vip);
+    // a merge entry the server writes with no person (the function reads the entry, not the session)
+    await asAdmin((q) =>
+      q("insert into public.activities (organization_id, type, body, metadata, contact_id) values ($1, 'system', 'מוזג', jsonb_build_object('merged_id', $2::uuid), $3)", [
+        org,
+        dup,
+        keep,
+      ]),
+    );
+    expect(await audits(quote)).toEqual([{ actor_id: null, changes: { kind: "contact", from: dup, to: keep } }]);
   });
 });
