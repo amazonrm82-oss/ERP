@@ -83,6 +83,8 @@ const LIMITS: Record<string, Record<SoldPlan, number | null>> = {
   max_api_requests_per_day: byPlan(0, 0, 10000, 100000),
   // owner (331) א, 12 November 2026: quotes SENT a month; no cap in the sold plans (the hidden free plan: 3)
   max_quotes_per_month: byPlan(null, null, null, null),
+  // CMP-06 (migration landing_pages): 0 in every plan until the owner assigns it ((1133) א)
+  max_landing_pages: byPlan(0, 0, 0, 0),
 };
 
 const ALL = byPlan(true, true, true, true);
@@ -159,6 +161,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   access_restrictions: byPlan(false, false, false, false),
   // DEAL-12 (migration deal_currency): a deal amount in a foreign currency; off in every plan until the owner assigns it
   deal_currency: byPlan(false, false, false, false),
+  // CMP-06 (migration landing_pages): off in every plan until the owner assigns it ((1133) א)
+  landing_pages: byPlan(false, false, false, false),
   // ADS-02 .. ADS-06 (owner (527) ב, migration ad_platforms): pro and up
   ad_platforms: PRO_UP,
   goals: ALL, // one goal for the business

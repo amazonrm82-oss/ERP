@@ -777,7 +777,9 @@ const API_BODY_MD5: Record<string, string> = {
   // after the whatsapp branch; rechecked against 021490's body, the webhook_intake line is unchanged; the md5 changed again at merge only because a comment inside it was renumbered 021511 -> 021515
   // CAP-13 (20261006021609_ad_platform_leads.sql): only the google_ads/tiktok branch (made under app.ad_lead_form, hint
   // form:ad_leads) was added after the meta branch; rechecked against 021515's body, the webhook_intake line is unchanged
-  "app.guard_form": "d7f1ceae7d839dd87975d94b23e1a2c0",
+  // CMP-06 (20261006022220_landing_pages.sql): only the landing branch (made under app.landing_form, hint form:landing) was
+  // added after the page branch; rechecked against 021609's body, the webhook_intake line is unchanged
+  "app.guard_form": "ed5f4015936116d816a8ed49b6fc02d9",
   "app.platform_role": "aeec6e2e15d0e1e7adb2bb983ac8f096",
   "app.purge_api_idempotency": "df7d062c1d21874b9601f32b5ab5f7b6",
   "app.run_api_idempotency_purge": "bc98c000f4f96e955d3a7d37afe8b0a8",

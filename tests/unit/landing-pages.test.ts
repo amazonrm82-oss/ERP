@@ -8,6 +8,7 @@ import { publicLandingPageFrom } from "@/features/landing-pages/public";
 import { blocksFromForm, landingPageSchema, newLandingPageSchema } from "@/features/landing-pages/schema";
 import { LANDING_TEMPLATE_KEYS, LANDING_TEMPLATES, landingTemplate } from "@/features/landing-pages/templates";
 import { PREVIEW_TEXTS } from "@/lib/link-preview";
+import { PLAN_VALUES } from "@/lib/plan-keys";
 
 // CMP-06 (owner (1139) ב): landing pages from fixed templates under our own domain. The TS mirrors of the migration's closed
 // lists and checks, the reader of the public answer, and the DRAFT template texts.
@@ -138,10 +139,12 @@ describe("the public answer (landing_page_public)", () => {
 });
 
 describe("the plan key (owner (1133) א)", () => {
-  it("is off by default and changes no plan row", () => {
+  it("is off by default; the plans only gain the key with the same values", () => {
     const sql = migration("_landing_pages.sql");
     expect(sql).toContain('"landing_pages": false');
     expect(sql).toContain('"max_landing_pages": 0');
-    expect(sql).not.toMatch(/update public\.plans/i);
+    expect(sql).not.toMatch(/"landing_pages": true/);
+    expect(PLAN_VALUES.pro.features.landing_pages).toBe(false);
+    expect(PLAN_VALUES.business.limits.max_landing_pages).toBe(0);
   });
 });

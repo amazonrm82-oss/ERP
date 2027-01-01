@@ -73,6 +73,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   qr_codes: "קוד QR",
   // SPD-07
   site_widgets: "כפתור באתר",
+  // CMP-06
+  landing_pages: "דף נחיתה",
   // INT-02 / CAP-11
   integrations: "חיבור לספק",
   meta_lead_forms: "טופס לידים של פייסבוק",

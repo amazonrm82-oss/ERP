@@ -79,10 +79,15 @@ describe("landing pages (CMP-06)", () => {
     );
   });
 
-  it("the plan key and quota are off by default (app.plan_key_defaults), without a plan row change", async () => {
+  it("the plan key and quota are off by default (app.plan_key_defaults and every plan)", async () => {
     const defaults = await asAdmin((q) => one<{ d: { features: Record<string, unknown>; limits: Record<string, unknown> } }>(q, "select app.plan_key_defaults() as d"));
     expect(defaults.d.features.landing_pages).toBe(false);
     expect(defaults.d.limits.max_landing_pages).toBe(0);
+    const held = await asAdmin(async (q) =>
+      (await q<{ f: unknown; l: unknown }>("select features -> 'landing_pages' as f, limits -> 'max_landing_pages' as l from public.plans")).rows,
+    );
+    expect(held.length).toBeGreaterThan(0);
+    for (const row of held) expect(row).toEqual({ f: false, l: 0 });
     const third = await createUser("lp-plain");
     const plainOrg = await createOrg(third.id, "עסק בלי דפים");
     expect(

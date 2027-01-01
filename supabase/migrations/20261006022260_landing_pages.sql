@@ -4,7 +4,8 @@
 -- "דפי נחיתה עם תבניות ודומיין מותאם" (SPEC-ADDITIONS, wave 6). Owner's answer (1139) ב, 1 January 2027: the landing pages
 -- are built under our own domain (mexuzsystem.com/f/lp/<token>), WITHOUT a custom domain per business (no Vercel domain work).
 -- A NEW plan key `landing_pages` and quota `max_landing_pages`, off / 0 in every plan through app.plan_key_defaults() until
--- the owner assigns them (owner (1133) א, (902) ב). No plan row is changed.
+-- the owner assigns them (owner (1133) א, (902) ב). The plan rows only gain the two keys with those same values (false / 0),
+-- as every key since wave 2 (test 89: every plan holds every key of app.plan_key_defaults); no value a plan holds is changed.
 --
 -- Built under BIZ-01's conditions exactly (hard rule 5's approved secret-link pattern; the owner approved building CMP-06,
 -- (1139) ב): one security definer function per need, granted to service_role only, which checks the token and answers only
@@ -49,6 +50,30 @@
 -- ----------------------------------------------------------------------------
 -- The plan key (owner (1133) א: off everywhere until assigned)
 -- ----------------------------------------------------------------------------
+with delta as (
+  select e.key, e.value as v
+    from jsonb_each($delta$
+{
+  "personal": { "limits": { "max_landing_pages": 0 }, "features": { "landing_pages": false } },
+  "basic": { "limits": { "max_landing_pages": 0 }, "features": { "landing_pages": false } },
+  "pro": { "limits": { "max_landing_pages": 0 }, "features": { "landing_pages": false } },
+  "business": { "limits": { "max_landing_pages": 0 }, "features": { "landing_pages": false } }
+}
+$delta$::jsonb) e
+)
+update public.plans p
+   set limits = (d.v -> 'limits') || p.limits,
+       features = (d.v -> 'features') || p.features
+  from delta d
+ where p.key = d.key
+   and (not (coalesce(p.features, '{}'::jsonb) ? 'landing_pages') or not (coalesce(p.limits, '{}'::jsonb) ? 'max_landing_pages'));
+
+-- every other plan (the hidden free plan, a plan added in the panel) holds them too, off; a value already held is kept
+update public.plans p
+   set features = jsonb_build_object('landing_pages', false) || coalesce(p.features, '{}'::jsonb),
+       limits = jsonb_build_object('max_landing_pages', 0) || coalesce(p.limits, '{}'::jsonb)
+ where not (coalesce(p.features, '{}'::jsonb) ? 'landing_pages') or not (coalesce(p.limits, '{}'::jsonb) ? 'max_landing_pages');
+
 -- app.plan_key_defaults: _deal_currency.sql's body (the latest) plus "landing_pages": false, "max_landing_pages": 0
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb

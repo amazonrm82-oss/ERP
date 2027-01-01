@@ -37,6 +37,13 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"expenses\": true}'::jsonb where organization_id = $1", [orgA]),
     );
+    // CMP-06: A and B hold the landing pages key and quota (off / 0 in every plan), so A's landing page below can be written
+    await asAdmin((q) =>
+      q(
+        "update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"landing_pages\": true}'::jsonb, limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || '{\"max_landing_pages\": 5}'::jsonb where organization_id = any($1::uuid[])",
+        [[orgA, orgB]],
+      ),
+    );
 
     const pipe = await defaultPipeline(orgA);
     ids.pipelineA = pipe.pipelineId;
@@ -247,8 +254,7 @@ describe("tenant isolation", () => {
       await q("insert into public.qr_codes (organization_id, name, target_kind, target_url) values ($1, 'ביקורות', 'url', 'https://a.example.com/')", [orgA]);
       // SPD-07: a site widget of A (its form is made by the widget's trigger)
       await q("insert into public.site_widgets (organization_id, name) values ($1, 'האתר של א')", [orgA]);
-      // CMP-06: a landing page of A (key and quota by override; its form is made by the page's trigger)
-      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"landing_pages\": true}'::jsonb, limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || '{\"max_landing_pages\": 5}'::jsonb where organization_id = any($1::uuid[])", [[orgA, orgB]]);
+      // CMP-06: a landing page of A (key and quota by override, set above; its form is made by the page's trigger)
       await q("insert into public.landing_pages (organization_id, name, headline) values ($1, 'קמפיין של א', 'כותרת של א')", [orgA]);
       // INT-02: a provider connection of A (no secret yet)
       ids.integrationA = (
