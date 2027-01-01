@@ -2,7 +2,14 @@
 
 import { branchFromForm } from "@/features/branches/model";
 import { resourceIdsFromForm } from "@/features/calendar-resources/model";
-import { releaseMeetingResources, syncMeetingResources, takenResourcesMessage } from "@/features/calendar-resources/sync-server";
+import {
+  releaseMeetingResources,
+  restoreMeetingResources,
+  syncMeetingResources,
+  takenResourcesMessage,
+  unwantedMeetingResources,
+} from "@/features/calendar-resources/sync-server";
+import { orgHasFeature } from "@/features/settings/queries";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -410,12 +417,7 @@ async function updateMeeting(orgId: string, meetingId: string, subject: Timeline
       if (warning) return warning;
     }
   }
-  // CAL-17: resources taken off in the form are let go first, so they never block the move
-  if (parsed.resources) {
-    const released = await releaseMeetingResources(supabase, orgId, meetingId, parsed.resources);
-    if (released) return fail(released, { values: formValues(formData) });
-  }
-  const { data, error } = await supabase.from("meetings").update(parsed.row).eq("organization_id", orgId).eq("id", meetingId).select(LINKED);
+  const { data, error } = await moveMeeting(supabase, orgId, meetingId, parsed.row, parsed.resources);
   if (error) {
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור את הפגישה. נסו שוב."), { values: formValues(formData) });
   }
@@ -432,16 +434,7 @@ async function updateMeeting(orgId: string, meetingId: string, subject: Timeline
   // the following meetings, one by one with the user's session: RLS decides each (0 rows = not permitted)
   const skipped: string[] = [];
   for (const next of followingSpans) {
-    if (parsed.resources && (await releaseMeetingResources(supabase, orgId, next.id, parsed.resources))) {
-      skipped.push(next.day);
-      continue;
-    }
-    const { data: rows, error: nextError } = await supabase
-      .from("meetings")
-      .update({ ...parsed.row, ...next.times })
-      .eq("organization_id", orgId)
-      .eq("id", next.id)
-      .select(LINKED);
+    const { data: rows, error: nextError } = await moveMeeting(supabase, orgId, next.id, { ...parsed.row, ...next.times }, parsed.resources);
     if (nextError || rows.length === 0) {
       skipped.push(next.day);
       continue;
@@ -637,6 +630,7 @@ async function splitSeries(
     };
   }
 
+  const moving = await movableResources(supabase, orgId, parsed.resources ?? (await heldResourceIds(supabase, orgId, meetingId)));
   const fields = {
     title: parsed.row.title,
     meeting_type: parsed.row.meeting_type,
@@ -651,25 +645,22 @@ async function splitSeries(
     contact_id: current.contact_id,
     company_id: current.company_id,
     deal_id: current.deal_id,
-    // CAL-17: the form's resources (when it showed the picker), else the ones this meeting holds now
-    resource_ids: parsed.resources ?? (await heldResourceIds(supabase, orgId, meetingId)),
+    // CAL-17: the form's resources (when it showed the picker), else the ones this meeting holds now; a switched-off one,
+    // or any while the plan lacks the key, stays behind (said in the answer) rather than failing the whole move
+    resource_ids: moving.keep,
   };
   const linked: LinkedRecords[] = [{ lead_id: current.lead_id, contact_id: current.contact_id, company_id: current.company_id, deal_id: current.deal_id }];
 
   if (times.length === 1) {
-    // one meeting left: no series to make, it simply moves (resources taken off in the form let go first)
-    if (parsed.resources) {
-      const released = await releaseMeetingResources(supabase, orgId, meetingId, parsed.resources);
-      if (released) return fail(released, { values });
-    }
-    const { data, error } = await supabase.from("meetings").update({ ...parsed.row, ...times[0] }).eq("organization_id", orgId).eq("id", meetingId).select(LINKED);
+    // one meeting left: no series to make, it simply moves
+    const { data, error } = await moveMeeting(supabase, orgId, meetingId, { ...parsed.row, ...times[0] }, moving.keep);
     if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשמור את הפגישה. נסו שוב."), { values });
     if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN, { values });
     await syncParticipants(supabase, orgId, meetingId, parsed.participants);
-    const resourcesFailed = parsed.resources ? await syncMeetingResources(supabase, orgId, meetingId, parsed.resources) : null;
+    const resourcesFailed = await syncMeetingResources(supabase, orgId, meetingId, moving.keep);
     revalidateMeeting(orgId, subject, data);
     if (resourcesFailed) return { ok: true, message: `הפגישה נשמרה, אבל החדרים והציוד לא שוריינו: ${resourcesFailed}` };
-    return ok();
+    return moving.note ? { ok: true, message: `הפגישה הועברה. ${moving.note}` } : ok();
   }
 
   const { data: made, error: makeError } = await supabase.rpc("create_meeting_series", {
@@ -706,9 +697,44 @@ async function splitSeries(
   const left = ids.length - removed.length;
   if (left > 0) {
     // a meeting changed in between (held, cancelled or its rights): it stays, and the person is told
-    return { ok: true, message: `הסדרה הועברה, אבל ${left === 1 ? "פגישה אחת" : `${left} פגישות`} מהסדרה הקודמת לא נמחקו כי השתנו בינתיים. בדקו את היומן.` };
+    return { ok: true, message: `הסדרה הועברה, אבל ${left === 1 ? "פגישה אחת" : `${left} פגישות`} מהסדרה הקודמת לא נמחקו כי השתנו בינתיים. בדקו את היומן.${moving.note ? ` ${moving.note}` : ""}` };
   }
-  return ok();
+  return moving.note ? { ok: true, message: `הסדרה הועברה. ${moving.note}` } : ok();
+}
+
+/**
+ * CAL-17: updates a meeting with the user's session. Resources taken off in the form are let go only when they are what
+ * stops the move (hint meeting_resource:taken): then they are released and the update tried once more; if it still fails,
+ * they are booked back, so a refused save changes nothing. The caller syncs the rest after a successful update.
+ */
+async function moveMeeting(supabase: Client, orgId: string, meetingId: string, patch: Database["public"]["Tables"]["meetings"]["Update"], resources: string[] | null) {
+  const update = () => supabase.from("meetings").update(patch).eq("organization_id", orgId).eq("id", meetingId).select(LINKED);
+  let result = await update();
+  if (result.error?.hint === "meeting_resource:taken" && resources) {
+    const drop = await unwantedMeetingResources(supabase, orgId, meetingId, resources);
+    if (drop && drop.length > 0 && !(await releaseMeetingResources(supabase, orgId, meetingId, resources))) {
+      result = await update();
+      if (result.error || (result.data ?? []).length === 0) await restoreMeetingResources(supabase, orgId, meetingId, drop);
+    }
+  }
+  return result;
+}
+
+/**
+ * CAL-17: of the resources a moved series would carry, those it can book: active ones while the plan holds the key. The
+ * rest stay behind, named in `note` (lead's choice over refusing the whole move: the person sees what to book again).
+ */
+async function movableResources(supabase: Client, orgId: string, wanted: string[]): Promise<{ keep: string[]; note: string | null }> {
+  if (wanted.length === 0) return { keep: [], note: null };
+  const [inPlan, read] = await Promise.all([
+    orgHasFeature(orgId, "calendar_resources"),
+    supabase.from("calendar_resources").select("id, name, is_active").eq("organization_id", orgId).in("id", wanted),
+  ]);
+  const rows = read.error ? [] : read.data;
+  const keep = inPlan ? rows.filter((r) => r.is_active).map((r) => r.id) : [];
+  const dropped = rows.filter((r) => !keep.includes(r.id)).map((r) => r.name);
+  if (dropped.length === 0) return { keep, note: null };
+  return { keep, note: `לא הועברו${inPlan ? " (כבויים)" : " (שריון חדרים וציוד אינו בחבילה)"}: ${dropped.join(", ")}.` };
 }
 
 /** CAL-17: the resources a meeting holds now (the user's session; none when unreadable). */

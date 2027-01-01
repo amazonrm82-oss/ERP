@@ -39,6 +39,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   contact_relation_types: "סוג קשר בין אנשי קשר",
   // CAL-08
   meeting_types: "סוג פגישה",
+  // CAL-17
+  calendar_resources: "חדר או ציוד",
+  meeting_resources: "שריון חדר או ציוד לפגישה",
   // CAL-10
   booking_pages: "דף קביעת תור",
   booking_team_optouts: "יציאה מדפי קביעת תור של צוותים",

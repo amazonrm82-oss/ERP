@@ -23,7 +23,8 @@ export async function syncMeetingResources(supabase: Client, orgId: string, meet
   if (error) return dbErrorMessage(error);
   const have = new Set(current.map((row) => row.resource_id));
   const removed = [...have].filter((id) => !wanted.includes(id));
-  const added = wanted.filter((id) => !have.has(id));
+  // in id order, the order every writer locks resources in (no deadlock between two saves)
+  const added = wanted.filter((id) => !have.has(id)).sort();
   if (removed.length > 0) {
     const { error: removeError } = await supabase
       .from("meeting_resources")
@@ -78,4 +79,19 @@ export async function takenResourcesMessage(
   if (taken.size === 0) return null;
   const names = [...taken.values()].join(", ");
   return input.spans.length > 1 ? `כבר משוריין לפגישה אחרת באחד המועדים של הסדרה: ${names}. בחרו משאב אחר או זמן אחר.` : `כבר משוריין לפגישה אחרת בזמן הזה: ${names}. בחרו משאב אחר או זמן אחר.`;
+}
+
+/** Books the given resources again for a meeting (an undo after a failed move), in id order; errors are ignored. */
+export async function restoreMeetingResources(supabase: Client, orgId: string, meetingId: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await supabase
+    .from("meeting_resources")
+    .insert([...ids].sort().map((resourceId) => ({ organization_id: orgId, meeting_id: meetingId, resource_id: resourceId })));
+}
+
+/** The resources a meeting holds now that are not in `keep` (those a save lets go of). */
+export async function unwantedMeetingResources(supabase: Client, orgId: string, meetingId: string, keep: string[]): Promise<string[] | null> {
+  const { data, error } = await supabase.from("meeting_resources").select("resource_id").eq("organization_id", orgId).eq("meeting_id", meetingId);
+  if (error) return null;
+  return data.map((row) => row.resource_id).filter((id) => !keep.includes(id));
 }

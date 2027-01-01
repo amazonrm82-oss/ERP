@@ -22,10 +22,11 @@
 --   not fall into the other's time plus its own buffers, nor its own time plus its buffers on the other; two buffers may
 --   overlap each other (the meeting's own buffer columns, CAL-10). Judged in the database under an advisory lock per
 --   resource (app.meeting_resource_clash, definer, no grants), so two writers cannot both pass:
---     - trigger meeting_resources_check (before insert; outsider guard first): the key (feature:calendar_resources), an
+--     - trigger meeting_resources_check (before insert; a caller who may not edit the meeting gets RLS's answer first; the meeting row FOR SHARE, then the resource lock): the key (feature:calendar_resources), an
 --       active resource (meeting_resource:inactive), never on a block (meeting_resource:block), the clash
 --       (meeting_resource:taken, DETAIL = the clashing meeting's start, no title);
---     - trigger meetings_resources_recheck (after update of starts_at, ends_at, status, buffers, only while the meeting is
+--     - trigger meetings_resources_recheck (after update of starts_at, ends_at, status, buffers or the meeting type, whose
+--       buffers app.meetings_buffers copies; only while the meeting is
 --       planned and one of them changed): every resource it holds, locked in id order, judged again (meeting_resource:taken).
 --   A cancelled, held or no-show meeting and a block hold nothing, so they free the resource; a meeting that returns to
 --   planned is judged again. Judged for every writer (server writes too): a booking can never double-book a room.
@@ -347,6 +348,9 @@ as $$
      and (p_meeting is null or mr.meeting_id <> p_meeting)
      and m.status = 'planned'
      and not m.is_block
+     -- a window the rule can never reach beyond (buffers are at most 240 minutes each), so meetings_org_start_idx bounds it
+     and m.starts_at < p_ends + interval '480 minutes'
+     and m.ends_at > p_starts - interval '480 minutes'
      and (   (m.starts_at < p_ends + make_interval(mins => coalesce(p_after, 0))
               and m.ends_at > p_starts - make_interval(mins => coalesce(p_before, 0)))
           or (p_starts < m.ends_at + make_interval(mins => m.buffer_after_minutes)
@@ -375,8 +379,9 @@ declare
   v_active boolean;
   v_clash timestamptz;
 begin
-  -- a writer who is not a member is refused by RLS (plain 42501) right after; answering here would tell about the business
-  if auth.uid() is not null and not app.is_member(new.organization_id) then
+  -- a writer who may not edit the meeting (an outsider too) is refused by RLS (plain 42501) right after; answering here would
+  -- tell them about the business, or that the resource is taken and when. Server writes (no auth.uid()) are always judged.
+  if auth.uid() is not null and not app.can_edit_meeting(new.organization_id, new.meeting_id) then
     return new;
   end if;
   if auth.uid() is not null and not coalesce(app.org_has_feature(new.organization_id, 'calendar_resources'), false) then
@@ -387,8 +392,11 @@ begin
   if v_active is distinct from true then
     raise exception 'the resource is not available' using errcode = 'P0001', hint = 'meeting_resource:inactive';
   end if;
+  -- lock order: the meeting row first (for share: a concurrent move or re-plan of this meeting waits for this link, and its
+  -- recheck then sees it; this read sees the move once it committed), then the resource, as app.meetings_resources_recheck
   select m.status, m.is_block, m.starts_at, m.ends_at, m.buffer_before_minutes, m.buffer_after_minutes into v_meeting
-    from public.meetings m where m.organization_id = new.organization_id and m.id = new.meeting_id;
+    from public.meetings m where m.organization_id = new.organization_id and m.id = new.meeting_id
+    for share;
   if not found then
     -- the composite foreign key answers
     return new;
@@ -440,7 +448,7 @@ end;
 $$;
 revoke all on function app.meetings_resources_recheck() from public, anon, authenticated, service_role;
 create or replace trigger meetings_resources_recheck
-  after update of starts_at, ends_at, status, buffer_before_minutes, buffer_after_minutes on public.meetings
+  after update of starts_at, ends_at, status, buffer_before_minutes, buffer_after_minutes, meeting_type_id on public.meetings
   for each row
   when (new.status = 'planned' and not new.is_block
         and (old.starts_at is distinct from new.starts_at or old.ends_at is distinct from new.ends_at

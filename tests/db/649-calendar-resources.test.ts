@@ -201,6 +201,58 @@ describe("calendar resources (CAL-17)", () => {
     ).toBe("meeting_series:invalid");
   });
 
+  it("a meeting type change brings its buffers, and the room is judged again", async () => {
+    const wide = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.meeting_types (organization_id, name, duration_minutes, buffer_after_minutes) values ($1, 'טיפול ארוך', 60, 60) returning id", [org])).rows[0].id,
+    );
+    const a = await meeting(50, 51);
+    await book(a, room);
+    const b = await meeting(51.5, 52.5, other);
+    await book(b, room, other);
+    // the type's 60 minutes after would reach b: refused
+    expect((await pgError(asUser(rep.id, (q) => q("update public.meetings set meeting_type_id = $2 where id = $1", [a, wide])))).hint).toBe("meeting_resource:taken");
+  });
+
+  it("someone who may not edit the meeting never learns that a room is taken", async () => {
+    const a = await meeting(60, 61);
+    await book(a, room);
+    const b = await meeting(60, 61);
+    // `other` may not edit rep's meeting b: RLS's plain answer, no hint or time
+    const refused = await pgError(book(b, room, other));
+    expect(refused.code).toBe("42501");
+    expect(refused.hint ?? null).toBeNull();
+    // a server write is still judged
+    expect((await pgError(asAdmin((q) => q("insert into public.meeting_resources (organization_id, meeting_id, resource_id) values ($1, $2, $3)", [org, b, room])))).hint).toBe(
+      "meeting_resource:taken",
+    );
+  });
+
+  it("a link made while the same meeting is being moved waits, and sees the move (meeting row first, then the resource)", async () => {
+    const held = await meeting(70, 71, other);
+    await book(held, room, other);
+    const moving = await meeting(80, 81);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let moved!: () => void;
+    const movedDone = new Promise<void>((resolve) => (moved = resolve));
+    // transaction A moves the meeting onto the held room's time and keeps its row lock until released
+    const a = asAdmin(async (q) => {
+      await q("update public.meetings set starts_at = $2, ends_at = $3 where id = $1", [moving, at(70.25), at(70.75)]);
+      moved();
+      await gate;
+    });
+    await movedDone;
+    // transaction B links the room to the same meeting meanwhile: it must wait for A, then see the new time
+    const b = pgError(book(moving, room));
+    const waiting = async () =>
+      asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()")).rows[0].n);
+    for (let i = 0; i < 50 && (await waiting()) === 0; i += 1) await new Promise((r) => setTimeout(r, 50));
+    expect(await waiting()).toBeGreaterThan(0);
+    release();
+    await a;
+    expect((await b).hint).toBe("meeting_resource:taken");
+  });
+
   it("a resource of another business cannot be booked", async () => {
     await setFeatures(otherOrg, { calendar_resources: true });
     const foreign = await asUser(outsider.id, async (q) =>
