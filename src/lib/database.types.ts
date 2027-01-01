@@ -7662,7 +7662,7 @@ export type Database = {
         Args: { p_org: string; p_name?: string | null; p_deal?: string | null; p_template?: string | null; p_owner?: string | null; p_start?: string | null };
         Returns: string;
       };
-      // DEAL-04 (migration won_deal_project): the close window's project, only while the deal has none (created|exists|refused)
+      // DEAL-04 (migration won_deal_project): the close window's project, only while the deal has none (created|exists, or a refusal code of WON_PROJECT_REFUSALS in won-project.ts, migration 022020)
       project_create_for_won_deal: { Args: { p_org: string; p_deal: string; p_template?: string | null }; Returns: string };
       project_progress: { Args: { p_org: string; p_ids: string[] }; Returns: { project_id: string; total: number; done: number }[] };
       // PRJ-01 owner (933) ב (migration project_template_stages): a template's own board, copied from the business-wide one
