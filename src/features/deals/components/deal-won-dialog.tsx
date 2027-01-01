@@ -16,7 +16,7 @@ import type { FieldDefinition } from "@/features/custom-fields/types";
 import { missingForMoveAction } from "@/features/record-move/actions";
 import type { FormState } from "@/lib/action-result";
 
-import { closeDealWonAction, closeOpenDealWonAction, closeQuoteDealWonAction, dealOnboardingTaskAction, dealOrderStateAction, dealProjectStateAction } from "../actions";
+import { closeDealWonAction, closeOpenDealWonAction, closeQuoteDealWonAction, dealForeignAmountAction, dealOnboardingTaskAction, dealOrderStateAction, dealProjectStateAction } from "../actions";
 import { WON_PROJECT_EXISTS, WON_PROJECT_LABEL, wonProjectDefault, wonProjectHint } from "../won-project";
 import {
   amountInputValue,
@@ -131,8 +131,19 @@ function WonForm({
     templateName: null,
   });
   const [projectTicked, setProjectTicked] = useState(false);
+  // DEAL-12: the deal's amount in a foreign currency, shown read-only (null = a shekel deal)
+  const [foreignAmount, setForeignAmount] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
+    if (!quoteId) {
+      dealForeignAmountAction(orgId, target.dealId)
+        .then((result) => {
+          if (!cancelled && result.ok && result.data) setForeignAmount(result.data.amountText);
+        })
+        .catch(() => {
+          // a shekel amount field then; the save keeps an unchanged value
+        });
+    }
     if (setup.projects) {
       dealProjectStateAction(orgId, target.dealId)
         .then((result) => {
@@ -174,7 +185,7 @@ function WonForm({
     return () => {
       cancelled = true;
     };
-  }, [orgId, target.dealId, target.stageId, setup.orders, setup.projects]);
+  }, [orgId, target.dealId, target.stageId, setup.orders, setup.projects, quoteId]);
 
   const [state, formAction] = useActionState<FormState, FormData>(async (prev, formData) => {
     const result = quoteId
@@ -203,6 +214,18 @@ function WonForm({
       <FormGuard state={state} />
       <FormError message={failure?.fieldErrors ? undefined : failure?.message} />
       {quoteId ? <p className="text-sm text-ink-soft">השורות של העסקה יתעדכנו מההצעה כשתסגרו בהצלחה. ביטול לא משנה דבר.</p> : null}
+      {foreignAmount ? (
+        <div className="space-y-1">
+          <input type="hidden" name="foreign_kept" value="1" />
+          <p className="text-md text-ink">
+            סכום העסקה:{" "}
+            <span dir="ltr" className="font-medium tabular-nums">
+              {foreignAmount}
+            </span>
+          </p>
+          <p className="text-sm text-ink-soft">הסכום בשקלים יחושב לפי השער היציג של בנק ישראל ביום הסגירה. כדי לשנות את הסכום, ערכו את העסקה.</p>
+        </div>
+      ) : (
       <TextField
         label="סכום סופי (₪)"
         name="amount"
@@ -215,6 +238,7 @@ function WonForm({
         hint={target.amountHint}
         error={errors.amount}
       />
+      )}
       <DateField
         label="תאריך סגירה"
         name="closed_date"

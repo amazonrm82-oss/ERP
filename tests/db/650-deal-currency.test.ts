@@ -246,4 +246,45 @@ describe("deal currency and daily rates (DEAL-12)", () => {
     // the two won deals of the previous test: 70,000 and 36,000 agorot
     expect(total).toBe(106000);
   });
+
+  it("quotes are in shekels: no quote on a deal with a foreign amount, no foreign amount on a deal with a live quote", async () => {
+    await withKey(true);
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = feature_overrides || '{\"quotes\": true}'::jsonb where organization_id = $1", [org]),
+    );
+    const foreign = await newDeal(member, { foreign_currency: "USD", foreign_amount: 1000 });
+    const quoteOn = (who: U | null, dealId: string) => {
+      const sql = "insert into public.quotes (organization_id, title, deal_id) values ($1, 'הצעה', $2) returning id";
+      return who
+        ? asUser(who.id, async (q) => (await q<{ id: string }>(sql, [org, dealId])).rows[0].id)
+        : asAdmin(async (q) => (await q<{ id: string }>(sql, [org, dealId])).rows[0].id);
+    };
+    // a person, an owner, and the server (a version, a duplicate, an addendum or an automation's step all insert)
+    expect((await pgError(quoteOn(member, foreign))).hint).toBe("deal_currency:quote");
+    expect((await pgError(quoteOn(owner, foreign))).hint).toBe("deal_currency:quote");
+    expect((await pgError(quoteOn(null, foreign))).hint).toBe("deal_currency:quote");
+    // an outsider learns nothing of the deal
+    const outsiderTry = await pgError(quoteOn(outsider, foreign));
+    expect(outsiderTry.code).toBe("42501");
+    expect(outsiderTry.hint ?? null).toBeNull();
+
+    // a shekel deal with a draft quote gets no foreign amount; once the draft is gone it may
+    const shekel = await newDeal(member, { amount_agorot: 1000 });
+    const draft = await quoteOn(member, shekel);
+    const setForeign = () => asUser(member.id, (q) => q("update public.deals set foreign_currency = 'USD', foreign_amount = 10 where id = $1", [shekel]));
+    expect((await pgError(setForeign())).hint).toBe("deal_currency:quote");
+    await asUser(member.id, (q) => q("delete from public.quotes where id = $1", [draft]));
+    await setForeign();
+    expect(await deal(shekel)).toMatchObject({ foreign_currency: "USD", amount: 36 });
+    // a quote that ended (cancelled, rejected or expired) does not hold the deal in shekels
+    const ended = await newDeal(member, { amount_agorot: 1000 });
+    const old = await quoteOn(member, ended);
+    await asAdmin(async (q) => {
+      // as old data: the quote's own rules would not let a draft expire
+      await q("set local session_replication_role = replica");
+      await q("update public.quotes set status = 'expired' where id = $1", [old]);
+    });
+    await asUser(member.id, (q) => q("update public.deals set foreign_currency = 'EUR', foreign_amount = 10 where id = $1", [ended]));
+    expect(await deal(ended)).toMatchObject({ foreign_currency: "EUR" });
+  });
 });

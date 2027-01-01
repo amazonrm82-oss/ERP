@@ -108,6 +108,15 @@ export function copyCustomFields(values: Json, definitions: FieldDefinition[]): 
   return { values: out, skipped };
 }
 
+// DEAL-12: the copy of a deal in a foreign currency went in shekels (the plan does not hold deal_currency)
+export const COPY_CURRENCY_PARAM = "copy_currency";
+export const COPY_CURRENCY_SHEKELS = "העסקה שוכפלה עם הסכום בשקלים, כי מטבע זר לעסקה אינו כלול בחבילה.";
+
+/** The notice for COPY_CURRENCY_PARAM; null for anything but "ils". */
+export function copyCurrencyNotice(param: string | string[] | undefined): string | null {
+  return param === "ils" ? COPY_CURRENCY_SHEKELS : null;
+}
+
 // the deal page's notice after a copy: which custom fields were left out ("all": every one)
 export const COPY_SKIPPED_PARAM = "copy_fields";
 const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}$/;

@@ -163,4 +163,28 @@ describe("the deal's amount follows the accepted quote (QUO-13)", () => {
     expect(inserted).toBeNull();
     await setMode("ask");
   });
+
+  it("DEAL-12: a deal with a live quote keeps shekels; the won window of a shekel deal is unchanged", async () => {
+    await setMode("ask");
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = feature_overrides || '{\"deal_currency\": true}'::jsonb where organization_id = $1", [org]),
+    );
+    const a = await sentQuote();
+    const refused = await asUser(member.id, (q) => q("update public.deals set foreign_currency = 'USD', foreign_amount = 100 where id = $1", [a.deal])).then(
+      () => null,
+      (e: { hint?: string }) => e.hint,
+    );
+    expect(refused).toBe("deal_currency:quote");
+    await accept(a.token);
+    await win(a.quote, 90000);
+    const after = await asAdmin((q) =>
+      one<{ status: string; amount_agorot: string; amount_quote_id: string | null; foreign_currency: string | null; fx_rate: string | null }>(
+        q,
+        "select status, amount_agorot::text, amount_quote_id, foreign_currency, fx_rate::text from public.deals where id = $1",
+        [a.deal],
+      ),
+    );
+    expect(after).toEqual({ status: "won", amount_agorot: "90000", amount_quote_id: a.quote, foreign_currency: null, fx_rate: null });
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides - 'deal_currency' where organization_id = $1", [org]));
+  });
 });

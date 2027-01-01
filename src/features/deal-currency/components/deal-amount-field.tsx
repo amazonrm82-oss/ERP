@@ -21,6 +21,8 @@ type Props = {
 /** The deal form's value: an amount, and when offered its currency. A foreign amount is kept in shekels too, at the rate. */
 export function DealAmountField({ offer, currency, amount, error, currencyError, hint, placeholder }: Props) {
   const [choice, setChoice] = useState<DealCurrencyChoice>(isDealCurrencyChoice(currency) ? currency : "ILS");
+  // the typed number is kept when the currency changes (controlled, so a re-render of the field never drops it)
+  const [typed, setTyped] = useState(amount ?? "");
   const foreign = choice !== "ILS";
   const field = (
     <TextField
@@ -30,7 +32,8 @@ export function DealAmountField({ offer, currency, amount, error, currencyError,
       inputMode="decimal"
       autoComplete="off"
       placeholder={placeholder}
-      defaultValue={amount}
+      value={typed}
+      onChange={(event) => setTyped(event.target.value)}
       error={error}
       hint={
         foreign

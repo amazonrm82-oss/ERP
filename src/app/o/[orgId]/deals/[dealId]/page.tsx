@@ -60,7 +60,7 @@ import { DealStageForm } from "@/features/deals/components/deal-stage-form";
 import { DEAL_STATUS } from "@/features/deals/display";
 import { getDeal, getDealLinks, listPipelines } from "@/features/deals/queries";
 import { DealContinuationCard } from "@/features/deals/components/deal-continuation-card";
-import { skippedNotice } from "@/features/deals/copy";
+import { copyCurrencyNotice, skippedNotice } from "@/features/deals/copy";
 import { stageTone } from "@/features/deals/stage-colors";
 import { isSnoozed } from "@/features/deals/snooze";
 import { getDealAttention } from "@/features/deals/stuck";
@@ -121,11 +121,12 @@ type Props = {
   params: Promise<{ orgId: string; dealId: string }>;
   // REC-06: tl = the timeline filter
   // DEAL-11: copy_fields = the custom fields a copy left out (keys, or "all")
-  searchParams: Promise<{ tl?: string | string[]; edit?: string | string[]; copy_fields?: string | string[] }>;
+  // DEAL-12: copy_currency = "ils" when a copy of a foreign deal went in shekels
+  searchParams: Promise<{ tl?: string | string[]; edit?: string | string[]; copy_fields?: string | string[]; copy_currency?: string | string[] }>;
 };
 
 export default async function DealPage({ params, searchParams }: Props) {
-  const [{ orgId, dealId }, { tl, edit, copy_fields: copyFields }] = await Promise.all([params, searchParams]);
+  const [{ orgId, dealId }, { tl, edit, copy_fields: copyFields, copy_currency: copyCurrency }] = await Promise.all([params, searchParams]);
   // DQL-01: open the details for editing at this input
   const focus = editFocusParam(edit);
   const context = await getOrgContext(orgId);
@@ -269,7 +270,7 @@ export default async function DealPage({ params, searchParams }: Props) {
       : null;
   const canEditCosts = seesCosts && canEdit && context.canWrite && hasProducts && deal.status === "open";
   // DEAL-11: right after a copy, the custom fields it could not carry
-  const copyNotice = skippedNotice(copyFields, fields);
+  const copyNotice = [skippedNotice(copyFields, fields), copyCurrencyNotice(copyCurrency)].filter(Boolean).join(" ") || null;
   const attention = attentionRows ? attentionRows[deal.id] : undefined;
   const today = zoneDate(new Date(), context.org.timeZone);
   const hasRecurringLines = lines.some((line) => line.billing !== null && line.billing !== "one_time");

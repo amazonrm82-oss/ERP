@@ -180,6 +180,8 @@ export const STEP_ERRORS: Record<string, string> = {
   "the record is in the recycle bin": "הרשומה בסל המחזור",
   "quotes are not in the plan": "הצעות מחיר אינן כלולות בתוכנית של העסק",
   "the quote template no longer exists": "תבנית הצעת המחיר נמחקה",
+  // DEAL-12: quotes are in shekels (trigger quotes_zz_deal_currency)
+  "a deal with a foreign amount takes no quote": "העסקה במטבע זר. העבירו קודם את העסקה לשקלים ואז צרו הצעת מחיר",
   // AUT-02 (rest): a create_project step (app.automation_create_project)
   "a project is made on a deal or a contact": "פרויקט נוצר רק לעסקה או לאיש קשר",
   "projects are not in the plan": "פרויקטים אינם כלולים בתוכנית של העסק",

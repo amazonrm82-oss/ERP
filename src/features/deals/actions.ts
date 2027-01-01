@@ -39,7 +39,10 @@ import { createDealSchema, DEAL_CUSTOMER_APPROVAL_FIELD, DEAL_FIELD_NAMES, moveD
 import { snoozeSchema } from "./snooze";
 import { unusableLinkKeys } from "@/features/custom-fields/refs";
 import { dealCurrencyFromForm, type DealCurrencyForm } from "@/features/deal-currency/form";
+import { dealForeignView } from "@/features/deal-currency/view";
+import { orgHasFeature } from "@/features/settings/queries";
 import {
+  COPY_CURRENCY_PARAM,
   COPY_SKIPPED_PARAM,
   copyCloseDate,
   copyCustomFields,
@@ -313,13 +316,20 @@ async function closeWon(orgId: string, dealId: string, stageId: string, formData
   const timeZone = org.timezone || TIME_ZONE;
   const now = new Date();
   const today = zoneDate(now, timeZone);
+  // DEAL-12: a deal that still holds a foreign amount keeps it; its shekel value is worked out at the won day's rate
+  let keepForeign = false;
+  if (formData.has("foreign_kept")) {
+    const { data: fx, error: fxError } = await supabase.from("deals").select("foreign_currency").eq("organization_id", orgId).eq("id", dealId).maybeSingle();
+    if (fxError) return fail(dbErrorMessage(fxError), values);
+    keepForeign = fx?.foreign_currency != null;
+  }
   const parsed = parseCloseWon(formData, today);
   // FLD-09: the fields the won stage makes required and are empty are asked in the window itself and
   // saved in the same update; still missing: refused with them (missing), and the window shows them
   // DEAL-05: the window asks the amount itself; when the won stage requires it, it may not stay empty
   const required = await requiredForMove(orgId, "deal", dealId, { "builtin:stage": stageId }, formData, ["amount"]);
   const amountRaw = formData.get("amount");
-  const amountMissing = stageRequiredFields(stage.required_fields).includes("amount") && (typeof amountRaw !== "string" || amountRaw.trim() === "");
+  const amountMissing = !keepForeign && stageRequiredFields(stage.required_fields).includes("amount") && (typeof amountRaw !== "string" || amountRaw.trim() === "");
   if (parsed.success && amountMissing) {
     const amountError = { amount: "יש למלא את השדה." };
     return isMoveRefusal(required)
@@ -373,7 +383,7 @@ async function closeWon(orgId: string, dealId: string, stageId: string, formData
       // DEAL-07: an emptied value field is sent as null, so a recurring deal gets its first-year value back
       .update({
         stage_id: stageId,
-        amount_agorot: amount,
+        ...(keepForeign ? {} : { amount_agorot: amount }),
         closed_at: closedAt,
         // DEAL-05: the won stage's other required built-in fields (close date, contact), asked in the window
         ...(required.columns ?? {}),
@@ -455,6 +465,26 @@ export async function dealProjectStateAction(orgId: string, dealId: string): Pro
     return fail(dbErrorMessage(found.error));
   }
   return ok({ has: found.has, templateName: found.templateName });
+}
+
+/**
+ * DEAL-12: the deal's foreign amount for the won window ("$1,250"), or null for a shekel deal. The window then shows it
+ * read-only and sends `foreign_kept`, so the close keeps the deal foreign (its shekel value at the won day's rate).
+ */
+export async function dealForeignAmountAction(orgId: string, dealId: string): Promise<ActionResult<{ amountText: string } | null>> {
+  const context = await actionContext(orgId, dealId);
+  if (!context.ok) {
+    return context;
+  }
+  const { data, error } = await context.supabase
+    .from("deals")
+    .select("foreign_currency, foreign_amount, fx_rate, fx_rate_on")
+    .eq("organization_id", orgId)
+    .eq("id", dealId)
+    .maybeSingle();
+  if (error) return fail(dbErrorMessage(error));
+  const view = data ? dealForeignView(data.foreign_currency, data.foreign_amount, data.fx_rate, data.fx_rate_on) : null;
+  return ok(view ? { amountText: view.amountText } : null);
 }
 
 export async function updateDealAction(
@@ -631,7 +661,7 @@ export async function duplicateDealAction(orgId: string, dealId: string, _prev: 
 
   const { data: deal, error: dealError } = await supabase
     .from("deals")
-    .select("id, pipeline_id, stage_id, amount_agorot, contact_id, company_id, source_id, expected_close_date, tag_ids, custom_fields, billing_kind, recurring_amount_agorot, recurring_start_date, renewal_date, amount_auto, amount_source, recurring_amount_auto")
+    .select("id, pipeline_id, stage_id, amount_agorot, contact_id, company_id, source_id, expected_close_date, tag_ids, custom_fields, billing_kind, recurring_amount_agorot, recurring_start_date, renewal_date, amount_auto, amount_source, recurring_amount_auto, foreign_currency, foreign_amount")
     .eq("organization_id", orgId)
     .eq("id", dealId)
     .is("deleted_at", null)
@@ -639,7 +669,7 @@ export async function duplicateDealAction(orgId: string, dealId: string, _prev: 
   if (dealError) return fail(dbErrorMessage(dealError), values);
   if (!deal) return fail(NOT_FOUND_OR_FORBIDDEN);
 
-  const [{ data: stages, error: stagesError }, { data: org, error: orgError }, fields] = await Promise.all([
+  const [{ data: stages, error: stagesError }, { data: org, error: orgError }, fields, currencyHeld] = await Promise.all([
     supabase.from("stages").select("id, kind").eq("organization_id", orgId).eq("pipeline_id", deal.pipeline_id).order("position", { ascending: true }),
     supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle(),
     // a failed read is an answer here, not a thrown error
@@ -647,6 +677,8 @@ export async function duplicateDealAction(orgId: string, dealId: string, _prev: 
       (definitions) => ({ definitions, error: null }),
       (error: unknown) => ({ definitions: [], error }),
     ),
+    // DEAL-12: a foreign amount is copied only while the plan holds the key (a failed read copies in shekels)
+    deal.foreign_currency ? orgHasFeature(orgId, "deal_currency").catch(() => false) : Promise.resolve(false),
   ]);
   if (fields.error) return fail(dbErrorMessage(fields.error), values);
   if (stagesError) return fail(dbErrorMessage(stagesError), values);
@@ -674,7 +706,11 @@ export async function duplicateDealAction(orgId: string, dealId: string, _prev: 
     source_id: deal.source_id,
     expected_close_date: copyCloseDate(deal.expected_close_date, today),
     tag_ids: deal.tag_ids,
+    // DEAL-12: the foreign pair (the database works out the copy's shekel value at today's rate)
+    ...(currencyHeld && deal.foreign_currency ? { foreign_currency: deal.foreign_currency, foreign_amount: deal.foreign_amount } : {}),
   };
+  // DEAL-12: a foreign deal copied without the key goes in shekels, and the new deal's page says so
+  const currencyNotice = deal.foreign_currency && !currencyHeld ? `${COPY_CURRENCY_PARAM}=ils` : null;
   // values a field no longer accepts are left out, and the new deal's page names those fields
   const custom = copyCustomFields(deal.custom_fields, fields.definitions);
   // FLD-06 part B: a record link the user cannot use (gone, in the bin, not readable) is left out and named too
@@ -692,7 +728,8 @@ export async function duplicateDealAction(orgId: string, dealId: string, _prev: 
   }
   revalidateDeal(orgId);
   const notice = skippedParam(skipped);
-  redirect(notice ? `${paths.deal(orgId, data.id)}?${COPY_SKIPPED_PARAM}=${encodeURIComponent(notice)}` : paths.deal(orgId, data.id));
+  const query = [notice ? `${COPY_SKIPPED_PARAM}=${encodeURIComponent(notice)}` : null, currencyNotice].filter(Boolean).join("&");
+  redirect(query ? `${paths.deal(orgId, data.id)}?${query}` : paths.deal(orgId, data.id));
 }
 
 /**

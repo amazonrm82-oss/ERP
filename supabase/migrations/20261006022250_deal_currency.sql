@@ -13,10 +13,16 @@
 --     amount is saved; for a deal in a won stage, the day it was won (closed_at in the business zone), and the value is
 --     worked out again at that rate when a deal with a foreign amount enters a won stage (kept as it was when no rate is
 --     known for that day). An open deal keeps the rate of the day its foreign amount was saved (no daily rewrite).
---   * a write that changes amount_agorot without touching the foreign pair (a person typing a shekel value, an accepted
---     quote's total, quote_win_deal) turns the deal back into a shekel deal: the foreign pair and the rate are cleared.
+--     Accepted (review): editing closed_at of a deal that is already won does not work the value out again.
+--   * a write that changes amount_agorot without touching the foreign pair (a person typing a shekel value, the public
+--     API) turns the deal back into a shekel deal: the foreign pair and the rate are cleared.
 --   * deal lines and quotes are in shekels: a deal with a foreign amount takes no line (trigger
---     deal_lines_zz_foreign_currency, hint deal_currency:lines) and a deal with lines gets no foreign amount (same hint);
+--     deal_lines_zz_foreign_currency, the deal row taken FOR SHARE, hint deal_currency:lines) and a deal with lines gets
+--     no foreign amount (same hint); a deal with a foreign amount takes no quote (trigger quotes_zz_deal_currency on every
+--     insert: a new quote, a version, a duplicate, an addendum, an automation's create_quote step, whose step then fails
+--     with 'a deal with a foreign amount takes no quote'; hint deal_currency:quote), and a deal with a live quote (any
+--     status but cancelled, rejected or expired) gets no foreign amount (same hint), so quote_win_deal and
+--     app.quote_accept_deal only ever meet shekel deals;
 --     a recurring deal gets no foreign amount (hint deal_currency:recurring; its recurring amount is in shekels).
 --   * setting or changing a foreign amount needs the plan key deal_currency (hint feature:deal_currency), a NEW key off in
 --     every plan and in app.plan_key_defaults() until the owner assigns it (owner (1133) א / (902) ב; false is added only
@@ -228,6 +234,12 @@ begin
          select 1 from public.deal_lines l where l.organization_id = new.organization_id and l.deal_id = new.id) then
       raise exception 'a deal with product lines is kept in shekels' using errcode = 'P0001', hint = 'deal_currency:lines';
     end if;
+    if tg_op = 'UPDATE' and exists (
+         select 1 from public.quotes q
+          where q.organization_id = new.organization_id and q.deal_id = new.id
+            and q.status not in ('cancelled', 'rejected', 'expired')) then
+      raise exception 'a deal with a quote is kept in shekels' using errcode = 'P0001', hint = 'deal_currency:quote';
+    end if;
   end if;
 
   select coalesce(o.timezone, 'Asia/Jerusalem') into v_zone from public.organizations o where o.id = new.organization_id;
@@ -274,6 +286,8 @@ begin
   if auth.uid() is not null and not app.is_member(new.organization_id) then
     return new;
   end if;
+  -- the deal row FOR SHARE, so a line and a concurrent foreign amount on the deal cannot both pass
+  perform 1 from public.deals d where d.organization_id = new.organization_id and d.id = new.deal_id for share;
   if exists (select 1 from public.deals d
               where d.organization_id = new.organization_id and d.id = new.deal_id and d.foreign_currency is not null) then
     raise exception 'a deal with a foreign amount takes no product lines' using errcode = 'P0001', hint = 'deal_currency:lines';
@@ -285,6 +299,32 @@ revoke all on function app.deal_lines_foreign_currency() from public, anon, auth
 
 create or replace trigger deal_lines_zz_foreign_currency before insert on public.deal_lines
   for each row execute function app.deal_lines_foreign_currency();
+
+-- Quotes are in shekels: none on a deal with a foreign amount, for every writer (a person, a version, a duplicate, an
+-- addendum, an automation's step); an outsider gets RLS's answer. The deal row FOR SHARE serialises with the deal's update.
+create or replace function app.quotes_deal_currency() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.deal_id is null then
+    return new;
+  end if;
+  if auth.uid() is not null and not app.is_member(new.organization_id) then
+    return new;
+  end if;
+  perform 1 from public.deals d where d.organization_id = new.organization_id and d.id = new.deal_id for share;
+  if exists (select 1 from public.deals d
+              where d.organization_id = new.organization_id and d.id = new.deal_id and d.foreign_currency is not null) then
+    raise exception 'a deal with a foreign amount takes no quote' using errcode = 'P0001', hint = 'deal_currency:quote';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.quotes_deal_currency() from public, anon, authenticated;
+
+create or replace trigger quotes_zz_deal_currency before insert on public.quotes
+  for each row execute function app.quotes_deal_currency();
 
 -- ----------------------------------------------------------------------------
 -- The plan key: off in every plan until the owner assigns it (the same shape as 021910's shared_inbox: false is written

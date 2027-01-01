@@ -70,7 +70,8 @@ export async function fetchExchangeRatesAction(): Promise<FormState> {
       p_currency: quote.currency,
       p_rate_on: quote.rateOn,
       p_rate: quote.rate,
-      p_source: "boi",
+      // the fake's fixed rates are never marked as the Bank of Israel's
+      p_source: provider.code === "fake" ? "manual" : "boi",
     });
     if (error) return fail(rateError(error));
   }

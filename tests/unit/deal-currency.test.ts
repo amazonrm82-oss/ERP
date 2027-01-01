@@ -15,6 +15,7 @@ import { dealForeignView } from "@/features/deal-currency/view";
 import { parseRate } from "@/features/exchange-rates/input";
 import { createFakeExchangeRateProvider, FAKE_RATES } from "@/features/exchange-rates/providers/fake";
 import { exchangeRateProvider } from "@/features/exchange-rates/providers/select";
+import { STEP_ERRORS } from "@/features/automations/describe";
 import { dbErrorMessage } from "@/lib/errors";
 
 const dir = path.resolve(__dirname, "../../supabase/migrations");
@@ -103,11 +104,17 @@ describe("deal currency (DEAL-12)", () => {
 
   it("every hint the migration raises has a Hebrew message", () => {
     const hints = [...migration.matchAll(/hint = '([a-z_]+:[a-z_]+)'/g)].map((m) => m[1]);
-    expect(new Set(hints)).toEqual(new Set(["deal_currency:pair", "deal_currency:recurring", "feature:deal_currency", "deal_currency:lines", "deal_currency:no_rate", "deal_currency:too_big"]));
+    expect(new Set(hints)).toEqual(new Set(["deal_currency:pair", "deal_currency:recurring", "feature:deal_currency", "deal_currency:lines", "deal_currency:no_rate", "deal_currency:too_big", "deal_currency:quote"]));
     for (const hint of hints) {
       const message = dbErrorMessage({ code: "P0001", hint, message: "x" });
       expect(message, hint).toMatch(/[א-ת]/);
       expect(message, hint).not.toBe(dbErrorMessage({ code: "P0001", hint: "unknown:hint", message: "x" }));
     }
+  });
+
+  it("an automation's create_quote step on a foreign deal fails with a Hebrew line", () => {
+    const message = /raise exception '(a deal with a foreign amount takes no quote)'/.exec(migration)?.[1];
+    expect(message).toBeDefined();
+    expect(STEP_ERRORS[message as string]).toContain("לשקלים");
   });
 });
