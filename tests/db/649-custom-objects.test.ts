@@ -9,7 +9,8 @@ type U = { id: string; email: string };
 /**
  * FLD-13 (wave 6, reduced form; owner (1147) ב): custom objects - a type the business defines, fields through the
  * custom-field machinery (field_definitions.object_type 'custom:<type id>'), and records linked to a contact and/or a deal.
- * Plan key `custom_objects` OFF in every plan and in app.plan_key_defaults (owner (902) ב / (1133) א).
+ * Plan key `custom_objects` (pro and business, the owner's pricing of 13 October 2026) and the quota `max_custom_objects`
+ * (0/0/3/20) on the number of types; app.plan_key_defaults keeps the fallback false.
  * Migrations 20261006022120_custom_objects, 20261006022121_custom_objects_validate.
  */
 describe("custom objects (FLD-13)", () => {
@@ -74,18 +75,20 @@ describe("custom objects (FLD-13)", () => {
     otherOrg = await createOrg(otherOwner.id, "עסק אחר");
   });
 
-  it("the key is off in every plan and in app.plan_key_defaults, so a type cannot be added without it", async () => {
+  it("the key is the pricing's (pro and business) with the fallback off; without it a type cannot be added", async () => {
     const plans = await asAdmin(async (q) =>
-      (await q<{ key: string; f: unknown }>("select key, features -> 'custom_objects' as f from public.plans order by key")).rows,
+      (await q<{ key: string; f: unknown; m: unknown }>("select key, features -> 'custom_objects' as f, limits -> 'max_custom_objects' as m from public.plans where key in ('personal', 'basic', 'pro', 'business') order by key")).rows,
     );
-    expect(plans.length).toBeGreaterThan(0);
-    for (const plan of plans) expect(plan.f, plan.key).toBe(false);
+    expect(Object.fromEntries(plans.map((p) => [p.key, [p.f, p.m]]))).toEqual({
+      basic: [false, 0], business: [true, 20], personal: [false, 0], pro: [true, 3],
+    });
     expect(await asAdmin(async (q) => (await q<{ f: unknown }>("select app.plan_key_defaults() -> 'features' -> 'custom_objects' as f")).rows[0].f)).toBe(false);
+    await off(org);
     expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.org_has_feature($1, 'custom_objects') as r", [org])).rows[0].r)).toBe(false);
     expect((await pgError(newType(owner, org, "נכס", "נכסים"))).hint).toBe("feature:custom_objects");
   });
 
-  it("owners and admins define types (at most 10); members and viewers cannot; switching off needs no key; a used type stays", async () => {
+  it("owners and admins define types (up to the plan's quota); members and viewers cannot; switching off needs no key; a used type stays", async () => {
     await on(org);
     property = await newType(owner, org, "נכס", "נכסים");
     const course = await newType(admin, org, "קורס", "קורסים");
@@ -96,9 +99,14 @@ describe("custom objects (FLD-13)", () => {
     expect((await pgError(newType(otherOwner, org, "רכב", "רכבים"))).code).toBe("42501");
     // a closed icon list
     expect((await pgError(asUser(owner.id, (q) => q("update public.custom_object_types set icon = 'rocket' where id = $1", [course])))).code).toBe("23514");
-    // the cap: 10 per business
-    for (let i = 3; i <= 10; i += 1) await newType(owner, org, `סוג ${i}`, `סוגים ${i}`);
-    expect((await pgError(newType(owner, org, "עוד", "עודים"))).hint).toBe("custom_object_types:max");
+    // the cap: the plan's quota (a new business is a pro trial: 3), then a business override of 5
+    await newType(owner, org, "סוג 3", "סוגים 3");
+    expect((await pgError(newType(owner, org, "עוד", "עודים"))).hint).toBe("limit:max_custom_objects");
+    await asAdmin((q) => q("update public.subscriptions set limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || '{\"max_custom_objects\": 5}' where organization_id = $1", [org]));
+    await newType(owner, org, "סוג 4", "סוגים 4");
+    await newType(owner, org, "סוג 5", "סוגים 5");
+    expect((await pgError(newType(owner, org, "עוד", "עודים"))).hint).toBe("limit:max_custom_objects");
+    await asAdmin((q) => q("update public.subscriptions set limit_overrides = limit_overrides - 'max_custom_objects' where organization_id = $1", [org]));
     // switching one off without the key is allowed; renaming is not
     await off(org);
     await asUser(owner.id, (q) => q("update public.custom_object_types set is_active = false where id = $1", [course]));
@@ -194,6 +202,49 @@ describe("custom objects (FLD-13)", () => {
       (await q<{ t: string | null }>("select string_agg(changes::text, ' ') as t from public.audit_log where entity_type = 'custom_object_records' and entity_id = $1", [rec.id])).rows[0].t,
     );
     expect(left ?? "").not.toContain("סודי");
+  });
+
+  it("without the key, server and cascade writes still work: a deal purge, a team removal and a contact merge", async () => {
+    const team = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות נכסים') returning id", [org])).rows[0].id);
+    const deal = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) select $1, 'עסקת נכס', p.id, s.id from public.pipelines p join public.stages s on s.pipeline_id = p.id where p.organization_id = $1 and p.is_default order by s.position limit 1 returning id", [org])).rows[0].id,
+    );
+    const keep = await newContact(owner, org, "שמורה בלי מפתח");
+    const dup = await newContact(owner, org, "כפולה בלי מפתח");
+    const onDeal = await newRecord(owner, org, property, "נכס על עסקה", { deal_id: deal, contact_id: keep });
+    const onDup = await newRecord(owner, org, property, "נכס של כפולה", { contact_id: dup });
+    await asAdmin((q) => q("update public.custom_object_records set team_id = $2 where id = $1", [onDup.id, team]));
+    await off(org);
+    try {
+      // a person's own direct write still needs the key
+      expect((await pgError(asUser(owner.id, (q) => q("update public.custom_object_records set title = 'x' where id = $1", [onDup.id])))).hint).toBe("feature:custom_objects");
+      // the deal is purged: its link is set null by the FK, not refused
+      await asUser(owner.id, async (q) => {
+        await q("update public.deals set deleted_at = now() where id = $1", [deal]);
+        await q("delete from public.deals where id = $1", [deal]);
+      });
+      expect(await asAdmin(async (q) => (await q<{ d: string | null }>("select deal_id as d from public.custom_object_records where id = $1", [onDeal.id])).rows[0].d)).toBeNull();
+      // the team is removed: its link is set null
+      await asAdmin((q) => q("delete from public.teams where id = $1", [team]));
+      expect(await asAdmin(async (q) => (await q<{ t: string | null }>("select team_id as t from public.custom_object_records where id = $1", [onDup.id])).rows[0].t)).toBeNull();
+      // a contact merge moves the duplicate's records
+      await asUser(owner.id, (q) => q("select public.merge_records($1, 'contact', $2, $3, '{}')", [org, keep, dup]));
+      expect(await asAdmin(async (q) => (await q<{ c: string }>("select contact_id as c from public.custom_object_records where id = $1", [onDup.id])).rows[0].c)).toBe(keep);
+    } finally {
+      await on(org);
+    }
+  });
+
+  it("a person names only an active member who is not a viewer as a record's owner", async () => {
+    expect((await pgError(asUser(owner.id, (q) => q("insert into public.custom_object_records (organization_id, object_type_id, title, owner_id) values ($1, $2, 'x', $3)", [org, property, viewer.id])))).hint).toBe("custom_object_record:owner");
+    const rec = await newRecord(owner, org, property, "נכס עם אחראי");
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, other.id]));
+    try {
+      expect((await pgError(asUser(owner.id, (q) => q("update public.custom_object_records set owner_id = $2 where id = $1", [rec.id, other.id])))).hint).toBe("custom_object_record:owner");
+    } finally {
+      await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, other.id]));
+    }
+    await asUser(owner.id, (q) => q("update public.custom_object_records set owner_id = $2 where id = $1", [rec.id, member.id]));
   });
 
   it("a linked record keeps a sample or imported contact (sample_untouched / import_record_worked)", async () => {

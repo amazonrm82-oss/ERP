@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { customFieldOwner, fieldTypesFor, isCustomFieldOwner, isFieldOwner, isRecordFieldObject, PRODUCT_FIELD_EXCLUDED_TYPES } from "@/features/custom-fields/types";
 import { createFieldSchema } from "@/features/custom-fields/schema";
-import { cleanRecordTitle, cleanTypeName, CUSTOM_OBJECT_ICONS, CUSTOM_OBJECT_TYPES_MAX } from "@/features/custom-objects/model";
+import { cleanRecordTitle, cleanTypeName, CUSTOM_OBJECT_ICONS } from "@/features/custom-objects/model";
 import { customObjectFieldsPath, customObjectListPath, newCustomObjectRecordPath } from "@/features/custom-objects/paths";
 import { EXPORT_TABLES } from "@/features/imports/export-build";
 import { PERSON_EXPORT_LEFT_OUT, PERSON_EXPORT_TABLES } from "@/features/privacy-export/build";
@@ -28,10 +28,11 @@ describe("FLD-13: custom objects", () => {
     expect([...check.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])).toEqual([...CUSTOM_OBJECT_ICONS]);
   });
 
-  it("a custom object field refuses the product rule's types, as the trigger does, and the cap is 10", () => {
+  it("a custom object field refuses the product rule's types, as the trigger does, and the cap is the plan's quota", () => {
     const refused = /new\.field_type in \(([^)]*)\) then\s+raise exception 'a custom object field/.exec(sql)?.[1] ?? "";
     expect([...refused.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])).toEqual([...PRODUCT_FIELD_EXCLUDED_TYPES]);
-    expect(sql).toContain(`>= ${CUSTOM_OBJECT_TYPES_MAX} then`);
+    expect(sql).toContain("app.org_limit(new.organization_id, 'max_custom_objects')");
+    expect(sql).not.toMatch(/update public\.plans/);
     const owner = customFieldOwner(TYPE);
     for (const type of PRODUCT_FIELD_EXCLUDED_TYPES) expect(fieldTypesFor(owner)).not.toContain(type);
     expect(fieldTypesFor(owner)).toContain("select");
@@ -77,7 +78,7 @@ describe("FLD-13: custom objects", () => {
   it("every hint has a Hebrew message", () => {
     for (const hint of [
       "feature:custom_objects",
-      "custom_object_types:max",
+      "limit:max_custom_objects",
       "custom_object_type:in_use",
       "custom_object_record:type_inactive",
       "custom_object_record:link",

@@ -3,16 +3,16 @@
 -- =============================================================================
 -- Owner, 1 January 2027, answer (1147) ב: "a list, a card and fields give a clinic a 'policy' and a studio a 'course';
 -- automations and reports on a custom object are a project of their own". So: NO automations, NO reports, NO public page.
--- Answer (902) ב / (1133) א: the plan key `custom_objects` is OFF in every plan and in app.plan_key_defaults until the owner
--- assigns it. The pricing of 13 October 2026 had it on in pro and business (014620); this file turns it off everywhere
--- (PLAN_VALUES / PLAN_KEY_FALLBACK in src/lib/plan-keys.ts mirror it; tests/unit/plan-keys reads this file). The quota
--- `max_custom_objects` (0/0/3/20) is not read: the cap is a fixed 10 types per business (the lead's brief). The key is not
--- listed by public.plans_public (capabilities.ts keeps `custom_objects` built: false until the owner assigns it).
+-- Plan keys: the owner's pricing of 13 October 2026 (014620) already holds `custom_objects` (pro and business) and the quota
+-- `max_custom_objects` (0/0/3/20); no plan row is rewritten here. app.plan_key_defaults gains only the missing fallback
+-- "custom_objects": false (off where a plan lacks the key; PLAN_KEY_FALLBACK mirrors it). The key is not listed by
+-- public.plans_public yet (capabilities.ts keeps `custom_objects` built: false).
 --
 -- * public.custom_object_types: an object type the business defines (singular and plural Hebrew names, an optional icon
 --   from a closed list of the app's icons, is_active, position). Members read; owners and admins of a writable business
 --   write. Adding, changing and switching on need the key; switching off (nothing else changed) and removing never do. At
---   most 10 per business (hint custom_object_types:max, advisory lock). A type that still has records is not removed
+--   most app.org_limit(org, 'max_custom_objects') types (the plan's quota, per-business override; null = no cap), counted
+--   under an advisory lock (hint limit:max_custom_objects). A type that still has records is not removed
 --   (hint custom_object_type:in_use): it is switched off. Audited.
 -- * Fields reuse the custom-field machinery: field_definitions.object_type takes 'custom:<type id>' (one namespace of keys
 --   per type), with field_definitions.custom_object_type_id filled by the trigger below from object_type (composite FK
@@ -27,46 +27,28 @@
 --   counts a custom object field's values, so a field in use is not removed (FLD's delete guard).
 -- * public.custom_object_records: one record of a type (title 1..200, custom_fields, an optional contact and/or deal,
 --   owner and team). Rights follow the linked deal, else the linked contact (the rule of quotes: reading = the caller reads
---   that deal / contact under its own RLS; writing and removing = app.quote_editable, which is "may edit that live deal /
---   contact", shares and the PRM-03 edit scope included), else the business's visibility rules for an owned record
+--   that deal / contact under its own RLS; writing and removing = app.custom_object_link_editable,
+--   today app.quote_editable: "may edit that live deal / contact", shares and the PRM-03 edit scope included; wrapped so a
+--   later change to the quote rule does not silently move these rights), else the business's visibility rules for an owned record
 --   (app.can_read_record / can_edit_record / can_delete_record on owner and team, as projects). A person's write needs the
 --   key and an active type (hints feature:custom_objects, custom_object_record:type_inactive) and links only a live deal /
 --   contact the person reads (hint custom_object_record:link). No recycle bin: a removed record is gone (its audit entry
 --   keeps the snapshot, erased with the contact, below). The contact link cascades (a purge or erasure of the person takes
 --   their records with it); the deal link is set null (the record then follows its contact, else its owner).
+--   A record with both a deal and a contact is judged by the deal alone (as a quote). A record whose linked deal or contact
+--   is in the recycle bin cannot be edited or removed until the parent is restored (the rule asks for a live parent); it
+--   is still read while the parent is readable.
+--   The key is asked only of a person's own direct write (current_user = 'authenticated' and pg_trigger_depth() = 1): an FK
+--   set-null (a deal purge, a team removal), the merge trigger and other server writes keep working after a downgrade.
+--   A person who sets or changes owner_id names an active non-viewer member (hint custom_object_record:owner).
 -- * Merge: a contact merge moves the duplicate's records to the kept contact through the `merged` entry (trigger
 --   activities_merge_custom_object_records; app.merge_move_links is shared ground and stays as it is).
 -- * Erasure: an `erase` audit entry of a contact erases the audit history of every custom object record that ever named it
---   (trigger audit_log_custom_object_records_erase; the records themselves went with the contact's purge).
+--   (trigger audit_log_custom_object_records_erase; the records themselves went with the contact's purge). Out of
+--   scope (accepted): a record linked to a deal only is not reached by the erasure of the deal's contact.
 -- * app.sample_untouched and app.import_record_worked (021914's bodies plus one line per record type): a linked record is
 --   real work.
 -- No statement deletes rows or starts with the destructive keyword; every statement is safe to run twice.
-
--- ----------------------------------------------------------------------------
--- The plan key: off in every plan until the owner assigns it
--- ----------------------------------------------------------------------------
-with delta as (
-  select e.key, e.value as v
-    from jsonb_each($delta$
-{
-  "personal": { "limits": {}, "features": { "custom_objects": false } },
-  "basic": { "limits": {}, "features": { "custom_objects": false } },
-  "pro": { "limits": {}, "features": { "custom_objects": false } },
-  "business": { "limits": {}, "features": { "custom_objects": false } }
-}
-$delta$::jsonb) e
-)
-update public.plans p
-   set limits = p.limits || (d.v -> 'limits'),
-       features = p.features || (d.v -> 'features')
-  from delta d
- where p.key = d.key
-   and (p.limits, p.features) is distinct from (p.limits || (d.v -> 'limits'), p.features || (d.v -> 'features'));
-
--- every other plan (the free one) off too, whatever it held
-update public.plans p
-   set features = coalesce(p.features, '{}'::jsonb) || jsonb_build_object('custom_objects', false)
- where (coalesce(p.features, '{}'::jsonb) -> 'custom_objects') is distinct from 'false'::jsonb;
 
 -- app.plan_key_defaults: 021910's body (the latest) plus "custom_objects": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
@@ -247,6 +229,7 @@ set search_path = ''
 as $$
 declare
   v_org uuid := coalesce(new.organization_id, old.organization_id);
+  v_max numeric;
 begin
   -- RVW-23: an outsider gets RLS's plain 42501 and learns nothing about another business
   if auth.uid() is not null and not app.is_admin(v_org) then
@@ -278,8 +261,10 @@ begin
   end if;
   if tg_op = 'INSERT' then
     perform pg_advisory_xact_lock(hashtextextended('custom_object_types:' || new.organization_id::text, 0));
-    if (select count(*) from public.custom_object_types t where t.organization_id = new.organization_id) >= 10 then
-      raise exception 'too many custom object types' using errcode = 'P0001', hint = 'custom_object_types:max';
+    v_max := app.org_limit(new.organization_id, 'max_custom_objects');
+    if v_max is not null
+       and (select count(*) from public.custom_object_types t where t.organization_id = new.organization_id) >= v_max then
+      raise exception 'plan limit reached: max_custom_objects' using errcode = 'P0001', hint = 'limit:max_custom_objects';
     end if;
   end if;
   return new;
@@ -402,6 +387,17 @@ create index if not exists custom_object_records_team_idx on public.custom_objec
 
 comment on table public.custom_object_records is 'FLD-13: a record of a custom object type; rights follow its deal, else its contact, else its owner and team';
 
+-- Who may write a linked record: today exactly the quote rule ("may edit that live deal / contact"); its own name so a
+-- quote-specific change does not silently move these rights
+create or replace function app.custom_object_link_editable(p_org uuid, p_deal uuid, p_contact uuid) returns boolean
+language sql stable security invoker
+set search_path = ''
+as $$
+  select app.quote_editable(p_org, p_deal, p_contact)
+$$;
+revoke all on function app.custom_object_link_editable(uuid, uuid, uuid) from public, anon;
+grant execute on function app.custom_object_link_editable(uuid, uuid, uuid) to authenticated;
+
 alter table public.custom_object_records enable row level security;
 revoke all on public.custom_object_records from anon, authenticated;
 grant select, delete on public.custom_object_records to authenticated;
@@ -424,7 +420,7 @@ begin
     create policy custom_object_records_insert on public.custom_object_records for insert to authenticated
       with check (app.can_write(organization_id)
                   and case when deal_id is not null or contact_id is not null
-                           then app.quote_editable(organization_id, deal_id, contact_id)
+                           then app.custom_object_link_editable(organization_id, deal_id, contact_id)
                            else app.can_edit_record(organization_id, owner_id, team_id)
                       end);
   end if;
@@ -432,12 +428,12 @@ begin
     create policy custom_object_records_update on public.custom_object_records for update to authenticated
       using (app.can_write(organization_id)
              and case when deal_id is not null or contact_id is not null
-                      then app.quote_editable(organization_id, deal_id, contact_id)
+                      then app.custom_object_link_editable(organization_id, deal_id, contact_id)
                       else app.can_edit_record(organization_id, owner_id, team_id)
                  end)
       with check (app.can_write(organization_id)
                   and case when deal_id is not null or contact_id is not null
-                           then app.quote_editable(organization_id, deal_id, contact_id)
+                           then app.custom_object_link_editable(organization_id, deal_id, contact_id)
                            else app.can_edit_record(organization_id, owner_id, team_id)
                       end);
   end if;
@@ -445,7 +441,7 @@ begin
     create policy custom_object_records_delete on public.custom_object_records for delete to authenticated
       using (app.can_write(organization_id)
              and case when deal_id is not null or contact_id is not null
-                      then app.quote_editable(organization_id, deal_id, contact_id)
+                      then app.custom_object_link_editable(organization_id, deal_id, contact_id)
                       else app.can_delete_record(organization_id, owner_id, team_id)
                  end);
   end if;
@@ -468,7 +464,17 @@ begin
     new.object_type_id := old.object_type_id;
   end if;
   new.updated_by := coalesce(auth.uid(), new.updated_by);
-  if auth.uid() is not null then
+  -- only a person's own direct write (depth 1: not an FK set-null, a merge trigger or any other server path) asks the key,
+  -- an active type and a usable owner, so those server writes keep working after a downgrade
+  if auth.uid() is not null and pg_trigger_depth() = 1 then
+    -- (the writer themself, the default owner, is judged by RLS: a viewer cannot write at all)
+    if new.owner_id is not null and new.owner_id is distinct from auth.uid()
+       and (tg_op = 'INSERT' or new.owner_id is distinct from old.owner_id)
+       and not exists (select 1 from public.memberships m
+                        where m.organization_id = new.organization_id and m.user_id = new.owner_id
+                          and m.status = 'active' and m.role <> 'viewer') then
+      raise exception 'the owner is not an active member' using errcode = 'P0001', hint = 'custom_object_record:owner';
+    end if;
     if not coalesce(app.org_has_feature(new.organization_id, 'custom_objects'), false) then
       raise exception 'custom objects are not in the plan' using errcode = 'P0001', hint = 'feature:custom_objects';
     end if;
@@ -876,13 +882,13 @@ begin
       select count(*) from public.automations a
        where a.organization_id = p_org
          and (a.trigger_config::text ~ f.pat or a.conditions::text ~ f.pat or a.actions::text ~ f.pat))
-      from f
+      from f where v_custom is null  -- FLD-13: automations never name a custom object field (a same key elsewhere is not a use)
     union all
     select f.id, 'conversion', (
       select count(*) from public.conversion_field_maps m
        where m.organization_id = p_org
          and m.lead_field_id = f.id and m.mode = 'field')
-      from f
+      from f where v_custom is null  -- FLD-13: conversion maps lead fields only
     union all
     select f.id, 'form', (
       select count(*) from public.forms x

@@ -88,6 +88,19 @@ export async function orgPdfQuotaZero(orgId: string): Promise<boolean> {
   return limits ? pdfQuotaZero(limits.max_pdf_per_month) : false;
 }
 
+/**
+ * A business's effective quota for one key, as app.org_limit() decides it (the plan, then the business's override; null = no
+ * cap). undefined when it cannot be read (the server still decides).
+ */
+export async function orgLimit(orgId: string, key: string): Promise<number | null | undefined> {
+  const limits = await readPlanLimits(orgId).catch(() => null);
+  if (!limits) return undefined;
+  const value = limits[key];
+  if (value === null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 /** Effective feature flag (plan + per-organization override), as app.org_has_feature() computes it. */
 export async function orgHasFeature(orgId: string, key: string): Promise<boolean> {
   const read = await readPlanFeatures(orgId);

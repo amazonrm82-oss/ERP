@@ -184,9 +184,7 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   api_access: PRO_UP,
   view_seats: PRO_UP,
   telephony: PRO_UP,
-  // FLD-13 (migration custom_objects): off in every plan until the owner assigns it (owner (902) ב / (1133) א); the
-  // pricing of 13 October 2026 had it in pro and business
-  custom_objects: byPlan(false, false, false, false),
+  custom_objects: PRO_UP,
   remove_built_with: PRO_UP,
   booking_team_pages: PRO_UP,
   // FLD-11 (owner, 26 November 2026, answer (527) ב): validation rules, pro and up

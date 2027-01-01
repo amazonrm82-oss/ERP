@@ -11,6 +11,7 @@ import { customFieldOwner, type CustomValues } from "@/features/custom-fields/ty
 import { CustomObjectRecordDelete } from "@/features/custom-objects/components/record-delete";
 import { CustomObjectRecordForm } from "@/features/custom-objects/components/record-form";
 import { customObjectListPath } from "@/features/custom-objects/paths";
+import { logCustomObjectRecordView } from "@/features/custom-objects/log-server";
 import { customObjectLinkNames, customObjectsInPlan, getCustomObjectRecord, getCustomObjectType } from "@/features/custom-objects/queries";
 import { listMembers } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
@@ -38,6 +39,7 @@ export default async function CustomObjectRecordPage({ params }: Props) {
     listFieldDefinitions(orgId, customFieldOwner(type.id)),
     customObjectLinkNames(orgId, record),
     listMembers(orgId),
+    logCustomObjectRecordView(orgId, record),
   ]);
   const owner = record.ownerId ? (members.find((member) => member.userId === record.ownerId)?.name ?? "") : null;
   const values = record.customFields as CustomValues;

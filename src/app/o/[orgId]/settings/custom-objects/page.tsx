@@ -7,10 +7,10 @@ import { EmptyState } from "@/components/ui/feedback";
 import { ObjectIcon } from "@/features/custom-objects/components/object-icon";
 import { CustomObjectTypeActions } from "@/features/custom-objects/components/type-actions";
 import { CustomObjectTypeForm } from "@/features/custom-objects/components/type-form";
-import { CUSTOM_OBJECT_TYPES_MAX } from "@/features/custom-objects/model";
 import { customObjectFieldsPath, customObjectListPath } from "@/features/custom-objects/paths";
 import { customObjectsInPlan, listCustomObjectTypes } from "@/features/custom-objects/queries";
 import { isAdminRole } from "@/features/settings/permissions";
+import { orgLimit } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 
 export const metadata: Metadata = { title: "אובייקטים מותאמים" };
@@ -24,7 +24,12 @@ type Props = { params: Promise<{ orgId: string }> };
  */
 export default async function CustomObjectsSettingsPage({ params }: Props) {
   const { orgId } = await params;
-  const [context, types, inPlan] = await Promise.all([getOrgContext(orgId), listCustomObjectTypes(orgId), customObjectsInPlan(orgId)]);
+  const [context, types, inPlan, typeLimit] = await Promise.all([
+    getOrgContext(orgId),
+    listCustomObjectTypes(orgId),
+    customObjectsInPlan(orgId),
+    orgLimit(orgId, "max_custom_objects"),
+  ]);
   const admin = isAdminRole(context.role) && context.canWrite;
   return (
     <div className="space-y-5">
@@ -83,8 +88,8 @@ export default async function CustomObjectsSettingsPage({ params }: Props) {
         <Card aria-labelledby="new-custom-object-type-title">
           <CardHeader id="new-custom-object-type-title" title="סוג חדש" />
           <CardBody className="space-y-3">
-            {types.length >= CUSTOM_OBJECT_TYPES_MAX ? (
-              <p className="text-ink-soft">{`לעסק כבר יש ${CUSTOM_OBJECT_TYPES_MAX} סוגים. מחקו סוג שאין בו רשומות כדי להוסיף סוג חדש.`}</p>
+            {typeLimit != null && types.length >= typeLimit ? (
+              <p className="text-ink-soft">{`הגעתם למספר סוגי האובייקטים בחבילה (${typeLimit}). אפשר למחוק סוג שאין בו רשומות, או לבקש מבעלי העסק חבילה גדולה יותר.`}</p>
             ) : (
               <CustomObjectTypeForm orgId={orgId} />
             )}

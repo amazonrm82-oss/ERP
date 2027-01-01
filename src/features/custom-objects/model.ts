@@ -2,8 +2,6 @@
 // reports. The database rules are in migration custom_objects (public.custom_object_types, public.custom_object_records,
 // field_definitions.object_type 'custom:<type id>').
 
-/** At most 10 types per business (app.custom_object_types_guard). */
-export const CUSTOM_OBJECT_TYPES_MAX = 10;
 export const CUSTOM_OBJECT_NAME_MAX = 40;
 export const CUSTOM_OBJECT_TITLE_MAX = 200;
 /** Records per page of a type's list. */
