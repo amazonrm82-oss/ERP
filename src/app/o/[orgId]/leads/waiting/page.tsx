@@ -3,6 +3,7 @@ import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 
 import { ContactActions } from "@/components/contact-actions";
+import { getDoNotCall } from "@/features/do-not-call/queries";
 import { EmptyState } from "@/components/ui/feedback";
 import { InboxIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
@@ -56,6 +57,8 @@ export default async function WaitingLeadsPage({ params, searchParams }: Props) 
   for (const clash of await findUniqueFieldClashes(await createClient(), orgId, "lead", leads.map((lead) => lead.id))) {
     clashes.set(clash.recordId, [...(clashes.get(clash.recordId) ?? []), clash]);
   }
+  // CNS-12: the leads whose phone is marked "אל תתקשר" (their call button asks first; they stay in the list and the queue)
+  const doNotCall = await getDoNotCall(orgId, "lead", leads.filter((lead) => lead.phoneE164).map((lead) => lead.id));
   // read once per request on the server; the clocks run on in the browser
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
@@ -157,7 +160,7 @@ export default async function WaitingLeadsPage({ params, searchParams }: Props) 
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                 {/* SPD-01: a lead nobody has goes to the first one who takes it */}
                 {context.canWrite && lead.ownerId === null ? <TakeLeadButton orgId={orgId} leadId={lead.id} leadName={lead.name} size="sm" /> : null}
-                <ContactActions phone={lead.phone} phoneE164={lead.phoneE164} email={null} compact={{ name: lead.name }} />
+                <ContactActions phone={lead.phone} phoneE164={lead.phoneE164} email={null} compact={{ name: lead.name }} doNotCall={doNotCall.has(lead.id)} />
               </div>
             </li>
           ))}

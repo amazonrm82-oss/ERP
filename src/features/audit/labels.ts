@@ -291,6 +291,8 @@ export const ACTION_LABELS: Record<string, string> = {
   consent_blocklist_add: "הוספה לרשימת החסימה לדיוור",
   sms_sender_verified: "אימות מספר השולח ב-SMS",
   consent_blocklist_remove: "הסרה מרשימת החסימה לדיוור",
+  do_not_call_mark: "סימון הטלפון \"אל תתקשר\"",
+  do_not_call_unmark: "הסרת סימון \"אל תתקשר\" מהטלפון",
   // QUO-03: an owner or admin moved the next number of a series forward
   number_jump: "קפיצה קדימה במספור",
   // FLD-09: a deleted pipeline took the conditions based on it (app.pipeline_conditions_cleanup)

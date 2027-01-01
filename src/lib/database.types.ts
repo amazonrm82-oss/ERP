@@ -7293,6 +7293,20 @@ export type Database = {
       // CNS-06: is the record's own address blocked for marketing, per channel (definer; whoever reads the record).
       // 'listed' (owners and admins: on the business's blocklist) or 'blocked' (everyone else, and an opt-out or erasure
       // of the same address elsewhere in the business)
+      // CNS-12: the ids among these leads or contacts whose primary phone is marked "אל תתקשר" (security invoker, 200 ids)
+      do_not_call_records: {
+        Args: { p_org: string; p_kind: string; p_ids: string[] };
+        Returns: string[];
+      };
+      // CNS-12: mark a record's phone "אל תתקשר" (whoever may edit the record) / remove the mark (owners and admins)
+      do_not_call_mark: {
+        Args: { p_org: string; p_kind: string; p_id: string; p_reason?: string };
+        Returns: { status: "marked" | "exists" };
+      };
+      do_not_call_unmark: {
+        Args: { p_org: string; p_kind: string; p_id: string; p_reason: string };
+        Returns: { removed: number; still_listed: boolean };
+      };
       consent_record_blocks: {
         Args: { p_org: string; p_kind: string; p_id: string };
         Returns: Array<{ channel: string; block: "listed" | "blocked" }>;

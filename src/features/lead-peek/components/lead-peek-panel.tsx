@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button, buttonClasses, IconButton } from "@/components/ui/button";
 import { DateField } from "@/components/ui/date-picker";
+import { Dialog } from "@/components/ui/dialog";
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { Input, Label, SelectField, TextareaField } from "@/components/ui/field";
 import { ArrowDownIcon, ArrowUpIcon, ChatIcon, CheckIcon, ChevronDownIcon, LockIcon, MailIcon, PhoneIcon } from "@/components/ui/icons";
@@ -16,6 +17,7 @@ import { QuickNote } from "@/features/activities/components/quick-note";
 import { movedToWorkingDayNotice } from "@/features/calendar-days/rest-day-note";
 import { RequiredFieldsDialog, type RequiredAsk } from "@/features/custom-fields/components/required-fields-dialog";
 import { isMoveRefusal } from "@/features/custom-fields/required-move";
+import { DO_NOT_CALL_CONFIRM_TEXT, DO_NOT_CALL_CONFIRM_TITLE, DO_NOT_CALL_LABEL } from "@/features/do-not-call/model";
 import { DisqualifyReasonField } from "@/features/disqualify-reasons/components/reason-field";
 import { inlineEditAction } from "@/features/inline-edit/actions";
 import { LeadStatusMenu } from "@/features/leads/components/lead-status-menu";
@@ -39,6 +41,8 @@ export type PeekPanelLead = {
   phone: string | null;
   phoneE164: string | null;
   tel: string | null;
+  // CNS-12: the phone is marked "אל תתקשר": the call button asks first
+  doNotCall: boolean;
   whatsapp: string | null;
   email: string | null;
   status: { id: string; name: string; tone: BadgeTone } | null;
@@ -450,6 +454,7 @@ function ReachButtons({
 }) {
   const [pending, startTake] = useTransition();
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [askDial, setAskDial] = useState(false);
   if (!lead.tel && !lead.whatsapp && !lead.email) return null;
   const classes = buttonClasses("secondary", "md", "flex-col gap-0.5 px-2 py-1.5 text-sm");
 
@@ -469,7 +474,14 @@ function ReachButtons({
 
   const item = (key: string, href: string | null, label: ReactNode, icon: ReactNode, name: string, open: (popup: Window | null) => void, popup = false) =>
     href ? (
-      takeFirst ? (
+      key === "tel" && lead.doNotCall ? (
+        // CNS-12: a marked number asks before it dials (and before it takes the lead)
+        <button key={key} type="button" className={classes} disabled={pending} aria-haspopup="dialog" aria-label={`${name} (${DO_NOT_CALL_LABEL})`} onClick={() => setAskDial(true)}>
+          {icon}
+          {label}
+          <span className="rounded-full bg-danger-soft px-1.5 text-caption font-medium text-danger">{DO_NOT_CALL_LABEL}</span>
+        </button>
+      ) : takeFirst ? (
         <button
           key={key}
           type="button"
@@ -493,13 +505,40 @@ function ReachButtons({
       )
     ) : null;
 
+  const dial = () => {
+    window.location.assign(lead.tel!);
+    setTimeout(onDialled, 300);
+  };
+
   return (
     <div className="flex flex-col gap-2">
+      {lead.doNotCall && lead.tel ? (
+        <Dialog
+          open={askDial}
+          onClose={() => setAskDial(false)}
+          title={DO_NOT_CALL_CONFIRM_TITLE}
+          description={DO_NOT_CALL_CONFIRM_TEXT}
+          footer={
+            <>
+              <Button variant="secondary" autoFocus onClick={() => setAskDial(false)}>
+                ביטול
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setAskDial(false);
+                  if (takeFirst) takeThen(dial, null);
+                  else dial();
+                }}
+              >
+                להתקשר בכל זאת
+              </Button>
+            </>
+          }
+        />
+      ) : null}
       <div className="grid grid-cols-3 gap-2">
-        {item("tel", lead.tel, "חיוג", <PhoneIcon className="size-5 text-accent" />, `חיוג אל ${lead.name}`, () => {
-          window.location.assign(lead.tel!);
-          setTimeout(onDialled, 300);
-        })}
+        {item("tel", lead.tel, "חיוג", <PhoneIcon className="size-5 text-accent" />, `חיוג אל ${lead.name}`, dial)}
         {lead.whatsapp && lead.phoneE164 && logged && !takeFirst ? (
           // WA-01: the business's templates and the timeline entry, as on the lead's page
           <WhatsappButton phoneE164={lead.phoneE164} orgId={orgId} subject={{ kind: "lead", id: lead.id }} name={lead.name} values={whatsappValues} wide />

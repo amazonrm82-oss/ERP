@@ -2,6 +2,7 @@ import { timelineEntryId } from "@/features/activities/schema";
 import { nextWorkingDay } from "@/features/calendar-days/business-days";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
 import { activeReasonNames } from "@/features/disqualify-reasons/queries";
+import { isDoNotCall } from "@/features/do-not-call/queries";
 import { inlineEditing } from "@/features/inline-edit/server";
 import { statusTone } from "@/features/leads/display";
 import { canEditRecordHint, type OrgContext } from "@/features/shell/queries";
@@ -41,10 +42,12 @@ export async function LeadPeek({ orgId, context, links, listIds, listPath, queue
     statusKind: lead.status?.kind,
     converted: lead.converted,
   });
-  const [reasons, editing, calendar] = await Promise.all([
+  const [reasons, editing, calendar, doNotCall] = await Promise.all([
     rights.canEdit ? activeReasonNames(orgId) : Promise.resolve([]),
     rights.mode === "work" ? inlineEditing(orgId, context) : Promise.resolve(null),
     rights.canLog ? getCalendarSettings(orgId) : Promise.resolve(null),
+    // CNS-12: the phone's "אל תתקשר" mark (an offered lead too, through SPD-01's rule)
+    lead.phoneE164 ? isDoNotCall(orgId, "lead", lead.id) : Promise.resolve(false),
   ]);
   const { previous, next } = peekNeighbours(listIds, lead.id);
   // read once per request on the server; the clocks run on in the browser
@@ -76,6 +79,7 @@ export async function LeadPeek({ orgId, context, links, listIds, listPath, queue
         phone: lead.phone,
         phoneE164: lead.phoneE164,
         tel: telUrl(lead.phoneE164, lead.phone),
+        doNotCall,
         whatsapp: whatsappUrl(lead.phoneE164),
         email: lead.email,
         status: lead.status ? { id: lead.status.id, name: lead.status.name, tone: statusTone(lead.status) } : null,

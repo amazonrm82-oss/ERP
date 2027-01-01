@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { buttonClasses, iconButtonClasses } from "@/components/ui/button";
 import { ChatIcon, MailIcon, PhoneIcon, UsersIcon } from "@/components/ui/icons";
 import { CallLogButton } from "@/features/activities/components/call-log-button";
+import { DialLink } from "@/features/do-not-call/components/dial-link";
 import type { TimelineSubject } from "@/features/activities/schema";
 import { WhatsappButton } from "@/features/whatsapp/components/whatsapp-button";
 import type { TemplateValues } from "@/features/whatsapp/templates";
@@ -24,10 +25,12 @@ type Props = {
   whatsappLog?: { orgId: string; subject: TimelineSubject; name: string; values: TemplateValues; ai?: AiDraftTarget };
   // a record page (CON-10): the person's preferred channel; its button comes first and it is named
   preferred?: { channel: string; label: string } | null;
+  // CNS-12: the phone is marked "אל תתקשר": every call button asks before it dials
+  doNotCall?: boolean;
 };
 
 /** One-tap ways to reach a person: call, WhatsApp, email. Renders nothing when there is no way. */
-export function ContactActions({ phone, phoneE164, email, compact, saveHref, callLog, whatsappLog, preferred }: Props) {
+export function ContactActions({ phone, phoneE164, email, compact, saveHref, callLog, whatsappLog, preferred, doNotCall = false }: Props) {
   const tel = telUrl(phoneE164, phone);
   const whatsapp = whatsappUrl(phoneE164);
   if (compact) {
@@ -36,9 +39,9 @@ export function ContactActions({ phone, phoneE164, email, compact, saveHref, cal
     return (
       <span className="flex shrink-0 gap-1.5">
         {tel ? (
-          <a href={tel} aria-label={`חיוג אל ${compact.name}`} title="חיוג" className={icon}>
+          <DialLink tel={tel} doNotCall={doNotCall} ariaLabel={`חיוג אל ${compact.name}`} title="חיוג" className={doNotCall ? buttonClasses("secondary", "sm", "min-h-11 gap-1 px-2") : icon}>
             <PhoneIcon className="size-5 text-accent" />
-          </a>
+          </DialLink>
         ) : null}
         {whatsapp && whatsappLog && phoneE164 ? (
           // WA-01 follow-up: the templates and the timeline entry, as on the record page
@@ -60,12 +63,12 @@ export function ContactActions({ phone, phoneE164, email, compact, saveHref, cal
     items.push({
       key: "phone",
       node: callLog ? (
-        <CallLogButton tel={tel} {...callLog} />
+        <CallLogButton tel={tel} {...callLog} doNotCall={doNotCall} />
       ) : (
-        <a href={tel} className={buttonClasses("secondary", "sm")}>
+        <DialLink tel={tel} doNotCall={doNotCall} className={buttonClasses("secondary", "sm")}>
           <PhoneIcon className="size-4.5 text-accent" />
           חיוג
-        </a>
+        </DialLink>
       ),
     });
   }

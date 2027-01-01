@@ -7,6 +7,8 @@ import { Card, CardBody } from "@/components/ui/card";
 import { ChatIcon, PhoneIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { CallLogButton } from "@/features/activities/components/call-log-button";
+import { DialLink } from "@/features/do-not-call/components/dial-link";
+import { isDoNotCall } from "@/features/do-not-call/queries";
 import { TakeLeadButton } from "@/features/leads/components/take-lead-button";
 import { WaitingClock } from "@/features/leads/components/waiting-clock";
 import { takenLabel } from "@/features/leads/take";
@@ -39,6 +41,8 @@ export default async function RespondLeadPage({ params, searchParams }: Props) {
   if (!lead) notFound();
 
   const tel = telUrl(lead.phoneE164, lead.phone);
+  // CNS-12: a marked number is never dialled on arrival, and the button asks first
+  const doNotCall = lead.phoneE164 ? await isDoNotCall(orgId, "lead", lead.id) : false;
   const whatsapp = whatsappUrl(lead.phoneE164);
   const act = typeof query.do === "string" ? query.do : null;
   // a button pressed on the push starts that call or chat once, through the same logging as the lead card
@@ -101,12 +105,12 @@ export default async function RespondLeadPage({ params, searchParams }: Props) {
             <div className="flex flex-col gap-2">
               {canTake ? <TakeLeadButton orgId={orgId} leadId={lead.id} leadName={lead.name} /> : null}
               {tel && context.canWrite ? (
-                <CallLogButton tel={tel} orgId={orgId} subject={subject} name={lead.name} wide autoStart={act === "call"} />
+                <CallLogButton tel={tel} orgId={orgId} subject={subject} name={lead.name} wide autoStart={act === "call"} doNotCall={doNotCall} />
               ) : tel ? (
-                <a href={tel} className={buttonClasses("secondary", "md", "w-full")} aria-label={`חיוג אל ${lead.name}`}>
+                <DialLink tel={tel} doNotCall={doNotCall} className={buttonClasses("secondary", "md", "w-full")} ariaLabel={`חיוג אל ${lead.name}`}>
                   <PhoneIcon className="size-5 text-accent" />
                   חיוג
-                </a>
+                </DialLink>
               ) : null}
               {whatsapp && lead.phoneE164 && context.canWrite ? (
                 <WhatsappButton

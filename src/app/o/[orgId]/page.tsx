@@ -3,6 +3,7 @@ import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 
 import { ContactActions } from "@/components/contact-actions";
+import { getDoNotCall } from "@/features/do-not-call/queries";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -95,6 +96,8 @@ export default async function HomePage({ params, searchParams }: Props) {
   ]);
   // AIX-03: the person's own leads nobody answered yet (SPD-02's rule); none while leads are switched off
   const waitingLeads = modules.leads ? await getWaitingLeads(orgId, user.id) : { leads: [], truncated: false };
+  // CNS-12: the new leads whose phone is marked "אל תתקשר" (their call button asks first)
+  const doNotCall = await getDoNotCall(orgId, "lead", day.newLeads.filter((lead) => lead.phoneE164).map((lead) => lead.id));
   const next = nextActions({
     orgId,
     now: new Date(),
@@ -437,6 +440,7 @@ export default async function HomePage({ params, searchParams }: Props) {
                             phoneE164={lead.phoneE164}
                             email={null}
                             compact={{ name: leadDisplayName(lead) }}
+                            doNotCall={doNotCall.has(lead.id)}
                             whatsappLog={listWhatsappLog(whatsappContext, {
                               subject: { kind: "lead", id: lead.id },
                               name: leadDisplayName(lead),

@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/feedback";
 import { TextareaField, TextField } from "@/components/ui/field";
 import { PhoneIcon } from "@/components/ui/icons";
+import { DialLink } from "@/features/do-not-call/components/dial-link";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
@@ -22,29 +23,32 @@ type Props = {
   wide?: boolean;
   // SPD-01: dial once on arrival ("חיוג" pressed on the push), then offer to log the call as usual
   autoStart?: boolean;
+  // CNS-12: the number is marked "אל תתקשר": ask before dialling (and never dial on arrival)
+  doNotCall?: boolean;
 };
 
 /**
  * "חיוג" that also offers to log the call (TASK-02): the phone dials, and the
  * page opens a short window for how it ended, a note and the next step.
  */
-export function CallLogButton({ tel, orgId, subject, name, wide, autoStart }: Props) {
+export function CallLogButton({ tel, orgId, subject, name, wide, autoStart, doNotCall = false }: Props) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const started = useRef(false);
   useEffect(() => {
-    if (!autoStart || started.current) return;
+    if (!autoStart || doNotCall || started.current) return;
     started.current = true;
     window.location.assign(tel);
     const timer = setTimeout(() => setOpen(true), 300);
     return () => clearTimeout(timer);
-  }, [autoStart, tel]);
+  }, [autoStart, doNotCall, tel]);
   return (
     <>
-      <a
-        href={tel}
+      <DialLink
+        tel={tel}
+        doNotCall={doNotCall}
         className={wide ? buttonClasses("secondary", "md", "w-full") : buttonClasses("secondary", "sm")}
-        onClick={() => {
+        onDialled={() => {
           setSaved(false);
           // let the dialler open first; the window waits for the person to come back
           setTimeout(() => setOpen(true), 300);
@@ -52,7 +56,7 @@ export function CallLogButton({ tel, orgId, subject, name, wide, autoStart }: Pr
       >
         <PhoneIcon className="size-4.5 text-accent" />
         חיוג
-      </a>
+      </DialLink>
       <Dialog open={open} onClose={() => setOpen(false)} title="תיעוד השיחה" description={`השיחה עם ${name}`} variant="sheet">
         {open ? (
           <CallLogForm

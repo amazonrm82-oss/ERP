@@ -1417,6 +1417,9 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "consent_blocklist:append_only": "אי אפשר לשנות רישום ברשימת החסימה. אפשר להסיר את הכתובת ולהוסיף אותה מחדש.",
   // CNS-06 answer 4: the note of an entry
   "consent_blocklist:note": "ההערה ארוכה מדי: עד 200 תווים. קצרו אותה.",
+  // CNS-12: the "אל תתקשר" mark
+  "do_not_call:no_phone": "לרשומה אין מספר טלפון לסמן. הוסיפו טלפון ברשומה ונסו שוב.",
+  "do_not_call:too_many": "אפשר לבדוק עד 200 רשומות בבת אחת.",
   // CNS-05 (import_jobs_consent_check, public.import_record_consents)
   "import_consent:note": "כשמייבאים הסכמות צריך לבחור איך התקבלו ולכתוב פרטים על המקור. בחרו וכתבו, ונסו שוב.",
   "import_consent:entity": "הסכמות לדיוור מייבאים רק עם לידים או אנשי קשר. הסירו את עמודת ההסכמה מהייבוא הזה.",

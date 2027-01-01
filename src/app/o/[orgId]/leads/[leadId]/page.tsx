@@ -22,6 +22,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ContactActions } from "@/components/contact-actions";
+import { DoNotCallControl } from "@/features/do-not-call/components/do-not-call-control";
+import { isDoNotCall } from "@/features/do-not-call/queries";
 import { preferredContactChannel } from "@/features/contacts/preferences";
 import { recordTemplateValues } from "@/features/whatsapp/templates";
 import { ShareSummary } from "@/features/share/components/share-summary";
@@ -163,13 +165,15 @@ export default async function LeadPage({ params, searchParams }: Props) {
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
   // LEAD-04: the requested product
   // PRV-05: a view of the lead (logged only in sensitive information mode); once, after the lead was found, as before
-  const [fields, owners, requestedProduct, , computed] = await Promise.all([
+  const [fields, owners, requestedProduct, , computed, doNotCall] = await Promise.all([
     withFieldRefs(orgId, fieldDefs, [lead.custom_fields]),
     getUserNames([lead.owner_id]),
     getRequestedProduct(orgId, lead.requested_product_id),
     logRecordView(orgId, "lead", leadId),
     // FLD-12: the computed fields' values, added to the details card's custom values
     computedValues(orgId, "lead", [lead.id]),
+    // CNS-12: the phone's "אל תתקשר" mark
+    lead.phone_e164 ? isDoNotCall(orgId, "lead", lead.id) : Promise.resolve(false),
   ]);
 
   const name = leadDisplayName({ fullName: lead.full_name, email: lead.email, phone: lead.phone });
@@ -282,7 +286,20 @@ export default async function LeadPage({ params, searchParams }: Props) {
                 : undefined
             }
             preferred={preferredContactChannel(lead.preferred_channel)}
+            doNotCall={doNotCall}
           />
+          {lead.phone_e164 ? (
+            <div className="mt-2">
+              <DoNotCallControl
+                orgId={orgId}
+                kind="lead"
+                id={lead.id}
+                marked={doNotCall}
+                canMark={canWrite && canEditRecordHint(context, lead.owner_id)}
+                canUnmark={context.canWrite && isAdminRole(context.role)}
+              />
+            </div>
+          ) : null}
         </div>
       </RecordStickyBar>
       {/* SPD-01: a lead nobody has goes to the first one who takes it */}

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { ContactActions } from "@/components/contact-actions";
 import { aiDraftDefaults } from "@/features/ai/queries";
+import { isDoNotCall } from "@/features/do-not-call/queries";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { ChatIcon } from "@/components/ui/icons";
@@ -45,13 +46,15 @@ export default async function ConversationPage({ params }: Props) {
   const [context, terms, found] = await Promise.all([getOrgContext(orgId), getOrgTerms(orgId), getConversation(orgId, kind, recordId)]);
   if (!found) notFound();
   const { record, state } = found;
-  const [{ messages, more }, members, , aiDraftOn] = await Promise.all([
+  const [{ messages, more }, members, , aiDraftOn, doNotCall] = await Promise.all([
     conversationMessages(orgId, kind, recordId),
     context.canWrite && state ? assignableMembers(orgId) : Promise.resolve([]),
     // PRV-05: a view of the record's messages (logged only in sensitive information mode)
     logRecordView(orgId, kind, recordId),
     // AI-04 / AIX-05: the WhatsApp window's AI drafts (a reply to the customer's latest messages), while AI is on
     aiDraftDefaults(orgId),
+    // CNS-12: the phone's "אל תתקשר" mark
+    record.phoneE164 ? isDoNotCall(orgId, kind, recordId) : Promise.resolve(false),
   ]);
   // read once per request on the server
   // eslint-disable-next-line react-hooks/purity
@@ -116,6 +119,7 @@ export default async function ConversationPage({ params }: Props) {
               : undefined
           }
           preferred={preferredContactChannel(record.preferredChannel)}
+          doNotCall={doNotCall}
         />
         <p className="mt-2 text-sm">
           <Link href={recordHref} className={linkClass}>

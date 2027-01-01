@@ -10,6 +10,8 @@ import { CALENDAR_LIMIT } from "@/features/calendar/queries";
 import { calendarPath } from "@/features/calendar/range";
 import { noButtonReason, reminderDate, reminderValues, tomorrowOf } from "@/features/calendar/tomorrow";
 import { listTomorrowMeetings } from "@/features/calendar/tomorrow-queries";
+import { DialLink } from "@/features/do-not-call/components/dial-link";
+import { getDoNotCall } from "@/features/do-not-call/queries";
 import { MEETING_TYPE_LABEL } from "@/features/meetings/schema";
 import { getOrgContext } from "@/features/shell/queries";
 import { WhatsappButton } from "@/features/whatsapp/components/whatsapp-button";
@@ -36,6 +38,12 @@ export default async function TomorrowPage({ params }: Props) {
   const tomorrow = tomorrowOf(today);
   const { meetings, truncated, templateId } = await listTomorrowMeetings(orgId, context.user.id, tomorrow, today, timeZone);
   const values = { user: context.user, org: { name: context.org.name, timeZone } };
+  // CNS-12: which people's phones are marked "אל תתקשר"
+  const people = meetings.flatMap((meeting) => (meeting.person ? [meeting.person] : []));
+  const [leadMarks, contactMarks] = await Promise.all([
+    getDoNotCall(orgId, "lead", people.filter((p) => p.kind === "lead").map((p) => p.id)),
+    getDoNotCall(orgId, "contact", people.filter((p) => p.kind === "contact").map((p) => p.id)),
+  ]);
 
   return (
     <>
@@ -122,10 +130,10 @@ export default async function TomorrowPage({ params }: Props) {
                       </a>
                     )}
                     {tel ? (
-                      <a href={tel} className={buttonClasses("secondary", "sm")}>
+                      <DialLink tel={tel} doNotCall={(person.kind === "lead" ? leadMarks : contactMarks).has(person.id)} className={buttonClasses("secondary", "sm")}>
                         <PhoneIcon className="size-4.5 text-accent" />
                         חיוג
-                      </a>
+                      </DialLink>
                     ) : null}
                   </div>
                 ) : null}
