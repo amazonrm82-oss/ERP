@@ -17,7 +17,7 @@
 -- * Fields reuse the custom-field machinery: field_definitions.object_type takes 'custom:<type id>' (one namespace of keys
 --   per type), with field_definitions.custom_object_type_id filled by the trigger below from object_type (composite FK
 --   cascade: removing a type removes its fields; the check and the FK are added not valid and validated in
---   20261006022121_custom_objects_validate, RVW-136). A custom object field is of a plain type only, exactly as a product
+--   20261006022171_custom_objects_validate, RVW-136). A custom object field is of a plain type only, exactly as a product
 --   field (PRD-01 follow-up): never user, record_link, file or a computed type, never unique, never conditional, never
 --   moved to or from a custom object (trigger field_definitions_ab_custom_object_check, definer, outsider guard first;
 --   hints custom_field:custom_object_type|custom_object_unique|custom_object_condition|type_locked). Adding a field or

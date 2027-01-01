@@ -11,7 +11,7 @@ type U = { id: string; email: string };
  * custom-field machinery (field_definitions.object_type 'custom:<type id>'), and records linked to a contact and/or a deal.
  * Plan key `custom_objects` (pro and business, the owner's pricing of 13 October 2026) and the quota `max_custom_objects`
  * (0/0/3/20) on the number of types; app.plan_key_defaults keeps the fallback false.
- * Migrations 20261006022120_custom_objects, 20261006022121_custom_objects_validate.
+ * Migrations 20261006022170_custom_objects, 20261006022171_custom_objects_validate.
  */
 describe("custom objects (FLD-13)", () => {
   let owner: U;
