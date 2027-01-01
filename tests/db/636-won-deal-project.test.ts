@@ -162,6 +162,23 @@ describe("the won deal's project, only while it has none (DEAL-04)", () => {
     expect(facts).toBeNull();
   });
 
+  it("the helper tells a member nothing about a deal they cannot read (RVW-275)", async () => {
+    const deal = await newDeal(rep);
+    await asAdmin((q) => q("insert into public.projects (organization_id, name, deal_id, owner_id) values ($1, 'קיים', $2, $3)", [org, deal, rep.id]));
+    const facts = (u: U) =>
+      asUser(u.id, async (q) => (await one<{ f: Record<string, unknown> | null }>(q, "select app.won_deal_project_facts($1, $2) as f", [org, deal])).f);
+    // own visibility: the other member does not read the rep's deal, so neither its owner nor its project is told
+    expect(await asUser(other.id, async (q) => (await q("select id from public.deals where id = $1", [deal])).rowCount)).toBe(0);
+    expect(await facts(other)).toBeNull();
+    // an unknown deal id answers the same
+    expect(await asUser(rep.id, async (q) => (await one<{ f: unknown }>(q, "select app.won_deal_project_facts($1, gen_random_uuid()) as f", [org])).f)).toBeNull();
+    // the deal's reader is answered as before
+    expect(await facts(rep)).toEqual({ has: true, owner: rep.id });
+    // a share makes it readable, and then the helper answers
+    await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, deal_id, user_id, level) values ($1, $2, $3, 'view')", [org, deal, other.id]));
+    expect(await facts(other)).toEqual({ has: true, owner: rep.id });
+  });
+
   describe("one lock with the automation step create_project", () => {
     let ruleId: string;
     let runN = 0;
