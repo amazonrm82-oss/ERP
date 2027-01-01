@@ -4726,6 +4726,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   column select grants without `event_facts` (a new column needs its own select grant). No automation step fills a sensitive field's
   value into a message or task text. `app.automations_conditions_check` was last redefined in 021529; test 492. Tests 64 and 88 end with
   `_automation_sensitive_conditions.sql`.
+- AI reply draft, report questions and merge suggestions (AIX-05, AI-08 subset; owner 1141 ב+ב, 1 January 2027; migrations 022100 and 022110;
+  an independent review and a delta review): `ai_settings.knowledge_text` (1..2,000 characters, line breaks only, no control, bidi or
+  invisible characters on both sides, shared fixture `ai-knowledge-text.json`; owners/admins through column grants, audited) feeds a DRAFT
+  reply in a lead's or contact's WhatsApp window (`replyDraftAction`, `reply_draft`): only the first word of the name, the newest 12
+  `whatsapp_messages` (each folded to one line) and the business's tone, voice and knowledge, each in its own neutralized block; facts only
+  from the knowledge text, links stripped; the rep edits and sends through the existing wa.me path, nothing is ever sent automatically.
+  `report_question` maps a question on the reports page only to one report of `visibleReports()` and its closed filters (the model sees no
+  number and writes no SQL; the report runs with the person's session); `merge_suggest` explains DQL-03's duplicate pairs (owners, admins,
+  managers) from names plus, per phone/email/tax id/site, only filled/valid/equal and a masked hint, every record sent logged through
+  `logRecordView`; the merge stays the existing screen. Credits 1 each (`app.ai_action_credits`, last redefined in 022110). Eval
+  capabilities `reply_draft` 80%, `report_question` 90%, `merge_suggest` 80%. Tests 649, unit `ai-reply-draft`, `ai-report-merge`.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482, applied and md5 checked 11 December 2026; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /

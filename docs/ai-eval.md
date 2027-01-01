@@ -27,6 +27,9 @@
 | `card_scan_fields` | 90% |
 | `document_scan_fields` | 90% |
 | `list_filter` | 90% |
+| `reply_draft` | 80% |
+| `report_question` | 90% |
+| `merge_suggest` | 80% |
 
 ## מתי מריצים
 
