@@ -2287,6 +2287,9 @@ table/column/function grant, trigger or constraint, different from the fresh bui
 migration uses `rerunClosure()` from `tests/db/rerun.ts`, which brings in later migrations that redefine its functions, reset its grants
 or alter its policies. A hand-picked re-run list is checked with `staleRestores()`, `stalePolicies()` and `staleGrants()` (same file),
 which name every function, policy or grant the list leaves at an older version.
+Since 31 December 2026 (`5fc19f73`) `staleConstraints()` and `staleTriggers()` do the same for constraints and triggers (tests 52, 60, 64,
+88, 148). Judge a `test:db` run by its exit code, never by the summary line: a teardown difference fails the run after every test passed.
+Tests never read the real clock for working time (test 574, `fe9399b3`): fixed moments, or a calendar with no rest days for the test.
 `db:test:start` refuses a port another server already answers on and checks that the started postmaster owns it; `test:db`
 refuses to rebuild unless the server at `TEST_DATABASE_URL` reports `TEST_DB_DIR/data` (default `/tmp/crm-saas-pgtest/data`)
 as its data directory (skipped only in CI without `TEST_DB_DIR`): every worker sets `TEST_DB_DIR` together with its port.
@@ -2978,7 +2981,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `project_create` from inside with the deal's usable owner, else the closer; owner (1125) ב: when the closer may not write a project in that owner's name, nothing is made and the answer is `owner_only`, never the closer's name instead), answering created|exists|owner_only|refused only; only a person `app.can_write` allows. EXP-02 (021988):
   `public.project_profitability` (invoker; the project read, keys `projects` + `expenses`, `app.can_view_costs`; revenue and product cost by
   `app.deal_profit_rows` of the project's deal, a hidden deal = null figures; expenses linked to the project only, as `project_budget`).
-  Tests 632, 636.
+  Tests 632, 636. Since 022020 (backlog follow-up 4; an independent review; applied by the courier and md5 checked 31 December 2026)
+  the automation step `create_project` (`app.automation_create_project`) takes the same per-deal lock, the deal's first and then the rule's,
+  and answers each refusal by its own code, never a generic `refused`.
 - New-lead push (SPD-01, migration 0122): `leads.taken_at` (server only; trigger `leads_reset_taken` clears it when the owner
   changes). `public.take_lead(org, lead)` (security definer; active owner/admin/manager/member of a writable org who reads the
   lead; open, unconverted, not in the bin): no owner → the caller becomes owner (first wins, `where owner_id is null`); own
@@ -3296,6 +3301,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.merge_columns` and `app.merge_pick_check` last redefined there, `public.merge_records` last redefined in 022010 (applied by the courier and md5 checked 31 December 2026: the ad lead ids move before the picks' update, the kept lead locked first, and the duplicate's queued or sent `app.ad_events` of the identifier the kept lead takes move with it, so a picked status never sends Meta or Google the same conversion twice; the screen trims spaces as SQL `btrim` does, `btrimSpaces`)), and gives the kept lead the duplicate's
   `meta_lead_id` / `google_lead_id` / `tiktok_lead_id` where its own are empty (server only, the duplicate's cleared first). Row label
   "פרטי הקמפיין והביקור", or "קמפיין" without visit data. Follow-up: a repeat booking's last source has no UTM.
+  Since 022040 (backlog follow-up 8; an independent review and a delta review; applied by the courier and md5 checked 1 January 2027)
+  a Google event's age is judged from when the lead got its click id (`app.lead_gclid_arrivals`, RLS on, no grants; trigger
+  `leads_gclid_arrival`, emptied when the click id is cleared, moved by a merge through `activities_merge_gclid_arrival`; read by
+  `app.ad_event_refusal` through `app.lead_gclid_arrived_at`), never the kept lead's `created_at`; and a merged converted duplicate's deal
+  events are queued again for the kept lead (`leads_zz_ad_events_merge`, `app.ad_events_merge_requeue`), never for an identifier the
+  duplicate held. The advisor's finding on `app.lead_gclid_arrivals` is expected.
 - Meeting conflicts (CAL-05, migration 0084): `public.meeting_busy()` (security definer, writers only) returns busy
   times of colleagues; id and title only for a meeting the caller may read, mirroring the `meetings_select` policy (keep
   the two in step). The app warns and lets the user save anyway.
@@ -6352,6 +6363,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.credit_request_former_customers` (RLS on, no grants) so an erasure of the duplicate reaches them (`app.approval_requests_erase`,
   last redefined there). Accepted (review): 40P01 against a concurrent credit; a credit on the kept customer during the merge may count
   the duplicate's past credits low once. Test 640. The advisor's finding on `app.credit_request_former_customers` is expected.
+  Since 022030 (backlog follow-up 9; an independent review; applied and md5 checked 1 January 2027) `app.merge_credit_approvals` (last
+  redefined there) first locks both customer rows FOR UPDATE in id order, then takes `app.credit_scope_lock` for both keys, before any
+  request row, so a credit of either customer judged during the merge waits or is seen (test 647, which also proves a company merge keeps
+  the duplicate's own documents). Since 022050 (owner (1132) ב: "the exemption goes over to the kept customer, provided the kept record's
+  customer price list is the same as the duplicate's (or neither has one)"; an independent review; applied and md5 checked 1 January 2027)
+  trigger `activities_merge_quote_sent_customers` (`app.merge_quote_sent_customers`, definer, no grants) moves a quote's
+  `app.quote_sent_customers` row from the duplicate to the kept record when `app.approval_customer_list` (today, business zone) answers the
+  same list for both, or the business lacks `price_lists`; otherwise the row keeps naming the duplicate and the win is judged by the
+  ordinary approval rule. Each moved quote gets one audit entry `customer_merged` (ids only, the merging person as actor; label and note in
+  `src/features/audit/`). Exact for contact merges, stricter for company merges (the companies' own lists). Test 648.
 - Weekly review of 29 December 2026 (migrations 021973-021975 and 021977, applied by the courier and md5 checked (15 functions) 29
   December 2026; 021976 pasted by hand by the owner, md5 checked 29 December 2026; owner (1063) א, (1064) א, (1065) ב; an independent
   review): RVW-256 a conversion moves the CAL-16 deposit hold (`app.booking_deposit_holds`) to the lead's contact (trigger
