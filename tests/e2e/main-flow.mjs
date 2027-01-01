@@ -1501,6 +1501,38 @@ try {
   await ownerDesk.getByRole("link", { name: /סינון מתקדם שמור/ }).click();
   await ownerDesk.getByRole("button", { name: "סינון מתקדם (2)" }).waitFor({ timeout: 15000 });
   if ((await ownerDesk.locator("tbody tr").count()) !== expectedRows) throw new Error("the saved view did not bring the filter back");
+
+  // RVW-278 (א): the multiple choice "שירותים" through the gateway (cs with a quoted JSON array, eq.null / neq.null and
+  // eq."[]" on a jsonb -> expression); each answer must equal what the database says for the same condition
+  const orgIdForFilter = orgUrl.split("/").pop();
+  const servicesKey = (await sql("select key from public.field_definitions where organization_id = $1 and object_type = 'lead' and label = 'שירותים'", [orgIdForFilter]))[0].key;
+  const servicesCases = [
+    { op: "contains", value: "ייעוץ", where: `custom_fields->$2 @> '["ייעוץ"]'::jsonb` },
+    { op: "not_contains", value: "ייעוץ", where: `(custom_fields->$2 is null or not (custom_fields->$2 @> '["ייעוץ"]'::jsonb))` },
+    { op: "empty", value: null, where: `(custom_fields->$2 is null or custom_fields->$2 = 'null'::jsonb or custom_fields->$2 = '[]'::jsonb)` },
+    { op: "not_empty", value: null, where: `(custom_fields->$2 is not null and custom_fields->$2 <> 'null'::jsonb and custom_fields->$2 <> '[]'::jsonb)` },
+  ];
+  for (const c of servicesCases) {
+    await ownerDesk.goto(`${orgUrl}/leads`);
+    await ownerDesk.getByRole("button", { name: "סינון מתקדם" }).click();
+    const panel = ownerDesk.getByRole("group", { name: "סינון מתקדם" });
+    await panel.getByLabel("שדה לתנאי 1.1").selectOption({ label: "שירותים" });
+    await panel.getByLabel("פעולה לתנאי 1.1").selectOption(c.op);
+    if (c.value) await panel.getByLabel("ערך לתנאי 1.1").selectOption({ label: c.value });
+    await panel.getByRole("button", { name: "החלת הסינון" }).click();
+    await ownerDesk.waitForURL(/f=/);
+    await ownerDesk.getByRole("button", { name: "סינון מתקדם (1)" }).waitFor({ timeout: 15000 });
+    const [{ n }] = await sql(
+      `select count(*)::int as n from public.leads where organization_id = $1 and deleted_at is null and ${c.where}`,
+      [orgIdForFilter, servicesKey],
+    );
+    // the page shows at most 50 rows
+    const expected = Math.min(n, 50);
+    const shown = await ownerDesk.locator("tbody tr").count();
+    if (shown !== expected) throw new Error(`multiple choice filter ${c.op}: shown ${shown}, expected ${expected}`);
+    // the lead that holds ייעוץ and תחזוקה is on exactly one side of each pair
+    if ((c.op === "contains" || c.op === "not_empty") && n < 1) throw new Error(`multiple choice filter ${c.op}: the filled lead is missing`);
+  }
   await ownerDesk.goto(leadUrl);
 
   step("tags: create on a record, filter the list, save a view");
