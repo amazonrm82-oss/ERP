@@ -92,6 +92,7 @@ import { RecordQuotesCard } from "@/features/quotes/components/record-quotes-car
 import { RecordOrdersCard } from "@/features/orders/components/record-orders-card";
 import { DealProjectsCard } from "@/features/projects/components/deal-projects-card";
 import { RecordAssetsCard } from "@/features/field-service/components/record-assets-card";
+import { RecordServiceCallsCard } from "@/features/field-service/components/record-service-calls-card";
 import { RecordSignaturesCard } from "@/features/signatures/components/record-signatures-card";
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { RecordDocumentsCard } from "@/features/documents/components/record-documents-card";
@@ -463,6 +464,8 @@ export default async function DealPage({ params, searchParams }: Props) {
           {/* FSM-01: the assets installed on the deal */}
           <Suspense fallback={null}>
             <RecordAssetsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit && context.canWrite} timeZone={context.org.timeZone} />
+            {/* FSM-02: the service calls of the deal */}
+            <RecordServiceCallsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit && context.canWrite} timeZone={context.org.timeZone} />
           </Suspense>
           {/* DOC-01: documents issued outside the system and recorded here */}
           <Suspense fallback={null}>

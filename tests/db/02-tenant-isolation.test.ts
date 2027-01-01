@@ -379,6 +379,9 @@ describe("tenant isolation", () => {
       await q("insert into public.kb_articles (organization_id, title, body, category_id, is_published) values ($1, 'מאמר של א', 'תוכן', $2, true)", [orgA, ids.kbCategoryA]);
       // FSM-01: an asset of A on A's contact (the superuser writes, no plan key asked)
       ids.assetA = (await q<{ id: string }>("insert into public.assets (organization_id, name, contact_id) values ($1, 'נכס של א', $2) returning id", [orgA, ids.contactA])).rows[0].id;
+      // FSM-02: a service call of A on that asset (the types are seeded; the superuser writes, no plan key asked)
+      ids.serviceCallTypeA = (await q<{ id: string }>("select id from public.service_call_types where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
+      await q("insert into public.service_calls (organization_id, type_id, asset_id, contact_id, description) values ($1, $2, $3, $4, 'קריאה של א')", [orgA, ids.serviceCallTypeA, ids.assetA, ids.contactA]);
       // PRM-03: a custom role of A (the superuser writes, no plan key asked)
       ids.customRoleA = (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'תפקיד של א', 'member', '{\"lead\": {\"view\": \"own\"}}') returning id", [orgA])).rows[0].id;
     });
@@ -809,6 +812,9 @@ describe("tenant isolation", () => {
     "meeting_resources",
     // FSM-01
     "assets",
+    // FSM-02 (the types are seeded for every new organization)
+    "service_call_types",
+    "service_calls",
     // CAL-15
     "booking_team_optouts",
     // PRM-03
@@ -1235,6 +1241,8 @@ describe("tenant isolation", () => {
       custom_object_types: "name_plural = name_plural",
       custom_object_records: "title = title",
       assets: "name = name",
+      service_call_types: "name = name",
+      service_calls: "status = status",
       // no update or delete grant at all (the server writes): a permission error is the expected outcome
       project_events: "kind = kind",
       time_entries: "minutes = minutes",
@@ -1539,6 +1547,8 @@ describe("tenant isolation", () => {
       ["insert into public.custom_object_types (organization_id, name_singular, name_plural) values ($1, 'x', 'y')", [orgA]],
       ["insert into public.custom_object_records (organization_id, object_type_id, title) values ($1, $2, 'x')", [orgA, ids.customTypeA]],
       ["insert into public.assets (organization_id, name, contact_id) values ($1, 'x', $2)", [orgA, ids.contactA]],
+      ["insert into public.service_call_types (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.service_calls (organization_id, contact_id) values ($1, $2)", [orgA, ids.contactA]],
       ["insert into public.project_events (organization_id, project_id, kind) values ($1, $2, 'stage')", [orgA, ids.projectA]],
       ["insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 5)", [orgA, b.id, ids.projectA]],
       ["insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 100, '2026-02-01')", [orgA, b.id]],
@@ -1779,6 +1789,8 @@ describe("tenant isolation", () => {
       ["custom_object_types", "name_plural = 'HACKED'", "name_plural = 'HACKED'"],
       ["custom_object_records", "title = 'HACKED'", "title = 'HACKED'"],
       ["assets", "name = 'HACKED'", "name = 'HACKED'"],
+      ["service_call_types", "name = 'HACKED'", "name = 'HACKED'"],
+      ["service_calls", "description = 'HACKED'", "description = 'HACKED'"],
       ["project_events", "kind = 'stage'", "kind = 'stage'"],
       ["time_entries", "description = 'HACKED'", "description = 'HACKED'"],
       ["member_hourly_rates", "rate_agorot = 1", "rate_agorot = 1"],

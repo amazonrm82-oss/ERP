@@ -923,6 +923,8 @@ const RERUN = [
   // FSM-01: app.plan_key_defaults() last, then app.sample_untouched() and app.import_record_worked() (an asset is work)
   migrationFile("_field_service.sql"),
   migrationFile("_assets_work.sql"),
+  // FSM-02: app.sample_untouched() and app.import_record_worked() of _assets_work.sql last (a service call is work)
+  migrationFile("_service_calls_work.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

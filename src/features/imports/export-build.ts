@@ -134,6 +134,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "projects", file: "projects.csv" },
   // FSM-01: assets installed at customers
   { table: "assets", file: "assets.csv" },
+  // FSM-02: service calls and their types
+  { table: "service_call_types", file: "service_call_types.csv" },
+  { table: "service_calls", file: "service_calls.csv" },
   { table: "project_events", file: "project_events.csv" },
   { table: "time_entries", file: "time_entries.csv" },
   // FLD-13: the custom object types and their records (their fields are in field_definitions)

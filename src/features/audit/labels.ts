@@ -99,6 +99,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   custom_object_types: "סוג אובייקט מותאם",
   custom_object_records: "רשומת אובייקט מותאם",
   assets: "נכס מותקן",
+  service_calls: "קריאת שירות",
+  service_call_types: "סוג קריאת שירות",
   time_entries: "רישום שעות",
   member_hourly_rates: "תעריף שעתי לעובד",
   // PRM-03

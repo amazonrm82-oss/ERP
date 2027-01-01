@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { getFieldServiceAccess } from "@/features/field-service/access";
 import { AssetDeleteButton } from "@/features/field-service/components/asset-delete";
 import { AssetForm } from "@/features/field-service/components/asset-form";
+import { RecordServiceCallsCard } from "@/features/field-service/components/record-service-calls-card";
 import { WARRANTY_LABELS, warrantyState } from "@/features/field-service/model";
 import { assetsPath } from "@/features/field-service/paths";
 import { getAsset } from "@/features/field-service/queries";
@@ -90,6 +91,8 @@ export default async function AssetPage({ params }: Props) {
             )}
           </CardBody>
         </Card>
+        {/* FSM-02: the service calls of this asset */}
+        <RecordServiceCallsCard orgId={orgId} subject={{ kind: "asset", id: asset.id }} canCreate={editable} timeZone={context.org.timeZone} />
         </div>
         <Card aria-labelledby="asset-links">
           <CardHeader id="asset-links" title="מקושר אל" />

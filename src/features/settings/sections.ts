@@ -83,6 +83,7 @@ import { reviewRequestSettingsPath } from "@/features/review-requests/paths";
 import { npsSettingsPath } from "@/features/nps/paths";
 import { termsSettingsPath } from "@/features/terminology/paths";
 import { ticketSettingsPath } from "@/features/tickets/paths";
+import { fieldServiceSettingsPath } from "@/features/field-service/paths";
 import { canEditCatalog, canImportWith, canManageAutomations } from "@/features/permissions/keys";
 import { isAdminRole } from "@/features/settings/permissions";
 import type { MembershipRole } from "@/lib/database.types";
@@ -230,6 +231,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         ...(access.admin ? [{ href: projectSettingsPath(orgId), label: "פרויקטים", description: "הפעלת המודול, השלבים בלוח ותבניות פרויקט", icon: BoardIcon }] : []),
         // TKT-01 .. TKT-04
         ...(access.admin ? [{ href: ticketSettingsPath(orgId), label: "פניות שירות", description: "קטגוריות, יעדי זמן לפי עדיפות ותגובות מוכנות", icon: InboxIcon }] : []),
+        // FSM-01 / FSM-02
+        ...(access.admin ? [{ href: fieldServiceSettingsPath(orgId), label: "שירות שטח", description: "נכסים מותקנים, קריאות שירות וסוגי קריאות", icon: CheckSquareIcon }] : []),
       ],
     },
     {

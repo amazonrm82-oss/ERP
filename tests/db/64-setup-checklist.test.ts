@@ -1780,6 +1780,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _message_sequences.sql last (an asset is work)
       "_field_service.sql",
       "_assets_work.sql",
+      // FSM-02: app.sample_untouched() and app.import_record_worked() of _assets_work.sql last (a service call is work)
+      "_service_calls_work.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

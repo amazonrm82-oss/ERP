@@ -4752,3 +4752,53 @@ describe("assets by role (FSM-01)", () => {
   });
 });
 
+// FSM-02: a service call follows its contact like an asset; its technician (a member who does not own the contact, with
+// 'own' visibility) reads it and moves its status only; the types are read by all and written by owners and admins.
+describe("service calls and their types by role (FSM-02)", () => {
+  let org: string;
+  let call: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("fscrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `fscrole-${role}`);
+    }
+    people.tech = await addMember(org, owner.id, "member", "fscrole-tech");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"field_service\": true}' where organization_id = $1", [org]);
+      await q("update public.organizations set record_visibility = 'own' where id = $1", [org]);
+      const contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'לקוח', $2) returning id", [org, people.member.id])).rows[0].id;
+      call = (await q<{ id: string }>("insert into public.service_calls (organization_id, contact_id, technician_id) values ($1, $2, $3) returning id", [org, contact, people.tech.id])).rows[0].id;
+    });
+  });
+
+  it("owner, admin and the contact's owner read and edit; the technician reads and moves the status only; the rest nothing", async () => {
+    const editors = ["owner", "admin", "member"];
+    for (const role of ["owner", "admin", "manager", "member", "viewer", "tech"]) {
+      const seen = await asUser(people[role].id, (q) => count(q, "select 1 from public.service_calls where id = $1", [call]));
+      expect(seen, role).toBe(editors.includes(role) || role === "tech" ? 1 : 0);
+      const changed = await asUser(people[role].id, async (q) => (await q("update public.service_calls set description = $2 where id = $1", [call, role])).rowCount).catch(() => -1);
+      expect(changed, role).toBe(editors.includes(role) ? 1 : role === "tech" ? -1 : 0);
+    }
+    expect(await asUser(people.tech.id, async (q) => (await q("update public.service_calls set status = 'on_the_way' where id = $1", [call])).rowCount)).toBe(1);
+    expect(await pgError(asUser(people.tech.id, (q) => q("update public.service_calls set description = 'x' where id = $1", [call])))).toMatchObject({ hint: "service_call:technician_status" });
+    expect(await asUser(people.tech.id, async (q) => (await q("delete from public.service_calls where id = $1", [call])).rowCount)).toBe(0);
+  });
+
+  it("every role reads the types; only owners and admins write them", async () => {
+    for (const role of ["owner", "admin", "manager", "member", "viewer"]) {
+      expect(await asUser(people[role].id, (q) => count(q, "select 1 from public.service_call_types where organization_id = $1", [org])), role).toBe(4);
+      const changed = await asUser(people[role].id, async (q) => (await q("update public.service_call_types set position = position where organization_id = $1", [org])).rowCount);
+      expect(changed, role).toBe(role === "owner" || role === "admin" ? 4 : 0);
+    }
+    // an unused type: only owners and admins remove it
+    const spare = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.service_call_types (organization_id, name) values ($1, 'ללא שימוש') returning id", [org])).rows[0].id);
+    for (const role of ["manager", "member", "viewer"]) {
+      expect(await asUser(people[role].id, async (q) => (await q("delete from public.service_call_types where id = $1", [spare])).rowCount), role).toBe(0);
+    }
+    expect(await asUser(people.admin.id, async (q) => (await q("delete from public.service_call_types where id = $1", [spare])).rowCount)).toBe(1);
+  });
+});

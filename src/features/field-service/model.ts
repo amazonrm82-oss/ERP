@@ -22,3 +22,26 @@ export const WARRANTY_LABELS: Record<WarrantyState, string> = {
   ended: "האחריות הסתיימה",
 };
 
+// FSM-02: a service call's statuses (the check of public.service_calls.status, migration service_calls).
+export const SERVICE_CALL_STATUSES = ["open", "scheduled", "on_the_way", "in_progress", "done", "cancelled"] as const;
+export type ServiceCallStatus = (typeof SERVICE_CALL_STATUSES)[number];
+
+export const SERVICE_CALL_STATUS_LABELS: Record<ServiceCallStatus, string> = {
+  open: "פתוחה",
+  scheduled: "נקבע מועד",
+  on_the_way: "הטכנאי בדרך",
+  in_progress: "בטיפול",
+  done: "הושלמה",
+  cancelled: "בוטלה",
+};
+
+export const OPEN_SERVICE_CALL_STATUSES: readonly ServiceCallStatus[] = ["open", "scheduled", "on_the_way", "in_progress"];
+
+export function isServiceCallStatus(value: unknown): value is ServiceCallStatus {
+  return typeof value === "string" && (SERVICE_CALL_STATUSES as readonly string[]).includes(value);
+}
+
+export const SERVICE_CALL_SOURCE_LABELS = { manual: "ידנית", ticket: "מפנייה", deal: "מעסקה" } as const;
+
+export const SERVICE_CALL_DESCRIPTION_MAX = 5000;
+export const SERVICE_CALL_TYPE_NAME_MAX = 60;

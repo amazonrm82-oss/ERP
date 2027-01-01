@@ -316,6 +316,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const projectEvents = await readByIds(supabase, orgId, "project_events", "*", "project_id", uniqueIds(projects.map((p) => p.id)), "created_at");
   // FSM-01: the assets installed at the person's contacts or on their deals (the same filter as the projects)
   const assets = await readLinked(supabase, orgId, "assets", "*", projectFilter || null);
+  // FSM-02: the service calls opened for the person's contacts or on their deals (the same filter)
+  const serviceCalls = await readLinked(supabase, orgId, "service_calls", "*", projectFilter || null);
   // PRJ-02 owner (936) ב: and their own files, listed and stored like the records' files
   files.push(...(await readByIds(supabase, orgId, "files", FILE_COLUMNS, "project_id", uniqueIds(projects.map((p) => p.id)))));
   // FLD-13: the custom object records linked to the person's contacts or deals (the same filter as projects)
@@ -432,6 +434,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     project_events: projectEvents,
     custom_object_records: customObjectRecords,
     assets,
+    service_calls: serviceCalls,
     signature_documents: signatureDocuments,
     signature_signatures: signatureSignatures,
     segment_members: segmentMembers,

@@ -10,6 +10,7 @@ import { getTicketsAccess } from "@/features/tickets/access";
 import { CannedRepliesPanel } from "@/features/tickets/components/canned-replies-panel";
 import { BinnedTicketButtons, TicketStatusButtons } from "@/features/tickets/components/ticket-controls";
 import { TicketReplies } from "@/features/tickets/components/ticket-replies";
+import { RecordServiceCallsCard } from "@/features/field-service/components/record-service-calls-card";
 import { TicketForm } from "@/features/tickets/components/ticket-form";
 import { dueState, DUE_STATE_LABELS, TICKET_CHANNEL_LABELS, TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from "@/features/tickets/model";
 import { ticketsPath } from "@/features/tickets/paths";
@@ -202,6 +203,8 @@ export default async function TicketPage({ params }: Props) {
               <CannedRepliesPanel orgId={orgId} ticketId={ticket.id} replies={replies.filter((r) => r.isActive)} phoneE164={ticket.contactPhone} canLog={editable} />
             </CardBody>
           </Card>
+          {/* FSM-02: the service calls opened from this ticket, and "פתיחת קריאת שירות" */}
+          <RecordServiceCallsCard orgId={orgId} subject={{ kind: "ticket", id: ticket.id }} canCreate={editable} timeZone={context.org.timeZone} />
         </div>
       </div>
     </>

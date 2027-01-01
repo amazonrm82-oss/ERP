@@ -2347,6 +2347,59 @@ export type AssetInsert = {
   deal_id?: string | null;
 };
 
+// FSM-02: the types of service calls (a managed list; migration service_calls)
+export type ServiceCallTypeRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+// FSM-02: a service call. completed_at, former_contact_id and former_company_id are server only; source is insert only.
+export type ServiceCallRow = {
+  id: string;
+  organization_id: string;
+  type_id: string | null;
+  asset_id: string | null;
+  technician_id: string | null;
+  window_start: string | null;
+  window_end: string | null;
+  // checked text (ServiceCallStatus / manual|ticket|deal); the app narrows them
+  status: string;
+  description: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  deal_id: string | null;
+  ticket_id: string | null;
+  source: string;
+  completed_at: string | null;
+  former_contact_id: string | null;
+  former_company_id: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ServiceCallInsert = {
+  organization_id: string;
+  type_id?: string | null;
+  asset_id?: string | null;
+  technician_id?: string | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  status?: string;
+  description?: string | null;
+  contact_id?: string | null;
+  company_id?: string | null;
+  deal_id?: string | null;
+  ticket_id?: string | null;
+  source?: string;
+};
+
 // PRJ-01: a project (rights follow deals: owner, team, role). completed_at and template_applied_at are server only.
 export type ProjectRow = {
   id: string;
@@ -5555,6 +5608,14 @@ export type Database = {
       >;
       // FSM-01: the organization is fixed and the former_* columns are the server's (column-level grants)
       assets: Table<AssetRow, AssetInsert, Partial<Omit<AssetInsert, "organization_id">>>;
+      // FSM-02
+      service_call_types: Table<
+        ServiceCallTypeRow,
+        { organization_id: string; name: string; position?: number; is_active?: boolean },
+        { name?: string; position?: number; is_active?: boolean }
+      >;
+      // FSM-02: the organization and the source are fixed (column-level grants)
+      service_calls: Table<ServiceCallRow, ServiceCallInsert, Partial<Omit<ServiceCallInsert, "organization_id" | "source">>>;
       // PRJ-01: the organization and template are fixed (column-level grants)
       // FLD-13: the organization is fixed (column-level grants); a record's type never changes
       custom_object_types: Table<CustomObjectTypeRow, CustomObjectTypeInsert, Partial<Omit<CustomObjectTypeInsert, "organization_id">>>;
