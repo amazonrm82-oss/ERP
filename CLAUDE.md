@@ -4726,6 +4726,18 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   column select grants without `event_facts` (a new column needs its own select grant). No automation step fills a sensitive field's
   value into a message or task text. `app.automations_conditions_check` was last redefined in 021529; test 492. Tests 64 and 88 end with
   `_automation_sensitive_conditions.sql`.
+- Do not call (CNS-12, owner 1140 א: an internal mark only, no registry check; privacy, no plan key; migration 022140; an independent
+  review and a delta review): a lead's or contact's phone is marked "אל תתקשר" by an entry of channel `phone` in `public.consent_blocklist`
+  (hash only, pending without the key, the blocklist's lock and 100,000 cap) through `public.do_not_call_mark` (definer: whoever may edit
+  the record, `can_write`, writable, `my_record_edit_ok`; 100 marks a person an hour in a business, counted from the person's own
+  `do_not_call_mark` audit entries under the blocklist lock, hint `do_not_call:rate`) and removed by owners/admins through
+  `public.do_not_call_unmark` (`consent_blocklist_remove`; an owners' `all` entry stays). `public.do_not_call_records` (invoker, 200 ids,
+  per record, offered SPD-01 leads through `app.do_not_call_unowned`) and `public.do_not_call_channels` (invoker, a contact's further
+  phones, row ids only) feed `DialLink`: every customer dial (record pages, side panel, My day, waiting list, tomorrow's reminders, cards
+  views, further phones, booking waitlist, class roster, inbox) asks "המספר מסומן 'אל תתקשר'" before dialing; a failed read counts as not
+  marked (one `do_not_call.read_failed` line). "Already listed" = `app.consent_listed`'s rule (`app.do_not_call_entry_matches`). Nothing
+  sent is blocked (SMS, email and WhatsApp keep their own channels). Accepted (review): the rate count scans the business's audit entries
+  of the last hour; an editor can learn whether a number is on the blocklist for calls by setting it on a record (as CNS-06's card).
 - AI reply draft, report questions and merge suggestions (AIX-05, AI-08 subset; owner 1141 ב+ב, 1 January 2027; migrations 022100 and 022110;
   an independent review and a delta review): `ai_settings.knowledge_text` (1..2,000 characters, line breaks only, no control, bidi or
   invisible characters on both sides, shared fixture `ai-knowledge-text.json`; owners/admins through column grants, audited) feeds a DRAFT
