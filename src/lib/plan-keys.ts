@@ -374,13 +374,10 @@ const WAVE2_FEATURE_LIST = [
   "agency_reports",
   // EML-07 (migration shared_inbox)
   "shared_inbox",
-<<<<<<< HEAD
   // FLD-13 (migration custom_objects)
   "custom_objects",
-=======
   // CAL-17 (migration calendar_resources)
   "calendar_resources",
->>>>>>> d2e84528 (CAL-17: rooms and equipment a meeting books (calendar_resources, meeting_resources))
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

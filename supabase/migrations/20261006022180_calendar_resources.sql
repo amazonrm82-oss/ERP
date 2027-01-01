@@ -65,7 +65,7 @@ update public.plans p
    set features = jsonb_build_object('calendar_resources', false) || coalesce(p.features, '{}'::jsonb)
  where not (coalesce(p.features, '{}'::jsonb) ? 'calendar_resources');
 
--- app.plan_key_defaults: _shared_inbox.sql's body plus "calendar_resources": false
+-- app.plan_key_defaults: _custom_objects.sql's body plus "calendar_resources": false
 CREATE OR REPLACE FUNCTION app.plan_key_defaults()
  RETURNS jsonb
  LANGUAGE sql
@@ -155,6 +155,7 @@ AS $function$
     "group_classes": false,
     "agency_reports": false,
     "shared_inbox": false,
+    "custom_objects": false,
     "calendar_resources": false
   },
   "limits": {

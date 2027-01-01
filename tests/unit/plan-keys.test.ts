@@ -59,11 +59,7 @@ describe("plan prices, limits and flags (owner's pricing, 13 October 2026)", () 
     }
     expect(seed).toEqual(PLAN_VALUES);
     // the latest app.plan_key_defaults()
-<<<<<<< HEAD
-    expect(quoted(migration("_custom_objects.sql"), "json")).toEqual(PLAN_KEY_FALLBACK);
-=======
     expect(quoted(migration("_calendar_resources.sql"), "json")).toEqual(PLAN_KEY_FALLBACK);
->>>>>>> d2e84528 (CAL-17: rooms and equipment a meeting books (calendar_resources, meeting_resources))
   });
 
   it("a wave 2 key a plan does not hold falls back to the most restrictive value", () => {
