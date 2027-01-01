@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getProjectsAccess } from "@/features/projects/queries";
 import type { Database } from "@/lib/database.types";
+import { serverLog } from "@/lib/log-server";
 
 import { matchingAutoTemplate, wonProjectAnswer, WON_PROJECT_FAILED } from "./won-project";
 
@@ -47,8 +48,13 @@ export async function openWonProject(supabase: Client, orgId: string, dealId: st
   const access = await getProjectsAccess(orgId);
   if (!access.on) return { note: null, opened: false };
   const state = await wonProjectState(supabase, orgId, dealId);
-  if ("error" in state) return { note: WON_PROJECT_FAILED, opened: false };
+  if ("error" in state) {
+    // RVW-277: the deal is already saved, so the window answers a note, never a failure; the code goes to the log
+    await serverLog("error", "deal.won_project_state_failed", { code: state.error.code, org_id: orgId });
+    return { note: WON_PROJECT_FAILED, opened: false };
+  }
   const { data, error } = await supabase.rpc("project_create_for_won_deal", { p_org: orgId, p_deal: dealId, p_template: state.templateId });
+  if (error) await serverLog("error", "deal.won_project_failed", { code: error.code, org_id: orgId });
   const answer = wonProjectAnswer(error ? null : data, state.templateName !== null);
   return { note: answer.note, opened: answer.opened };
 }
