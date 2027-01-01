@@ -38,6 +38,7 @@ import { RECURRING_FIELD_NAMES, recurringFormSchema, shownRecurringAmount, typed
 import { createDealSchema, DEAL_CUSTOMER_APPROVAL_FIELD, DEAL_FIELD_NAMES, moveDealSchema, UPDATE_DEAL_FIELD_NAMES, updateDealSchema } from "./schema";
 import { snoozeSchema } from "./snooze";
 import { unusableLinkKeys } from "@/features/custom-fields/refs";
+import { dealCurrencyFromForm, type DealCurrencyForm } from "@/features/deal-currency/form";
 import {
   COPY_SKIPPED_PARAM,
   copyCloseDate,
@@ -79,12 +80,36 @@ function parseDealForm<T extends { amount: number }>(
   return { ok: true, data: base.data, recurring: recurring.data, amount: typedDealValue(formData.get("amount"), base.data.amount) };
 }
 
+/**
+ * DEAL-12: the form's currency choice, read before the amount is parsed. A foreign amount is normalized for the shekel
+ * parser (which then only checks it) and is never sent as amount_agorot: the database works the shekel value out.
+ */
+function currencyChoice(formData: FormData): { ok: true; currency: DealCurrencyForm } | { ok: false; state: FormState } {
+  const currency = dealCurrencyFromForm(formData);
+  if (currency.kind === "error") {
+    return { ok: false, state: fail(currency.message, { fieldErrors: { [currency.field]: currency.message }, values: formValues(formData) }) };
+  }
+  if (currency.kind === "foreign") formData.set("amount", String(currency.patch.foreign_amount / 100));
+  return { ok: true, currency };
+}
+
+/** DEAL-12: the value columns of a deal write: a foreign pair, or the shekel amount (and a cleared pair when the form chose shekels). */
+function valuePatch(currency: DealCurrencyForm, amount: number | null): Record<string, unknown> {
+  if (currency.kind === "foreign") return { ...currency.patch };
+  if (currency.kind === "ils") return { amount_agorot: amount, ...currency.patch };
+  return { amount_agorot: amount };
+}
+
 const SNOOZE_CLOSED = "אפשר לדחות רק עסקה פתוחה.";
 
 export async function createDealAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const context = await actionContext(orgId);
   if (!context.ok) {
     return context;
+  }
+  const currency = currencyChoice(formData);
+  if (!currency.ok) {
+    return currency.state;
   }
   const parsed = parseDealForm(createDealSchema, DEAL_FIELD_NAMES, formData);
   if (!parsed.ok) {
@@ -120,7 +145,7 @@ export async function createDealAction(orgId: string, _prev: FormState, formData
   const { data, error } = await context.supabase.from("deals").insert({
     organization_id: orgId,
     name: parsed.data.name,
-    amount_agorot: parsed.amount,
+    ...valuePatch(currency.currency, parsed.amount),
     ...parsed.recurring,
     pipeline_id: stage.pipeline_id,
     stage_id: stage.id,
@@ -442,6 +467,10 @@ export async function updateDealAction(
   if (!context.ok) {
     return context;
   }
+  const currency = currencyChoice(formData);
+  if (!currency.ok) {
+    return currency.state;
+  }
   // the recurring fields travel only with a form that shows them (DEAL-07)
   const withRecurring = formData.has("billing_kind");
   const parsed = withRecurring
@@ -482,7 +511,7 @@ export async function updateDealAction(
   const customerChanged = before !== null && (before.contact_id !== contact_id || before.company_id !== company_id);
   const { data, error } = await context.supabase
     .from("deals")
-    .update({ name, contact_id, company_id, expected_close_date, amount_agorot: parsed.amount, ...(parsed.recurring ?? {}), ...(loss.loss ?? {}), ...branch.patch, ...customFieldsPatch(custom.customFields) })
+    .update({ name, contact_id, company_id, expected_close_date, ...valuePatch(currency.currency, parsed.amount), ...(parsed.recurring ?? {}), ...(loss.loss ?? {}), ...branch.patch, ...customFieldsPatch(custom.customFields) })
     .eq("organization_id", orgId)
     .eq("id", dealId)
     .is("deleted_at", null)

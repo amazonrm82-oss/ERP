@@ -18,6 +18,8 @@ export const ADMIN_NAV = [
   { href: paths.adminCosts, label: "עלויות", roles: ["finance"] },
   // ADM-01
   { href: paths.adminVat, label: 'שיעורי מע"מ' },
+  // DEAL-12
+  { href: paths.adminExchangeRates, label: "שערי מטבע" },
   { href: paths.adminSubprocessors, label: "קבלני משנה" },
   // ADM-04, ADM-05
   { href: paths.adminBanners, label: "הודעות מערכת" },

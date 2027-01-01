@@ -93,6 +93,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "email_inbound", label: "אימייל נכנס: כתובת ללידים, העתק סמוי ותשובות לקוחות", built: true },
   // EML-07 (owner (999) א, 28 December 2026): basic and up, as email_inbound; the real inbound provider waits (only the fake)
   { feature: "shared_inbox", label: "תיבת אימייל משותפת לעסק (כמו info@), עם חלוקת שיחות לצוות", built: true },
+  // DEAL-12 (owner (1146) א): a deal amount in a foreign currency at the Bank of Israel rate; off in every plan until the owner assigns it
+  { feature: "deal_currency", label: "עסקה במטבע זר, לפי השער היציג של בנק ישראל", built: false },
   // EML-06 (owner (810) ב, 21 December 2026): basic and up
   { feature: "email_tracking", label: "מעקב פתיחות באימיילים ללקוחות", built: true },
   // CAL-12 (owner, 9 November 2026, answer (178) ב): the plans that hold lead_distribution

@@ -523,6 +523,12 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "contact:first_source_locked": "המקור הראשון של איש הקשר נעול. רק בעלים או מנהל מערכת יכולים לשנות אותו: בקשו מאחד מהם.",
   // DEAL-07: the first-year value would pass the largest amount the system keeps
   "deal:amount_too_big": "שווי השנה הראשונה גדול מדי. הזינו את השווי בעצמכם.",
+  // DEAL-12 (migration deal_currency): a deal's amount in a foreign currency, worked out in shekels at the Bank of Israel rate
+  "deal_currency:pair": "יש לבחור מטבע ולהזין סכום. רעננו את הדף ונסו שוב.",
+  "deal_currency:recurring": "עסקה חוזרת נשמרת בשקלים. בחרו \"שקל\" כמטבע, או בטלו את ההכנסה החוזרת.",
+  "deal_currency:lines": "עסקה במטבע זר לא כוללת שורות מוצר, כי שורות והצעות מחיר הן בשקלים. כדי להוסיף שורות או לקבל הצעת מחיר, העבירו קודם את העסקה לשקלים.",
+  "deal_currency:no_rate": "עדיין אין שער יציג למטבע הזה במערכת. שמרו את הסכום בשקלים, או פנו לתמיכה.",
+  "deal_currency:too_big": "הסכום גדול מדי. בדקו את הסכום ונסו שוב.",
   // LEAD-04: a person picks only an offerable product (active, not archived)
   "lead:requested_product": "המוצר שנבחר כבר לא זמין. בחרו מוצר פעיל מהקטלוג.",
   // LEAD-04 / CAP-08: the products a form offers are this business's own
@@ -1282,6 +1288,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "email_intake:closed": "קליטת לידים מאימייל תיפתח בקרוב. עד אז אי אפשר להפעיל את הכתובת.",
   // EML-07: the shared inbox
   "feature:calendar_resources": "שריון חדרים וציוד אינו כלול בחבילה הנוכחית. בעלי העסק רואים את החבילה ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים אותה.",
+  // DEAL-12 (migration deal_currency)
+  "feature:deal_currency": "מטבע זר לעסקה אינו כלול בחבילה הנוכחית. בעלי העסק רואים את החבילה ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים אותה.",
   "feature:shared_inbox": "תיבה משותפת אינה כלולה בחבילה הנוכחית. בעלי העסק רואים את החבילה ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים אותה.",
   "shared_inbox:label": "שם התיבה צריך להיות באורך 1 עד 40 תווים. כתבו שם קצר בשורה אחת.",
   "shared_inbox:team": "יש לבחור צוות של העסק.",

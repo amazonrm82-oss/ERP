@@ -401,6 +401,18 @@ export type VatRateRow = {
   created_at: string;
   updated_at: string;
 };
+// DEAL-12 (migration deal_currency): platform table, read by every signed-in user, written only by platform_set_exchange_rate
+export type ExchangeRateRow = {
+  // USD | EUR | GBP (DEAL_FOREIGN_CURRENCIES)
+  currency: string;
+  rate_on: string;
+  // shekels per one unit
+  rate: number;
+  // boi | manual
+  source: string;
+  created_at: string;
+  updated_at: string;
+};
 // ADM-01 (migration platform_subprocessors): platform table, read and written by no client directly; platform staff
 // read it through platform_list_subprocessors(), the public page through subprocessors_public_page() (service_role)
 export type SubprocessorRow = {
@@ -5139,9 +5151,18 @@ export type DealRow = {
   deleted_at: string | null;
   // GOL-05: the rep's forecast category (commit | likely | possible), null = none
   forecast_category: string | null;
+  // DEAL-12: the amount in a foreign currency (USD | EUR | GBP, whole cents); amount_agorot stays the shekel value
+  foreign_currency: string | null;
+  foreign_amount: number | null;
+  // DEAL-12: server only, the rate (shekels per unit) and its day the shekel value was worked out at
+  fx_rate: number | null;
+  fx_rate_on: string | null;
 };
 
 export type DealInsert = {
+  // DEAL-12
+  foreign_currency?: string | null;
+  foreign_amount?: number | null;
   // GOL-05
   forecast_category?: "commit" | "likely" | "possible" | null;
   // API-02: an outside system's id, unique per business (upsert matches by it)
@@ -6700,6 +6721,7 @@ export type Database = {
       lead_routing_rules: Table<LeadRoutingRuleRow, LeadRoutingRuleWrite & { organization_id: string }, LeadRoutingRuleWrite>;
       org_bank_details: Table<OrgBankDetailsRow, OrgBankDetailsWrite & { organization_id: string }, OrgBankDetailsWrite>;
       vat_rates: Table<VatRateRow, Record<string, never>, Record<string, never>>;
+      exchange_rates: Table<ExchangeRateRow, Record<string, never>, Record<string, never>>;
       subprocessors: Table<SubprocessorRow, Record<string, never>, Record<string, never>>;
       // PRM-01: read only; written by set_member_permissions()
       member_permissions: Table<MemberPermissionsRow, Record<string, never>, Record<string, never>>;
@@ -8125,6 +8147,8 @@ export type Database = {
       platform_add_vat_rate: { Args: { p_effective_from: string; p_rate_bp: number; p_note?: string | null }; Returns: string };
       platform_update_vat_rate: { Args: { p_id: string; p_effective_from: string; p_rate_bp: number; p_note?: string | null }; Returns: string };
       platform_remove_vat_rate: { Args: { p_id: string }; Returns: undefined };
+      // DEAL-12: the platform owner (aal2) sets a currency's rate of a day
+      platform_set_exchange_rate: { Args: { p_currency: string; p_rate_on: string; p_rate: number; p_source?: string }; Returns: undefined };
       // ADM-01: the platform owner (aal2) manages the subprocessors list
       platform_add_subprocessor: {
         Args: { p_name: string; p_purpose: string; p_data_categories: string; p_location: string | null; p_website: string | null; p_effective_from: string };

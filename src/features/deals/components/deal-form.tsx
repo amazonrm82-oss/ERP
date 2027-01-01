@@ -10,6 +10,7 @@ import { SelectField, TextField } from "@/components/ui/field";
 import { initialChoice, pickerLabelName, type SearchPickerChoice } from "@/components/ui/search-picker-logic";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FormGuard } from "@/components/ui/unsaved-changes";
+import { DealAmountField } from "@/features/deal-currency/components/deal-amount-field";
 import { ContactPicker } from "@/features/contacts/components/contact-picker";
 import { CustomFieldInputs } from "@/features/custom-fields/components/custom-field-inputs";
 import type { FieldDefinition } from "@/features/custom-fields/types";
@@ -34,10 +35,12 @@ type Props = {
   fields: FieldDefinition[];
   // BRN-01: the business's branches when the field is shown
   branches?: BranchOption[];
+  // DEAL-12: the plan holds deal_currency (the currency choice shows)
+  currencyOffered?: boolean;
 };
 
 /** New deal form. On success the action redirects to the board. */
-export function DealForm({ orgId, pipelineId, stages, companies, defaultContact, defaultCompanyId, fields, branches }: Props) {
+export function DealForm({ orgId, pipelineId, stages, companies, defaultContact, defaultCompanyId, fields, branches, currencyOffered = false }: Props) {
   const [state, formAction] = useActionState<FormState, FormData>(createDealAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
   const values = failure?.values ?? {};
@@ -64,15 +67,12 @@ export function DealForm({ orgId, pipelineId, stages, companies, defaultContact,
         error={errors.name}
       />
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          label="שווי (₪)"
-          name="amount"
-          dir="ltr"
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="0"
-          defaultValue={values.amount}
+        <DealAmountField
+          offer={currencyOffered}
+          currency={values.foreign_currency}
+          amount={values.amount}
           error={errors.amount}
+          currencyError={errors.foreign_currency}
           hint="שדה ריק יחושב לפי שורות המוצר שתוסיפו, או בעסקה חוזרת לפי שנה ראשונה."
         />
         <SelectField key={`stage-${stageValue}`} label="שלב" name="stage_id" required defaultValue={stageValue} error={errors.stage_id}>

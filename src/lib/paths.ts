@@ -117,6 +117,8 @@ export const paths = {
   adminUsers: "/admin/users",
   adminLog: "/admin/log",
   adminVat: "/admin/vat",
+  // DEAL-12
+  adminExchangeRates: "/admin/exchange-rates",
   adminSubprocessors: "/admin/subprocessors",
   adminDesign: "/admin/design",
   // ADM-04 system banners, ADM-05 support requests

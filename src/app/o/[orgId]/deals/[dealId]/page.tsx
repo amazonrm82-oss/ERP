@@ -105,6 +105,7 @@ import { quoteAmountMark } from "@/features/quotes/accept-deal";
 import { getQuoteNumberDisplay } from "@/features/quotes/queries";
 import { getDealPricing, listDealLines } from "@/features/deal-lines/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { dealForeignView } from "@/features/deal-currency/view";
 import { DealChecklistSection } from "@/features/stage-checklists/components/deal-checklist-section";
 import { DealScriptsSection } from "@/features/call-scripts/components/deal-scripts-section";
 import { ForecastCategorySection } from "@/features/forecast-categories/components/forecast-category-section";
@@ -156,6 +157,7 @@ export default async function DealPage({ params, searchParams }: Props) {
     hasDiscounts,
     hasQuotes,
     branchPicker,
+    hasDealCurrency,
   ] = await Promise.all([
     getDeal(orgId, dealId),
     listFieldDefinitions(orgId, "deal"),
@@ -186,6 +188,8 @@ export default async function DealPage({ params, searchParams }: Props) {
     orgHasFeature(orgId, "quotes"),
     // BRN-01
     getBranchPicker(orgId),
+    // DEAL-12: the currency choice on the edit form
+    orgHasFeature(orgId, "deal_currency"),
   ]);
   if (!deal) {
     notFound();
@@ -542,6 +546,9 @@ export default async function DealPage({ params, searchParams }: Props) {
                 amountText: formatMoney(amount),
                 // a one-time deal's 0 is "empty" (DEAL-07): left empty, a deal made recurring gets its first-year value
                 amountInput: amount === 0 && !deal.billing_kind ? "" : agorotInput(amount),
+                // DEAL-12: a foreign amount, shown beside its shekel value and the rate it was worked out at
+                foreign: dealForeignView(deal.foreign_currency, deal.foreign_amount, deal.fx_rate, deal.fx_rate_on),
+                currencyOffered: hasDealCurrency || deal.foreign_currency !== null,
                 amountAuto: deal.amount_auto === true,
                 amountSource: deal.amount_source,
                 amountQuoteMark: amountQuote === undefined ? null : quoteAmountMark(amountQuote),

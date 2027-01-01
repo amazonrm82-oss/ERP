@@ -1786,6 +1786,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_service_calls_work.sql",
       // USR-15: app.plan_key_defaults(), app.membership_role() and app.completeness_keys() last (the sign-in hours)
       "_sign_in_hours.sql",
+      // DEAL-12 redefines app.plan_key_defaults() of _shared_inbox.sql last (deal_currency); then its validation
+      "_deal_currency.sql",
+      "_deal_currency_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

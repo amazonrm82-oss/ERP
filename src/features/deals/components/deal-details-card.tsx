@@ -1,5 +1,7 @@
 "use client";
 
+import { DealAmountField } from "@/features/deal-currency/components/deal-amount-field";
+import { foreignAmountLine, type DealForeignView } from "@/features/deal-currency/view";
 import { BranchField } from "@/features/branches/components/branch-field";
 import type { BranchOption } from "@/features/branches/model";
 import Link from "next/link";
@@ -59,6 +61,9 @@ export type DealDetailsView = {
   amountSource: string | null;
   // QUO-13: the amount is an accepted quote's total: "(לפי הצעה מס' X)" (deals.amount_quote_id), else null
   amountQuoteMark?: string | null;
+  // DEAL-12: the amount in a foreign currency (null = shekels), and whether the edit form offers the currency choice
+  foreign?: DealForeignView | null;
+  currencyOffered?: boolean;
   expectedCloseDate: string | null;
   expectedCloseText: string | null;
   // DEAL-07: recurring revenue (kind null = one-time); texts formatted on the server
@@ -145,7 +150,7 @@ export function DealDetailsCard({ orgId, deal, companies, lossReasons, canEdit, 
           custom={deal.custom}
           builtIn={{
             // DLI-03: "(לפי שורות המוצר)" / "(לפי שנה ראשונה)" when the value is computed
-            amount: { value: note ? `${deal.amountText} ${note}` : deal.amountText },
+            amount: { value: deal.foreign ? foreignAmountLine(deal.foreign, deal.amountText) : note ? `${deal.amountText} ${note}` : deal.amountText },
             contact_id: {
               value:
                 deal.contactId && deal.contactName ? (
@@ -233,14 +238,12 @@ function DealEditForm({ orgId, deal, companies, lossReasons, onDone, terms }: Ed
             defaultValue={values?.name ?? deal.name}
             error={errors.name}
           />
-          <TextField
-            label="שווי (₪)"
-            name="amount"
-            dir="ltr"
-            inputMode="decimal"
-            autoComplete="off"
-            defaultValue={values?.amount ?? deal.amountInput}
+          <DealAmountField
+            offer={deal.currencyOffered ?? false}
+            currency={values?.foreign_currency ?? deal.foreign?.currency ?? "ILS"}
+            amount={values?.amount ?? (deal.foreign ? deal.foreign.amountInput : deal.amountInput)}
             error={errors.amount}
+            currencyError={errors.foreign_currency}
             hint={dealValueHint(deal.amountAuto, deal.amountSource)}
           />
           <ContactPicker

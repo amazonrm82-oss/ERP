@@ -6,6 +6,7 @@ import { BoardIcon } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { listCompanyOptions } from "@/features/companies/queries";
+import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgModules } from "@/features/modules/queries";
 import { getContactChoice } from "@/features/contacts/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
@@ -44,7 +45,7 @@ export default async function NewDealPage({ params, searchParams }: Props) {
 
   const query = await searchParams;
   const contactParam = firstParam(query.contact);
-  const [pipeline, defaultContact, companies, fields, branchPicker] = await Promise.all([
+  const [pipeline, defaultContact, companies, fields, branchPicker, currencyOffered] = await Promise.all([
     getPipeline(orgId, firstParam(query.pipeline)),
     // only preselect a contact the user may read and that is not in the bin
     getContactChoice(orgId, contactParam),
@@ -53,6 +54,8 @@ export default async function NewDealPage({ params, searchParams }: Props) {
     listFieldDefinitions(orgId, "deal"),
     // BRN-01
     getBranchPicker(orgId),
+    // DEAL-12: the currency choice while the plan holds the key (a failed read hides it; the database decides anyway)
+    orgHasFeature(orgId, "deal_currency").catch(() => false),
   ]);
   const companyParam = firstParam(query.company);
   const defaultCompanyId = isUuid(companyParam) && companies?.some((company) => company.id === companyParam) ? companyParam : "";
@@ -72,6 +75,7 @@ export default async function NewDealPage({ params, searchParams }: Props) {
               defaultCompanyId={defaultCompanyId}
               fields={fields}
               branches={branchPicker.pick ? branchPicker.options : undefined}
+              currencyOffered={currencyOffered}
             />
           </CardBody>
         ) : (
