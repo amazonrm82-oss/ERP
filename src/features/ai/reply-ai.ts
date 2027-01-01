@@ -39,6 +39,16 @@ export function replySystem(tone: AiTone | null, options: { hasVoice?: boolean; 
   ].join("\n");
 }
 
+/** A message as one line: every run of line breaks (and the line and paragraph separators) becomes " / ". */
+export function foldLines(text: string): string {
+  return text
+    .trim()
+    .split(/[\r\n\u2028\u2029\u0085\u000b\u000c]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" / ");
+}
+
 /** The business's knowledge as its block's text (its own lines kept), neutralized like record data; "" when none. */
 export function knowledgeText(knowledge: string | null | undefined): string {
   return knowledge ? neutralize(knowledge.replace(/\r\n?/g, "\n").trim(), AI_KNOWLEDGE_MAX).trim() : "";
@@ -59,7 +69,9 @@ export function replyInput(messages: readonly ReplyMessage[], knowledge: string 
     .filter((m) => m.text.trim() !== "")
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     .slice(-AI_REPLY_MESSAGES_MAX);
-  const lines = ordered.map((m) => `${m.direction === "inbound" ? "לקוח" : "העסק"}: ${neutralize(m.text.replace(/\r\n?/g, "\n").trim(), AI_REPLY_MESSAGE_MAX_CHARS)}`);
+  // one line per message: line breaks inside a message are folded to " / ", so a customer cannot write a line that looks like
+  // the business's own turn ("העסק: ...")
+  const lines = ordered.map((m) => `${m.direction === "inbound" ? "לקוח" : "העסק"}: ${neutralize(foldLines(m.text), AI_REPLY_MESSAGE_MAX_CHARS)}`);
   const name = customerName ? oneLine(customerName, 60) : "";
   const know = knowledgeText(knowledge);
   const style = voiceText(voice);
@@ -73,11 +85,14 @@ export function replyInput(messages: readonly ReplyMessage[], knowledge: string 
     .join("\n\n");
 }
 
-/** The model's draft as the rep gets it to edit: cleaned like AI-04's draft, cut to AI_REPLY_MAX_CHARS; "" when none. */
+/** The model's draft as the rep gets it to edit: cleaned like AI-04's draft, links removed, cut to AI_REPLY_MAX_CHARS; "" when none. */
 export function cleanReply(text: string): string {
-  const out = cleanDraft(text);
+  // the instructions forbid links; one that comes anyway is removed, as the merge reasons do
+  const out = cleanDraft(text).replace(LINK, "").replace(/[ \t]{2,}/g, " ").trim();
   return out.length > AI_REPLY_MAX_CHARS ? out.slice(0, AI_REPLY_MAX_CHARS).trim() : out;
 }
+
+const LINK = /(https?:\/\/|www\.)\S*/gi;
 
 export const AI_REPLY_TEXTS = {
   button: "טיוטת תשובה להודעות הלקוח",

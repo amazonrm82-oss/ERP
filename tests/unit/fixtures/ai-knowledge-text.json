@@ -1,0 +1,12 @@
+{
+  "_note": "AIX-05: knowledge texts holding a character public.ai_settings.knowledge_text refuses (raw) and what cleanKnowledgeText() stores (stored). tests/unit/ai-reply-draft.test.ts checks the cleaner; tests/db/649 checks the database refuses raw and takes stored.",
+  "cases": [
+    { "raw": "שעות\u202E 9-18", "stored": "שעות 9-18" },
+    { "raw": "שעות\u200F 9-18\u2066", "stored": "שעות 9-18" },
+    { "raw": "\uFEFFשעות 9-18", "stored": "שעות 9-18" },
+    { "raw": "שע\u00ADות 9-18", "stored": "שעות 9-18" },
+    { "raw": "שעות\u061C 9-18", "stored": "שעות 9-18" },
+    { "raw": "שעות: 9-18\u2028שישי: 9-13", "stored": "שעות: 9-18\nשישי: 9-13" },
+    { "raw": "שעות: 9-18\u2029שישי: 9-13", "stored": "שעות: 9-18\nשישי: 9-13" }
+  ]
+}

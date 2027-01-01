@@ -9,9 +9,11 @@
 --
 -- Two changes, both additive:
 -- 1. public.ai_settings.knowledge_text: null (none) or 1..2000 characters, trimmed of spaces and line breaks at both ends,
---    line breaks (chr(10) only) allowed, no other control character and no bidi or other invisible format character
---    (U+200B..U+200F, U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF), mirrored by AI_KNOWLEDGE_MAX and
---    cleanKnowledgeText() in src/features/ai/knowledge.ts (tests/unit/ai-reply-draft.test.ts reads this file and compares).
+--    line breaks (chr(10) only) allowed, no other control character, no line or paragraph separator (U+2028/U+2029) and no
+--    bidi or other invisible format character (U+00AD, U+061C, U+200B..U+200F, U+202A..U+202E, U+2060..U+2064,
+--    U+2066..U+2069, U+FEFF), mirrored by AI_KNOWLEDGE_MAX and cleanKnowledgeText() in src/features/ai/knowledge.ts, which
+--    folds U+2028/U+2029 to a line break and drops the others before saving (tests/unit/ai-reply-draft.test.ts reads this
+--    file and compares; both it and tests/db/649 run tests/unit/fixtures/ai-knowledge-text.json).
 --    Written like tone_note: owners and admins through a column grant, under the table's existing policies; audited by
 --    the table's audit trigger. One row per business, so the check is added with the column (every existing row is null).
 -- 2. app.ai_action_credits(): the body of migration ai_list_filter with "reply_draft": 1 added; every other key unchanged
@@ -28,8 +30,8 @@ alter table public.ai_settings
     char_length(knowledge_text) between 1 and 2000
     and knowledge_text = btrim(knowledge_text, ' ' || chr(10))
     and replace(knowledge_text, chr(10), '') !~ '[[:cntrl:]]'
-    and knowledge_text !~ ('[' || chr(8203) || '-' || chr(8207) || chr(8234) || '-' || chr(8238) || chr(8288) || '-' || chr(8292)
-      || chr(8294) || '-' || chr(8297) || chr(65279) || ']')
+    and knowledge_text !~ ('[' || chr(173) || chr(1564) || chr(8203) || '-' || chr(8207) || chr(8232) || chr(8233) || chr(8234) || '-'
+      || chr(8238) || chr(8288) || '-' || chr(8292) || chr(8294) || '-' || chr(8297) || chr(65279) || ']')
   );
 
 comment on column public.ai_settings.knowledge_text is

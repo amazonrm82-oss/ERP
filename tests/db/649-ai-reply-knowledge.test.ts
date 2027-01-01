@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
@@ -70,6 +73,17 @@ describe("AI reply draft knowledge (AIX-05, 1141 ב)", () => {
       expect(error.code).toBe("23514");
     }
     expect(await note(org)).toBeNull();
+  });
+
+  it("the shared fixture: the database refuses each raw text and takes what cleanKnowledgeText() stores", async () => {
+    const fixture = JSON.parse(readFileSync(join(__dirname, "..", "unit", "fixtures", "ai-knowledge-text.json"), "utf8")) as { cases: Array<{ raw: string; stored: string }> };
+    for (const c of fixture.cases) {
+      const error = await pgError(asUser(owner.id, (q) => q("update public.ai_settings set knowledge_text = $2 where organization_id = $1", [org, c.raw])));
+      expect(error.code, JSON.stringify(c.raw)).toBe("23514");
+      await asUser(owner.id, (q) => q("update public.ai_settings set knowledge_text = $2 where organization_id = $1", [org, c.stored]));
+      expect(await note(org)).toBe(c.stored);
+    }
+    await asUser(owner.id, (q) => q("update public.ai_settings set knowledge_text = null where organization_id = $1", [org]));
   });
 
   it("members, viewers and outsiders read it at most, and never change it", async () => {

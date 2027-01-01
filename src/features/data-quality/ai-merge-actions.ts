@@ -1,6 +1,7 @@
 "use server";
 
 import { runAiAction } from "@/features/ai/run-server";
+import { logRecordView } from "@/features/record-views/log-server";
 import { getOrgContext } from "@/features/shell/queries";
 import { actionContext } from "@/lib/action-context";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
@@ -64,6 +65,11 @@ export async function mergeSuggestAction(orgId: string): Promise<ActionResult<Me
     pairs.push({ type: item.type, olderId: item.other_id, newerId: item.id, match: item.match, older, newer, olderName: item.other_name, newerName: item.name });
   }
   if (pairs.length === 0) return fail(MERGE_AI_TEXTS.none);
+  // PRV-05: every record whose details go to the model was read for this person; noted like a view of its page (sensitive
+  // mode only), each once
+  const sent = new Map<string, { type: MergeRecordType; id: string }>();
+  for (const p of pairs) for (const id of [p.olderId, p.newerId]) sent.set(`${p.type}:${id}`, { type: p.type, id });
+  await Promise.all([...sent.values()].map((r) => logRecordView(orgId, r.type, r.id)));
 
   const result = await runAiAction(orgId, "merge_suggest", mergeInput(pairs), { system: mergeSystem(), maxTokens: 2500 });
   if (!result.ok) return fail(result.message);
