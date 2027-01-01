@@ -268,3 +268,156 @@ describe("service calls and assets: review fixes", () => {
     expect(after.call).toEqual({ d: null, f: gone });
   });
 });
+
+/**
+ * Delta review of the review fixes: the asset side of the one-customer rule, the ticket and deal matched by a positive
+ * rule read whatever the person reads, the technician's path on a binned customer (L3), a technician made a viewer, the
+ * guard's 42501 behind the policy and the technician's asset read across businesses.
+ */
+describe("service calls and assets: delta review", () => {
+  let owner: U, member: U, other: U, tech: U;
+  let org: string, orgB: string;
+  let contact: string, contact2: string, company: string, companyContact: string;
+
+  const insertCall = (who: U, values: Record<string, unknown>) =>
+    asUser(who.id, async (q) => {
+      const keys = Object.keys(values);
+      const sql = `insert into public.service_calls (organization_id${keys.map((k) => `, ${k}`).join("")}) values ($1${keys.map((_, i) => `, $${i + 2}`).join("")}) returning id`;
+      return (await q<{ id: string }>(sql, [org, ...Object.values(values)])).rows[0].id;
+    });
+  const newAsset = (values: Record<string, unknown>) =>
+    asAdmin(async (q) => {
+      const keys = Object.keys(values);
+      const sql = `insert into public.assets (organization_id, name${keys.map((k) => `, ${k}`).join("")}) values ($1, 'נכס'${keys.map((_, i) => `, $${i + 2}`).join("")}) returning id`;
+      return (await q<{ id: string }>(sql, [org, ...Object.values(values)])).rows[0].id;
+    });
+  const newDeal = (values: Record<string, unknown>) =>
+    asAdmin(async (q) => {
+      const stage = (await q<{ id: string; pipeline_id: string }>("select s.id, s.pipeline_id from public.stages s join public.pipelines p on p.id = s.pipeline_id where p.organization_id = $1 and s.kind = 'open' order by s.position limit 1", [org])).rows[0];
+      const keys = Object.keys(values);
+      const sql = `insert into public.deals (organization_id, name, pipeline_id, stage_id${keys.map((k) => `, ${k}`).join("")}) values ($1, 'עסקה', $2, $3${keys.map((_, i) => `, $${i + 4}`).join("")}) returning id`;
+      return (await q<{ id: string }>(sql, [org, stage.pipeline_id, stage.id, ...Object.values(values)])).rows[0].id;
+    });
+  const newTicket = (values: Record<string, unknown>) =>
+    asAdmin(async (q) => {
+      const keys = Object.keys(values);
+      const sql = `insert into public.tickets (organization_id, subject${keys.map((k) => `, ${k}`).join("")}) values ($1, 'פנייה'${keys.map((_, i) => `, $${i + 2}`).join("")}) returning id`;
+      return (await q<{ id: string }>(sql, [org, ...Object.values(values)])).rows[0].id;
+    });
+
+  beforeAll(async () => {
+    owner = await createUser("fscd-owner");
+    org = await createOrg(owner.id);
+    member = await addMember(org, owner.id, "member", "fscd-member");
+    other = await addMember(org, owner.id, "member", "fscd-other");
+    tech = await addMember(org, owner.id, "member", "fscd-tech");
+    orgB = await createOrg(owner.id, "עסק שני");
+    await grantKeys(org, { field_service: true, tickets: true });
+    await grantKeys(orgB, { field_service: true });
+    await asAdmin(async (q) => {
+      await q("insert into public.memberships (organization_id, user_id, role, status) values ($1, $2, 'member', 'active')", [orgB, tech.id]);
+      await q("update public.organizations set record_visibility = 'own' where id = any($1)", [[org, orgB]]);
+      contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'אבי', $2) returning id", [org, member.id])).rows[0].id;
+      contact2 = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'בני', $2) returning id", [org, member.id])).rows[0].id;
+      company = (await q<{ id: string }>("insert into public.companies (organization_id, name, owner_id) values ($1, 'חברת שירות', $2) returning id", [org, member.id])).rows[0].id;
+      companyContact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id, company_id) values ($1, 'גיל', $2, $3) returning id", [org, member.id, company])).rows[0].id;
+    });
+  });
+
+  it("an asset named by a live call keeps the call's customer; once the call is done it moves", async () => {
+    const asset = await newAsset({ contact_id: contact });
+    const call = await insertCall(member, { contact_id: contact, asset_id: asset });
+    expect(await pgError(asUser(member.id, (q) => q("update public.assets set contact_id = $2 where id = $1", [asset, contact2])))).toMatchObject({ hint: "asset:live_call_customer" });
+    // a change that keeps the asset fitting the call passes (a company added beside the same contact)
+    expect((await asUser(member.id, (q) => q("update public.assets set company_id = $2 where id = $1", [asset, company]))).rowCount).toBe(1);
+    await asUser(member.id, (q) => q("update public.service_calls set status = 'cancelled' where id = $1", [call]));
+    expect((await asUser(member.id, (q) => q("update public.assets set contact_id = $2, company_id = null where id = $1", [asset, contact2]))).rowCount).toBe(1);
+  });
+
+  it("the technician reads the asset only while it still fits the call's customer", async () => {
+    const asset = await newAsset({ contact_id: contact });
+    await insertCall(member, { contact_id: contact, asset_id: asset, technician_id: tech.id });
+    expect(await asUser(tech.id, (q) => count(q, "select 1 from public.assets where id = $1", [asset]))).toBe(1);
+    // a server write (not judged) moves the asset away: the technician's read stops
+    await asAdmin((q) => q("update public.assets set contact_id = $2 where id = $1", [asset, contact2]));
+    expect(await asUser(tech.id, (q) => count(q, "select 1 from public.assets where id = $1", [asset]))).toBe(0);
+  });
+
+  it("the technician's asset read never crosses businesses", async () => {
+    const asset = await newAsset({ contact_id: contact });
+    await insertCall(member, { contact_id: contact, asset_id: asset, technician_id: tech.id });
+    const assetB = await asAdmin(async (q) => {
+      const c = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'דן', $2) returning id", [orgB, owner.id])).rows[0].id;
+      return (await q<{ id: string }>("insert into public.assets (organization_id, name, contact_id) values ($1, 'נכס ב', $2) returning id", [orgB, c])).rows[0].id;
+    });
+    expect(await asUser(tech.id, async (q) => (await q<{ r: boolean }>("select app.field_service_technician_asset($1, $2) as r", [orgB, asset])).rows[0].r)).toBe(false);
+    expect(await asUser(tech.id, async (q) => (await q<{ r: boolean }>("select app.field_service_technician_asset($1, $2) as r", [org, assetB])).rows[0].r)).toBe(false);
+    expect(await asUser(tech.id, (q) => count(q, "select 1 from public.assets where id = $1", [assetB]))).toBe(0);
+    expect(await asUser(tech.id, (q) => count(q, "select 1 from public.assets where id = $1", [asset]))).toBe(1);
+  });
+
+  it("a ticket or deal the person cannot read is still matched; the rule is positive", async () => {
+    const hidden = await newTicket({ owner_id: other.id, contact_id: contact });
+    expect(await asUser(member.id, (q) => count(q, "select 1 from public.tickets where id = $1", [hidden]))).toBe(0);
+    const call = await insertCall(owner, { contact_id: contact, ticket_id: hidden });
+    expect(await pgError(asUser(member.id, (q) => q("update public.service_calls set contact_id = $2 where id = $1", [call, contact2])))).toMatchObject({ hint: "service_call:ticket_customer" });
+    const hiddenDeal = await newDeal({ owner_id: other.id, contact_id: contact });
+    const call2 = await insertCall(owner, { contact_id: contact, deal_id: hiddenDeal });
+    expect(await pgError(asUser(member.id, (q) => q("update public.service_calls set contact_id = $2 where id = $1", [call2, contact2])))).toMatchObject({ hint: "service_call:deal_customer" });
+    // a ticket with no customer never matches
+    const bare = await newTicket({ owner_id: member.id });
+    expect(await pgError(insertCall(member, { contact_id: contact, ticket_id: bare }))).toMatchObject({ hint: "service_call:ticket_customer" });
+    // a deal of the company matches a call on a contact of that company, and the company itself
+    const companyDeal = await newDeal({ owner_id: member.id, company_id: company });
+    await insertCall(member, { contact_id: companyContact, deal_id: companyDeal });
+    await insertCall(member, { company_id: company, deal_id: companyDeal });
+    expect(await pgError(insertCall(member, { contact_id: contact, deal_id: companyDeal }))).toMatchObject({ hint: "service_call:deal_customer" });
+    // both sides with a contact: the contacts decide, even inside one company
+    const companyTicket = await newTicket({ owner_id: member.id, contact_id: companyContact, company_id: company });
+    const colleague = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id, company_id) values ($1, 'הדס', $2, $3) returning id", [org, member.id, company])).rows[0].id);
+    expect(await pgError(insertCall(member, { contact_id: colleague, ticket_id: companyTicket }))).toMatchObject({ hint: "service_call:ticket_customer" });
+    await insertCall(member, { company_id: company, ticket_id: companyTicket });
+  });
+
+  it("L3: the technician cannot move the status of a call whose customer is in the bin", async () => {
+    const c = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'לסל', $2) returning id", [org, member.id])).rows[0].id);
+    const call = await insertCall(member, { contact_id: c, technician_id: tech.id });
+    await asUser(owner.id, (q) => q("update public.contacts set deleted_at = now() where id = $1", [c]));
+    expect(await asUser(tech.id, (q) => count(q, "select 1 from public.service_calls where id = $1", [call]))).toBe(1);
+    expect((await asUser(tech.id, (q) => q("update public.service_calls set status = 'on_the_way' where id = $1", [call]))).rowCount).toBe(0);
+    await asUser(owner.id, (q) => q("update public.contacts set deleted_at = null where id = $1", [c]));
+    expect((await asUser(tech.id, (q) => q("update public.service_calls set status = 'on_the_way' where id = $1", [call]))).rowCount).toBe(1);
+  });
+
+  it("a technician made a viewer reads nothing and moves nothing", async () => {
+    const call = await insertCall(member, { contact_id: contact, technician_id: tech.id });
+    await asAdmin((q) => q("update public.memberships set role = 'viewer', seat_type = 'view' where organization_id = $1 and user_id = $2", [org, tech.id]));
+    try {
+      expect(await asUser(tech.id, (q) => count(q, "select 1 from public.service_calls where id = $1", [call]))).toBe(0);
+      expect((await asUser(tech.id, (q) => q("update public.service_calls set status = 'done' where id = $1", [call]))).rowCount).toBe(0);
+    } finally {
+      await asAdmin((q) => q("update public.memberships set role = 'member', seat_type = 'full' where organization_id = $1 and user_id = $2", [org, tech.id]));
+    }
+  });
+
+  it("behind the policy, the guard refuses a technician no longer active or a binned customer with 42501", async () => {
+    const c = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'שומר', $2) returning id", [org, member.id])).rows[0].id);
+    const call = await insertCall(member, { contact_id: c, technician_id: tech.id });
+    // the superuser bypasses RLS; with the technician's claims only the guard stands
+    const asTechNoRls = (sql: string) =>
+      asAdmin(async (q) => {
+        await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: tech.id, role: "authenticated" })]);
+        return q(sql, [call]);
+      });
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, tech.id]));
+    try {
+      expect(await pgError(asTechNoRls("update public.service_calls set status = 'done' where id = $1"))).toMatchObject({ code: "42501" });
+    } finally {
+      await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, tech.id]));
+    }
+    await asAdmin((q) => q("update public.contacts set deleted_at = now() where id = $1", [c]));
+    expect(await pgError(asTechNoRls("update public.service_calls set status = 'done' where id = $1"))).toMatchObject({ code: "42501" });
+    await asAdmin((q) => q("update public.contacts set deleted_at = null where id = $1", [c]));
+    expect((await asTechNoRls("update public.service_calls set status = 'done' where id = $1")).rowCount).toBe(1);
+  });
+});

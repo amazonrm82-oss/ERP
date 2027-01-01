@@ -14,12 +14,33 @@
 --   cancelled, description, the customer (contact and/or company, optional deal; composite FKs set null of the column), the
 --   ticket it was opened from (set null) and how it was opened (source manual|ticket|deal, insert only). completed_at is the
 --   server's (set while done). Rights follow the customer record as assets do (app.field_service_editable: the contact, else
---   the company, else the deal); in addition the call's technician reads it and, while they write in the business, changes
---   its status only (definer app.service_calls_guard, hint service_call:technician_status).
+--   the company, else the deal); in addition the call's technician reads it and changes its status only (below).
 -- * A person's write (invoker app.service_calls_links_check): a new call names a contact or a company (hint
 --   service_call:customer); every record, asset and ticket it links is live and read by the person (hint
 --   service_call:link); source 'ticket' needs the ticket and 'deal' the deal (hint service_call:source); a picked type is an
 --   active type of the business (hint service_call:type).
+-- Review fixes (L1-L4) and the delta review:
+-- * L1, the technician's path: app.field_service_technician = the call's technician is the caller and an active non-viewer
+--   member by app.membership_role (a suspended person, a viewer, a closed business or a session that still owes the second
+--   step get nothing); PRM-03 custom roles do not narrow it. The technician reads the call; updates it only while
+--   app.can_write, the plan key holds (app.field_service_key_check) and the customer record is live
+--   (app.field_service_customer_live, L3), and then changes the status only (definer app.service_calls_guard, hint
+--   service_call:technician_status; the guard also refuses with 42501, behind the policy, a technician no longer active or
+--   a call whose customer is in the recycle bin).
+-- * L2, one customer: on a person's write (auth.uid() set, trigger depth 1) whenever the customer, the asset, the ticket or
+--   the deal changes, definer app.service_calls_customer_match (trigger service_calls_zz_customer_match, after the links
+--   check) requires: the asset fits the call's customer (app.field_service_asset_fits: the asset's contact is the call's
+--   contact, or the asset's company is the call's company; hint service_call:asset_customer); the ticket and the deal are
+--   the same customer (app.field_service_same_customer, definer, no grants, read within the business whatever the person
+--   reads: each side is its contact and its companies, its own company and its contact's company; when both sides have a
+--   contact they are equal, otherwise the company sets share one; a side with neither never matches; hints
+--   service_call:ticket_customer / service_call:deal_customer). From the asset side, definer app.assets_live_calls_check
+--   (trigger assets_zz_live_calls) refuses a person's change of an asset's contact or company while a live call (not done,
+--   not cancelled) names the asset and the asset would no longer fit that call (hint asset:live_call_customer). Server
+--   writes inside another trigger (a merge moves assets and then calls; a purge's set-null) are not judged.
+-- * L3: a customer record in the recycle bin makes its calls read-only for everyone, the technician too.
+-- * L4: the technician of a live call reads the call's asset while it still fits the call's customer
+--   (app.field_service_technician_asset, a branch of FSM-01's assets_select).
 -- * Privacy, merge: as assets (former_contact_id / former_company_id kept by BEFORE DELETE triggers on contacts and
 --   companies; an `erase` audit entry empties the calls' description and erases their history; a merge moves the
 --   duplicate's calls).
@@ -158,19 +179,50 @@ $$;
 revoke all on function app.field_service_technician(uuid, uuid) from public, anon;
 grant execute on function app.field_service_technician(uuid, uuid) to authenticated, service_role;
 
--- The technician of a live call (not done, not cancelled) on an asset reads that asset (review L4; definer, so the assets
--- policy never reads service_calls through its own RLS)
+-- The one rule for "the asset belongs to the call's customer" (L2; pure): the asset's contact is the call's contact, or the
+-- asset's company is the call's company. Used by the call's check, the asset's check and the technician's asset read.
+create or replace function app.field_service_asset_fits(p_asset_contact uuid, p_asset_company uuid, p_call_contact uuid, p_call_company uuid)
+returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce((p_call_contact is not null and p_asset_contact = p_call_contact)
+               or (p_call_company is not null and p_asset_company = p_call_company), false);
+$$;
+revoke all on function app.field_service_asset_fits(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- The technician of a live call (not done, not cancelled) on an asset reads that asset while the asset still belongs to the
+-- call's customer (review L4; definer, so the assets policy never reads service_calls through its own RLS)
 create or replace function app.field_service_technician_asset(p_org uuid, p_asset uuid) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select exists (select 1 from public.service_calls sc
+                   join public.assets a on a.organization_id = sc.organization_id and a.id = sc.asset_id
                   where sc.organization_id = p_org and sc.asset_id = p_asset
-                    and sc.technician_id = auth.uid() and sc.status not in ('done', 'cancelled'))
+                    and sc.technician_id = auth.uid() and sc.status not in ('done', 'cancelled')
+                    and app.field_service_asset_fits(a.contact_id, a.company_id, sc.contact_id, sc.company_id))
      and app.field_service_technician(p_org, auth.uid());
 $$;
 revoke all on function app.field_service_technician_asset(uuid, uuid) from public, anon;
 grant execute on function app.field_service_technician_asset(uuid, uuid) to authenticated, service_role;
+
+-- The call's customer record is live (L3): a record in the recycle bin makes the call read-only for its technician too, as
+-- app.field_service_editable already makes it for everyone else. A call whose customer was purged (no record left) is not
+-- held back by this rule.
+create or replace function app.field_service_customer_live(p_org uuid, p_contact uuid, p_company uuid, p_deal uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select case
+    when p_contact is not null then exists (select 1 from public.contacts c where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null)
+    when p_company is not null then exists (select 1 from public.companies c where c.organization_id = p_org and c.id = p_company and c.deleted_at is null)
+    when p_deal is not null then exists (select 1 from public.deals d where d.organization_id = p_org and d.id = p_deal and d.deleted_at is null)
+    else true
+  end;
+$$;
+revoke all on function app.field_service_customer_live(uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function app.field_service_customer_live(uuid, uuid, uuid, uuid) to authenticated, service_role;
 
 do $$
 begin
@@ -193,9 +245,11 @@ begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'service_calls' and policyname = 'service_calls_update') then
     create policy service_calls_update on public.service_calls for update to authenticated
       using (app.field_service_editable(organization_id, contact_id, company_id, deal_id)
-             or (app.field_service_technician(organization_id, technician_id) and app.can_write(organization_id)))
+             or (app.field_service_technician(organization_id, technician_id) and app.can_write(organization_id)
+                 and app.field_service_customer_live(organization_id, contact_id, company_id, deal_id)))
       with check (app.field_service_editable(organization_id, contact_id, company_id, deal_id)
-                  or (app.field_service_technician(organization_id, technician_id) and app.can_write(organization_id)));
+                  or (app.field_service_technician(organization_id, technician_id) and app.can_write(organization_id)
+                      and app.field_service_customer_live(organization_id, contact_id, company_id, deal_id)));
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'service_calls' and policyname = 'service_calls_delete') then
     create policy service_calls_delete on public.service_calls for delete to authenticated
@@ -229,6 +283,15 @@ language plpgsql security definer
 set search_path = ''
 as $$
 begin
+  -- checked before the outsider pass below, so a technician whose membership is no longer active is refused here too
+  if tg_op = 'UPDATE' and auth.uid() is not null and pg_trigger_depth() = 1
+     and old.technician_id = auth.uid()
+     and not app.field_service_editable(old.organization_id, old.contact_id, old.company_id, old.deal_id)
+     and (not app.field_service_technician(old.organization_id, old.technician_id)
+          or not app.field_service_customer_live(old.organization_id, old.contact_id, old.company_id, old.deal_id)) then
+    -- defence in depth behind the update policy: a technician no longer active, or a customer in the recycle bin (L3)
+    raise exception 'the technician may not change this call' using errcode = '42501';
+  end if;
   -- an outsider gets RLS's plain 42501 next
   if auth.uid() is not null and not app.is_member(new.organization_id) then
     return new;
@@ -240,12 +303,6 @@ begin
     raise exception 'the technician is not an active member' using errcode = 'P0001', hint = 'service_call:technician';
   end if;
   -- the technician who may not edit the customer record changes the status only (a person's direct write)
-  if tg_op = 'UPDATE' and auth.uid() is not null and pg_trigger_depth() = 1
-     and old.technician_id = auth.uid()
-     and not app.field_service_editable(old.organization_id, old.contact_id, old.company_id, old.deal_id)
-     and not app.field_service_technician(old.organization_id, old.technician_id) then
-    raise exception 'the technician is no longer an active member' using errcode = '42501';
-  end if;
   if tg_op = 'UPDATE' and auth.uid() is not null and pg_trigger_depth() = 1
      and old.technician_id = auth.uid()
      and not app.field_service_editable(old.organization_id, old.contact_id, old.company_id, old.deal_id)
@@ -307,31 +364,6 @@ begin
      and not exists (select 1 from public.tickets t where t.organization_id = new.organization_id and t.id = new.ticket_id and t.deleted_at is null) then
     raise exception 'the ticket cannot be linked' using errcode = 'P0001', hint = 'service_call:link';
   end if;
-  -- L2: the asset, the ticket and the deal belong to the call's own customer (judged whenever a link or the customer changes)
-  if tg_op = 'INSERT' or row(new.contact_id, new.company_id, new.deal_id, new.asset_id, new.ticket_id)
-                         is distinct from row(old.contact_id, old.company_id, old.deal_id, old.asset_id, old.ticket_id) then
-    if new.asset_id is not null and not exists (
-         select 1 from public.assets a
-          where a.organization_id = new.organization_id and a.id = new.asset_id
-            and ((new.contact_id is not null and a.contact_id = new.contact_id)
-                 or (new.company_id is not null and a.company_id = new.company_id))) then
-      raise exception 'the asset belongs to another customer' using errcode = 'P0001', hint = 'service_call:asset_customer';
-    end if;
-    if new.ticket_id is not null and exists (
-         select 1 from public.tickets t
-          where t.organization_id = new.organization_id and t.id = new.ticket_id
-            and ((t.contact_id is not null and new.contact_id is not null and t.contact_id <> new.contact_id)
-                 or (t.company_id is not null and new.company_id is not null and t.company_id <> new.company_id))) then
-      raise exception 'the ticket belongs to another customer' using errcode = 'P0001', hint = 'service_call:ticket_customer';
-    end if;
-    if new.deal_id is not null and exists (
-         select 1 from public.deals d
-          where d.organization_id = new.organization_id and d.id = new.deal_id
-            and ((d.contact_id is not null and new.contact_id is not null and d.contact_id <> new.contact_id)
-                 or (d.company_id is not null and new.company_id is not null and d.company_id <> new.company_id))) then
-      raise exception 'the deal belongs to another customer' using errcode = 'P0001', hint = 'service_call:deal_customer';
-    end if;
-  end if;
   if tg_op = 'INSERT' and ((new.source = 'ticket' and new.ticket_id is null) or (new.source = 'deal' and new.deal_id is null)) then
     raise exception 'the source does not match the links' using errcode = 'P0001', hint = 'service_call:source';
   end if;
@@ -347,6 +379,103 @@ grant execute on function app.service_calls_links_check() to authenticated;
 create or replace trigger service_calls_links_check
   before insert or update of contact_id, company_id, deal_id, asset_id, ticket_id, type_id on public.service_calls
   for each row execute function app.service_calls_links_check();
+
+-- L2, positive "same customer" rule for a ticket or a deal (definer, no grants; read within the business whatever the
+-- caller reads, so a ticket or deal the person cannot read is judged like any other). Each side is its contact (may be
+-- null) and its companies: its own company and its contact's company. Same customer = when both sides have a contact, the
+-- contacts are equal; otherwise the two sets of companies share one. A side with neither a contact nor a company never
+-- matches.
+create or replace function app.field_service_same_customer(p_org uuid, p_contact uuid, p_company uuid, p_other_contact uuid, p_other_company uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  with a as (
+    select array_remove(array[p_company,
+             (select c.company_id from public.contacts c where c.organization_id = p_org and c.id = p_contact)], null) as companies),
+  b as (
+    select array_remove(array[p_other_company,
+             (select c.company_id from public.contacts c where c.organization_id = p_org and c.id = p_other_contact)], null) as companies)
+  select case when p_contact is not null and p_other_contact is not null then p_contact = p_other_contact
+              else coalesce(a.companies && b.companies, false) end
+    from a, b;
+$$;
+revoke all on function app.field_service_same_customer(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- L2: the asset, the ticket and the deal belong to the call's own customer, judged on a person's write (auth.uid() set,
+-- trigger depth 1: a merge, a purge's set-null or an erasure moves records one by one and is never refused) whenever the
+-- customer, the asset, the ticket or the deal changes. Definer, so records the person cannot read are judged too; it fires
+-- after service_calls_links_check (name order), so an unreadable link answers service_call:link first.
+create or replace function app.service_calls_customer_match() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_contact uuid;
+  v_company uuid;
+begin
+  if auth.uid() is null or pg_trigger_depth() > 1 or not app.is_member(new.organization_id) then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and row(new.contact_id, new.company_id, new.deal_id, new.asset_id, new.ticket_id)
+                          is not distinct from row(old.contact_id, old.company_id, old.deal_id, old.asset_id, old.ticket_id) then
+    return new;
+  end if;
+  if new.asset_id is not null and not exists (
+       select 1 from public.assets a
+        where a.organization_id = new.organization_id and a.id = new.asset_id
+          and app.field_service_asset_fits(a.contact_id, a.company_id, new.contact_id, new.company_id)) then
+    raise exception 'the asset belongs to another customer' using errcode = 'P0001', hint = 'service_call:asset_customer';
+  end if;
+  if new.ticket_id is not null then
+    select t.contact_id, t.company_id into v_contact, v_company
+      from public.tickets t where t.organization_id = new.organization_id and t.id = new.ticket_id;
+    if not app.field_service_same_customer(new.organization_id, new.contact_id, new.company_id, v_contact, v_company) then
+      raise exception 'the ticket belongs to another customer' using errcode = 'P0001', hint = 'service_call:ticket_customer';
+    end if;
+  end if;
+  if new.deal_id is not null then
+    select d.contact_id, d.company_id into v_contact, v_company
+      from public.deals d where d.organization_id = new.organization_id and d.id = new.deal_id;
+    if not app.field_service_same_customer(new.organization_id, new.contact_id, new.company_id, v_contact, v_company) then
+      raise exception 'the deal belongs to another customer' using errcode = 'P0001', hint = 'service_call:deal_customer';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.service_calls_customer_match() from public, anon, authenticated, service_role;
+create or replace trigger service_calls_zz_customer_match
+  before insert or update of contact_id, company_id, deal_id, asset_id, ticket_id on public.service_calls
+  for each row execute function app.service_calls_customer_match();
+
+-- The asset side of L2: a person never moves an asset to another customer while a live call (not done, not cancelled)
+-- names it and the asset would no longer belong to that call's customer (definer: reads every call of the business; a
+-- server write made inside another trigger, such as a merge that moves the asset and then its calls, is not judged).
+create or replace function app.assets_live_calls_check() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or pg_trigger_depth() > 1 or not app.is_member(new.organization_id) then
+    return new;
+  end if;
+  if row(new.contact_id, new.company_id) is not distinct from row(old.contact_id, old.company_id) then
+    return new;
+  end if;
+  if exists (select 1 from public.service_calls sc
+              where sc.organization_id = new.organization_id and sc.asset_id = new.id
+                and sc.status not in ('done', 'cancelled')
+                and not app.field_service_asset_fits(new.contact_id, new.company_id, sc.contact_id, sc.company_id)) then
+    raise exception 'a live service call names this asset for its current customer' using errcode = 'P0001',
+      hint = 'asset:live_call_customer';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.assets_live_calls_check() from public, anon, authenticated, service_role;
+create or replace trigger assets_zz_live_calls before update of contact_id, company_id on public.assets
+  for each row execute function app.assets_live_calls_check();
 
 -- The types' guard: the cap, and a type a call uses is never removed (reads the calls, so attached once they exist)
 create or replace function app.service_call_types_guard() returns trigger
