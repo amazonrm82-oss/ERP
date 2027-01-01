@@ -1,5 +1,6 @@
 import "server-only";
 
+import { readLimitedBody } from "@/features/ad-leads/read-body";
 import { notAVisit } from "@/features/landing/measure";
 import { errorCode } from "@/lib/db-read";
 import { clientIp, keyedIpHash } from "@/lib/keyed-ip-hash";
@@ -82,6 +83,9 @@ export type PortalTicketReply =
 
 const MAX_TICKET_BYTES = 16 * 1024;
 
+/** The ticket form's 429 body, the same from the handler and from OPS-02's shared guard in the route (RVW-276 (b)). */
+export const PORTAL_TICKET_RATE_LIMITED: PortalTicketReply = { ok: false, reason: "rate_limited", message: RATE_LIMITED_TEXT };
+
 const json = (status: number, reply: PortalTicketReply) =>
   Response.json(reply, { status, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 
@@ -95,12 +99,13 @@ export async function handlePortalTicketSubmit(request: Request, token: string):
   if (!PORTAL_LINK_TOKEN.test(token)) return markNotFound(json(404, { ok: false, reason: "not_found" }));
   const service = createServiceClient();
   if (!service) return json(503, { ok: false, reason: "not_configured" });
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_TICKET_BYTES) return json(413, { ok: false, reason: "too_large" });
+  // RVW-276 (c): read as a stream and stop at 16 KB of bytes, also without a content-length header
+  const bytes = await readLimitedBody(request, MAX_TICKET_BYTES).catch(() => undefined);
+  if (bytes === null) return json(413, { ok: false, reason: "too_large" });
   let ticket: ReturnType<typeof portalTicketFrom>;
   try {
-    const raw = await request.text();
-    if (raw.length > MAX_TICKET_BYTES) return json(413, { ok: false, reason: "too_large" });
-    ticket = portalTicketFrom(JSON.parse(raw));
+    if (!bytes) throw new Error("unreadable");
+    ticket = portalTicketFrom(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
     ticket = null;
   }
@@ -119,7 +124,7 @@ export async function handlePortalTicketSubmit(request: Request, token: string):
     return json(500, { ok: false, reason: "error" });
   }
   const reply = (data && typeof data === "object" && !Array.isArray(data) ? data : {}) as { status?: unknown; rate_limited?: unknown; field?: unknown };
-  if (reply.rate_limited === true) return rateLimitedJson({ ok: false, reason: "rate_limited", message: RATE_LIMITED_TEXT });
+  if (reply.rate_limited === true) return rateLimitedJson(PORTAL_TICKET_RATE_LIMITED, { headers: { "Referrer-Policy": "no-referrer" } });
   if (reply.status === "received") return json(200, { ok: true });
   if (reply.status === "unavailable") return json(409, { ok: false, reason: "unavailable" });
   if (reply.status === "invalid") return json(400, { ok: false, reason: "invalid", field: reply.field === "body" ? "body" : "subject" });
