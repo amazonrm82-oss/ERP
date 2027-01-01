@@ -1,4 +1,4 @@
-// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() (last defined in migration ai_reply_draft)
+// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() (last defined in migration ai_merge_report_questions)
 // (tests/unit/ai-layer.test.ts reads the migration and compares); every kind is 1 credit (owner (691) א) but the document
 // scan, 2 (owner (866) ב). The model tier
 // is the app's only (owner (692) ג): short actions go to the Haiku model, summaries to the Sonnet model
@@ -36,6 +36,12 @@ export const AI_ACTIONS = {
   // AIX-05 (owner 1141 ב): a DRAFT reply to the customer's latest WhatsApp messages from the business's own knowledge text; the
   // rep edits and sends it through the existing path, nothing is sent automatically. 1 credit. Migration ai_reply_draft.
   reply_draft: { credits: 1, tier: "short" },
+  // AI-08 (owner 1141 ב): a question about the reports mapped to one built-in report and its filters (the report runs with the
+  // person's own session; the model never sees its numbers). 1 credit. Migration ai_merge_report_questions.
+  report_question: { credits: 1, tier: "short" },
+  // AI-08: the duplicate pairs the existing rules found, ranked and explained, with which values to keep (the merge stays the
+  // merge screen). 1 credit. Migration ai_merge_report_questions.
+  merge_suggest: { credits: 1, tier: "short" },
 } as const satisfies Record<string, { credits: number; tier: AiModelTier }>;
 
 export type AiAction = keyof typeof AI_ACTIONS;
@@ -64,6 +70,8 @@ export const AI_ACTION_LABELS: Record<AiAction, string> = {
   document_scan: "סריקת מסמך",
   list_filter: "סינון בשפה חופשית",
   reply_draft: "טיוטת תשובה ללקוח",
+  report_question: "שאלה על הדוחות",
+  merge_suggest: "הצעות מיזוג",
 };
 
 /**

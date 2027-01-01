@@ -8,6 +8,8 @@ import { LockedState } from "@/components/ui/locked-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { canSeeCleanup, cleanupMatchText, CLEANUP_LIST_LIMIT, rareOptionText } from "@/features/data-quality/cleanup";
 import { getCleanupSuggestions } from "@/features/data-quality/cleanup-queries";
+import { AiMergeSuggestions } from "@/features/data-quality/components/ai-merge-suggestions";
+import { aiFilterOffered } from "@/features/list-filters/ai-filter-offered";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
@@ -22,7 +24,7 @@ type Props = { params: Promise<{ orgId: string }> };
 const linkClass = "font-medium text-ink underline-offset-4 hover:underline";
 const actionClass = "text-sm font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
 
-function Group({ id, title, total, shown, empty, note, children }: { id: string; title: string; total: number; shown: number; empty: string; note?: string; children: ReactNode }) {
+function Group({ id, title, total, shown, empty, note, top, children }: { id: string; title: string; total: number; shown: number; empty: string; note?: string; top?: ReactNode; children: ReactNode }) {
   return (
     <Card aria-labelledby={id}>
       <CardHeader id={id} title={`${title} (${formatNumber(total)})`} />
@@ -32,6 +34,7 @@ function Group({ id, title, total, shown, empty, note, children }: { id: string;
         </CardBody>
       ) : (
         <>
+          {top}
           <ul className="divide-y divide-line">{children}</ul>
           {total > shown || note ? (
             <CardBody className="border-t border-line">
@@ -62,7 +65,7 @@ export default async function CleanupPage({ params }: Props) {
       </>
     );
   }
-  const [read, terms] = await Promise.all([getCleanupSuggestions(orgId), getOrgTerms(orgId)]);
+  const [read, terms, aiOn] = await Promise.all([getCleanupSuggestions(orgId), getOrgTerms(orgId), aiFilterOffered(orgId)]);
   if (!read.ok) {
     return (
       <>
@@ -102,6 +105,8 @@ export default async function CleanupPage({ params }: Props) {
           total={data.duplicates.count}
           shown={data.duplicates.items.length}
           empty="לא נמצאו כפילויות ברשומות שנוספו ב-30 הימים האחרונים."
+          // AI-08: rank and explain the pairs the rule found, while AI is on and open
+          top={aiOn ? <AiMergeSuggestions orgId={orgId} canMerge={context.canDelete} /> : undefined}
           note="רשומה שנוספה ב-30 הימים האחרונים ויש לפניה רשומה מאותו סוג עם אותו טלפון או אימייל (בחברה: ח.פ., טלפון, אימייל או שם). במיזוג נשארת הרשומה הוותיקה."
         >
           {data.duplicates.items.map((item) => (

@@ -100,9 +100,11 @@ describe("AI reply draft knowledge (AIX-05, 1141 ב)", () => {
   });
 });
 
-describe("reply_draft weighs 1 credit (AIX-05)", () => {
-  it("app.ai_action_credits() holds reply_draft: 1", async () => {
+describe("reply_draft, report_question and merge_suggest weigh 1 credit each (AIX-05, AI-08)", () => {
+  it("app.ai_action_credits() holds them", async () => {
     const table = await asAdmin(async (q) => (await q<{ t: Record<string, number> }>("select app.ai_action_credits() as t")).rows[0].t);
     expect(table.reply_draft).toBe(1);
+    expect(table.report_question).toBe(1);
+    expect(table.merge_suggest).toBe(1);
   });
 });

@@ -1768,6 +1768,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_merge_credit_scope_lock.sql",
       // AIX-05 redefines app.ai_action_credits() of _ai_list_filter.sql last (reply_draft)
       "_ai_reply_draft.sql",
+      // AI-08 redefines app.ai_action_credits() of _ai_reply_draft.sql last (report_question, merge_suggest)
+      "_ai_merge_report_questions.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

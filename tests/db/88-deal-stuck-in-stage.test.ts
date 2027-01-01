@@ -912,6 +912,8 @@ const RERUN = [
   migrationFile("_merge_credit_scope_lock.sql"),
   // AIX-05: app.ai_action_credits() last (reply_draft)
   migrationFile("_ai_reply_draft.sql"),
+  // AI-08: app.ai_action_credits() last (report_question, merge_suggest)
+  migrationFile("_ai_merge_report_questions.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

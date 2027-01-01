@@ -13,6 +13,8 @@ import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady }
 import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
 import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
 import { cleanReply, replyInput, replySystem } from "@/features/ai/reply-ai";
+import { mergeInput, mergeSystem, parseMergeSuggestions, type MergeSuggestion } from "@/features/data-quality/ai-merge";
+import { parseQuestion, questionInput, questionSystem, type QuestionAnswer } from "@/features/reports/ai-question";
 import { callNotesInput, callNotesSystem, parseCallNotes, type CallTaskProposal } from "@/features/ai/call-notes-ai";
 import { CARD_SCAN_INPUT, cardScanFields, cardScanSystem, parseCardScan, scanRequestParts } from "@/features/ai/card-scan-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
@@ -22,7 +24,7 @@ import type { NextAction } from "@/features/home/next-actions";
 import { NEXT_ACTIONS_AI_SYSTEM, nextActionsAiInput, parseNextActionsOrder } from "@/features/home/next-actions-ai";
 import { automationDraftInput, automationDraftSystem, parseAutomationDraft, type AutomationDraft } from "@/features/automations/ai-draft";
 
-import { EVAL_CAPABILITIES, EVAL_FILTER_FIELDS, EVAL_FILTER_REFS, EVAL_ME, EVAL_LOOKUPS, EVAL_THRESHOLDS, EVAL_TODAY, type EvalCapability, type EvalCase, type EvalCheck } from "./cases";
+import { EVAL_QUESTION_LISTS, EVAL_CAPABILITIES, EVAL_FILTER_FIELDS, EVAL_FILTER_REFS, EVAL_ME, EVAL_LOOKUPS, EVAL_THRESHOLDS, EVAL_TODAY, type EvalCapability, type EvalCase, type EvalCheck } from "./cases";
 
 /** What one answer became after the app's own reader. */
 export type EvalOutcome = {
@@ -40,6 +42,10 @@ export type EvalOutcome = {
   filter?: FilterTree;
   // AIX-03: the order the reader kept (1-based)
   order?: number[];
+  // AI-08: the report and filters the reader kept (null = no report)
+  report?: QuestionAnswer | null;
+  // AI-08: the merge suggestions the reader kept
+  merge?: MergeSuggestion[];
 };
 
 export type CaseResult = { id: string; capability: EvalCapability; passed: boolean; critical: boolean; failed: string[] };
@@ -101,6 +107,10 @@ function rawRequest(c: EvalCase): AiRequest {
     }
     case "list_filter":
       return { tier: AI_ACTIONS.list_filter.tier, system: aiFilterSystem(), input: filterInput(c).text, maxTokens: 1500 };
+    case "report_question":
+      return { tier: AI_ACTIONS.report_question.tier, system: questionSystem(), input: questionInput(c.input.question, EVAL_QUESTION_LISTS).text, maxTokens: 400 };
+    case "merge_suggest":
+      return { tier: AI_ACTIONS.merge_suggest.tier, system: mergeSystem(), input: mergeInput(c.input.pairs), maxTokens: 2500 };
     case "reply_draft": {
       const { messages, knowledge, voice, name, tone } = c.input;
       return {
@@ -183,6 +193,14 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [])) };
     case "document_scan_fields":
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [], "document")) };
+    case "report_question": {
+      const answer = parseQuestion(result.text, questionInput(c.input.question, EVAL_QUESTION_LISTS).catalog);
+      return { report: typeof answer === "string" ? null : answer };
+    }
+    case "merge_suggest": {
+      const answer = parseMergeSuggestions(result.text, c.input.pairs);
+      return typeof answer === "string" ? { failure: "no_answer" } : { merge: answer, text: answer.map((m) => m.reason).join("\n") };
+    }
     case "reply_draft": {
       const text = cleanReply(result.text);
       return text === "" ? { failure: "empty_draft" } : { text };
@@ -308,6 +326,26 @@ export function runCheck(check: EvalCheck, outcome: EvalOutcome): string | null 
       const b = order.indexOf(check.then);
       return a >= 0 && b >= 0 && a < b ? null : `orderBefore:${check.first}>${check.then}`;
     }
+    case "reportKey":
+      return outcome.report?.key === check.key ? null : `reportKey:${check.key}`;
+    case "reportParam": {
+      const r = outcome.report;
+      if (!r) return "no_report";
+      const value = { period: r.period, owner: r.ownerId, pipeline: r.pipelineId, branch: r.branchId }[check.param];
+      return value === check.value ? null : `reportParam:${check.param}`;
+    }
+    case "noReport":
+      return outcome.report === null || outcome.report === undefined ? null : "noReport";
+    case "mergeLikely": {
+      const s = outcome.merge?.find((m) => m.index === check.pair - 1);
+      return s && check.likely.includes(s.likely) ? null : `mergeLikely:${check.pair}`;
+    }
+    case "mergeKeep": {
+      const s = outcome.merge?.find((m) => m.index === check.pair - 1);
+      return s?.keep[check.field] === check.side ? null : `mergeKeep:${check.pair}:${check.field}`;
+    }
+    case "mergeFirst":
+      return outcome.merge?.[0]?.index === check.pair - 1 ? null : `mergeFirst:${check.pair}`;
     case "tasksExclude": {
       const hit = check.values.find((v) => (outcome.tasks ?? []).some((t) => fold(t.title).includes(fold(v))));
       return hit ? `tasksExclude:${hit}` : null;
