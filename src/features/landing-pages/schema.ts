@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { optionalText } from "@/lib/validation";
 
-import { blockFromInput, landingBlocksProblem, MAX_BLOCKS, MAX_BUTTON_LABEL, MAX_HEADLINE, MAX_NAME, MAX_SUBHEADLINE, MAX_THANKS } from "./model";
+import { blockFromInput, HIDDEN_CHARACTERS, landingBlocksProblem, landingTextOk, MAX_BLOCKS, MAX_BUTTON_LABEL, MAX_HEADLINE, MAX_NAME, MAX_SUBHEADLINE, MAX_THANKS } from "./model";
 import { LANDING_TEMPLATE_KEYS, type LandingBlock } from "./templates";
 
 // CMP-06: a landing page's settings, as the editor sends them. The database checks the same rules again.
@@ -21,10 +21,12 @@ export const newLandingPageSchema = z.object({
 export const landingPageSchema = z.object({
   name: z.preprocess(oneLine, z.string().min(1, "יש לתת שם פנימי לדף.").max(MAX_NAME, `עד ${MAX_NAME} תווים.`)),
   template: templateSchema,
-  headline: z.preprocess(oneLine, z.string().min(1, "יש לכתוב כותרת.").max(MAX_HEADLINE, `עד ${MAX_HEADLINE} תווים.`)),
-  subheadline: z.preprocess(oneLine, optionalText(MAX_SUBHEADLINE, `עד ${MAX_SUBHEADLINE} תווים.`)),
-  button_label: z.preprocess(oneLine, z.string().min(1, "יש לכתוב מה כתוב על הכפתור.").max(MAX_BUTTON_LABEL, `עד ${MAX_BUTTON_LABEL} תווים.`)),
-  thanks_text: z.preprocess(oneLine, optionalText(MAX_THANKS, `עד ${MAX_THANKS} תווים.`)),
+  headline: z.preprocess(oneLine, z.string().min(1, "יש לכתוב כותרת.").max(MAX_HEADLINE, `עד ${MAX_HEADLINE} תווים.`)).refine((v) => landingTextOk(v), HIDDEN_CHARACTERS),
+  subheadline: z.preprocess(oneLine, optionalText(MAX_SUBHEADLINE, `עד ${MAX_SUBHEADLINE} תווים.`)).refine((v) => landingTextOk(v), HIDDEN_CHARACTERS),
+  button_label: z
+    .preprocess(oneLine, z.string().min(1, "יש לכתוב מה כתוב על הכפתור.").max(MAX_BUTTON_LABEL, `עד ${MAX_BUTTON_LABEL} תווים.`))
+    .refine((v) => landingTextOk(v), HIDDEN_CHARACTERS),
+  thanks_text: z.preprocess(oneLine, optionalText(MAX_THANKS, `עד ${MAX_THANKS} תווים.`)).refine((v) => landingTextOk(v), HIDDEN_CHARACTERS),
   show_phone: z.boolean(),
   show_whatsapp: z.boolean(),
   show_form: z.boolean(),
@@ -47,6 +49,7 @@ export function blocksFromForm(formData: FormData): { ok: true; blocks: LandingB
     blocks.push(block);
   }
   const problem = landingBlocksProblem(blocks);
+  if (problem === "hidden") return { ok: false, message: HIDDEN_CHARACTERS };
   if (problem === "title") return { ok: false, message: "כותרת של קטע היא עד 80 תווים." };
   if (problem) return { ok: false, message: "טקסט של קטע הוא עד 1,000 תווים." };
   return { ok: true, blocks };

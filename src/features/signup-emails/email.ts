@@ -40,7 +40,7 @@ export type SignupEmail = { subject: string; text: string; links: string[] };
 // WEB-05 review: control characters, soft hyphen, Arabic letter mark, Mongolian vowel separator, zero-width and direction
 // characters, word joiners and invisible operators, variation selectors, the BOM and tag characters (=
 // app.signup_invisible_class; shared fixture tests/unit/fixtures/signup-names.json)
-const INVISIBLE_CLASS =
+export const INVISIBLE_CLASS =
   "[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufe00-\\ufe0f\\ufeff\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]";
 const INVISIBLE = new RegExp(INVISIBLE_CLASS, "u");
 const INVISIBLE_ALL = new RegExp(INVISIBLE_CLASS, "gu");

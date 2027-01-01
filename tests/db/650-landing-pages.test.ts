@@ -181,12 +181,50 @@ describe("landing pages (CMP-06)", () => {
     expect(ok).toEqual({ a: true, b: false });
   });
 
+  it("no control, format, direction or zero-width character in any text (review L3)", async () => {
+    const hidden = ["\u200f", "\u202e", "\ufeff", "\u2066", "\u200b", "\u061c", "\u00ad", "\u2060", "\u{e0001}"];
+    for (const ch of hidden) {
+      const label = ch.codePointAt(0)?.toString(16);
+      for (const col of ["headline", "subheadline", "button_label", "thanks_text"]) {
+        expect((await pgError(setPage(`${col} = $2`, [`א${ch}ב`]))).code, `${col} ${label}`).toBe("23514");
+      }
+      expect((await pgError(setPage("blocks = $2::jsonb", [JSON.stringify([{ title: `א${ch}ב`, body: "x" }])]))).code, `title ${label}`).toBe("23514");
+      expect((await pgError(setPage("blocks = $2::jsonb", [JSON.stringify([{ body: `שורה${ch}\nשניה` }])]))).code, `body ${label}`).toBe("23514");
+    }
+    // a line break stays allowed in a block body only
+    await setPage("blocks = $2::jsonb", [JSON.stringify(BLOCKS)]);
+    expect((await pgError(setPage("headline = $2", ["א\nב"]))).code).toBe("23514");
+    const rule = await asAdmin((q) =>
+      one<{ a: boolean; b: boolean; c: boolean }>(q, "select app.landing_page_text_ok($1, true) as a, app.landing_page_text_ok($1, false) as b, app.landing_page_text_ok(null, false) as c", ["א\nב"]),
+    );
+    expect(rule).toEqual({ a: true, b: false, c: true });
+  });
+
   it("the lead owner is an active member who is not a viewer", async () => {
     expect((await pgError(setPage("assign_mode = 'owner', owner_id = $2", [viewer.id]))).hint).toBe("landing_page:owner");
     expect((await pgError(setPage("assign_mode = 'owner', owner_id = $2", [outsider.id]))).hint).toBe("landing_page:owner");
     await setPage("assign_mode = 'owner', owner_id = $2", [member.id]);
     const form = await asAdmin((q) => one<{ owner_id: string; assign_mode: string; name: string }>(q, "select owner_id, assign_mode, name from public.forms where landing_page_id = $1", [page.id]));
     expect(form).toEqual({ owner_id: member.id, assign_mode: "owner", name: "דף נחיתה: קמפיין קיץ" });
+    // a member who is suspended, or becomes a viewer, is cleared from the page and its form (review L2, as BIZ-01)
+    for (const change of ["role = 'viewer', seat_type = 'view'", "status = 'suspended'"]) {
+      await setPage("owner_id = $2", [member.id]);
+      await asAdmin((q) => q(`update public.memberships set ${change} where organization_id = $1 and user_id = $2`, [org, member.id]));
+      const after = await asAdmin((q) =>
+        one<{ p: string | null; f: string | null }>(
+          q,
+          "select l.owner_id as p, f.owner_id as f from public.landing_pages l join public.forms f on f.landing_page_id = l.id where l.id = $1",
+          [page.id],
+        ),
+      );
+      expect(after, change).toEqual({ p: null, f: null });
+      await asAdmin((q) => q("update public.memberships set role = 'member', seat_type = 'full', status = 'active' where organization_id = $1 and user_id = $2", [org, member.id]));
+    }
+    // another member's change leaves the page alone
+    await setPage("owner_id = $2", [member.id]);
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, manager.id]));
+    expect(await asAdmin((q) => one<{ o: string }>(q, "select owner_id as o from public.landing_pages where id = $1", [page.id]))).toEqual({ o: member.id });
+    await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, manager.id]));
     await setPage("assign_mode = 'round_robin', owner_id = null, name = 'קמפיין חורף'");
     expect(await asAdmin((q) => one<{ n: string; o: string | null }>(q, "select name as n, owner_id as o from public.forms where landing_page_id = $1", [page.id]))).toEqual({
       n: "דף נחיתה: קמפיין חורף",
@@ -267,7 +305,7 @@ describe("landing pages (CMP-06)", () => {
     const grants = await asAdmin(async (q) =>
       (
         await q<{ f: string; r: string }>(
-          `select f, r from unnest(array['app.landing_page_open(public.landing_pages)', 'app.landing_page_sender(uuid,text)', 'app.landing_pages_check()', 'app.landing_pages_sync_form()']) f
+          `select f, r from unnest(array['app.landing_page_open(public.landing_pages)', 'app.landing_page_sender(uuid,text)', 'app.landing_pages_check()', 'app.landing_pages_sync_form()', 'app.memberships_landing_page_owner_off()']) f
             cross join unnest(array['anon', 'authenticated', 'service_role']) r where has_function_privilege(r, f::regprocedure, 'execute')`,
         )
       ).rows,

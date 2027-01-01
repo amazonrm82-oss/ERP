@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { blockFromInput, landingBlocksProblem, MAX_BLOCKS, readBlocks } from "@/features/landing-pages/model";
+import { blockFromInput, HIDDEN_CHARACTERS, landingBlocksProblem, landingTextOk, MAX_BLOCKS, readBlocks } from "@/features/landing-pages/model";
 import { publicLandingPageFrom } from "@/features/landing-pages/public";
 import { blocksFromForm, landingPageSchema, newLandingPageSchema } from "@/features/landing-pages/schema";
 import { LANDING_TEMPLATE_KEYS, LANDING_TEMPLATES, landingTemplate } from "@/features/landing-pages/templates";
@@ -89,6 +89,32 @@ describe("landing page blocks (mirror of app.landing_page_blocks_ok)", () => {
     titleOnly.set("block_title_1", "בלי טקסט");
     expect(blocksFromForm(titleOnly).ok).toBe(false);
     expect(readBlocks([{ body: "x" }, { title: 3, body: "y" }, "z", { body: "" }])).toEqual([{ body: "x" }, { body: "y" }]);
+  });
+
+  it("refuses format, direction and zero-width characters like the database (review L3)", () => {
+    for (const ch of ["\u200f", "\u202e", "\ufeff", "\u2066", "\u200b", "\u061c", "\u00ad", "\u2060", "\u{e0001}"]) {
+      expect(landingTextOk(`א${ch}ב`), ch).toBe(false);
+      expect(landingBlocksProblem([{ body: `א${ch}ב` }])).toBe("hidden");
+      expect(landingBlocksProblem([{ title: `א${ch}ב`, body: "x" }])).toBe("hidden");
+    }
+    expect(landingTextOk("א\nב", true)).toBe(true);
+    expect(landingTextOk("א\nב")).toBe(false);
+    expect(landingTextOk(null)).toBe(true);
+    const base = { name: "דף", template: "classic", headline: "כותרת", subheadline: "", button_label: "שלחו", thanks_text: "", show_phone: true, show_whatsapp: true, show_form: true, assign_mode: "round_robin", owner_id: "", team_id: "", is_active: false };
+    for (const field of ["headline", "subheadline", "button_label", "thanks_text"]) {
+      const parsed = landingPageSchema.safeParse({ ...base, [field]: "א\u202eב" });
+      expect(parsed.success, field).toBe(false);
+      expect(parsed.error?.issues[0].message).toBe(HIDDEN_CHARACTERS);
+    }
+    const form = new FormData();
+    form.set("block_body_0", "א\u200fב");
+    expect(blocksFromForm(form)).toEqual({ ok: false, message: HIDDEN_CHARACTERS });
+  });
+
+  it("the TS class is WEB-05's class, the one the SQL rule reads", () => {
+    const sql = migration("_landing_pages.sql");
+    expect(sql).toMatch(/app\.landing_page_text_ok[\s\S]*app\.signup_invisible_class\(\)/);
+    expect(readFileSync(join(process.cwd(), "src/features/landing-pages/model.ts"), "utf8")).toContain('import { INVISIBLE_CLASS } from "@/features/signup-emails/email"');
   });
 
   it("the new-page form needs a name and a listed template", () => {

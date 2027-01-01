@@ -24,7 +24,10 @@
 --   app.landing_pages_check (definer; the outsider guard first, so a person outside the business gets RLS's plain
 --   refusal): a new page needs the key (hint feature:landing_pages) and room in max_landing_pages (advisory lock per
 --   business; hint limit:max_landing_pages); switching a page on needs the key; the lead owner is an active member who is
---   not a viewer (hint landing_page:owner). Switching off, editing and deleting never need the key.
+--   not a viewer (hint landing_page:owner), and is cleared when that member is suspended or becomes a viewer
+--   (app.memberships_landing_page_owner_off, as BIZ-01's 021242). Switching off, editing and deleting never need the key.
+--   Every text (headline, sub-headline, block titles and bodies, button label, thank-you line) holds no control, format,
+--   direction or zero-width character (app.landing_page_text_ok over WEB-05's app.signup_invisible_class).
 -- * Its form: a row of public.forms of the new kind 'landing' (forms.landing_page_id, cascades with the page), made and
 --   kept in step by the page's triggers (owner, team, assignment, name), source "דף נחיתה" (kind landing_page, made once per
 --   business). A landing form is made and changed only by those triggers (hint form:landing; app.guard_form = 021609's
@@ -205,6 +208,23 @@ $function$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
+-- A page text holds no control, format, direction or zero-width character (review L3): the WEB-05 class
+-- app.signup_invisible_class (control characters, soft hyphen, Arabic letter mark, zero-width and direction marks, word
+-- joiners, variation selectors, BOM, tag characters); a line break only where p_lines (block bodies). Definer so the
+-- table's checks, which run with the writer's rights, reach the class (which has no grants). Pure; mirrored by
+-- landingTextOk() in src/features/landing-pages/model.ts.
+-- ----------------------------------------------------------------------------
+create or replace function app.landing_page_text_ok(p_text text, p_lines boolean) returns boolean
+language sql immutable security definer
+set search_path = ''
+as $$
+  select p_text is null
+      or (case when p_lines then replace(p_text, chr(10), '') else p_text end) !~ app.signup_invisible_class()
+$$;
+revoke all on function app.landing_page_text_ok(text, boolean) from public, anon;
+grant execute on function app.landing_page_text_ok(text, boolean) to authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
 -- The text blocks: 0..6 objects {title?, body}. Pure; mirrored by landingBlocksProblem() (src/features/landing-pages/model.ts)
 -- ----------------------------------------------------------------------------
 create or replace function app.landing_page_blocks_ok(p_blocks jsonb) returns boolean
@@ -222,10 +242,12 @@ as $$
            or char_length(b ->> 'body') not between 1 and 1000
            or (b ->> 'body') <> btrim(b ->> 'body', ' ' || chr(10))
            or replace(b ->> 'body', chr(10), '') ~ '[[:cntrl:]]'
+           or not app.landing_page_text_ok(b ->> 'body', true)
            or (b ? 'title' and (jsonb_typeof(b -> 'title') <> 'string'
                                 or char_length(b ->> 'title') not between 1 and 80
                                 or (b ->> 'title') <> btrim(b ->> 'title')
-                                or (b ->> 'title') ~ '[[:cntrl:]]'))
+                                or (b ->> 'title') ~ '[[:cntrl:]]'
+                                or not app.landing_page_text_ok(b ->> 'title', false)))
      )
 $$;
 -- the table's check runs with the writer's rights: a pure function, executable by the roles that write the table
@@ -242,12 +264,16 @@ create table if not exists public.landing_pages (
   name            text not null check (char_length(name) between 1 and 80 and name = btrim(name) and name !~ '[[:cntrl:]]'),
   template        text not null default 'classic' check (template in ('classic', 'benefits', 'offer', 'event')),
   is_active       boolean not null default false,
-  headline        text not null check (char_length(headline) between 1 and 120 and headline = btrim(headline) and headline !~ '[[:cntrl:]]'),
-  subheadline     text check (char_length(subheadline) between 1 and 300 and subheadline = btrim(subheadline) and subheadline !~ '[[:cntrl:]]'),
+  headline        text not null check (char_length(headline) between 1 and 120 and headline = btrim(headline) and headline !~ '[[:cntrl:]]'
+                  and app.landing_page_text_ok(headline, false)),
+  subheadline     text check (char_length(subheadline) between 1 and 300 and subheadline = btrim(subheadline) and subheadline !~ '[[:cntrl:]]'
+                  and app.landing_page_text_ok(subheadline, false)),
   blocks          jsonb not null default '[]'::jsonb check (app.landing_page_blocks_ok(blocks)),
   button_label    text not null default 'שלחו פרטים'
-                  check (char_length(button_label) between 1 and 40 and button_label = btrim(button_label) and button_label !~ '[[:cntrl:]]'),
-  thanks_text     text check (char_length(thanks_text) between 1 and 300 and thanks_text = btrim(thanks_text) and thanks_text !~ '[[:cntrl:]]'),
+                  check (char_length(button_label) between 1 and 40 and button_label = btrim(button_label) and button_label !~ '[[:cntrl:]]'
+                  and app.landing_page_text_ok(button_label, false)),
+  thanks_text     text check (char_length(thanks_text) between 1 and 300 and thanks_text = btrim(thanks_text) and thanks_text !~ '[[:cntrl:]]'
+                  and app.landing_page_text_ok(thanks_text, false)),
   show_phone      boolean not null default true,
   show_whatsapp   boolean not null default true,
   show_form       boolean not null default true,
@@ -344,6 +370,27 @@ revoke all on function app.landing_pages_check() from public, anon, authenticate
 
 create or replace trigger landing_pages_check before insert or update on public.landing_pages
   for each row execute function app.landing_pages_check();
+
+-- A chosen lead owner who is no longer an active, non-viewer member (review L2, as BIZ-01's 021242): the page's owner_id is
+-- cleared, so its leads go back to the business's distribution (assign_mode owner without a person = no owner, the SPD-01
+-- notices); the form follows through app.landing_pages_sync_form. The foreign key clears it when the membership is removed.
+create or replace function app.memberships_landing_page_owner_off() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.status <> 'active' or new.role = 'viewer' then
+    update public.landing_pages l
+       set owner_id = null
+     where l.organization_id = new.organization_id and l.owner_id = new.user_id;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.memberships_landing_page_owner_off() from public, anon, authenticated, service_role;
+
+create or replace trigger memberships_landing_page_owner_off after update of status, role on public.memberships
+  for each row execute function app.memberships_landing_page_owner_off();
 
 -- ----------------------------------------------------------------------------
 -- The page's form: a forms row of kind 'landing'
