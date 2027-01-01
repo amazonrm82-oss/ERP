@@ -6,7 +6,7 @@ import { businessPreview, genericPreview, PREVIEW_TEXTS, previewTexts, type Prev
 // WAB-05 follow-up: what a listed preview bot gets for a customer page (src/lib/preview-bots.ts). Pure: the shape of
 // public.link_preview_public's answer, the metadata built from it, and the one line of the page's minimal body.
 
-export type PreviewKind = "form" | "quote" | "order" | "booking" | "booking_manage" | "card" | "page";
+export type PreviewKind = "form" | "quote" | "order" | "booking" | "booking_manage" | "card" | "page" | "landing";
 
 export type BotPreview = {
   /** the business's DISPLAY name (organizations.name; owner, 27 October 2026, answer (2) ב), never the registered name */
@@ -40,6 +40,7 @@ const TEXTS: Record<PreviewKind, { what: string; joiner: string; description: st
   booking_manage: PREVIEW_TEXTS.manage,
   card: PREVIEW_TEXTS.card,
   page: PREVIEW_TEXTS.page,
+  landing: PREVIEW_TEXTS.landing,
 };
 
 /** The texts in the preview's language: English only for the kinds whose customer is known (quote, order, meeting link). */

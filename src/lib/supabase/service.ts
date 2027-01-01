@@ -142,6 +142,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *   - the public business page (BIZ-01, owner 11 November 2026, answer (271) ב)
  *     (src/features/business-page/public-server.ts): public.business_page_public() and
  *     business_page_submit() only;
+ *   - landing pages from templates (CMP-06, owner's answer (1139) ב, under BIZ-01's conditions)
+ *     (src/features/landing-pages/public-server.ts): public.landing_page_public() and landing_page_submit() only;
  *   - a library item sent by a tracked link (LIB-02, owner 11 November 2026)
  *     (src/features/library-links/public-server.ts): public.library_link_public(), library_link_public_link() and
  *     library_link_public_file() only, and a 60-second signed link to the path the latter answers;

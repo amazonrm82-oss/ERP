@@ -96,6 +96,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "qr_codes", file: "qr_codes.csv" },
   // SPD-07: the site widgets (token = the widget's public script and form; its view counts are in schema app, not exported)
   { table: "site_widgets", file: "site_widgets.csv" },
+  // CMP-06: the landing pages
+  { table: "landing_pages", file: "landing_pages.csv" },
   // INT-02: provider connections (no secret: the ciphertext is in schema app and never exported)
   { table: "integrations", file: "integrations.csv" },
   // INT-03: the connections' sync log (kinds and codes only; nothing of a lead or a token)

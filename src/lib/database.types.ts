@@ -1098,6 +1098,46 @@ export type MetaLeadFormWrite = { name?: string; assign_mode?: string; owner_id?
 // an empty target = deleted
 // SPD-07: a floating button for the business's own website; token = its public script (/f/w/<token>.js) and form
 // (/f/widget/<token>); position 'left' | 'right'; assign_mode 'owner' | 'round_robin' (copied to its form)
+// CMP-06: a landing page from a fixed template (owners/admins; the token is made by the server; the blocks checked by the database)
+export type LandingPageRow = {
+  id: string;
+  organization_id: string;
+  token: string;
+  name: string;
+  template: string;
+  is_active: boolean;
+  headline: string;
+  subheadline: string | null;
+  blocks: Json;
+  button_label: string;
+  thanks_text: string | null;
+  show_phone: boolean;
+  show_whatsapp: boolean;
+  show_form: boolean;
+  assign_mode: string;
+  owner_id: string | null;
+  team_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type LandingPageWrite = {
+  name?: string;
+  template?: string;
+  is_active?: boolean;
+  headline?: string;
+  subheadline?: string | null;
+  blocks?: Json;
+  button_label?: string;
+  thanks_text?: string | null;
+  show_phone?: boolean;
+  show_whatsapp?: boolean;
+  show_form?: boolean;
+  assign_mode?: string;
+  owner_id?: string | null;
+  team_id?: string | null;
+};
+
 export type SiteWidgetRow = {
   id: string;
   organization_id: string;
@@ -2737,6 +2777,8 @@ export type FormRow = {
   business_page_id: string | null;
   // CAP-13: the Google Ads or TikTok connection this form belongs to (kinds 'google_ads' | 'tiktok' only; made with it)
   ad_lead_integration_id: string | null;
+  // CMP-06: the landing page this form belongs to (kind 'landing' only; made and changed by the page's triggers)
+  landing_page_id: string | null;
 };
 
 export type FormSubmissionRow = {
@@ -6689,6 +6731,7 @@ export type Database = {
       integrations: Table<IntegrationRow, { organization_id: string; provider: string; external_id?: string | null; name: string; config?: Json }, IntegrationWrite>;
       // SPD-07: owners and admins only; column grants (token made by the database; the form by the widget's trigger)
       site_widgets: Table<SiteWidgetRow, SiteWidgetWrite & { organization_id: string; name: string }, SiteWidgetWrite>;
+      landing_pages: Table<LandingPageRow, LandingPageWrite & { organization_id: string; name: string; headline: string }, LandingPageWrite>;
       qr_codes: Table<QrCodeRow, QrCodeWrite & { organization_id: string; name: string; target_kind: string }, QrCodeWrite>;
       meeting_participants: Table<MeetingParticipantRow, { organization_id: string; meeting_id: string; user_id: string }, Record<string, never>>;
       org_calendar_settings: Table<OrgCalendarSettingsRow, OrgCalendarSettingsWrite & { organization_id: string }, OrgCalendarSettingsWrite>;
@@ -7409,6 +7452,12 @@ export type Database = {
       };
       digest_stop: { Args: { p_token: string; p_ip_hash?: string | null; p_stop?: boolean }; Returns: Json };
       business_page_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      // CMP-06: the landing page and its lead form (service_role only)
+      landing_page_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      landing_page_submit: {
+        Args: { p_token: string; p_payload: Json; p_ip_hash?: string | null; p_user_agent?: string | null; p_is_spam?: boolean };
+        Returns: Json;
+      };
       business_page_submit: {
         Args: { p_token: string; p_payload: Json; p_ip_hash?: string | null; p_user_agent?: string | null; p_is_spam?: boolean };
         Returns: Json;

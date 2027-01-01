@@ -46,6 +46,8 @@ const EXCEPTIONS = {
   "public.ticket_survey_public_submit": "60s",
   // TKT-02 portal tickets (migration _portal_ticket_submit.sql): the customer opens a ticket on a secret link ((660) א's rule)
   "public.portal_ticket_submit": "60s",
+  // CMP-06 (migration _landing_pages.sql): a landing page's lead form goes through intake_submit ((660) א's rule)
+  "public.landing_page_submit": "60s",
 };
 
 describe("ANS-645: the server role's statement timeout", () => {

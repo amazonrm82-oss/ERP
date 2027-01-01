@@ -95,6 +95,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "shared_inbox", label: "תיבת אימייל משותפת לעסק (כמו info@), עם חלוקת שיחות לצוות", built: true },
   // DEAL-12 (owner (1146) א): a deal amount in a foreign currency at the Bank of Israel rate; off in every plan until the owner assigns it
   { feature: "deal_currency", label: "עסקה במטבע זר, לפי השער היציג של בנק ישראל", built: false },
+  // CMP-06 (owner (1139) ב: under our own domain, no custom domain): off in every plan until the owner assigns it ((1133) א)
+  { feature: "landing_pages", label: "דפי נחיתה מתבניות, עם טופס שנכנס כליד", built: false },
   // EML-06 (owner (810) ב, 21 December 2026): basic and up
   { feature: "email_tracking", label: "מעקב פתיחות באימיילים ללקוחות", built: true },
   // CAL-12 (owner, 9 November 2026, answer (178) ב): the plans that hold lead_distribution

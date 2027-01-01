@@ -591,7 +591,11 @@ describe("link previews for preview bots (WAB-05)", () => {
     // (app.customer_locale_kept, as quote_public / order_public / booking_manage_public answer it); every not-found and
     // rate-limited branch and every Hebrew answer is unchanged (rechecked 25 December 2026 against the matrix above;
     // test 552 compares the English answer with the Hebrew one)
-    "public.link_preview_public(text,text,text)": "a661d060862c4abd2111341ce84e1deb",
+    // CMP-06 (_landing_pages.sql): 021641's body plus only kind 'landing' (the closed kind list and one branch judged by
+    // app.landing_page_open, the landing page's own not-found rule; test 650 compares the two); every other branch unchanged
+    "public.link_preview_public(text,text,text)": "5d4b201c37eaba3fd0af812c90d28b7d",
+    // CMP-06 (_landing_pages.sql): kind 'landing'; its not-found rule is app.landing_page_open, shared with link_preview_public
+    "public.landing_page_public(text,text)": "a248e221d586c8d587618655b2e9a955",
   };
 
   // LEGAL-2 (4), owner 12 November 2026: the hosted form and the booking page also answer `notice`, the business's display

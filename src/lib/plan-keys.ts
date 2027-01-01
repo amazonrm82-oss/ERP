@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects, time_entries, tickets, ticket_replies_knowledge_base, campaigns, customer_portal, group_balance, booking_waitlist_deposits, cancellation_policy, group_classes, wave5_plan_keys (the owner's answer (967)), agency_reports, shared_inbox, shared_inbox_source_plans (the owner's answer (999)), agency_reports_plan (owner (1014) ב), field_service (FSM-01), sign_in_hours (USR-15) and deal_currency (DEAL-12) (the latest app.plan_key_defaults(): deal_currency): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge, email_tracking_plan, accountant_access, expenses, customer_prices, bulk_price_update, coupons, stage_checklists, call_scripts, forecast_categories, hebrew_dates, nps_surveys, referral_links, quote_alternatives, order_deliveries, commissions, projects, time_entries, tickets, ticket_replies_knowledge_base, campaigns, customer_portal, group_balance, booking_waitlist_deposits, cancellation_policy, group_classes, wave5_plan_keys (the owner's answer (967)), agency_reports, shared_inbox, shared_inbox_source_plans (the owner's answer (999)), agency_reports_plan (owner (1014) ב), field_service (FSM-01), sign_in_hours (USR-15), deal_currency (DEAL-12) and landing_pages (CMP-06) (the latest app.plan_key_defaults(): landing_pages): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -390,6 +390,8 @@ const WAVE2_FEATURE_LIST = [
   "access_restrictions",
   // DEAL-12 (migration deal_currency): off everywhere until the owner assigns it
   "deal_currency",
+  // CMP-06 (migration landing_pages): off in every plan until the owner assigns it ((1133) א)
+  "landing_pages",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",
@@ -408,6 +410,8 @@ const WAVE2_LIMIT_LIST = [
   // API-03 (migration public_api)
   "max_api_requests_per_minute",
   "max_api_requests_per_day",
+  // CMP-06 (migration landing_pages)
+  "max_landing_pages",
 ] as const;
 
 export type Wave2FeatureKey = (typeof WAVE2_FEATURE_LIST)[number];

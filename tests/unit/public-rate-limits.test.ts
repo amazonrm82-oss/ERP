@@ -239,6 +239,21 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: JSON_429,
     sender: { leftOut: OUT_42 },
   },
+  // CMP-06 (owner (1139) ב), under BIZ-01's conditions
+  "/f/lp/[token]": {
+    guard: "database",
+    functions: ["landing_page_public", "link_preview_public"],
+    limit: "60 views per sender per page (keyed IP hash, scope lpage, re-scoped per page) in 10 min, after the lookup; no page-wide cap (like the business page); " + PREVIEW,
+    refusal: PAGE_TEXT,
+    sender: { leftOut: OUT_42 },
+  },
+  "/api/forms/lp/[token]": {
+    guard: "database",
+    functions: ["landing_page_submit"],
+    limit: "landing_page_submit goes through intake_submit in the database: its limits on the page's own form (sender scoped per page)",
+    refusal: JSON_429,
+    sender: { leftOut: OUT_42 },
+  },
   "/f/widget/[token]": {
     guard: "database",
     functions: ["site_widget_public", "public_form_captcha_needed"],

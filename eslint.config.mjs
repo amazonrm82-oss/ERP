@@ -276,6 +276,8 @@ const serviceKeyAllowList = {
     "src/features/email-tracking/public-server.ts",
     // BIZ-01: the public business page, approved public secret-link pattern (owner, 11 November 2026, answer (271) ב)
     "src/features/business-page/public-server.ts",
+    // CMP-06: landing pages, approved public secret-link pattern under BIZ-01's conditions (owner (1139) ב)
+    "src/features/landing-pages/public-server.ts",
     // BIZ-05: the prefill form that fills an existing record, approved public secret-link pattern (owner, 11 November 2026,
     // answer (271) ב): public.prefill_public, public.prefill_public_submit
     "src/features/prefill-links/public-server.ts",

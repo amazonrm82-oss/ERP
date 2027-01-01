@@ -97,6 +97,8 @@ export const PREVIEW_TEXTS = {
   card: { what: "כרטיס ביקור", joiner: "של", description: "כרטיס ביקור דיגיטלי: חיוג, WhatsApp ושמירה באנשי הקשר." },
   // BIZ-01: the business's public page
   page: { what: "דף העסק", joiner: "של", description: "שעות פעילות, קביעת תור, WhatsApp ופנייה לעסק, בלי הרשמה ובלי אפליקציה." },
+  // CMP-06: a landing page (the human preview uses the page's own headline as the description)
+  landing: { what: "דף", joiner: "של", description: "פרטים והשארת פרטים לעסק, בלי הרשמה ובלי אפליקציה." },
   // BAL-04: always generic (no business name either): the page is never read for a preview
   statement: { what: "דף חשבון", joiner: "מאת", description: "פירוט החובות הפתוחים, בקישור אישי." },
   // DOC-15: always generic as well: the page is never read for a preview (a read counts a view)

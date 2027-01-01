@@ -1789,6 +1789,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // DEAL-12 redefines app.plan_key_defaults() of _shared_inbox.sql last (deal_currency); then its validation
       "_deal_currency.sql",
       "_deal_currency_validate.sql",
+      // CMP-06 redefines app.plan_key_defaults() of _shared_inbox.sql, app.guard_form() of _ad_platform_leads.sql and
+      // public.link_preview_public() of _heb_ai_completions.sql last (landing pages), then validates its forms checks
+      "_landing_pages.sql",
+      "_landing_pages_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

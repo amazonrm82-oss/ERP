@@ -35,6 +35,8 @@ const CUSTOMER_PAGES = [
   "src/app/f/lib/[token]/page.tsx",
   // BIZ-01
   "src/app/f/biz/[token]/page.tsx",
+  // CMP-06
+  "src/app/f/lp/[token]/page.tsx",
   // BIZ-05
   "src/app/f/fill/[token]/page.tsx",
   // DOC-15
@@ -64,6 +66,7 @@ const HEADER_PAGES = [
   "src/app/f/unsub/[token]/page.tsx",
   "src/app/f/lib/[token]/page.tsx",
   "src/app/f/biz/[token]/page.tsx",
+  "src/app/f/lp/[token]/page.tsx",
   "src/app/f/fill/[token]/page.tsx",
   "src/app/f/doc/[token]/page.tsx",
   "src/app/f/ads/[token]/page.tsx",

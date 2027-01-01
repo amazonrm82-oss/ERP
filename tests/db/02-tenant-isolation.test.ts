@@ -247,6 +247,9 @@ describe("tenant isolation", () => {
       await q("insert into public.qr_codes (organization_id, name, target_kind, target_url) values ($1, 'ביקורות', 'url', 'https://a.example.com/')", [orgA]);
       // SPD-07: a site widget of A (its form is made by the widget's trigger)
       await q("insert into public.site_widgets (organization_id, name) values ($1, 'האתר של א')", [orgA]);
+      // CMP-06: a landing page of A (key and quota by override; its form is made by the page's trigger)
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"landing_pages\": true}'::jsonb, limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || '{\"max_landing_pages\": 5}'::jsonb where organization_id = any($1::uuid[])", [[orgA, orgB]]);
+      await q("insert into public.landing_pages (organization_id, name, headline) values ($1, 'קמפיין של א', 'כותרת של א')", [orgA]);
       // INT-02: a provider connection of A (no secret yet)
       ids.integrationA = (
         await q<{ id: string }>("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'meta_lead_ads', '777000111', 'הדף של א') returning id", [orgA])
@@ -912,6 +915,8 @@ describe("tenant isolation", () => {
     "qr_codes",
     // SPD-07
     "site_widgets",
+    // CMP-06
+    "landing_pages",
     // INT-02
     "integrations",
     // INT-03: the connection's sync log (its "created" line is written by the trigger when A's connection is made)
@@ -1314,6 +1319,7 @@ describe("tenant isolation", () => {
       business_pages: "about = about",
       qr_codes: "name = name",
       site_widgets: "name = name",
+      landing_pages: "name = name",
       integrations: "name = name",
       // no client write grant at all (definer triggers write): a permission error is the expected outcome
       integration_events: "hits = hits",
@@ -1621,6 +1627,7 @@ describe("tenant isolation", () => {
       ["insert into public.qr_codes (organization_id, name, target_kind, form_id) values ($1, 'x', 'form', $2)", [orgA, ids.formA]],
       ["insert into public.qr_codes (organization_id, name, target_kind, target_url) values ($1, 'x', 'url', 'https://a.example.com/')", [orgA]],
       ["insert into public.site_widgets (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.landing_pages (organization_id, name, headline) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'meta_lead_ads', '777000999', 'x')", [orgA]],
       ["insert into public.integration_events (organization_id, integration_id, connection_id, provider, kind, day) values ($1, $2, $2, 'meta_lead_ads', 'created', current_date)", [orgA, ids.integrationA]],
       ["insert into public.ad_platform_settings (organization_id) values ($1)", [orgA]],
@@ -1847,6 +1854,7 @@ describe("tenant isolation", () => {
       ["business_pages", "about = 'HACKED'", "about = 'HACKED'"],
       ["qr_codes", "name = 'HACKED'", "name = 'HACKED'"],
       ["site_widgets", "name = 'HACKED'", "name = 'HACKED'"],
+      ["landing_pages", "name = 'HACKED'", "name = 'HACKED'"],
       ["integrations", "name = 'HACKED'", "name = 'HACKED'"],
       ["integration_events", "hits = 777", "hits = 777"],
       ["ad_platform_settings", "spend_on = true", "spend_on"],

@@ -28,6 +28,7 @@ export function PublicCardForm({
   doneLine,
   captchaSiteKey = null,
   captchaAction = TURNSTILE_ACTIONS.businessCard,
+  submitLabel = "שליחת הפרטים",
 }: {
   token: string;
   rep: string;
@@ -35,6 +36,8 @@ export function PublicCardForm({
   doneLine?: string;
   captchaSiteKey?: FloodCaptchaKey | null;
   captchaAction?: TurnstileAction;
+  // CMP-06: a landing page's own button label
+  submitLabel?: string;
 }) {
   const [startedAt] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
@@ -124,7 +127,7 @@ export function PublicCardForm({
       </div>
       <FloodCaptcha captcha={captchaKey} action={captchaAction} answer={answer} />
       <SubmitButton pending={pending} pendingText="שולחים…" className="w-full">
-        שליחת הפרטים
+        {submitLabel}
       </SubmitButton>
     </form>
   );

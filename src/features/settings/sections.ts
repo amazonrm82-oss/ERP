@@ -48,6 +48,7 @@ import { detachedQuotesPath, quoteDesignPath, quoteTemplatesPath } from "@/featu
 import { detachedSignatureDocumentsPath } from "@/features/signatures/paths";
 import { productListsSettingsPath } from "@/features/products/paths";
 import { siteWidgetSettingsPath } from "@/features/site-widgets/paths";
+import { landingPagesSettingsPath } from "@/features/landing-pages/paths";
 import { metaLeadsSettingsPath } from "@/features/meta-leads/paths";
 import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
 import { inboundEmailSettingsPath } from "@/features/inbound-email/paths";
@@ -332,6 +333,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         ...(access.admin ? [{ href: businessPageSettingsPath(orgId), label: "דף העסק", description: "דף ציבורי עם שעות פעילות, קביעת תור, WhatsApp וטופס פנייה", icon: BuildingIcon }] : []),
         // SPD-07: owners and admins only
         ...(access.admin ? [{ href: siteWidgetSettingsPath(orgId), label: "כפתור באתר", description: "כפתור צף לאתר שלכם: WhatsApp, חיוג וטופס קצר שנכנס כליד", icon: ChatIcon }] : []),
+        // CMP-06: owners and admins only
+        ...(access.admin ? [{ href: landingPagesSettingsPath(orgId), label: "דפי נחיתה", description: "דף לקמפיין מתוך תבנית, עם טופס שנכנס כליד", icon: FormIcon }] : []),
         // BIZ-03: owners and admins only
         ...(access.admin ? [{ href: qrCodesSettingsPath(orgId), label: "קודי QR", description: "קוד לכל שלט או פלייר, שפותח טופס או דף קביעת תור, עם ספירת סריקות", icon: FormIcon }] : []),
       ],
