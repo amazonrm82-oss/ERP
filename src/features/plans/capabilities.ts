@@ -179,6 +179,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "remove_built_with", label: "בלי השורה \"נבנה ב-Mexuz\"", built: true },
   { feature: "field_permissions", label: "הרשאות לרמת שדה", built: false },
   { feature: "sso", label: "כניסה ארגונית (SSO)", built: false },
+  // USR-15 (owner (1151) ג, (1153) א): sign-in hours are built; off in every plan until the owner assigns the key (1133 א)
+  { feature: "access_restrictions", label: "שעות כניסה למערכת לפי ימים", built: false },
 ];
 
 /** The capabilities a plan includes, in list order, from its plans.features. */

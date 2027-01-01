@@ -1618,6 +1618,18 @@ export type OrgSendingPausesRow = {
   updated_at: string;
 };
 
+// USR-15: the business's sign-in hours (migration sign_in_hours); no row or null hours = no restriction.
+// hours: CAP-09's weekly hours shape (WorkingHours), at least one day
+export type OrgSignInHoursRow = {
+  id: string;
+  organization_id: string;
+  hours: Json | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // PRK-06: the business's privacy officer (migration privacy_officer); no row = none. No data rights.
 // AI-01: the business's AI switch (migration ai_foundation); off by default, no row = off
 export type AiSettingsRow = {
@@ -6172,6 +6184,8 @@ export type Database = {
         { organization_id: string; paused?: boolean; reason?: string | null },
         { paused?: boolean; reason?: string | null }
       >;
+      // USR-15: column grants (hours); setting hours needs the plan key access_restrictions; no delete
+      org_sign_in_hours: Table<OrgSignInHoursRow, { organization_id: string; hours?: Json | null }, { hours?: Json | null }>;
       // AI-01: column grants (the switch); no delete
       ai_settings: Table<
         AiSettingsRow,
@@ -6960,6 +6974,8 @@ export type Database = {
       mfa_required_orgs: { Args: Record<string, never>; Returns: Json };
       // businesses closed to the caller until payment (0161): [{ id, name, status, role }]
       closed_orgs: { Args: Record<string, never>; Returns: Json };
+      // USR-15: the caller's businesses closed to them by the sign-in hours right now
+      sign_in_hours_blocked_orgs: { Args: Record<string, never>; Returns: Json };
       // a member who is not the owner leaves a business closed until payment (0164)
       leave_closed_organization: { Args: { p_org: string }; Returns: undefined };
       // { enrolled: boolean, aal: string }

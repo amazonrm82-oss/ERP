@@ -16,6 +16,8 @@ import { requireAgreement } from "@/features/legal/queries";
 import { getPlatformMe } from "@/features/platform/queries";
 import { ROLE_LABELS } from "@/features/shell/labels";
 import { listClosedOrganizations } from "@/features/shell/queries";
+import { outsideHoursPath } from "@/features/sign-in-hours/paths";
+import { listBlockedByHours } from "@/features/sign-in-hours/queries";
 import { APP_NAME } from "@/lib/app";
 import { requireUser } from "@/lib/auth";
 import { paths } from "@/lib/paths";
@@ -30,7 +32,7 @@ export default async function RootPage() {
   await requireAgreement(paths.home);
   const organizations = await listMyOrganizations(user.id);
 
-  const [blocked, closed, accountant, partner] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations(), getAccountantHome(), getPartnerHome()]);
+  const [blocked, closed, accountant, partner, outside] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations(), getAccountantHome(), getPartnerHome(), listBlockedByHours()]);
   // CHN-04 (1005) ב: a partner of Mexuz (a failed read counts as none). (1023) ב: a partner with one business goes straight
   // in as before (the account menu links the partner page); one with no business lands on the partner page
   const isPartner = (partner?.length ?? 0) > 0;
@@ -40,17 +42,21 @@ export default async function RootPage() {
   if (organizations.length === 0 && closed.length === 0 && blocked.length > 0) {
     redirect(mfaHref(blocked[0].id));
   }
-  if (organizations.length === 0 && closed.length === 0 && isAccountant) {
+  // USR-15: a business closed to the person by its sign-in hours right now shows only its "outside hours" screen
+  if (organizations.length === 0 && closed.length === 0 && blocked.length === 0 && outside.length === 1) {
+    redirect(outsideHoursPath(outside[0].id));
+  }
+  if (organizations.length === 0 && closed.length === 0 && outside.length === 0 && isAccountant) {
     redirect(accountantHomePath);
   }
-  if (organizations.length === 0 && closed.length === 0 && isPartner) {
+  if (organizations.length === 0 && closed.length === 0 && outside.length === 0 && isPartner) {
     redirect(partnerHomePath);
   }
-  if (organizations.length === 0 && closed.length === 0) {
+  if (organizations.length === 0 && closed.length === 0 && outside.length === 0) {
     // platform staff without a business of their own go to the admin panel
     redirect((await getPlatformMe()) ? paths.admin : paths.onboarding);
   }
-  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && !isAccountant) {
+  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && outside.length === 0 && !isAccountant) {
     redirect(paths.org(organizations[0].id));
   }
   // BIL-09: a business closed until payment shows nothing but its closed screen
@@ -88,6 +94,17 @@ export default async function RootPage() {
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{org.name}</span>
                   <span className="block text-sm text-ink-soft">הגישה סגורה עד לתשלום</span>
+                </span>
+                <ForwardIcon className="size-5 shrink-0 text-ink-soft" />
+              </Link>
+            </li>
+          ))}
+          {outside.map((org) => (
+            <li key={org.id}>
+              <Link href={outsideHoursPath(org.id)} className="flex min-h-16 items-center justify-between gap-3 px-4 py-3 hover:bg-canvas">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{org.name}</span>
+                  <span className="block text-sm text-ink-soft">מחוץ לשעות הכניסה של העסק</span>
                 </span>
                 <ForwardIcon className="size-5 shrink-0 text-ink-soft" />
               </Link>

@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { AGREEMENT_VERSION } from "@/features/legal/agreement";
+import { outsideHoursPath } from "@/features/sign-in-hours/paths";
+import { listBlockedByHours } from "@/features/sign-in-hours/queries";
 import { TIME_ZONE } from "@/lib/app";
 import { requireUser, type SessionUser } from "@/lib/auth";
 import type { MembershipRole, OrgStatus, SubscriptionStatus } from "@/lib/database.types";
@@ -104,6 +106,10 @@ const loadOrgContext = cache(async (orgId: string): Promise<OrgContext> => {
         canDelete: false,
         closed: true,
       };
+    }
+    // USR-15: outside the business's sign-in hours the database gives the person no role; one screen says so
+    if ((await listBlockedByHours()).some((b) => b.id === orgId)) {
+      redirect(outsideHoursPath(orgId));
     }
   }
   if (org && !membership) {

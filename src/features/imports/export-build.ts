@@ -286,6 +286,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "review_request_settings", file: "review-request-settings.csv" },
   // HEB-09
   { table: "org_sending_pauses", file: "sending_pause.csv" },
+  // USR-15
+  { table: "org_sign_in_hours", file: "sign_in_hours.csv" },
   // MSG-05/MSG-06
   { table: "org_message_settings", file: "message_settings.csv" },
   // PRK-06

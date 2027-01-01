@@ -242,6 +242,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   review_request_settings: "בקשת ביקורת",
   // HEB-09
   org_sending_pauses: "עצירת שליחה ללקוחות",
+  org_sign_in_hours: "שעות כניסה",
   org_message_settings: "שעות ותקרות שליחה",
   // PRK-06
   org_privacy_settings: "אחראי פרטיות",

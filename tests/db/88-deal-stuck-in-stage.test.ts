@@ -927,6 +927,8 @@ const RERUN = [
   // FSM-02 review L4: _service_calls.sql alters assets_select after _field_service.sql
   migrationFile("_service_calls.sql"),
   migrationFile("_service_calls_work.sql"),
+  // USR-15: app.plan_key_defaults(), app.membership_role() and app.completeness_keys() last (the sign-in hours)
+  migrationFile("_sign_in_hours.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

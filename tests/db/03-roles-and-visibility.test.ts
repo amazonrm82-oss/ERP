@@ -1800,6 +1800,32 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("the sign-in hours: everyone reads them, owners and admins of a writable business change them (USR-15)", async () => {
+    for (const u of [manager, m1, viewer]) {
+      expect(
+        (await pgError(asUser(u.id, (q) => q("insert into public.org_sign_in_hours (organization_id, hours) values ($1, null)", [org])))).code,
+        u.email,
+      ).toBe("42501");
+    }
+    await asUser(admin.id, (q) => q("insert into public.org_sign_in_hours (organization_id, hours) values ($1, null)", [org]));
+    for (const u of [owner, admin, manager, m1, viewer]) {
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.org_sign_in_hours where organization_id = $1", [org])), u.email).toBe(1);
+    }
+    for (const u of [manager, m1, viewer]) {
+      expect(await asUser(u.id, async (q) => (await q("update public.org_sign_in_hours set hours = null where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+    }
+    expect(await asUser(owner.id, async (q) => (await q("update public.org_sign_in_hours set hours = null where organization_id = $1", [org])).rowCount)).toBe(1);
+    expect((await pgError(asUser(owner.id, (q) => q("update public.org_sign_in_hours set updated_by = null where organization_id = $1", [org])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("delete from public.org_sign_in_hours where organization_id = $1", [org])))).code).toBe("42501");
+    const status = await asAdmin(async (q) => (await q<{ status: string }>("select status from public.organizations where id = $1", [org])).rows[0].status);
+    try {
+      await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+      expect(await asUser(owner.id, async (q) => (await q("update public.org_sign_in_hours set hours = null where organization_id = $1", [org])).rowCount)).toBe(0);
+    } finally {
+      await asAdmin((q) => q("update public.organizations set status = $1 where id = $2", [status, org]));
+    }
+  });
+
   it("the message settings: everyone reads them, owners and admins of a writable business change them (MSG-05, MSG-06)", async () => {
     for (const u of [manager, m1, viewer]) {
       expect(

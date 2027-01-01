@@ -135,6 +135,8 @@ describe("tenant isolation", () => {
       await q("insert into public.review_request_settings (organization_id, review_url, delay_days) values ($1, 'https://g.page/r/abc/review', 2)", [orgA]);
       // HEB-09
       await q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'יום אבל')", [orgA]);
+      // USR-15 (no hours: setting hours needs the plan key)
+      await q("insert into public.org_sign_in_hours (organization_id, hours) values ($1, null)", [orgA]);
       // MSG-06
       await q("insert into public.org_message_settings (organization_id, window_from) values ($1, '09:00')", [orgA]);
       // PRK-06
@@ -764,6 +766,8 @@ describe("tenant isolation", () => {
     "review_request_settings",
     // HEB-09
     "org_sending_pauses",
+    // USR-15
+    "org_sign_in_hours",
     // MSG-06
     "org_message_settings",
     // PRK-06
@@ -1189,6 +1193,8 @@ describe("tenant isolation", () => {
       // no delete grant at all: a permission error is the expected outcome for the delete
       org_sending_pauses: "reason = reason",
       // no delete grant at all: a permission error is the expected outcome for the delete
+      org_sign_in_hours: "hours = hours",
+      // no delete grant at all: a permission error is the expected outcome for the delete
       org_message_settings: "skip_rest_days = skip_rest_days",
       // no delete grant at all: a permission error is the expected outcome for the delete
       org_privacy_settings: "privacy_officer_id = privacy_officer_id",
@@ -1506,6 +1512,7 @@ describe("tenant isolation", () => {
       ["insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]],
       ["insert into public.review_request_settings (organization_id, delay_days) values ($1, 3)", [orgA]],
       ["insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'x')", [orgA]],
+      ["insert into public.org_sign_in_hours (organization_id) values ($1)", [orgA]],
       ["insert into public.org_message_settings (organization_id) values ($1)", [orgA]],
       ["insert into public.org_privacy_settings (organization_id) values ($1)", [orgA]],
       ["insert into public.ai_settings (organization_id) values ($1)", [orgA]],
@@ -1764,6 +1771,7 @@ describe("tenant isolation", () => {
       ["invoice_provider_settings", "provider_sends_email = true", "provider_sends_email"],
       ["review_request_settings", "delay_days = 9", "delay_days = 9"],
       ["org_sending_pauses", "reason = 'HACKED'", "reason = 'HACKED'"],
+      ["org_sign_in_hours", "hours = '{\"sun\": [{\"start\": \"08:00\", \"end\": \"09:00\"}]}'", "hours is not null"],
       ["org_message_settings", "skip_rest_days = false", "not skip_rest_days"],
       ["org_privacy_settings", "privacy_officer_id = null", "privacy_officer_id is null"],
       ["ai_settings", "enabled = true", "enabled"],

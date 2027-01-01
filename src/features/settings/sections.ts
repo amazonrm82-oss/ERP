@@ -78,6 +78,7 @@ import { callScriptsPath } from "@/features/call-scripts/paths";
 import { activityTypesPath } from "@/features/activity-types/paths";
 import { modulesSettingsPath } from "@/features/modules/paths";
 import { sendingPauseSettingsPath } from "@/features/sending-pause/paths";
+import { signInHoursSettingsPath } from "@/features/sign-in-hours/paths";
 import { messageSendingSettingsPath } from "@/features/message-sending/paths";
 import { reviewRequestSettingsPath } from "@/features/review-requests/paths";
 import { npsSettingsPath } from "@/features/nps/paths";
@@ -190,6 +191,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: customRolesPath(orgId), label: "תפקידים מותאמים", description: "תפקיד שמשוכפל מתפקיד קיים ומצמצם מה רואים ועושים", icon: LockIcon },
         // PRM-04: everyone reads the rules; owners and admins change them
         { href: pipelineAccessPath(orgId), label: "הרשאות לפי תהליך מכירה", description: "מי רואה ומי עורך את העסקאות בכל תהליך מכירה", icon: LockIcon },
+        // USR-15: owners and admins set the sign-in hours (the page says when the plan lacks the key)
+        ...(access.admin ? [{ href: signInHoursSettingsPath(orgId), label: "שעות כניסה", description: "ימים ושעות שבהם עובדים יכולים להיכנס למערכת", icon: LockIcon }] : []),
         // CMS-01 / CMS-02: owners and admins manage the commission plans (the page says when the plan lacks the key)
         ...(access.admin ? [{ href: commissionSettingsPath(orgId), label: "עמלות", description: "תוכניות עמלה, בסיס החישוב ושיוך נציגים", icon: UsersIcon }] : []),
       ],
