@@ -91,6 +91,7 @@ import { getDealBillingId, getRecurringAccess } from "@/features/recurring-billi
 import { RecordQuotesCard } from "@/features/quotes/components/record-quotes-card";
 import { RecordOrdersCard } from "@/features/orders/components/record-orders-card";
 import { DealProjectsCard } from "@/features/projects/components/deal-projects-card";
+import { RecordAssetsCard } from "@/features/field-service/components/record-assets-card";
 import { RecordSignaturesCard } from "@/features/signatures/components/record-signatures-card";
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { RecordDocumentsCard } from "@/features/documents/components/record-documents-card";
@@ -459,6 +460,9 @@ export default async function DealPage({ params, searchParams }: Props) {
           {/* FLD-13: the custom object records linked to the deal (renders nothing while the business has no types) */}
           <Suspense fallback={null}>
             <LinkedCustomObjectsCard orgId={orgId} link={{ dealId: deal.id }} canAdd={canEdit} />
+          {/* FSM-01: the assets installed on the deal */}
+          <Suspense fallback={null}>
+            <RecordAssetsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit && context.canWrite} timeZone={context.org.timeZone} />
           </Suspense>
           {/* DOC-01: documents issued outside the system and recorded here */}
           <Suspense fallback={null}>

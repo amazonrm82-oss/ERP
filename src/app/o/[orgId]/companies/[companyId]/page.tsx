@@ -37,6 +37,7 @@ import { listRecordTypes } from "@/features/record-type-options/queries";
 import { RelatedDealsCard } from "@/features/deals/components/related-deals-card";
 import { RecordQuotesCard } from "@/features/quotes/components/record-quotes-card";
 import { RecordOrdersCard } from "@/features/orders/components/record-orders-card";
+import { RecordAssetsCard } from "@/features/field-service/components/record-assets-card";
 import { RecordSignaturesCard } from "@/features/signatures/components/record-signatures-card";
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { CompanyCreditCard } from "@/features/allocations/components/company-credit-card";
@@ -236,6 +237,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}
           <LibraryLinksCard orgId={orgId} record={{ kind: "company", id: company.id }} recipient={{ name: company.name, phoneE164: company.phone_e164, email: company.email }} canEditRecord={canEditRecordHint(context, company.owner_id)} />
           <RecordOrdersCard orgId={orgId} subject={{ kind: "company", id: company.id }} canCreate={canEditRecordHint(context, company.owner_id)} />
+          {/* FSM-01: the assets installed at the company */}
+          <RecordAssetsCard orgId={orgId} subject={{ kind: "company", id: company.id }} canCreate={canEditRecordHint(context, company.owner_id) && context.canWrite} timeZone={context.org.timeZone} />
           {/* SUB-01: the company's recurring billings */}
           <RecurringBillingsCard orgId={orgId} customer={{ kind: "company", id: company.id }} timeZone={context.org.timeZone} />
           {/* COL-05: "לא למכור עד הסדרת חוב" */}

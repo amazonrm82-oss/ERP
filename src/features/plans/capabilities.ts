@@ -158,6 +158,9 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "calendar_resources", label: "שריון חדרים וציוד לפגישות", built: false },
   // CHN-02 (owner (1014) ב: pro and up; (1000) ב: its own key only, numbers from the business's own data)
   { feature: "agency_reports", label: "דוח חודשי ללקוח: לידים, איכות, עסקאות והחזר על הפרסום, באישור לפני שיוצא", built: true },
+  // FSM-01 / FSM-02 (wave 6): off in every plan until the owner assigns it (owner (902) ב); built: false keeps it off the
+  // landing page list until then (flipping it needs public.plans_public redefined)
+  { feature: "field_service", label: "שירות שטח: נכסים מותקנים אצל לקוחות וקריאות שירות לטכנאים", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

@@ -2310,6 +2310,43 @@ export type ProjectTemplateRow = {
   updated_at: string;
 };
 
+// FSM-01: an asset installed at a customer (migration field_service). Rights follow its contact, else company, else deal.
+// former_contact_id / former_company_id are server only (kept when that record is purged, for the privacy erasure).
+export type AssetRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  product_id: string | null;
+  serial_number: string | null;
+  installed_on: string | null;
+  address: string | null;
+  warranty_ends_on: string | null;
+  notes: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  deal_id: string | null;
+  former_contact_id: string | null;
+  former_company_id: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AssetInsert = {
+  organization_id: string;
+  name: string;
+  product_id?: string | null;
+  serial_number?: string | null;
+  installed_on?: string | null;
+  address?: string | null;
+  warranty_ends_on?: string | null;
+  notes?: string | null;
+  contact_id?: string | null;
+  company_id?: string | null;
+  deal_id?: string | null;
+};
+
 // PRJ-01: a project (rights follow deals: owner, team, role). completed_at and template_applied_at are server only.
 export type ProjectRow = {
   id: string;
@@ -5516,6 +5553,8 @@ export type Database = {
         { organization_id: string; name: string; description?: string | null; stage_id?: string | null; due_days?: number | null; tasks?: Json; auto_on_won?: boolean; auto_pipeline_id?: string | null; is_active?: boolean },
         { name?: string; description?: string | null; stage_id?: string | null; due_days?: number | null; tasks?: Json; auto_on_won?: boolean; auto_pipeline_id?: string | null; is_active?: boolean }
       >;
+      // FSM-01: the organization is fixed and the former_* columns are the server's (column-level grants)
+      assets: Table<AssetRow, AssetInsert, Partial<Omit<AssetInsert, "organization_id">>>;
       // PRJ-01: the organization and template are fixed (column-level grants)
       // FLD-13: the organization is fixed (column-level grants); a record's type never changes
       custom_object_types: Table<CustomObjectTypeRow, CustomObjectTypeInsert, Partial<Omit<CustomObjectTypeInsert, "organization_id">>>;

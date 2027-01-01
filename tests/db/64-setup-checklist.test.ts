@@ -1776,6 +1776,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_custom_objects_validate.sql",
       // CAL-17: app.plan_key_defaults() of _shared_inbox.sql and public.create_meeting_series() of _class_series_capacity.sql last
       "_calendar_resources.sql",
+      // FSM-01: app.plan_key_defaults() of _shared_inbox.sql last, then app.sample_untouched() and app.import_record_worked() of
+      // _message_sequences.sql last (an asset is work)
+      "_field_service.sql",
+      "_assets_work.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

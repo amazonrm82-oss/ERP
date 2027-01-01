@@ -4713,3 +4713,42 @@ describe("custom objects by role (FLD-13)", () => {
     expect(await seen("viewer")).toHaveLength(4);
   });
 });
+// FSM-01: an asset follows its contact (org visibility here): every role reads it; owners, admins and the contact's owner
+// write it (managers only for their teams' records); a viewer never writes; a support session reads only.
+describe("assets by role (FSM-01)", () => {
+  let org: string;
+  let contact: string;
+  let asset: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("fsmrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `fsmrole-${role}`);
+    }
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"field_service\": true}' where organization_id = $1", [org]);
+      contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'לקוח', $2) returning id", [org, people.member.id])).rows[0].id;
+      asset = (await q<{ id: string }>("insert into public.assets (organization_id, name, contact_id) values ($1, 'דוד שמש', $2) returning id", [org, contact])).rows[0].id;
+    });
+  });
+
+  it("every role reads; owner, admin and the contact's owner write; the manager (no team) and the viewer do not", async () => {
+    const writers = ["owner", "admin", "member"];
+    for (const [role, user] of Object.entries(people)) {
+      expect(await asUser(user.id, (q) => count(q, "select 1 from public.assets where id = $1", [asset])), role).toBe(1);
+      const changed = await asUser(user.id, async (q) => (await q("update public.assets set notes = $2 where id = $1", [asset, role])).rowCount);
+      expect(changed, role).toBe(writers.includes(role) ? 1 : 0);
+      const insert = asUser(user.id, (q) => q("insert into public.assets (organization_id, name, contact_id) values ($1, 'x', $2)", [org, contact]));
+      if (writers.includes(role)) await insert;
+      else expect((await pgError(insert)).code, role).toBe("42501");
+    }
+    for (const role of ["manager", "viewer"]) {
+      expect(await asUser(people[role].id, async (q) => (await q("delete from public.assets where id = $1", [asset])).rowCount), role).toBe(0);
+    }
+    expect(await asUser(people.member.id, async (q) => (await q("delete from public.assets where id = $1", [asset])).rowCount)).toBe(1);
+  });
+});
+

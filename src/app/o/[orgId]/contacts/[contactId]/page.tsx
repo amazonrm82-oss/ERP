@@ -80,6 +80,7 @@ import { BillingCard } from "@/features/billing/components/billing-card";
 import { getRecordBilling } from "@/features/billing/queries";
 import { RecordQuotesCard } from "@/features/quotes/components/record-quotes-card";
 import { RecordOrdersCard } from "@/features/orders/components/record-orders-card";
+import { RecordAssetsCard } from "@/features/field-service/components/record-assets-card";
 import { RecordSignaturesCard } from "@/features/signatures/components/record-signatures-card";
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { PrefillLinksCard } from "@/features/prefill-links/components/prefill-links-card";
@@ -416,6 +417,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
           <RecordOrdersCard orgId={orgId} subject={{ kind: "contact", id: contact.id }} canCreate={canEdit} />
           {/* FLD-13: the custom object records linked to the contact (renders nothing while the business has no types) */}
           <LinkedCustomObjectsCard orgId={orgId} link={{ contactId: contact.id }} canAdd={canEdit} />
+          {/* FSM-01: the assets installed at the contact */}
+          <RecordAssetsCard orgId={orgId} subject={{ kind: "contact", id: contact.id }} canCreate={canEdit && context.canWrite} timeZone={context.org.timeZone} />
           {/* SGN-02: documents sent from this contact for signature, and the signed PDFs */}
           <RecordSignaturesCard orgId={orgId} kind="contact" recordId={contact.id} canEdit={canEdit} phoneE164={contact.phone_e164} />
           {/* LIB-02: library items sent by a tracked link, and when the customer opened them */}

@@ -107,6 +107,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - site_chat_messages: הטקסט של הודעות שכתב בצ'אט שבאתר העסק
 - email_tracking: כמה פעמים נפתחו האימיילים שנשלחו אליו מהכרטיס ונלחץ בהם קישור, ומתי (רק כשהעסק הפעיל מעקב; בלי כתובת IP)
 - library_links: פריטים מספריית התוכן שנשלחו אליו בקישור אישי, ומתי נפתחו
+- assets: הנכסים שהותקנו אצל איש הקשר או בעסקאות שלו (מוצר, מספר סידורי, כתובת ואחריות)
 - projects, project_events: הפרויקטים שנפתחו לאיש הקשר או לעסקאות שלו, וציר הזמן שלהם (שינויי שלב, תאריכים, משימות שבוצעו)
 - custom_object_records: רשומות של אובייקטים מותאמים (למשל נכס או פוליסה) שמקושרות לאיש הקשר או לעסקאות שלו, עם השדות שלהן
 - signature_documents: מסמכים שנשלחו לחתימה, עם הנוסח המלא כפי שנשלח והמצב שלהם
@@ -188,6 +189,8 @@ export const PERSON_EXPORT_TABLES = [
   "project_events",
   // FLD-13
   "custom_object_records",
+  // FSM-01
+  "assets",
   "signature_documents",
   "signature_signatures",
   "segment_members",
