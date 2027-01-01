@@ -1514,7 +1514,7 @@ try {
   ];
   for (const c of servicesCases) {
     await ownerDesk.goto(`${orgUrl}/leads`);
-    await ownerDesk.getByRole("button", { name: "סינון מתקדם" }).click();
+    await ownerDesk.getByRole("button", { name: "סינון מתקדם", exact: true }).click();
     const panel = ownerDesk.getByRole("group", { name: "סינון מתקדם" });
     await panel.getByLabel("שדה לתנאי 1.1").selectOption({ label: "שירותים" });
     await panel.getByLabel("פעולה לתנאי 1.1").selectOption(c.op);
