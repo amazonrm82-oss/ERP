@@ -348,7 +348,9 @@ as $$
      and (p_meeting is null or mr.meeting_id <> p_meeting)
      and m.status = 'planned'
      and not m.is_block
-     -- a window the rule can never reach beyond (buffers are at most 240 minutes each), so meetings_org_start_idx bounds it
+     -- a window the rule can never reach beyond (buffers are at most 240 minutes each). The lookup goes through
+     -- meeting_resources_resource_idx and each meeting's primary key; the window is a filter that keeps the rule honest,
+     -- not an index bound
      and m.starts_at < p_ends + interval '480 minutes'
      and m.ends_at > p_starts - interval '480 minutes'
      and (   (m.starts_at < p_ends + make_interval(mins => coalesce(p_after, 0))
@@ -381,6 +383,7 @@ declare
 begin
   -- a writer who may not edit the meeting (an outsider too) is refused by RLS (plain 42501) right after; answering here would
   -- tell them about the business, or that the resource is taken and when. Server writes (no auth.uid()) are always judged.
+  -- WARNING: a future definer path that inserts links while a user's JWT is set returns here unjudged: it must check the clash itself
   if auth.uid() is not null and not app.can_edit_meeting(new.organization_id, new.meeting_id) then
     return new;
   end if;

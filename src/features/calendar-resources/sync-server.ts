@@ -81,12 +81,20 @@ export async function takenResourcesMessage(
   return input.spans.length > 1 ? `כבר משוריין לפגישה אחרת באחד המועדים של הסדרה: ${names}. בחרו משאב אחר או זמן אחר.` : `כבר משוריין לפגישה אחרת בזמן הזה: ${names}. בחרו משאב אחר או זמן אחר.`;
 }
 
-/** Books the given resources again for a meeting (an undo after a failed move), in id order; errors are ignored. */
-export async function restoreMeetingResources(supabase: Client, orgId: string, meetingId: string, ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
-  await supabase
+/**
+ * Books the given resources again for a meeting (the undo after a failed move), in id order. Answers null when done, else
+ * the names of the rooms and equipment that could not be booked back, for the person to book by hand.
+ */
+export async function restoreMeetingResources(supabase: Client, orgId: string, meetingId: string, ids: string[]): Promise<string | null> {
+  if (ids.length === 0) return null;
+  const sorted = [...ids].sort();
+  const { error } = await supabase
     .from("meeting_resources")
-    .insert([...ids].sort().map((resourceId) => ({ organization_id: orgId, meeting_id: meetingId, resource_id: resourceId })));
+    .insert(sorted.map((resourceId) => ({ organization_id: orgId, meeting_id: meetingId, resource_id: resourceId })));
+  if (!error) return null;
+  const { data, error: readError } = await supabase.from("calendar_resources").select("name").eq("organization_id", orgId).in("id", sorted);
+  if (readError || data.length === 0) return ids.length === 1 ? "משאב אחד" : `${ids.length} משאבים`;
+  return data.map((row) => row.name).join(", ");
 }
 
 /** The resources a meeting holds now that are not in `keep` (those a save lets go of). */
