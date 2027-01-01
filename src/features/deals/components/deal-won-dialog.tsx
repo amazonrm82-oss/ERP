@@ -133,6 +133,8 @@ function WonForm({
   const [projectTicked, setProjectTicked] = useState(false);
   // DEAL-12: the deal's amount in a foreign currency, shown read-only (null = a shekel deal)
   const [foreignAmount, setForeignAmount] = useState<string | null>(null);
+  // the save waits for that answer, so a shekel number typed meanwhile is never swapped away
+  const [foreignChecked, setForeignChecked] = useState(Boolean(quoteId));
   useEffect(() => {
     let cancelled = false;
     if (!quoteId) {
@@ -142,6 +144,9 @@ function WonForm({
         })
         .catch(() => {
           // a shekel amount field then; the save keeps an unchanged value
+        })
+        .finally(() => {
+          if (!cancelled) setForeignChecked(true);
         });
     }
     if (setup.projects) {
@@ -325,7 +330,9 @@ function WonForm({
       </fieldset>
       <OldCloseDateQuestion day={asking} onConfirm={confirm} onCancel={cancel} />
       <div className="flex flex-wrap gap-2 pt-1">
-        <SubmitButton pendingText="סוגרים…">סגירה בהצלחה</SubmitButton>
+        <SubmitButton pendingText="סוגרים…" disabled={!foreignChecked}>
+          סגירה בהצלחה
+        </SubmitButton>
         <Button variant="ghost" onClick={onCancel}>
           ביטול
         </Button>

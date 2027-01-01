@@ -22,7 +22,8 @@
 --     insert: a new quote, a version, a duplicate, an addendum, an automation's create_quote step, whose step then fails
 --     with 'a deal with a foreign amount takes no quote'; hint deal_currency:quote), and a deal with a live quote (any
 --     status but cancelled, rejected or expired) gets no foreign amount (same hint), so quote_win_deal and
---     app.quote_accept_deal only ever meet shekel deals;
+--     app.quote_accept_deal only ever meet shekel deals. Accepted (review): a transaction that inserts a quote on a deal
+--     and then updates the same deal can rarely meet a concurrent one in 40P01;
 --     a recurring deal gets no foreign amount (hint deal_currency:recurring; its recurring amount is in shekels).
 --   * setting or changing a foreign amount needs the plan key deal_currency (hint feature:deal_currency), a NEW key off in
 --     every plan and in app.plan_key_defaults() until the owner assigns it (owner (1133) א / (902) ב; false is added only
@@ -283,7 +284,13 @@ language plpgsql security definer
 set search_path = ''
 as $$
 begin
-  if auth.uid() is not null and not app.is_member(new.organization_id) then
+  -- RVW-23: deal_lines_check's own predicate (021458): the deal's editors and the members it is shared with for editing;
+  -- anyone else gets RLS's plain answer, with no hint and no lock on the deal
+  if auth.uid() is not null and not exists (
+       select 1 from public.deals d
+        where d.organization_id = new.organization_id and d.id = new.deal_id
+          and (app.can_edit_record(d.organization_id, d.owner_id, d.team_id)
+               or ((d.organization_id, d.id) in (select s.organization_id, s.id from app.my_shares('deal', 'edit') s)))) then
     return new;
   end if;
   -- the deal row FOR SHARE, so a line and a concurrent foreign amount on the deal cannot both pass
@@ -310,7 +317,9 @@ begin
   if new.deal_id is null then
     return new;
   end if;
-  if auth.uid() is not null and not app.is_member(new.organization_id) then
+  -- RVW-23: the table's own write rule first, so a person who may not make this quote gets RLS's plain answer (no
+  -- deal_currency hint and no lock on the deal)
+  if auth.uid() is not null and not coalesce(app.quote_editable(new.organization_id, new.deal_id, new.contact_id), false) then
     return new;
   end if;
   perform 1 from public.deals d where d.organization_id = new.organization_id and d.id = new.deal_id for share;

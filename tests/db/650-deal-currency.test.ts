@@ -19,7 +19,7 @@ const day = (back: number) => `((now() at time zone 'Asia/Jerusalem')::date - ${
  * worked out at the Bank of Israel rate (public.exchange_rates) of the day the amount was saved, or of the won day.
  */
 describe("deal currency and daily rates (DEAL-12)", () => {
-  let owner: U, member: U, viewer: U, outsider: U, staff: U, support: U;
+  let owner: U, member: U, member2: U, viewer: U, outsider: U, staff: U, support: U;
   let org: string, otherOrg: string;
   let openStage: string, wonStage: string, pipeline: string;
 
@@ -56,6 +56,7 @@ describe("deal currency and daily rates (DEAL-12)", () => {
     org = await createOrg(owner.id, "עסק מטבעות");
     member = await addMember(org, owner.id, "member", "fx-member");
     viewer = await addMember(org, owner.id, "viewer", "fx-viewer");
+    member2 = await addMember(org, owner.id, "member", "fx-member2");
     outsider = await createUser("fx-outsider");
     otherOrg = await createOrg(outsider.id, "עסק אחר");
     staff = await createUser("fx-staff");
@@ -286,5 +287,29 @@ describe("deal currency and daily rates (DEAL-12)", () => {
     });
     await asUser(member.id, (q) => q("update public.deals set foreign_currency = 'EUR', foreign_amount = 10 where id = $1", [ended]));
     expect(await deal(ended)).toMatchObject({ foreign_currency: "EUR" });
+  });
+
+  it("a person who may not write the quote or the line gets RLS's plain answer, never the currency's (RVW-23)", async () => {
+    await withKey(true);
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = feature_overrides || '{\"quotes\": true}'::jsonb where organization_id = $1", [org]),
+    );
+    const foreign = await newDeal(member, { foreign_currency: "USD", foreign_amount: 500 });
+    // member2 reads the deal (org visibility) but does not edit it; the viewer writes nothing
+    expect(await asUser(member2.id, (q) => count(q, "select 1 from public.deals where id = $1", [foreign]))).toBe(1);
+    for (const who of [viewer, member2]) {
+      const quote = await pgError(
+        asUser(who.id, (q) => q("insert into public.quotes (organization_id, title, deal_id) values ($1, 'הצעה', $2)", [org, foreign])),
+      );
+      expect(quote.code, who.email).toBe("42501");
+      expect(quote.hint ?? null, who.email).toBeNull();
+      const line = await pgError(
+        asUser(who.id, (q) =>
+          q("insert into public.deal_lines (organization_id, deal_id, description, unit_price_agorot) values ($1, $2, 'שורה', 500)", [org, foreign]),
+        ),
+      );
+      expect(line.code, who.email).toBe("42501");
+      expect(line.hint ?? null, who.email).toBeNull();
+    }
   });
 });

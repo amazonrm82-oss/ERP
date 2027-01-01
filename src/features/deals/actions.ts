@@ -103,6 +103,9 @@ function valuePatch(currency: DealCurrencyForm, amount: number | null): Record<s
   return { amount_agorot: amount };
 }
 
+// DEAL-12: the won window showed a foreign amount, and the deal changed since
+const WON_DEAL_CHANGED = "העסקה השתנתה, פתחו את החלון מחדש.";
+
 const SNOOZE_CLOSED = "אפשר לדחות רק עסקה פתוחה.";
 
 export async function createDealAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -322,6 +325,8 @@ async function closeWon(orgId: string, dealId: string, stageId: string, formData
     const { data: fx, error: fxError } = await supabase.from("deals").select("foreign_currency").eq("organization_id", orgId).eq("id", dealId).maybeSingle();
     if (fxError) return fail(dbErrorMessage(fxError), values);
     keepForeign = fx?.foreign_currency != null;
+    // the window showed a foreign amount the deal no longer holds: never write an amount the person did not see
+    if (!keepForeign) return fail(WON_DEAL_CHANGED, values);
   }
   const parsed = parseCloseWon(formData, today);
   // FLD-09: the fields the won stage makes required and are empty are asked in the window itself and
