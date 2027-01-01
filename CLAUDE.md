@@ -259,7 +259,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `POST /api/forms/portal/<token>/ticket`; no new service-key file), which calls only `public.portal_ticket_submit()` (service_role,
    60 s): the portal's own lookup and counters through `app.portal_take` (`app.portal_link_usable`, the row locked; 120 per link and 60 per
    sender, keyed IP hash scope `portal`, re-scoped per link, the page and opener together); not found without the `tickets` key; a
-   non-empty honeypot answered `{status:'received'}` with nothing stored or counted; subject 1..120 (one line) and text 1..2,000, cleaned
+   non-empty honeypot answered `{status:'received'}` with nothing stored (the visit is counted in the portal's own limits first, RVW-276); subject 1..120 (one line) and text 1..2,000, cleaned
    of control, bidi and invisible characters (`app.portal_ticket_text`), no files; an unwritable business answers `unavailable`; 5 opened
    tickets per portal link in 10 minutes and 20 a calendar day in the business zone (`app.portal_ticket_counts`, no grants). The ticket
    opens only on the portal's own contact, else its company (`app.portal_ticket_open`: channel `web`, `opened_via 'portal'`, server only
