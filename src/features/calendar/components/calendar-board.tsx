@@ -55,6 +55,7 @@ import {
   type TimedItem,
 } from "../range";
 import { itemsByPerson, type CalendarPerson } from "../team";
+import { resourceNamesText } from "@/features/calendar-resources/model";
 
 /** One meeting or task as the screen shows it (labels made on the server). */
 export type CalendarEntry = TimedItem & {
@@ -79,6 +80,8 @@ export type CalendarEntry = TimedItem & {
   blockSeriesIndex: number | null;
   // GAP-07 (owner (825) א): busy time from an external calendar: shown only, never moved or edited here
   external?: boolean;
+  // CAL-17: the rooms and equipment the meeting holds
+  resources?: string[];
 };
 
 type Props = {
@@ -394,6 +397,7 @@ export function CalendarBoard({ orgId, view, focusDay, days, today, items, timeZ
       {item.kind === "task" ? <CheckSquareIcon aria-hidden="true" className="me-1 inline size-3.5 align-[-2px]" /> : null}
       <span className="tabular-nums">{zoneTime(new Date(item.startsAt), timeZone)}</span> <span className="font-medium">{item.title}</span>
       {extra.compact ? null : item.location ? <span className="block truncate">{item.location}</span> : null}
+      {extra.compact || !item.resources?.length ? null : <span className="block truncate">{resourceNamesText(item.resources)}</span>}
     </button>
   );
 
@@ -932,6 +936,12 @@ function ItemDetails({
           <>
             <dt className="text-ink-soft">מיקום</dt>
             <dd className="break-words">{item.location}</dd>
+          </>
+        ) : null}
+        {item.resources?.length ? (
+          <>
+            <dt className="text-ink-soft">חדרים וציוד</dt>
+            <dd className="break-words">{resourceNamesText(item.resources)}</dd>
           </>
         ) : null}
         {meeting?.seriesIndex ? (

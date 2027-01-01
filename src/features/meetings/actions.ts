@@ -1,6 +1,8 @@
 "use server";
 
 import { branchFromForm } from "@/features/branches/model";
+import { resourceIdsFromForm } from "@/features/calendar-resources/model";
+import { releaseMeetingResources, syncMeetingResources, takenResourcesMessage } from "@/features/calendar-resources/sync-server";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -118,6 +120,11 @@ async function parseMeeting(supabase: Client, orgId: string, formData: FormData)
   if (!participants.success) {
     return { ok: false as const, state: fail(INVALID_ARGS, { values: formValues(formData) }) };
   }
+  // CAL-17: the resources (only when the form showed the picker; null = leave them as they are)
+  const resources = resourceIdsFromForm(formData);
+  if (!resources.ok) {
+    return { ok: false as const, state: fail(INVALID_ARGS, { values: formValues(formData) }) };
+  }
   // BRN-01: the branch (only when the form has the field)
   const branch = branchFromForm(formData);
   if (!branch.ok) {
@@ -132,6 +139,7 @@ async function parseMeeting(supabase: Client, orgId: string, formData: FormData)
   return {
     ok: true as const,
     participants: participants.data,
+    resources: resources.ids,
     timeZone,
     // the user saw the conflict warning and saves anyway (CAL-05)
     confirmed: formData.get("conflicts_ok") === "1",
@@ -255,6 +263,17 @@ async function createMeeting(orgId: string, subject: TimelineSubject | null, for
     }
   }
 
+  // CAL-17: a resource already booked for that time is refused before anything is saved (the database judges again)
+  if (parsed.resources && parsed.resources.length > 0) {
+    const taken = await takenResourcesMessage(supabase, orgId, {
+      spans: (series ?? [{ starts_at: parsed.row.starts_at, ends_at: parsed.row.ends_at }]).map((t) => ({ startsAt: t.starts_at, endsAt: t.ends_at })),
+      before: parsed.row.buffer_before_minutes,
+      after: parsed.row.buffer_after_minutes,
+      wanted: parsed.resources,
+    });
+    if (taken) return fail(taken, { values: formValues(formData), fieldErrors: { resource_ids: taken } });
+  }
+
   const row: MeetingInsert = { organization_id: orgId, ...parsed.row };
   row[SUBJECT_COLUMN[subject.kind]] = subject.id;
   if (subject.kind === "deal") {
@@ -288,6 +307,8 @@ async function createMeeting(orgId: string, subject: TimelineSubject | null, for
       contact_id: row.contact_id ?? null,
       company_id: row.company_id ?? null,
       deal_id: row.deal_id ?? null,
+      // CAL-17: every meeting of the series books them (the database judges each one; all or nothing)
+      resource_ids: parsed.resources ?? [],
     };
     const { error } = await supabase.rpc("create_meeting_series", {
       p_org: orgId,
@@ -308,8 +329,10 @@ async function createMeeting(orgId: string, subject: TimelineSubject | null, for
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור את הפגישה. נסו שוב."), { values: formValues(formData) });
   }
   const participantsSaved = await syncParticipants(supabase, orgId, data.id, parsed.participants);
+  const resourcesFailed = parsed.resources && parsed.resources.length > 0 ? await syncMeetingResources(supabase, orgId, data.id, parsed.resources) : null;
   revalidateMeeting(orgId, subject, [data]);
   // the meeting itself is saved: report success (the form closes, nothing is sent twice) with the warning
+  if (resourcesFailed) return { ok: true, message: `הפגישה נשמרה, אבל החדרים והציוד לא שוריינו: ${resourcesFailed}` };
   return participantsSaved ? ok() : { ok: true, message: PARTICIPANTS_FAILED };
 }
 
@@ -387,6 +410,11 @@ async function updateMeeting(orgId: string, meetingId: string, subject: Timeline
       if (warning) return warning;
     }
   }
+  // CAL-17: resources taken off in the form are let go first, so they never block the move
+  if (parsed.resources) {
+    const released = await releaseMeetingResources(supabase, orgId, meetingId, parsed.resources);
+    if (released) return fail(released, { values: formValues(formData) });
+  }
   const { data, error } = await supabase.from("meetings").update(parsed.row).eq("organization_id", orgId).eq("id", meetingId).select(LINKED);
   if (error) {
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור את הפגישה. נסו שוב."), { values: formValues(formData) });
@@ -395,10 +423,19 @@ async function updateMeeting(orgId: string, meetingId: string, subject: Timeline
     return fail(NOT_FOUND_OR_FORBIDDEN, { values: formValues(formData) });
   }
   let participantsSaved = await syncParticipants(supabase, orgId, meetingId, parsed.participants);
+  const resourcesFailed = parsed.resources ? await syncMeetingResources(supabase, orgId, meetingId, parsed.resources) : null;
+  if (resourcesFailed) {
+    revalidateMeeting(orgId, subject, data);
+    return { ok: true, message: `הפגישה נשמרה, אבל החדרים והציוד לא שוריינו: ${resourcesFailed}` };
+  }
 
   // the following meetings, one by one with the user's session: RLS decides each (0 rows = not permitted)
   const skipped: string[] = [];
   for (const next of followingSpans) {
+    if (parsed.resources && (await releaseMeetingResources(supabase, orgId, next.id, parsed.resources))) {
+      skipped.push(next.day);
+      continue;
+    }
     const { data: rows, error: nextError } = await supabase
       .from("meetings")
       .update({ ...parsed.row, ...next.times })
@@ -411,6 +448,8 @@ async function updateMeeting(orgId: string, meetingId: string, subject: Timeline
     }
     data.push(...rows);
     participantsSaved = (await syncParticipants(supabase, orgId, next.id, parsed.participants)) && participantsSaved;
+    // CAL-17: the same resources on each following meeting; one taken at that date is reported with the skipped dates
+    if (parsed.resources && (await syncMeetingResources(supabase, orgId, next.id, parsed.resources))) skipped.push(next.day);
   }
   revalidateMeeting(orgId, subject, data);
   // the meeting itself is saved: report success (the form closes, nothing is sent twice) with the warning
@@ -612,16 +651,24 @@ async function splitSeries(
     contact_id: current.contact_id,
     company_id: current.company_id,
     deal_id: current.deal_id,
+    // CAL-17: the form's resources (when it showed the picker), else the ones this meeting holds now
+    resource_ids: parsed.resources ?? (await heldResourceIds(supabase, orgId, meetingId)),
   };
   const linked: LinkedRecords[] = [{ lead_id: current.lead_id, contact_id: current.contact_id, company_id: current.company_id, deal_id: current.deal_id }];
 
   if (times.length === 1) {
-    // one meeting left: no series to make, it simply moves
+    // one meeting left: no series to make, it simply moves (resources taken off in the form let go first)
+    if (parsed.resources) {
+      const released = await releaseMeetingResources(supabase, orgId, meetingId, parsed.resources);
+      if (released) return fail(released, { values });
+    }
     const { data, error } = await supabase.from("meetings").update({ ...parsed.row, ...times[0] }).eq("organization_id", orgId).eq("id", meetingId).select(LINKED);
     if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשמור את הפגישה. נסו שוב."), { values });
     if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN, { values });
     await syncParticipants(supabase, orgId, meetingId, parsed.participants);
+    const resourcesFailed = parsed.resources ? await syncMeetingResources(supabase, orgId, meetingId, parsed.resources) : null;
     revalidateMeeting(orgId, subject, data);
+    if (resourcesFailed) return { ok: true, message: `הפגישה נשמרה, אבל החדרים והציוד לא שוריינו: ${resourcesFailed}` };
     return ok();
   }
 
@@ -662,6 +709,12 @@ async function splitSeries(
     return { ok: true, message: `הסדרה הועברה, אבל ${left === 1 ? "פגישה אחת" : `${left} פגישות`} מהסדרה הקודמת לא נמחקו כי השתנו בינתיים. בדקו את היומן.` };
   }
   return ok();
+}
+
+/** CAL-17: the resources a meeting holds now (the user's session; none when unreadable). */
+async function heldResourceIds(supabase: Client, orgId: string, meetingId: string): Promise<string[]> {
+  const { data, error } = await supabase.from("meeting_resources").select("resource_id").eq("organization_id", orgId).eq("meeting_id", meetingId);
+  return error ? [] : data.map((row) => row.resource_id);
 }
 
 /** The meetings "delete this and following" would remove: from this one on, not yet started. */

@@ -122,6 +122,8 @@ function entry(orgId: string, item: CalendarItem, meetingTypes: ReadonlyMap<stri
     closed: isDoneOrCancelled(item.kind, item.status),
     ownerName: item.ownerName,
     location: item.location,
+    // CAL-17
+    resources: item.resources ?? [],
     related: item.related ? { href: recordPage(item.related.type, orgId, item.related.id), label: RELATED_LABEL[item.related.type] } : null,
     people: item.people,
     block: false,

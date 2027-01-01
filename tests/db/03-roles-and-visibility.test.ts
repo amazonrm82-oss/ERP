@@ -1935,6 +1935,8 @@ describe("roles and record visibility", () => {
       // LEAD-05
       "insert into public.lead_score_rules (organization_id, field, op, points) values ($1, 'email', 'filled', 5)",
       "insert into public.meeting_types (organization_id, name) values ($1, 'x')",
+      // CAL-17
+      "insert into public.calendar_resources (organization_id, name) values ($1, 'x')",
       "insert into public.product_categories (organization_id, name) values ($1, 'x')",
       "insert into public.product_units (organization_id, name) values ($1, 'x')",
       // PRD-01: the catalog is written by owners and admins only (PRD-06 may refine)
@@ -2004,7 +2006,10 @@ describe("roles and record visibility", () => {
     await asAdmin((q) =>
       q("insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'roles_template', 'he', 'utility', 'x')", [org]),
     );
+    // CAL-17: a room of the business (members read it; owners/admins write it)
+    await asAdmin((q) => q("insert into public.calendar_resources (organization_id, name) values ($1, 'roles_room')", [org]));
     const noop: Record<string, string> = {
+      calendar_resources: "name = name",
       pipelines: "name = name",
       stages: "name = name",
       lead_statuses: "name = name",

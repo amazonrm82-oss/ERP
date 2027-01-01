@@ -561,6 +561,36 @@ export type MeetingTypeInsert = {
   is_active?: boolean;
 };
 
+// CAL-17 (migration calendar_resources): rooms and equipment a meeting books
+export type CalendarResourceKind = "room" | "equipment";
+export type CalendarResourceRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  // a CalendarResourceKind (check constraint)
+  kind: string;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type CalendarResourceInsert = {
+  organization_id: string;
+  name: string;
+  kind?: CalendarResourceKind;
+  position?: number;
+  is_active?: boolean;
+};
+export type MeetingResourceRow = {
+  id: string;
+  organization_id: string;
+  meeting_id: string;
+  resource_id: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // CAL-10 (migration 020120): public booking pages
 export type BookingQuestion = { id: string; label: string; required: boolean };
 
@@ -6460,6 +6490,9 @@ export type Database = {
       tasks: Table<TaskRow, TaskInsert & { import_job_id?: string | null }, Partial<TaskInsert>>;
       meetings: Table<MeetingRow, MeetingInsert, MeetingUpdate>;
       meeting_types: Table<MeetingTypeRow, MeetingTypeInsert, Partial<Omit<MeetingTypeInsert, "organization_id">>>;
+      // CAL-17: column grants; a link has no update
+      calendar_resources: Table<CalendarResourceRow, CalendarResourceInsert, Partial<Omit<CalendarResourceInsert, "organization_id">>>;
+      meeting_resources: Table<MeetingResourceRow, { organization_id: string; meeting_id: string; resource_id: string }, Record<string, never>>;
       booking_pages: Table<BookingPageRow, BookingPageInsert, Partial<Omit<BookingPageInsert, "organization_id">>>;
       booking_waitlist_entries: Table<BookingWaitlistEntryRow, Record<string, never>, { status?: string }>;
       // PKG-04: column grants; no delete
@@ -7006,6 +7039,11 @@ export type Database = {
       meeting_order_draft_states: { Args: { p_org: string; p_meetings: string[] }; Returns: Json };
       create_meeting_series: {
         Args: { p_org: string; p_meeting: Json; p_times: Json; p_participants?: string[] };
+        Returns: Json;
+      };
+      // CAL-17: the form's picker (free or taken, never which meeting holds a resource)
+      calendar_resources_for_meeting: {
+        Args: { p_org: string; p_starts: string; p_ends: string; p_before?: number; p_after?: number; p_exclude?: string | null };
         Returns: Json;
       };
       meeting_busy: {

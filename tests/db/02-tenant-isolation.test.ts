@@ -334,6 +334,9 @@ describe("tenant isolation", () => {
       await q("insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 30)", [orgA, a.id, ids.projectA]);
       // PRJ-05 (1019) ב: an hourly rate of A's owner (the superuser writes)
       await q("insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 20000, '2026-01-01')", [orgA, a.id]);
+      // CAL-17: a room of A booked by A's meeting (the superuser writes, no plan key asked)
+      ids.resourceA = (await q<{ id: string }>("insert into public.calendar_resources (organization_id, name) values ($1, 'חדר של א') returning id", [orgA])).rows[0].id;
+      await q("insert into public.meeting_resources (organization_id, meeting_id, resource_id) values ($1, $2, $3)", [orgA, ids.meetingA, ids.resourceA]);
       // PRM-04: a rule of A's pipeline
       await q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'viewer', 'edit')", [orgA, ids.pipelineA]);
       // REC-12: A's lead shared with A's helper member (the superuser writes, no plan key asked)
@@ -799,6 +802,9 @@ describe("tenant isolation", () => {
     "time_entries",
     // PRJ-05 (1019) ב
     "member_hourly_rates",
+    // CAL-17
+    "calendar_resources",
+    "meeting_resources",
     // CAL-15
     "booking_team_optouts",
     // PRM-03
@@ -1228,6 +1234,9 @@ describe("tenant isolation", () => {
       project_events: "kind = kind",
       time_entries: "minutes = minutes",
       member_hourly_rates: "rate_agorot = rate_agorot",
+      calendar_resources: "name = name",
+      // no update grant at all: a permission error is the expected outcome
+      meeting_resources: "resource_id = resource_id",
       member_default_branches: "branch_id = branch_id",
       custom_roles: "name = name",
       pipeline_access: "level = level",
@@ -1527,6 +1536,8 @@ describe("tenant isolation", () => {
       ["insert into public.project_events (organization_id, project_id, kind) values ($1, $2, 'stage')", [orgA, ids.projectA]],
       ["insert into public.time_entries (organization_id, user_id, project_id, minutes) values ($1, $2, $3, 5)", [orgA, b.id, ids.projectA]],
       ["insert into public.member_hourly_rates (organization_id, user_id, rate_agorot, effective_from) values ($1, $2, 100, '2026-02-01')", [orgA, b.id]],
+      ["insert into public.calendar_resources (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.meeting_resources (organization_id, meeting_id, resource_id) values ($1, $2, $3)", [orgA, ids.meetingA2, ids.resourceA]],
       ["insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, b.id, ids.branchA]],
       ["insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, b.id]],
       ["insert into public.custom_roles (organization_id, name, base_role) values ($1, 'x', 'member')", [orgA]],
@@ -1764,6 +1775,8 @@ describe("tenant isolation", () => {
       ["project_events", "kind = 'stage'", "kind = 'stage'"],
       ["time_entries", "description = 'HACKED'", "description = 'HACKED'"],
       ["member_hourly_rates", "rate_agorot = 1", "rate_agorot = 1"],
+      ["calendar_resources", "name = 'HACKED'", "name = 'HACKED'"],
+      ["meeting_resources", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["ticket_categories", "name = 'HACKED'", "name = 'HACKED'"],
       ["tickets", "subject = 'HACKED'", "subject = 'HACKED'"],
       ["ticket_targets", "response_minutes = 999", "response_minutes = 999"],

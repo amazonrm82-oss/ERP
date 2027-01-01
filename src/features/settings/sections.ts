@@ -42,6 +42,7 @@ import { personalDataAccessLogPath, privacyCenterPath, privacyReportPath } from 
 import { sensitiveModePath } from "@/features/sensitive-mode/paths";
 import { privacyRequestsPath } from "@/features/privacy-requests/paths";
 import { meetingTypesPath } from "@/features/meeting-types/paths";
+import { calendarResourcesPath } from "@/features/calendar-resources/paths";
 import { priceListsPath } from "@/features/price-lists/paths";
 import { detachedQuotesPath, quoteDesignPath, quoteTemplatesPath } from "@/features/quotes/paths";
 import { detachedSignatureDocumentsPath } from "@/features/signatures/paths";
@@ -198,6 +199,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: calendarSettingsPath(orgId), label: "שעות וימי מנוחה", description: "שעות העבודה של העסק, הימים שהוא לא עובד בהם והחגים", icon: CalendarIcon },
         // CAL-08: everyone reads the list; owners and admins edit it
         { href: meetingTypesPath(orgId), label: "סוגי פגישה", description: "משך, מיקום, מרווח וצבע לכל סוג של פגישה", icon: CalendarIcon },
+        // CAL-17: everyone reads the list; owners and admins edit it (the page says when the plan lacks the key)
+        { href: calendarResourcesPath(orgId), label: "חדרים וציוד", description: "חדרים וציוד שמשריינים לפגישה, אחת בכל זמן", icon: CalendarIcon },
         // PKG-04: everyone reads it; owners and admins change it
         { href: cancellationPolicyPath(orgId), label: "מדיניות ביטול", description: "מה קורה בביטול מאוחר ובאי-הגעה: ירידת כניסה מכרטיסייה או דמי ביטול", icon: CalendarIcon },
         // CAL-10: each person their own pages; owners and admins all

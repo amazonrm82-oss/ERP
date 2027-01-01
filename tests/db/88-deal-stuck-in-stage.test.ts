@@ -918,6 +918,8 @@ const RERUN = [
   // _shared_inbox.sql and the custom field functions (check, recheck, uses) last; then its validation
   migrationFile("_custom_objects.sql"),
   migrationFile("_custom_objects_validate.sql"),
+  // CAL-17: app.plan_key_defaults() and public.create_meeting_series() last
+  migrationFile("_calendar_resources.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

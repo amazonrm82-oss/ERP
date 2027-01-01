@@ -213,6 +213,7 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   sequence_enrollments: "CMP-04: ids, steps and stop codes of the sequences the person was enrolled in; the messages themselves are in messages and the tasks in tasks",
   recurring_charges: "SUB-06: ids, amounts and codes of the automatic charges of the person's recurring billings; the payments they recorded and the billings are in",
   meeting_participants: "the staff members invited to a meeting (user ids), not the person",
+  meeting_resources: "CAL-17: which of the business's rooms and equipment a meeting holds (ids), not the person; the meetings are in",
   payment_promise_documents: "ids only: which open documents a customer promise covered; the promises and documents are in",
   payment_allocations: "ids and amounts between payments and documents; the payments and documents are in",
   opening_credit_allocations: "ids and amounts of credit offsets against documents; the documents are in",

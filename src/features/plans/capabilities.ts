@@ -153,6 +153,9 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "booking_deposits", label: "מקדמה בקביעת תור, בקישור תשלום", built: false },
   { feature: "cancellation_policy", label: "מדיניות ביטול: ירידת כניסה או דמי ביטול", built: true },
   { feature: "group_classes", label: "שיעורים קבוצתיים: קיבולת, רשימת המתנה ונוכחות", built: true },
+  // CAL-17 (owner (902) ב: off in every plan until the owner assigns it): built, but kept off the landing page's list
+  // (public.plans_public is not redefined) until the plans hold it
+  { feature: "calendar_resources", label: "שריון חדרים וציוד לפגישות", built: false },
   // CHN-02 (owner (1014) ב: pro and up; (1000) ב: its own key only, numbers from the business's own data)
   { feature: "agency_reports", label: "דוח חודשי ללקוח: לידים, איכות, עסקאות והחזר על הפרסום, באישור לפני שיוצא", built: true },
   // PRM-01

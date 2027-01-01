@@ -18,6 +18,7 @@ import { createMeetingAction, updateMeetingAction, type MeetingFormState } from 
 import { BUFFER_MAX, MEETING_REMINDER_OPTIONS, MEETING_TYPE_OPTIONS, type MeetingReminderValue } from "../schema";
 import { DEFAULT_SERIES_COUNT, lastSeriesDate, SERIES_MAX, SERIES_MIN, seriesLabel } from "../series";
 import { ConflictWarning } from "./conflict-warning";
+import { ResourcePicker } from "@/features/calendar-resources/components/resource-picker";
 
 export type MemberOption = { userId: string; name: string };
 
@@ -264,6 +265,17 @@ export function MeetingForm({ orgId, subject, meetingId, initial, members, meeti
           hint={meetingId ? undefined : "בלי בחירה: סניף ברירת המחדל של המארגן."}
         />
       ) : null}
+      {/* CAL-17: rooms and equipment, free or taken for this time */}
+      <ResourcePicker
+        orgId={orgId}
+        meetingId={meetingId}
+        date={date}
+        startTime={start}
+        endTime={end}
+        bufferBefore={bufferBefore}
+        bufferAfter={bufferAfter}
+        error={errors.resource_ids}
+      />
       {meetingId ? null : (
         <div className="space-y-3 rounded-md border border-line p-3">
           <Checkbox

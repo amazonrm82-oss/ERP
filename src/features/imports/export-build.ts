@@ -62,6 +62,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "meeting_participants", file: "meeting_participants.csv" },
   // CAL-08
   { table: "meeting_types", file: "meeting_types.csv" },
+  // CAL-17: the rooms and equipment, and which meeting holds which
+  { table: "calendar_resources", file: "calendar_resources.csv" },
+  { table: "meeting_resources", file: "meeting_resources.csv" },
   // CAL-10: the booking pages (token = the page's link: /f/book/<token>)
   { table: "booking_pages", file: "booking_pages.csv" },
   // CAL-15 (owner (614) ב): managers who took themselves out of team booking pages

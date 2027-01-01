@@ -32,6 +32,8 @@ export type CalendarItem = TimedItem & {
   seriesIndex: number | null;
   // GAP-07 (owner (825) א): busy time from a person's external calendar (drawn like a block, never moved or opened for editing)
   external?: boolean;
+  // CAL-17: the names of the rooms and equipment the meeting holds (empty for none and for tasks)
+  resources?: string[];
 };
 
 // "everyone I can see" over a month of a busy organization: past this, the screen says so
@@ -124,6 +126,7 @@ export async function listCalendarItems(
   const ordered = (found: Set<string> | undefined) => (people && found ? people.filter((id) => found.has(id)) : []);
 
   const names = await getUserNames([...meetings.map((m) => m.owner_id), ...tasks.map((t) => t.owner_id)]);
+  const resourceNames = await meetingResourceNames(supabase, orgId, meetings.map((m) => m.id));
   const items: CalendarItem[] = [
     ...meetings.map((m) => ({
       id: m.id,
@@ -141,6 +144,7 @@ export async function listCalendarItems(
       people: ordered(meetingPeople.get(m.id)),
       block: m.is_block,
       seriesIndex: m.series_index,
+      resources: resourceNames.get(m.id) ?? [],
     })),
     ...tasks
       .filter((t): t is typeof t & { due_at: string } => t.due_at !== null)
@@ -164,6 +168,34 @@ export async function listCalendarItems(
   ];
   items.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id));
   return { items, truncated };
+}
+
+/**
+ * CAL-17: the resource names each meeting holds (the user's session: links of meetings they read). Nothing is read while
+ * the business has no resources.
+ */
+async function meetingResourceNames(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, meetingIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (meetingIds.length === 0) return out;
+  const resources = must(await supabase.from("calendar_resources").select("id, name").eq("organization_id", orgId), "calendar resources");
+  if (resources.length === 0) return out;
+  const nameOf = new Map(resources.map((r) => [r.id, r.name]));
+  for (let i = 0; i < meetingIds.length; i += PARTICIPANT_CHUNK) {
+    const rows = must(
+      await supabase
+        .from("meeting_resources")
+        .select("meeting_id, resource_id")
+        .eq("organization_id", orgId)
+        .in("meeting_id", meetingIds.slice(i, i + PARTICIPANT_CHUNK)),
+      "calendar meeting resources",
+    );
+    for (const row of rows) {
+      const name = nameOf.get(row.resource_id);
+      if (!name) continue;
+      out.set(row.meeting_id, [...(out.get(row.meeting_id) ?? []), name].sort((a, b) => a.localeCompare(b, "he")));
+    }
+  }
+  return out;
 }
 
 /**

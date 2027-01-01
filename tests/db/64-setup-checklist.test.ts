@@ -1774,6 +1774,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _shared_inbox.sql and the custom field functions (check, recheck, uses) last; then its validation
       "_custom_objects.sql",
       "_custom_objects_validate.sql",
+      // CAL-17: app.plan_key_defaults() of _shared_inbox.sql and public.create_meeting_series() of _class_series_capacity.sql last
+      "_calendar_resources.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
