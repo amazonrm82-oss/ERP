@@ -15,10 +15,11 @@ type Props = {
   currencyError?: string;
   // the shekel field's own hint (DLI-03: empty = worked out from the lines or the first year)
   hint?: string;
+  placeholder?: string;
 };
 
 /** The deal form's value: an amount, and when offered its currency. A foreign amount is kept in shekels too, at the rate. */
-export function DealAmountField({ offer, currency, amount, error, currencyError, hint }: Props) {
+export function DealAmountField({ offer, currency, amount, error, currencyError, hint, placeholder }: Props) {
   const [choice, setChoice] = useState<DealCurrencyChoice>(isDealCurrencyChoice(currency) ? currency : "ILS");
   const foreign = choice !== "ILS";
   const field = (
@@ -28,7 +29,7 @@ export function DealAmountField({ offer, currency, amount, error, currencyError,
       dir="ltr"
       inputMode="decimal"
       autoComplete="off"
-      placeholder="0"
+      placeholder={placeholder}
       defaultValue={amount}
       error={error}
       hint={

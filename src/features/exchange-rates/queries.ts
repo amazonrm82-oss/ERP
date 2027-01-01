@@ -15,6 +15,6 @@ export async function listExchangeRates(limit = 60): Promise<ExchangeRate[]> {
     "exchange rates",
   );
   return rows.flatMap((row) =>
-    isDealForeignCurrency(row.currency) ? [{ currency: row.currency, rateOn: row.rate_on, rate: Number(row.rate), source: row.source }] : [],
+    isDealForeignCurrency(row.currency) ? [{ currency: row.currency, rateOn: row.rate_on, rate: Number(row.rate), source: row.source === "boi" ? ("boi" as const) : ("manual" as const) }] : [],
   );
 }

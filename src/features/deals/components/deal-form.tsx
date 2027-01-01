@@ -73,6 +73,7 @@ export function DealForm({ orgId, pipelineId, stages, companies, defaultContact,
           amount={values.amount}
           error={errors.amount}
           currencyError={errors.foreign_currency}
+          placeholder="0"
           hint="שדה ריק יחושב לפי שורות המוצר שתוסיפו, או בעסקה חוזרת לפי שנה ראשונה."
         />
         <SelectField key={`stage-${stageValue}`} label="שלב" name="stage_id" required defaultValue={stageValue} error={errors.stage_id}>
