@@ -194,6 +194,33 @@ describe("sign-in hours (USR-15)", () => {
     await setHours(owner, null);
   });
 
+  it("a zone the server no longer knows never raises: the hours stop restricting (role, notifications, push, API)", async () => {
+    await setFeatures(org, { access_restrictions: true });
+    await setHours(owner, notToday);
+    expect(await roleOf(member)).toBeNull();
+    // as a tzdata change could leave it: the stored zone is not known any more (its trigger is skipped to store it)
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.organizations set timezone = 'Nowhere/Gone' where id = $1", [org]);
+    });
+    try {
+      expect(await roleOf(member)).toBe("member");
+      expect(await leadsSeen(member)).toBeGreaterThan(0);
+      expect(await blocked(member)).toEqual([]);
+      expect(await asUser(member.id, (q) => count(q, "select 1 from public.notifications where organization_id = $1", [org]))).toBeGreaterThanOrEqual(0);
+      const pushed = await asService(async (q) => (await q<{ r: unknown[] }>("select public.claim_push_notifications(500) as r")).rows[0].r);
+      expect(Array.isArray(pushed)).toBe(true);
+      // and saving hours is refused while the zone is not real
+      expect(await pgError(setHours(owner, allWeek))).toMatchObject({ hint: "org:timezone" });
+    } finally {
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.organizations set timezone = 'Asia/Jerusalem' where id = $1", [org]);
+      });
+      await setHours(owner, null);
+    }
+  });
+
   it("speed: with hours set, a member reading many rows stays fast", async () => {
     await setFeatures(org, { access_restrictions: true });
     await setHours(owner, allWeek);

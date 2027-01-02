@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { getOrgDeletionStatus } from "@/features/org-deletion/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
@@ -20,9 +21,14 @@ export default async function SignInHoursPage({ params, searchParams }: Props) {
   const { orgId } = await params;
   const { copy } = await searchParams;
   const context = await getOrgContext(orgId);
-  const [hours, inPlan] = await Promise.all([getSignInHours(orgId), orgHasFeature(orgId, "access_restrictions")]);
-  // like HEB-09: owners and admins change the hours also while the business is read-only, never while it is closed
-  const editable = isAdminRole(context.role) && !context.closed;
+  const [hours, inPlan, deletion] = await Promise.all([
+    getSignInHours(orgId),
+    orgHasFeature(orgId, "access_restrictions"),
+    getOrgDeletionStatus(orgId),
+  ]);
+  // like HEB-09: owners and admins change the hours also while the business is read-only, never while it is closed or
+  // waiting for deletion (ADM-03; the database's app.org_write_blocked)
+  const editable = isAdminRole(context.role) && !context.closed && !deletion.pending;
   const copying = copy === "1";
   const workingHours = copying ? await getOrgHours(orgId) : null;
   const initial = (copying ? workingHours : null) ?? hours ?? {};

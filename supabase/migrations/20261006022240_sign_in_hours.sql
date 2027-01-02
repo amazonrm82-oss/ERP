@@ -272,15 +272,14 @@ language plpgsql stable security definer
 set search_path = ''
 as $$
 declare
-  v_ok boolean;
+  v_open boolean;
 begin
   if p_hours is null then
     return true;
   end if;
   -- one statement, planned once per session (plpgsql keeps it): the background claim (IMP-04's short token runs under its
-  -- own checks, app.background_refusal), the plan key (app.org_has_feature's body written out; keep in step: the rule holds
-  -- only while the business holds the key, so a plan change lifts it and never locks anyone out) and the week read in the
-  -- business's zone as stored (organizations.timezone, checked by its trigger and when hours are saved)
+  -- own checks, app.background_refusal) and the plan key (app.org_has_feature's body written out; keep in step: the rule
+  -- holds only while the business holds the key, so a plan change lifts it and never locks anyone out)
   select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'crm_background', '') <> ''
       or not coalesce((
            select case
@@ -291,9 +290,20 @@ begin
              from public.subscriptions s
              join public.plans pl on pl.key = s.plan_key
             where s.organization_id = p_org), false)
-      or app.hours_cover(p_hours, (now() at time zone coalesce(p_zone, 'Asia/Jerusalem')))
-    into v_ok;
-  return coalesce(v_ok, false);
+    into v_open;
+  if coalesce(v_open, false) then
+    return true;
+  end if;
+  -- the week in the business's zone as stored (organizations.timezone, checked by its trigger and when hours are saved).
+  -- Never raises: a zone the server no longer knows (a tzdata change) lets everyone in rather than failing every read of
+  -- the business and the push queue for everyone. Only a business using the hours reaches this block (reading
+  -- pg_timezone_names on every call would read the whole zone database each time).
+  begin
+    return app.hours_cover(p_hours, (now() at time zone coalesce(p_zone, 'Asia/Jerusalem')));
+  exception
+    when invalid_parameter_value then
+      return true;
+  end;
 end;
 $$;
 revoke all on function app.sign_in_hours_allowed(uuid, jsonb, text) from public, anon, authenticated;

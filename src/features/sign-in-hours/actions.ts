@@ -11,6 +11,12 @@ import { signInHoursSettingsPath } from "./paths";
 
 const FAILED = "לא הצלחנו לשמור את שעות הכניסה. נסו שוב.";
 const NO_DAY = "יש לסמן לפחות יום אחד שבו אפשר להיכנס.";
+// the database refuses hours while the business's time zone is not a real one (hint org:timezone)
+const ZONE_UNKNOWN = "אזור הזמן של העסק אינו מוכר. תקנו אותו בפרטי העסק ואז שמרו את שעות הכניסה.";
+
+function saveFailed(error: { hint?: string | null; message: string; code?: string }): FormState {
+  return fail(error.hint === "org:timezone" ? ZONE_UNKNOWN : dbErrorMessage(error, FAILED));
+}
 
 type Context = Extract<Awaited<ReturnType<typeof actionContext>>, { ok: true }>;
 
@@ -19,13 +25,13 @@ async function writeHours(context: Context, orgId: string, hours: WorkingHours |
   const update = () =>
     context.supabase.from("org_sign_in_hours").update({ hours }).eq("organization_id", orgId).select("id");
   const first = await update();
-  if (first.error) return fail(dbErrorMessage(first.error, FAILED));
+  if (first.error) return saveFailed(first.error);
   if (first.data.length > 0) return null;
   const inserted = await context.supabase.from("org_sign_in_hours").insert({ organization_id: orgId, hours }).select("id");
   if (!inserted.error) return inserted.data.length > 0 ? null : fail(NOT_FOUND_OR_FORBIDDEN);
-  if (inserted.error.code !== "23505") return fail(dbErrorMessage(inserted.error, FAILED));
+  if (inserted.error.code !== "23505") return saveFailed(inserted.error);
   const again = await update();
-  if (again.error) return fail(dbErrorMessage(again.error, FAILED));
+  if (again.error) return saveFailed(again.error);
   return again.data.length > 0 ? null : fail(NOT_FOUND_OR_FORBIDDEN);
 }
 
