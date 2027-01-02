@@ -593,7 +593,8 @@ describe("link previews for preview bots (WAB-05)", () => {
     // test 552 compares the English answer with the Hebrew one)
     // CMP-06 (_landing_pages.sql): 021641's body plus only kind 'landing' (the closed kind list and one branch judged by
     // app.landing_page_open, the landing page's own not-found rule; test 650 compares the two); every other branch unchanged
-    "public.link_preview_public(text,text,text)": "5d4b201c37eaba3fd0af812c90d28b7d",
+    // renumbered 022220 -> 022260 at merge: only the in-body comment's number changed (rechecked 2 January 2027)
+    "public.link_preview_public(text,text,text)": "bb47493d28c6b3d2563a0e355c056c22",
     // CMP-06 (_landing_pages.sql): kind 'landing'; its not-found rule is app.landing_page_open, shared with link_preview_public
     // (which since owner (1159) א also holds the platform's switch); owner (1156) ב adds only the 'image' field of a found
     // page (rechecked 2 January 2027: not-found and rate-limited branches unchanged; test 650 covers the switch and the image)

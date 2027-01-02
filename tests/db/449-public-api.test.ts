@@ -779,7 +779,8 @@ const API_BODY_MD5: Record<string, string> = {
   // form:ad_leads) was added after the meta branch; rechecked against 021515's body, the webhook_intake line is unchanged
   // CMP-06 (20261006022220_landing_pages.sql): only the landing branch (made under app.landing_form, hint form:landing) was
   // added after the page branch; rechecked against 021609's body, the webhook_intake line is unchanged
-  "app.guard_form": "ed5f4015936116d816a8ed49b6fc02d9",
+  // renumbered 022220 -> 022260 at merge: only the in-body comment's number changed (rechecked 2 January 2027)
+  "app.guard_form": "b0f1d1df932ea6ab418c953376e15634",
   "app.platform_role": "aeec6e2e15d0e1e7adb2bb983ac8f096",
   "app.purge_api_idempotency": "df7d062c1d21874b9601f32b5ab5f7b6",
   "app.run_api_idempotency_purge": "bc98c000f4f96e955d3a7d37afe8b0a8",
