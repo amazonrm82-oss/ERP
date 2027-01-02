@@ -309,6 +309,7 @@ export const API_ERROR_CODES: { code: string; status: number; text: string }[] =
   { code: "plan_without_api", status: 403, text: "החבילה של העסק אינה כוללת API." },
   { code: "business_closed", status: 403, text: "העסק סגור, ה-API אינו זמין." },
   { code: "business_read_only", status: 403, text: "העסק במצב קריאה בלבד, אי אפשר לשנות נתונים." },
+  { code: "outside_sign_in_hours", status: 403, text: "המשתמש של המפתח מחוץ לשעות הכניסה שהעסק קבע." },
   { code: "object_not_allowed", status: 403, text: "המפתח לא כולל את סוג הרשומה הזה." },
   { code: "read_only_key", status: 403, text: "המפתח מיועד לקריאה בלבד." },
   { code: "forbidden", status: 403, text: "למשתמש של המפתח אין הרשאה לפעולה הזו." },

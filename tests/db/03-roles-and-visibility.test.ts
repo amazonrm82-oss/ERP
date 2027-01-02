@@ -1800,7 +1800,7 @@ describe("roles and record visibility", () => {
     }
   });
 
-  it("the sign-in hours: everyone reads them, owners and admins of a writable business change them (USR-15)", async () => {
+  it("the sign-in hours: everyone reads them, owners and admins change them unless the business is closed (USR-15)", async () => {
     for (const u of [manager, m1, viewer]) {
       expect(
         (await pgError(asUser(u.id, (q) => q("insert into public.org_sign_in_hours (organization_id, hours) values ($1, null)", [org])))).code,
@@ -1819,7 +1819,11 @@ describe("roles and record visibility", () => {
     expect((await pgError(asUser(owner.id, (q) => q("delete from public.org_sign_in_hours where organization_id = $1", [org])))).code).toBe("42501");
     const status = await asAdmin(async (q) => (await q<{ status: string }>("select status from public.organizations where id = $1", [org])).rows[0].status);
     try {
+      // read-only still lets owners and admins change or clear the hours (like HEB-09); a closed business does not
       await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+      expect(await asUser(owner.id, async (q) => (await q("update public.org_sign_in_hours set hours = null where organization_id = $1", [org])).rowCount)).toBe(1);
+      expect(await asUser(manager.id, async (q) => (await q("update public.org_sign_in_hours set hours = null where organization_id = $1", [org])).rowCount)).toBe(0);
+      await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
       expect(await asUser(owner.id, async (q) => (await q("update public.org_sign_in_hours set hours = null where organization_id = $1", [org])).rowCount)).toBe(0);
     } finally {
       await asAdmin((q) => q("update public.organizations set status = $1 where id = $2", [status, org]));

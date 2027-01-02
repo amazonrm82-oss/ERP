@@ -755,7 +755,10 @@ const API_BODY_MD5: Record<string, string> = {
   // against 021450's body, no other line changed. Review of 02ca8823 (was 25df6efd…): the two lock statements run in a block
   // under lock_timeout 3000 (the previous value put back) and a lock wait or a deadlock answers app.api_call's 503 'timeout'
   // with Retry-After 5; rechecked, nothing else changed
-  "app.api_key_check": "b80c7759e7e8c2a39373d404a3813a03",
+  // USR-15 (20261006022240_sign_in_hours.sql, was b80c7759…): 021964's body plus one refusal after the closed-business check:
+  // a key whose member is outside the business's sign-in hours (app.sign_in_hours_blocks) answers 403 outside_sign_in_hours;
+  // rechecked against 021964's body, no other line changed
+  "app.api_key_check": "c778d02992e3ba257c2b6461df4ccd15",
   "app.api_objects": "d216ed3893d8b2d2cf8913ca48e102eb",
   "app.api_read_fields": "aae9c5055657e82f8ebcea6727e1dcfd",
   "app.api_table": "1705ea2928cefdce908dc204ad44efcd",

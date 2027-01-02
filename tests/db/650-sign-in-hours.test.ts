@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
@@ -45,8 +47,8 @@ describe("sign-in hours (USR-15)", () => {
     await insertLead(owner.id, org, { full_name: "ליד לבדיקה" });
     const dow = await asAdmin(async (q) => (await q<{ d: number }>("select extract(dow from now() at time zone 'Asia/Jerusalem')::int as d")).rows[0].d);
     allWeek = JSON.stringify(Object.fromEntries(DAYS.map((d) => [d, [{ start: "00:00", end: "23:59" }]])));
-    // only the day after today, all day: now is outside
-    notToday = JSON.stringify({ [DAYS[(dow + 1) % 7]]: [{ start: "00:00", end: "23:59" }] });
+    // only the day two days from today, all day: now is outside, whatever the clock does around midnight during the run
+    notToday = JSON.stringify({ [DAYS[(dow + 2) % 7]]: [{ start: "00:00", end: "23:59" }] });
   });
 
   it("the plan key `access_restrictions` is off in every plan and in the fallback", async () => {
@@ -125,6 +127,89 @@ describe("sign-in hours (USR-15)", () => {
     await setHours(owner, null);
     await setFeatures(org, { access_restrictions: true });
     expect(await roleOf(member)).toBe("member");
+  });
+
+  it("outside the hours a member reads no notification of the business and none is pushed; owners and admins keep theirs", async () => {
+    await setFeatures(org, { access_restrictions: true });
+    await setHours(owner, notToday);
+    await asAdmin(async (q) => {
+      await q("insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values ($1, $2, 'k', 'a'), ($3, $4, 'k', 'a') on conflict do nothing",
+        [member.id, `https://push.example/${member.id}`, admin.id, `https://push.example/${admin.id}`]);
+      await q("insert into public.notifications (organization_id, user_id, type, title) values ($1, $2, 'system', 'לבדיקה'), ($1, $3, 'system', 'לבדיקה')", [org, member.id, admin.id]);
+    });
+    const seen = (who: U) => asUser(who.id, (q) => count(q, "select 1 from public.notifications where organization_id = $1", [org]));
+    expect(await seen(member)).toBe(0);
+    expect(await seen(admin)).toBeGreaterThan(0);
+    const pushed = await asService(async (q) => (await q<{ r: { user_id: string; organization_id: string }[] }>("select public.claim_push_notifications(500) as r")).rows[0].r);
+    const mine = pushed.filter((p) => p.organization_id === org);
+    expect(mine.some((p) => p.user_id === member.id)).toBe(false);
+    expect(mine.some((p) => p.user_id === admin.id)).toBe(true);
+    // the member's notice is kept unpushed; inside the hours it is read and pushed
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and pushed_at is null", [org, member.id]))).toBe(1);
+    await setHours(owner, allWeek);
+    expect(await seen(member)).toBe(1);
+    const later = await asService(async (q) => (await q<{ r: { user_id: string; organization_id: string }[] }>("select public.claim_push_notifications(500) as r")).rows[0].r);
+    expect(later.some((p) => p.organization_id === org && p.user_id === member.id)).toBe(true);
+    await setHours(owner, null);
+  });
+
+  it("the calendar feed shows no events outside the hours (owners and admins keep theirs)", async () => {
+    await setFeatures(org, { access_restrictions: true });
+    await setHours(owner, null);
+    const token = await asUser(member.id, async (q) => (await q<{ t: string }>("select public.calendar_feed_create($1) as t", [org])).rows[0].t);
+    const adminToken = await asUser(admin.id, async (q) => (await q<{ t: string }>("select public.calendar_feed_create($1) as t", [org])).rows[0].t);
+    await asAdmin((q) => q(
+      "insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id, created_by) values ($1, 'פגישה', now() + interval '1 day', now() + interval '1 day 1 hour', $2, $2), ($1, 'פגישה', now() + interval '1 day', now() + interval '1 day 1 hour', $3, $3)",
+      [org, member.id, admin.id]));
+    const feed = (t: string) => asService(async (q) => (await q<{ f: { ok: boolean; events?: unknown[] } }>("select public.calendar_feed_events($1) as f", [t])).rows[0].f);
+    expect((await feed(token)).events?.length).toBe(1);
+    await setHours(owner, notToday);
+    expect(await feed(token)).toMatchObject({ ok: true, events: [] });
+    expect((await feed(adminToken)).events?.length).toBe(1);
+    await setHours(owner, null);
+  });
+
+  it("a member's API key outside the hours answers 403 outside_sign_in_hours; an admin's key works", async () => {
+    await setFeatures(org, { access_restrictions: true, api_access: true });
+    const makeKey = async (user: U) => {
+      const token = `mxz_live_${randomBytes(32).toString("base64url")}`;
+      await asAdmin(async (q) => {
+        const k = (await q<{ id: string }>(
+          "insert into public.api_keys (organization_id, user_id, name, key_prefix, read_only, objects, created_by) values ($1, $2, 'test', $3, false, '{lead}', $2) returning id",
+          [org, user.id, token.slice(0, 13)])).rows[0].id;
+        await q("insert into app.api_key_secrets (api_key_id, organization_id, key_sha256) values ($1, $2, $3)", [k, org, createHash("sha256").update(token, "utf8").digest("hex")]);
+      });
+      return createHash("sha256").update(token, "utf8").digest("hex");
+    };
+    const memberKey = await makeKey(member);
+    const adminKey = await makeKey(admin);
+    const list = (key: string) => asService(async (q) => (await q<{ r: { status: number; body?: { error?: { code?: string } } } }>("select public.api_list($1, 'lead') as r", [key])).rows[0].r);
+    await setHours(owner, notToday);
+    const refused = await list(memberKey);
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(refused)).toContain("outside_sign_in_hours");
+    expect((await list(adminKey)).status).toBe(200);
+    await setHours(owner, allWeek);
+    expect((await list(memberKey)).status).toBe(200);
+    await setHours(owner, null);
+  });
+
+  it("speed: with hours set, a member reading many rows stays fast", async () => {
+    await setFeatures(org, { access_restrictions: true });
+    await setHours(owner, allWeek);
+    const status = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 order by position limit 1", [org])).rows[0].id);
+    await asAdmin((q) => q(
+      "insert into public.leads (organization_id, status_id, full_name, owner_id) select $1, $2, 'ליד ' || g, $3 from generate_series(1, 3000) g",
+      [org, status, owner.id]));
+    await asAdmin((q) => q("analyze public.leads"));
+    const started = Date.now();
+    const n = await leadsSeen(member);
+    const took = Date.now() - started;
+    expect(n).toBeGreaterThanOrEqual(3000);
+    // measured locally well under this; the bound only catches a rule that is judged once per row again and again
+    expect(took).toBeLessThan(3000);
+    await asAdmin((q) => q("delete from public.leads where organization_id = $1 and full_name like 'ליד %' and full_name <> 'ליד לבדיקה'", [org]));
+    await setHours(owner, null);
   });
 
   it("each change is audited; the server and job workers (no person) are unaffected", async () => {

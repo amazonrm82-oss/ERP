@@ -21,7 +21,8 @@ export default async function SignInHoursPage({ params, searchParams }: Props) {
   const { copy } = await searchParams;
   const context = await getOrgContext(orgId);
   const [hours, inPlan] = await Promise.all([getSignInHours(orgId), orgHasFeature(orgId, "access_restrictions")]);
-  const editable = isAdminRole(context.role) && context.canWrite;
+  // like HEB-09: owners and admins change the hours also while the business is read-only, never while it is closed
+  const editable = isAdminRole(context.role) && !context.closed;
   const copying = copy === "1";
   const workingHours = copying ? await getOrgHours(orgId) : null;
   const initial = (copying ? workingHours : null) ?? hours ?? {};
@@ -49,7 +50,7 @@ export default async function SignInHoursPage({ params, searchParams }: Props) {
             </p>
           ) : null}
           {!editable ? (
-            <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת של עסק פעיל יכולים לשנות את שעות הכניסה.</p>
+            <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת יכולים לשנות את שעות הכניסה.</p>
           ) : (
             <>
               {inPlan ? (
