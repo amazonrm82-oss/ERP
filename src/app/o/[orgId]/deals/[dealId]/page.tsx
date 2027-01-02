@@ -461,6 +461,7 @@ export default async function DealPage({ params, searchParams }: Props) {
           {/* FLD-13: the custom object records linked to the deal (renders nothing while the business has no types) */}
           <Suspense fallback={null}>
             <LinkedCustomObjectsCard orgId={orgId} link={{ dealId: deal.id }} canAdd={canEdit} />
+          </Suspense>
           {/* FSM-01: the assets installed on the deal */}
           <Suspense fallback={null}>
             <RecordAssetsCard orgId={orgId} subject={{ kind: "deal", id: deal.id }} canCreate={canEdit && context.canWrite} timeZone={context.org.timeZone} />
