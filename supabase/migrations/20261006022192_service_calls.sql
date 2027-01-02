@@ -214,7 +214,8 @@ create or replace function app.field_service_customer_live(p_org uuid, p_contact
 language sql stable security definer
 set search_path = ''
 as $$
-  select case
+  -- defence in depth (delta review): nothing for a caller outside the business (a server call has no session)
+  select (auth.uid() is null or app.is_member(p_org)) and case
     when p_contact is not null then exists (select 1 from public.contacts c where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null)
     when p_company is not null then exists (select 1 from public.companies c where c.organization_id = p_org and c.id = p_company and c.deleted_at is null)
     when p_deal is not null then exists (select 1 from public.deals d where d.organization_id = p_org and d.id = p_deal and d.deleted_at is null)

@@ -1,9 +1,8 @@
 -- =============================================================================
--- FSM-01: an asset is real work for sample data and for undoing an import
+-- FSM-02: a service call is real work for sample data and for undoing an import
 -- =============================================================================
--- app.sample_untouched (021914's body, the latest) keeps a sample contact, company or deal an asset names (a removed record
--- would leave the asset without its customer); app.import_record_worked (021914's body, the latest) counts an asset on an
--- imported contact, company or deal as work. One block each, marked FSM-01; every other line is 021914's.
+-- app.sample_untouched and app.import_record_worked: 022061's bodies (the latest) plus one block each, marked FSM-02, that
+-- counts a service call on the contact, company or deal like an asset. Every other line is 022061's.
 -- No destructive statement, no row removal; safe to run twice.
 
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)
@@ -60,6 +59,16 @@ begin
     return false;
   end if;
   if p_type = 'deal' and exists (select 1 from public.assets x where x.organization_id = p_org and x.deal_id = p_id) then
+    return false;
+  end if;
+  -- FSM-02: a service call opened for a sample contact, company or deal is real work
+  if p_type = 'contact' and exists (select 1 from public.service_calls x where x.organization_id = p_org and x.contact_id = p_id) then
+    return false;
+  end if;
+  if p_type = 'company' and exists (select 1 from public.service_calls x where x.organization_id = p_org and x.company_id = p_id) then
+    return false;
+  end if;
+  if p_type = 'deal' and exists (select 1 from public.service_calls x where x.organization_id = p_org and x.deal_id = p_id) then
     return false;
   end if;
   if p_type = 'task' then
@@ -155,6 +164,8 @@ begin
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.contact_id = p_id)
        -- PRJ-01: sample data makes no projects; one made for the contact is real work
        and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.contact_id = p_id)
+       -- FLD-13: sample data makes no custom object records; one linked to the contact is real work
+       and not exists (select 1 from public.custom_object_records co where co.organization_id = p_org and co.contact_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the contact (pending, or unrecorded: it may exist at the provider)
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -223,6 +234,8 @@ begin
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
        -- PRJ-01: a project made from the deal
        and not exists (select 1 from public.projects pj where pj.organization_id = p_org and pj.deal_id = p_id)
+       -- FLD-13: a custom object record linked to the deal
+       and not exists (select 1 from public.custom_object_records co where co.organization_id = p_org and co.deal_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the deal
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
                      and ir.status in ('pending', 'unrecorded')
@@ -265,6 +278,12 @@ begin
   if (p_type = 'contact' and exists (select 1 from public.assets x where x.organization_id = p_org and x.contact_id = p_id))
      or (p_type = 'company' and exists (select 1 from public.assets x where x.organization_id = p_org and x.company_id = p_id))
      or (p_type = 'deal' and exists (select 1 from public.assets x where x.organization_id = p_org and x.deal_id = p_id)) then
+    return true;
+  end if;
+  -- FSM-02: a service call opened for it
+  if (p_type = 'contact' and exists (select 1 from public.service_calls x where x.organization_id = p_org and x.contact_id = p_id))
+     or (p_type = 'company' and exists (select 1 from public.service_calls x where x.organization_id = p_org and x.company_id = p_id))
+     or (p_type = 'deal' and exists (select 1 from public.service_calls x where x.organization_id = p_org and x.deal_id = p_id)) then
     return true;
   end if;
   execute format(
@@ -371,6 +390,8 @@ begin
         or exists (select 1 from public.tickets x where x.organization_id = p_org and x.contact_id = p_id)
         -- RVW-245 (021721): a project opened for it, or put on a campaign's recipient list (an import makes neither)
         or exists (select 1 from public.projects x where x.organization_id = p_org and x.contact_id = p_id)
+        -- FLD-13: a custom object record linked to it (an import makes none)
+        or exists (select 1 from public.custom_object_records x where x.organization_id = p_org and x.contact_id = p_id)
         or exists (select 1 from public.campaign_recipients x where x.organization_id = p_org and x.contact_id = p_id and x.status <> 'skipped')
         -- CMP-04: enrolled in a sequence (an import enrolls none)
         or exists (select 1 from public.sequence_enrollments x where x.organization_id = p_org and x.contact_id = p_id)
@@ -443,6 +464,8 @@ begin
         -- RVW-245 (021721): a project opened from the deal, a stage checklist item ticked on it, or a commission split of it
         -- (an import makes none of them)
         or exists (select 1 from public.projects x where x.organization_id = p_org and x.deal_id = p_id)
+        -- FLD-13: a custom object record linked to the deal
+        or exists (select 1 from public.custom_object_records x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.deal_stage_checks x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.commission_splits x where x.organization_id = p_org and x.deal_id = p_id)
         -- RVW-128 (DOC-07): a live invoice issue request on the deal
