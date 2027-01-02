@@ -242,15 +242,15 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   // CMP-06 (owner (1139) ב), under BIZ-01's conditions
   "/f/lp/[token]": {
     guard: "database",
-    functions: ["landing_page_public", "link_preview_public"],
-    limit: "60 views per sender per page (keyed IP hash, scope lpage, re-scoped per page) in 10 min, after the lookup; no page-wide cap (like the business page); " + PREVIEW,
+    functions: ["landing_page_public", "link_preview_public", "public_form_captcha_needed"],
+    limit: "60 views per sender per page (keyed IP hash, scope lpage, re-scoped per page) in 10 min, after the lookup; no page-wide cap (like the business page); CAP-12 (owner (1155) א): during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) Turnstile is drawn; " + PREVIEW,
     refusal: PAGE_TEXT,
     sender: { leftOut: OUT_42 },
   },
   "/api/forms/lp/[token]": {
     guard: "database",
-    functions: ["landing_page_submit"],
-    limit: "landing_page_submit goes through intake_submit in the database: its limits on the page's own form (sender scoped per page)",
+    functions: ["landing_page_submit", "public_form_captcha_needed"],
+    limit: "landing_page_submit goes through intake_submit in the database: its limits on the page's own form (sender scoped per page); CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) a send needs a valid Turnstile token (passes while Cloudflare cannot be asked; a refused send counted as spam)",
     refusal: JSON_429,
     sender: { leftOut: OUT_42 },
   },

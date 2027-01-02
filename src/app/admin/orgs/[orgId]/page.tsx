@@ -13,6 +13,7 @@ import {
   setInvoiceIssueCapAction,
   setOrgStatusAction,
   setOverridesAction,
+  setLandingPageBlockAction,
   setQrExternalBlockAction,
   smsGrantAction,
   updateSubscriptionAction,
@@ -25,7 +26,7 @@ import { getPlatformSendingHold } from "@/features/consent-report/queries";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { ACTION_LABELS, canDo, ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { getInvoiceIssueCap, getOrgCosts, getOrgHealth, getPlatformBilling, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { getInvoiceIssueCap, getOrgCosts, getOrgHealth, getPlatformBilling, getPlatformOrg, getLandingPageBlock, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
 import { OrgCostsCard } from "@/features/platform/components/org-costs-card";
 import { OrgHealthCard } from "@/features/platform/components/org-health-card";
 import { ROLE_LABELS } from "@/features/shell/labels";
@@ -55,7 +56,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
   // ADM-07: this month and the one before, in the platform's zone (finance and the platform owner only)
   const thisMonth = zoneDate(new Date()).slice(0, 7);
   const seesCosts = canDo(me.role, ["finance"]);
-  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health, costs, waWallet] = await Promise.all([
+  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health, costs, waWallet, lpBlock] = await Promise.all([
     getPlatformOrg(orgId),
     listPlans(),
     listPlatformLog(orgId, 50),
@@ -66,6 +67,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
     getOrgHealth([orgId]),
     seesCosts ? getOrgCosts(thisMonth, { orgId, months: 2 }) : Promise.resolve(null),
     getPlatformWhatsAppWallet(orgId),
+    getLandingPageBlock(orgId),
   ]);
   const billingRequests = (Array.isArray(billing?.requests) ? billing.requests : []) as Obj[];
   const billingMethod = (billing?.method ?? null) as Obj | null;
@@ -388,6 +390,36 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
                   {qrBlock.blocked
                     ? "הקודים של העסק שפותחים קישור חיצוני יחזרו לעבוד מיד."
                     : "לשימוש לרעה בלבד, למשל הפניה לאתר מתחזה. קודים שפותחים טופס, דף קביעת תור או כרטיס ביקור ממשיכים לעבוד."}
+                </p>
+                {REASON}
+              </PlatformForm>
+            ) : (
+              <p className="text-sm text-ink-soft">את המתג מפעילים תפקידי תמיכה ובעלים.</p>
+            )}
+          </CardBody>
+        </Card>
+
+        {/* CMP-06 (owner (1159) א): the emergency switch for the business's landing pages */}
+        <Card aria-labelledby="landing-block">
+          <CardHeader id="landing-block" title="דפי נחיתה" />
+          <CardBody className="space-y-3">
+            {lpBlock.blocked ? (
+              <p role="status" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+                מושבתים{lpBlock.changedAt ? ` מאז ${formatDateTime(lpBlock.changedAt)}` : ""}
+                {lpBlock.reason ? `. סיבה: ${lpBlock.reason}` : ""}. מי שפותח דף נחיתה של העסק רואה שהדף לא נמצא.
+              </p>
+            ) : (
+              <p className="text-md">פעילים.</p>
+            )}
+            {canDo(me.role, ["support"]) ? (
+              <PlatformForm
+                action={setLandingPageBlockAction.bind(null, orgId, !lpBlock.blocked)}
+                submitLabel={lpBlock.blocked ? "החזרת דפי הנחיתה" : "השבתת דפי הנחיתה"}
+              >
+                <p className="text-sm text-ink-soft">
+                  {lpBlock.blocked
+                    ? "דפי הנחיתה של העסק יחזרו לעבוד מיד."
+                    : "לשימוש לרעה בלבד, למשל דף מתחזה. כל דפי הנחיתה של העסק עונים \"לא נמצא\", ובעלי העסק מקבלים הודעה (בלי הסיבה)."}
                 </p>
                 {REASON}
               </PlatformForm>

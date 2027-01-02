@@ -340,6 +340,7 @@ export const ACTION_LABELS: Record<string, string> = {
   // PRK-02: the business's public privacy-request link (created / revoked; never the token)
   privacy_request_link: "קישור לבקשות פרטיות",
   business_page_link: "קישור לדף העסק",
+  landing_page_link: "קישור לדף נחיתה",
   // CAP-14: the intake address switched on, off or replaced (never the address itself)
   email_intake_address: "כתובת אימייל לקליטת לידים",
   shared_inbox: "תיבה משותפת",

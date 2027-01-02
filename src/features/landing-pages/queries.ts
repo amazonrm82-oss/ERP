@@ -23,10 +23,12 @@ export type LandingPage = {
   assignMode: "owner" | "round_robin";
   ownerId: string | null;
   teamId: string | null;
+  // (1156) ב: '<org id>/<uuid>' in the public bucket org-logos
+  imagePath: string | null;
 };
 
 const COLUMNS =
-  "id, name, token, template, is_active, headline, subheadline, blocks, button_label, thanks_text, show_phone, show_whatsapp, show_form, assign_mode, owner_id, team_id";
+  "id, name, token, template, is_active, headline, subheadline, blocks, button_label, thanks_text, show_phone, show_whatsapp, show_form, assign_mode, owner_id, team_id, image_path";
 
 type Row = {
   id: string;
@@ -45,6 +47,7 @@ type Row = {
   assign_mode: string;
   owner_id: string | null;
   team_id: string | null;
+  image_path: string | null;
 };
 
 function fromRow(row: Row): LandingPage {
@@ -65,6 +68,7 @@ function fromRow(row: Row): LandingPage {
     assignMode: row.assign_mode === "owner" ? "owner" : "round_robin",
     ownerId: row.owner_id,
     teamId: row.team_id,
+    imagePath: row.image_path,
   };
 }
 
@@ -80,4 +84,12 @@ export async function getLandingPage(orgId: string, pageId: string): Promise<Lan
   const supabase = await createClient();
   const row = must(await supabase.from("landing_pages").select(COLUMNS).eq("organization_id", orgId).eq("id", pageId).maybeSingle(), "landing page");
   return row ? fromRow(row) : null;
+}
+
+/** (1159) א: whether the platform switched the business's landing pages off (a member's boolean; null = could not tell). */
+export async function landingPagesBlocked(orgId: string): Promise<boolean | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("landing_pages_blocked", { p_org: orgId });
+  if (error) return null;
+  return data === true;
 }

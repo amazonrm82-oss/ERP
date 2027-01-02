@@ -39,6 +39,7 @@ export const TURNSTILE_ACTIONS = {
   siteWidget: "widget_form",
   businessCard: "card_form",
   businessPage: "page_form",
+  landingPage: "landing_form",
 } as const;
 
 export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];

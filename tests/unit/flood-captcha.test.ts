@@ -145,13 +145,13 @@ describe("the flood decision", () => {
       const down = vi.fn(async () => new Response("bad gateway", { status: 502 }));
       expect(await mod.floodCaptchaCheck(kind as never, FORM, s.asked, { "cf-turnstile-response": TOKEN }, null, down as unknown as typeof fetch)).toEqual({ ok: true });
     }
-    expect(Object.values(mod.FLOOD_ACTIONS).sort()).toEqual(["card_form", "page_form", "public_form", "widget_form"]);
+    expect(Object.values(mod.FLOOD_ACTIONS).sort()).toEqual(["card_form", "landing_form", "page_form", "public_form", "widget_form"]);
   });
 
   it("the four public form actions are never checked without a binding", async () => {
     keysOn();
     const { verifyTurnstileFor } = await import("@/features/auth/turnstile-server");
-    for (const action of ["public_form", "widget_form", "card_form", "page_form"] as const) {
+    for (const action of ["public_form", "widget_form", "card_form", "page_form", "landing_form"] as const) {
       const fetchImpl = siteverify(good(action));
       expect(await verifyTurnstileFor(TOKEN, action, null, fetchImpl as unknown as typeof fetch)).toMatchObject({ ok: false, missing: false });
       expect(await verifyTurnstileFor(TOKEN, action, null, fetchImpl as unknown as typeof fetch, "bad binding!")).toMatchObject({ ok: false });
@@ -176,6 +176,7 @@ const routes = {
   widget: { submit: "site_widget_submit", load: async () => (await import("@/features/site-widgets/public-server")).handleWidgetSubmit },
   card: { submit: "business_card_submit", load: async () => (await import("@/features/business-cards/public-server")).handleCardSubmit },
   page: { submit: "business_page_submit", load: async () => (await import("@/features/business-page/public-server")).handleBusinessPageSubmit },
+  landing: { submit: "landing_page_submit", load: async () => (await import("@/features/landing-pages/public-server")).handleLandingPageSubmit },
 } as const;
 
 const post = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
@@ -294,6 +295,7 @@ describe("the routes and pages, in the source", () => {
       ["src/features/site-widgets/public-server.ts", "site_widget_submit", "widget"],
       ["src/features/business-cards/public-server.ts", "business_card_submit", "card"],
       ["src/features/business-page/public-server.ts", "business_page_submit", "page"],
+      ["src/features/landing-pages/public-server.ts", "landing_page_submit", "landing"],
     ] as const) {
       const code = read(file);
       const check = code.search(new RegExp(`floodCaptchaCheck\\(\\s*"${kind}",\\s*token,\\s*\\(\\) => service\\.rpc\\("public_form_captcha_needed", \\{ p_kind: "${kind}", p_token: token, p_ip_hash: ipHash \\}\\)`));
@@ -311,6 +313,7 @@ describe("the routes and pages, in the source", () => {
     expect(read("src/app/f/widget/[token]/page.tsx")).toMatch(/widgetFloodCaptcha\(token, ip\)[\s\S]*captchaSiteKey=\{captchaSiteKey\}/);
     expect(read("src/app/f/card/[token]/page.tsx")).toMatch(/cardFloodCaptcha\(token,[\s\S]*captchaSiteKey=\{captchaSiteKey\}/);
     expect(read("src/app/f/biz/[token]/page.tsx")).toMatch(/businessPageFloodCaptcha\(token,[\s\S]*captchaSiteKey=\{captchaSiteKey\} captchaAction=\{TURNSTILE_ACTIONS\.businessPage\}/);
+    expect(read("src/app/f/lp/[token]/page.tsx")).toMatch(/landingPageFloodCaptcha\(token,[\s\S]*captchaSiteKey=\{captchaSiteKey\}\s*captchaAction=\{TURNSTILE_ACTIONS\.landingPage\}/);
     expect(read("src/features/intake/components/flood-captcha.tsx")).toContain("cData={captcha.cData}");
     expect(read("src/features/auth/components/turnstile-widget.tsx")).toContain("...(cData ? { cData } : {}),");
   });
@@ -322,10 +325,11 @@ describe("the routes and pages, in the source", () => {
       ["src/features/site-widgets/public-server.ts", "widget"],
       ["src/features/business-cards/public-server.ts", "card"],
       ["src/features/business-page/public-server.ts", "bizpage"],
+      ["src/features/landing-pages/public-server.ts", "lpage"],
     ] as const) {
       const code = read(file);
       expect(code, file).toContain(`keyedHash(ip, "${scope}")`);
-      expect(code, file).toMatch(/floodCaptchaSiteKey\("(?:widget|card|page)", token, \(\) => service\.rpc\("public_form_captcha_needed", \{ p_kind: "(?:widget|card|page)", p_token: token, p_ip_hash: keyedIpHash\(ip\) \}\)\)/);
+      expect(code, file).toMatch(/floodCaptchaSiteKey\("(?:widget|card|page|landing)", token, \(\) => service\.rpc\("public_form_captcha_needed", \{ p_kind: "(?:widget|card|page|landing)", p_token: token, p_ip_hash: keyedIpHash\(ip\) \}\)\)/);
       expect(code, file).toContain("const ipHash = keyedIpHash(clientIp(request.headers));");
     }
   });
@@ -340,7 +344,7 @@ describe("the routes and pages, in the source", () => {
 describe("the policy", () => {
   it("Turnstile's origin on the four public form pages only, of all the customer pages", async () => {
     const { turnstileAllowed } = await import("@/lib/supabase/proxy");
-    for (const path of [`/f/${FORM}`, `/f/widget/${FORM}`, `/f/card/${FORM}`, `/f/biz/${FORM}`]) {
+    for (const path of [`/f/${FORM}`, `/f/widget/${FORM}`, `/f/card/${FORM}`, `/f/biz/${FORM}`, `/f/lp/${FORM}`]) {
       expect(turnstileAllowed(path, SITE), path).toBe(true);
       expect(turnstileAllowed(path, ""), path).toBe(false);
       expect(turnstileAllowed(path, undefined), path).toBe(false);

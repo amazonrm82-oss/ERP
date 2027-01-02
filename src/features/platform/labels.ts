@@ -43,6 +43,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "vat_rate.update": "תיקון שיעור מע\"מ עתידי",
   "vat_rate.remove": "הסרת שיעור מע\"מ עתידי",
   "qr_external.block": "כיבוי הקישורים החיצוניים בקודי QR",
+  "landing_pages.block": "השבתת דפי הנחיתה של העסק",
   // CNS-11: the platform owner's hold on a business's sending to customers, and staff's read of the alert
   "sending_hold.set": "השעיית השליחה ללקוחות של העסק",
   "sending_hold.release": "החזרת השליחה ללקוחות של העסק",
@@ -85,6 +86,7 @@ export const ACTION_LABELS: Record<string, string> = {
   // RVW-124: a business's caps on new invoice issue requests
   "invoice_issue.cap": "מכסת בקשות להפקת מסמכים",
   "qr_external.unblock": "החזרת הקישורים החיצוניים בקודי QR",
+  "landing_pages.unblock": "החזרת דפי הנחיתה של העסק",
   // ADM-04
   "banner.add": "הודעת מערכת חדשה",
   "banner.end": "הסרת הודעת מערכת",

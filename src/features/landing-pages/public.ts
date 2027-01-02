@@ -1,5 +1,7 @@
 // CMP-06: what the public landing page receives from public.landing_page_public(): only public fields. Pure.
 
+import { isLogoPath } from "@/features/branding/logo";
+
 import { readBlocks } from "./model";
 import { isLandingTemplate, type LandingBlock, type LandingTemplateKey } from "./templates";
 
@@ -17,6 +19,8 @@ export type PublicLandingPage = {
   // digits of the international number, for wa.me
   whatsapp: string | null;
   form: boolean;
+  // (1156) ב: one image in the public bucket org-logos, '<org id>/<uuid>', shown with the headline as its alt
+  imagePath: string | null;
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -42,5 +46,6 @@ export function publicLandingPageFrom(data: unknown): PublicLandingPage | null {
     phone: str(d.phone),
     whatsapp: whatsapp && /^[1-9][0-9]{7,14}$/.test(whatsapp) ? whatsapp : null,
     form: d.form === true,
+    imagePath: isLogoPath(d.image) ? d.image : null,
   };
 }

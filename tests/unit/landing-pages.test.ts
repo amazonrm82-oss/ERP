@@ -139,6 +139,7 @@ describe("the public answer (landing_page_public)", () => {
       phone: "03-5551234",
       whatsapp: "97235551234",
       form: true,
+      image: "00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002",
     });
     expect(page).toEqual({
       business: "סטודיו",
@@ -153,8 +154,11 @@ describe("the public answer (landing_page_public)", () => {
       phone: "03-5551234",
       whatsapp: "97235551234",
       form: true,
+      imagePath: "00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002",
     });
     expect(publicLandingPageFrom({ business: "x", headline: "y", template: "weird", whatsapp: "+972" })).toMatchObject({ template: "classic", whatsapp: null, form: false, blocks: [] });
+    // (1156) ב: only a path of the logo's shape is kept as the image
+    for (const image of ["../etc", "https://evil.example/x.png", "org/1", 7]) expect(publicLandingPageFrom({ business: "x", headline: "y", image })?.imagePath).toBeNull();
     expect(publicLandingPageFrom({ headline: "y" })).toBeNull();
     expect(publicLandingPageFrom(null)).toBeNull();
   });
@@ -172,5 +176,16 @@ describe("the plan key (owner (1133) א)", () => {
     expect(sql).not.toMatch(/"landing_pages": true/);
     expect(PLAN_VALUES.pro.features.landing_pages).toBe(false);
     expect(PLAN_VALUES.business.limits.max_landing_pages).toBe(0);
+  });
+});
+
+describe("never framed, no referrer (owner (1158) ב)", () => {
+  it("the page is not embeddable, and the page and its route send no referrer", async () => {
+    const { isEmbeddablePublicPath, NOT_EMBEDDABLE_PUBLIC_PREFIXES } = await import("@/lib/csp");
+    expect(NOT_EMBEDDABLE_PUBLIC_PREFIXES).toContain("/f/lp/");
+    expect(isEmbeddablePublicPath(`/f/lp/${"a".repeat(32)}`)).toBe(false);
+    const config = readFileSync("next.config.ts", "utf8");
+    expect(config).toMatch(/source: "\/f\/:page\([^)]*\|lp\)\/:path\*"/);
+    expect(readFileSync("src/features/landing-pages/public-server.ts", "utf8")).toContain('"Referrer-Policy": "no-referrer"');
   });
 });

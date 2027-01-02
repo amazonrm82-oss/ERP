@@ -19,7 +19,7 @@ import { serverLog } from "@/lib/log-server";
 //   the CAPTCHA is required is always refused.
 
 /** The form behind a public link, as public_form_captcha_needed names it. */
-export type FloodFormKind = "form" | "widget" | "card" | "page";
+export type FloodFormKind = "form" | "widget" | "card" | "page" | "landing";
 
 /** The Turnstile action of each form: a token is accepted only for the form it was made on. */
 export const FLOOD_ACTIONS: Record<FloodFormKind, TurnstileAction> = {
@@ -27,6 +27,7 @@ export const FLOOD_ACTIONS: Record<FloodFormKind, TurnstileAction> = {
   widget: TURNSTILE_ACTIONS.siteWidget,
   card: TURNSTILE_ACTIONS.businessCard,
   page: TURNSTILE_ACTIONS.businessPage,
+  landing: TURNSTILE_ACTIONS.landingPage,
 };
 
 /**

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asAnon, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
+import { randomUUID } from "node:crypto";
+
+import { addMember, asAdmin, asAnon, asMfaUser, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -425,5 +427,158 @@ describe("landing pages (CMP-06)", () => {
     expect(await preview(page.token)).toEqual({ not_found: true });
     await plan({ landing_pages: true });
     expect(await preview("0".repeat(32))).toEqual({ not_found: true });
+  });
+
+  describe("owner answers 1155-1159", () => {
+    let support: U, finance: U, plain: U;
+    const staff: string[] = [];
+    const setBlock = (who: U, blocked: boolean, reason = "דף מתחזה", o: string = org, aal2 = true) =>
+      (aal2 ? asMfaUser : asUser)(who.id, async (q) =>
+        (await q<{ r: { blocked: boolean; changed: boolean } }>("select public.platform_set_landing_page_block($1, $2, $3) as r", [o, blocked, reason])).rows[0].r,
+      );
+    const logs = (action: string, o: string = org) =>
+      asAdmin((q) => count(q, "select 1 from app.platform_log where action = $1 and organization_id = $2", [action, o]));
+
+    beforeAll(async () => {
+      support = await createUser("lp-support");
+      finance = await createUser("lp-finance");
+      plain = await createUser("lp-plain");
+      for (const [who, role] of [[support, "support"], [finance, "finance"]] as const) {
+        staff.push(who.id);
+        await asAdmin((q) => q("insert into app.platform_staff (user_id, role) values ($1, $2) on conflict (user_id) do update set role = excluded.role", [who.id, role]));
+      }
+    });
+
+    afterAll(async () => {
+      await asAdmin(async (q) => {
+        await q("delete from app.platform_staff where user_id = any($1)", [staff]);
+        await q("delete from app.landing_page_blocks where organization_id = any($1)", [[org, otherOrg]]);
+      });
+    });
+
+    it("(1155) the flood CAPTCHA knows the landing form, scoped to the page's sender, and nothing else", async () => {
+      const formId = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.forms where landing_page_id = $1 and kind = 'landing'", [page.id])).id);
+      await asAdmin((q) => q("delete from public.form_submissions where form_id = $1", [formId]));
+      const needed = (kind: string, token: string, ipHash: string | null) =>
+        asService(async (q) => (await q<{ r: boolean }>("select public.public_form_captcha_needed($1, $2, $3) as r", [kind, token, ipHash])).rows[0].r);
+      const sender = hash();
+      expect(await needed("landing", page.token, sender)).toBe(false);
+      for (let i = 0; i < 5; i += 1) await submit(page.token, {}, sender, true);
+      // the sender is scoped as intake_submit sees it (app.landing_page_sender), so exactly five flag it
+      expect(await asAdmin((q) => count(q, "select 1 from public.form_submissions where form_id = $1 and ip_hash = app.landing_page_sender($2, $3)", [formId, page.id, sender]))).toBe(5);
+      expect(await needed("landing", page.token, sender)).toBe(true);
+      expect(await needed("landing", page.token, hash())).toBe(false);
+      // the token is a landing page's only under its own kind
+      expect(await needed("page", page.token, sender)).toBe(false);
+      expect(await needed("landing", "0".repeat(32), sender)).toBe(false);
+      await asAdmin((q) => q("delete from public.form_submissions where form_id = $1", [formId]));
+      expect((await pgError(asUser(owner.id, (q) => q("select public.public_form_captcha_needed('landing', $1, null)", [page.token])))).code).toBe("42501");
+    });
+
+    it("(1156) one image in the business's own logo folder, checked like the logo; a replaced or removed one goes to the cleanup", async () => {
+      const put = (name: string) => asUser(owner.id, (q) => q("insert into storage.objects (bucket_id, name) values ('org-logos', $1)", [name]));
+      const first = `${org}/${randomUUID()}`;
+      const second = `${org}/${randomUUID()}`;
+      await put(first);
+      await put(second);
+      // not uploaded, another business's folder, another shape: refused
+      expect(await pgError(setPage("image_path = $2", [`${org}/${randomUUID()}`]))).toMatchObject({ hint: "landing_page:image" });
+      expect(await pgError(setPage("image_path = $2", [`${otherOrg}/${randomUUID()}`]))).toMatchObject({ hint: "landing_page:image" });
+      expect(await pgError(setPage("image_path = $2", [`${org}/lp.png`]))).toMatchObject({ hint: "landing_page:image" });
+      // members cannot set it
+      expect(await asUser(member.id, async (q) => (await q("update public.landing_pages set image_path = $2 where id = $1", [page.id, first])).rowCount)).toBe(0);
+      await setPage("image_path = $2", [first]);
+      await resetCounts();
+      expect(await view(page.token)).toMatchObject({ image: first, headline: "שיעור ניסיון חינם" });
+      const queued = (path: string) => asAdmin((q) => count(q, "select 1 from app.orphan_files where storage_path = $1 and bucket = 'org-logos'", [path]));
+      const claimable = (path: string) => asAdmin(async (q) => (await one<{ c: boolean }>(q, "select app.orphan_claimable('org-logos', $1) as c", [path])).c);
+      expect(await claimable(first)).toBe(false);
+      // replaced: the old one is queued and may be claimed; the new one is in use
+      await setPage("image_path = $2", [second]);
+      expect(await queued(first)).toBe(1);
+      expect(await claimable(first)).toBe(true);
+      expect(await claimable(second)).toBe(false);
+      // cleared: queued too
+      await setPage("image_path = null");
+      expect(await queued(second)).toBe(1);
+      await resetCounts();
+      expect(await view(page.token)).not.toHaveProperty("image");
+      // a deleted page's image goes to the cleanup
+      const doomed = await asUser(owner.id, (q) =>
+        one<{ id: string }>(q, "insert into public.landing_pages (organization_id, name, headline) values ($1, 'זמני', 'זמני') returning id", [org]),
+      );
+      const third = `${org}/${randomUUID()}`;
+      await put(third);
+      await asUser(owner.id, (q) => q("update public.landing_pages set image_path = $2 where id = $1", [doomed.id, third]));
+      await asUser(owner.id, (q) => q("delete from public.landing_pages where id = $1", [doomed.id]));
+      expect(await queued(third)).toBe(1);
+      await asAdmin((q) => q("delete from app.orphan_files where storage_path = any($1)", [[first, second, third]]));
+    });
+
+    it("(1157) a new link: the old token is not found at once, audited without the token", async () => {
+      const before = page.token;
+      const fresh = await asUser(admin.id, async (q) => (await one<{ t: string }>(q, "select public.landing_page_link_create($1, $2) as t", [org, page.id])).t);
+      expect(fresh).toMatch(/^[0-9a-f]{32}$/);
+      expect(fresh).not.toBe(before);
+      expect((await pgError(view(before))).code).toBe("P0002");
+      await resetCounts();
+      expect(await view(fresh)).toMatchObject({ headline: "שיעור ניסיון חינם" });
+      page = { ...page, token: fresh };
+      const entries = await asAdmin(async (q) =>
+        (await q<{ action: string; changes: unknown }>("select action, changes from public.audit_log where entity_id = $1 order by created_at", [page.id])).rows,
+      );
+      expect(entries.some((e) => e.action === "landing_page_link")).toBe(true);
+      const text = JSON.stringify(entries.filter((e) => e.action !== "create"));
+      expect(text).not.toContain(fresh);
+      expect(text).not.toContain(before);
+      // only owners and admins of a writable business, only their own pages
+      for (const who of [manager, member, viewer, outsider]) {
+        expect((await pgError(asUser(who.id, (q) => q("select public.landing_page_link_create($1, $2)", [org, page.id])))).code, who.email).toBe("42501");
+      }
+      expect((await pgError(asUser(outsider.id, (q) => q("select public.landing_page_link_create($1, $2)", [otherOrg, page.id])))).code).toBe("P0002");
+      expect((await pgError(asAnon((q) => q("select public.landing_page_link_create($1, $2)", [org, page.id])))).code).toBe("42501");
+    });
+
+    it("(1159) the platform's switch: support with aal2, logged; the pages are not found while on; the owners told once", async () => {
+      const notices = () =>
+        asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'דפי הנחיתה של העסק הושבתו'", [org]));
+      const noticeFor = (who: U) =>
+        asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and title = 'דפי הנחיתה של העסק הושבתו'", [org, who.id]));
+      // not support, or without aal2: refused
+      expect((await pgError(setBlock(finance, true)))).toMatchObject({ code: "42501" });
+      expect((await pgError(setBlock(support, true, "x", org, false)))).toMatchObject({ code: "42501" });
+      expect((await pgError(setBlock(plain, true)))).toMatchObject({ code: "42501" });
+      expect((await pgError(setBlock(support, true, "  ")))).toMatchObject({ code: "22023" });
+      expect(await asUser(member.id, async (q) => (await one<{ b: boolean | null }>(q, "select public.landing_pages_blocked($1) as b", [org])).b)).toBe(false);
+      expect(await setBlock(support, true)).toEqual({ blocked: true, changed: true });
+      expect(await setBlock(support, true)).toEqual({ blocked: true, changed: false });
+      expect(await logs("landing_pages.block")).toBe(1);
+      expect(await noticeFor(owner)).toBe(1);
+      expect(await noticeFor(admin)).toBe(0);
+      const body = await asAdmin(async (q) => (await one<{ b: string }>(q, "select body as b from public.notifications where organization_id = $1 and user_id = $2 and title = 'דפי הנחיתה של העסק הושבתו'", [org, owner.id])).b);
+      expect(body).not.toContain("דף מתחזה");
+      // every public path is not found; another business is untouched
+      await resetCounts();
+      expect((await pgError(view(page.token))).code).toBe("P0002");
+      expect((await pgError(submit(page.token, { full_name: "x", phone: "050-7777777" }))).code).toBe("P0002");
+      await asAdmin((q) => q("update app.link_preview_reads set minute = now() - interval '1 hour', reads = 0 where id = 1"));
+      expect(await asService(async (q) => (await one<{ p: Page }>(q, "select public.link_preview_public('landing', $1, $2) as p", [page.token, hash()])).p)).toEqual({ not_found: true });
+      // members learn one boolean; an outsider learns nothing
+      expect(await asUser(member.id, async (q) => (await one<{ b: boolean | null }>(q, "select public.landing_pages_blocked($1) as b", [org])).b)).toBe(true);
+      expect(await asUser(outsider.id, async (q) => (await one<{ b: boolean | null }>(q, "select public.landing_pages_blocked($1) as b", [org])).b)).toBeNull();
+      // every platform role reads the state
+      expect(await asMfaUser(finance.id, async (q) => (await one<{ r: Page }>(q, "select public.platform_landing_page_block($1) as r", [org])).r)).toMatchObject({ blocked: true, reason: "דף מתחזה" });
+      expect(await asMfaUser(finance.id, async (q) => (await one<{ r: Page }>(q, "select public.platform_landing_page_block($1) as r", [otherOrg])).r)).toEqual({ blocked: false });
+      expect((await pgError(asMfaUser(plain.id, (q) => q("select public.platform_landing_page_block($1)", [org])))).code).toBe("42501");
+      // the grants: the platform functions to authenticated (checked inside), none to anon or the service role's own use
+      expect((await pgError(asAnon((q) => q("select public.platform_set_landing_page_block($1, true, 'x')", [org])))).code).toBe("42501");
+      expect((await pgError(asService((q) => q("select public.platform_set_landing_page_block($1, true, 'x')", [org])))).code).toBe("42501");
+      // off again: the pages answer, logged, no second notice
+      expect(await setBlock(support, false, "טופל")).toEqual({ blocked: false, changed: true });
+      expect(await logs("landing_pages.unblock")).toBe(1);
+      await resetCounts();
+      expect(await view(page.token)).toMatchObject({ headline: "שיעור ניסיון חינם" });
+      expect(await notices()).toBe(1);
+    });
   });
 });

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { NewLandingPageForm } from "@/features/landing-pages/components/new-landing-page-form";
 import { landingPageEditPath, publicLandingPagePath } from "@/features/landing-pages/paths";
-import { listLandingPages } from "@/features/landing-pages/queries";
+import { landingPagesBlocked, listLandingPages } from "@/features/landing-pages/queries";
 import { landingTemplate } from "@/features/landing-pages/templates";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -33,7 +33,7 @@ export default async function LandingPagesSettings({ params }: Props) {
       </Card>
     );
   }
-  const [inPlan, pages, origin] = await Promise.all([orgHasFeature(orgId, "landing_pages"), listLandingPages(orgId), siteOrigin()]);
+  const [inPlan, pages, origin, blocked] = await Promise.all([orgHasFeature(orgId, "landing_pages"), listLandingPages(orgId), siteOrigin(), landingPagesBlocked(orgId)]);
 
   return (
     <div className="space-y-5">
@@ -42,8 +42,14 @@ export default async function LandingPagesSettings({ params }: Props) {
         <CardBody className="space-y-4">
           <p className="text-md text-ink-soft">
             דף לקמפיין או למבצע, מתוך תבנית מוכנה: כותרת, כמה קטעי טקסט וטופס. מי שממלא את הטופס נכנס כליד, עם פרמטרי הקמפיין שלו. הלוגו, הצבע
-            ושם העסק נלקחים מפרטי העסק. הדף נמצא בכתובת של מקסוז, והוא לא שומר עוגיות ולא מזהה את הגולשים.
+            ושם העסק נלקחים מפרטי העסק, ואפשר להוסיף לכל דף תמונה אחת. הדף נמצא בכתובת של מקסוז, והוא לא שומר עוגיות ולא מזהה את הגולשים.
           </p>
+          {blocked ? (
+            // (1159) א: the platform's emergency switch
+            <p role="alert" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+              צוות מקסוז השבית זמנית את דפי הנחיתה של העסק. הדפים לא נפתחים ללקוחות עד שההשבתה תוסר. לפרטים פנו לתמיכה.
+            </p>
+          ) : null}
           {!inPlan ? (
             <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
               דפי נחיתה אינם כלולים בחבילה הנוכחית.

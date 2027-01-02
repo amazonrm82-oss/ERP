@@ -98,7 +98,7 @@ export const PUBLIC_PATTERNS: readonly RegExp[] = [
  * form, the business card and the business page. Exact shapes only (a 32-hex token): no other customer page under /f/ (quotes,
  * statements, signing, the QR scan page and the rest) gets the Turnstile origin.
  */
-export const FLOOD_CAPTCHA_PAGES: readonly RegExp[] = [/^\/f\/[0-9a-f]{32}$/, /^\/f\/(?:widget|card|biz)\/[0-9a-f]{32}$/];
+export const FLOOD_CAPTCHA_PAGES: readonly RegExp[] = [/^\/f\/[0-9a-f]{32}$/, /^\/f\/(?:widget|card|biz|lp)\/[0-9a-f]{32}$/];
 
 /**
  * Whether a page's policy allows Cloudflare Turnstile: the site key is set and the page is not a customer page under /f/,

@@ -11,7 +11,8 @@ import { logoPublicUrl } from "@/features/branding/logo";
 import { PublicCardForm } from "@/features/business-cards/components/public-card-form";
 import { landingPageSubmitPath } from "@/features/landing-pages/paths";
 import type { PublicLandingPage } from "@/features/landing-pages/public";
-import { getPublicLandingPage } from "@/features/landing-pages/public-server";
+import { getPublicLandingPage, landingPageFloodCaptcha } from "@/features/landing-pages/public-server";
+import { TURNSTILE_ACTIONS } from "@/features/auth/turnstile";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
 import { isPreviewBotRequest, loadBotPreview } from "@/features/link-preview/bot-request";
@@ -104,6 +105,9 @@ export default async function PublicLandingPageView({ params }: Props) {
   }
 
   const logoUrl = logoPublicUrl(page.brand.logoPath);
+  const imageUrl = logoPublicUrl(page.imagePath);
+  // CAP-12 (owner (1155) א): the Turnstile widget only while the form is flooded
+  const captchaSiteKey = page.form ? await landingPageFloodCaptcha(token, clientIp(await headers())) : null;
   const offer = page.template === "offer";
   const contact =
     page.phone || page.whatsapp ? (
@@ -134,7 +138,10 @@ export default async function PublicLandingPageView({ params }: Props) {
       <h2 id="lp-form" className="text-lead font-semibold">
         {page.template === "event" ? "הרשמה" : "השאירו פרטים"}
       </h2>
-      <PublicCardForm token={token} rep={page.business} submitPath={landingPageSubmitPath(token)} doneLine={page.thanks ?? "נחזור אליכם בהקדם."} submitLabel={page.buttonLabel} />
+      <PublicCardForm token={token} rep={page.business} submitPath={landingPageSubmitPath(token)} doneLine={page.thanks ?? "נחזור אליכם בהקדם."} submitLabel={page.buttonLabel}
+        captchaSiteKey={captchaSiteKey}
+        captchaAction={TURNSTILE_ACTIONS.landingPage}
+      />
       {/* LEGAL-2 (4): the privacy notice (section 11); the phone only when the page shows it */}
       <PublicPrivacyNotice contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
     </section>
@@ -153,6 +160,11 @@ export default async function PublicLandingPageView({ params }: Props) {
         >
           {page.subheadline ? <p className="mt-3 whitespace-pre-wrap break-words text-lead">{page.subheadline}</p> : null}
         </PublicBrandHeader>
+        {imageUrl ? (
+          // (1156) ב: the business's own image from the public bucket; its alt is the headline
+          // eslint-disable-next-line @next/next/no-img-element -- a customer's image from Storage, any size
+          <img src={imageUrl} alt={page.headline} className="mt-6 max-h-80 w-full rounded-lg border border-line object-cover" />
+        ) : null}
         {offer ? form : null}
         <Blocks page={page} />
         {contact}

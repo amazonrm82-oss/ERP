@@ -8,6 +8,7 @@ import { clientIp, keyedIpHash as keyedHash } from "@/lib/keyed-ip-hash";
 import { serverLog } from "@/lib/log-server";
 import { RATE_LIMITED_TEXT, rateLimitedJson } from "@/lib/public-rate-limit";
 import { createServiceClient } from "@/lib/supabase/service";
+import { floodCaptchaCheck, floodCaptchaSiteKey, type FloodCaptcha } from "@/features/intake/flood-captcha-server";
 
 import { publicLandingPageFrom, type PublicLandingPage } from "./public";
 
@@ -42,6 +43,17 @@ export async function getPublicLandingPage(token: string, ip: string | null): Pr
   return publicLandingPageFrom(data) ?? "not-found";
 }
 
+/**
+ * CAP-12 (owner (1155) א): the Turnstile site key while the page's form is flooded (public.public_form_captcha_needed, service_role
+ * only, a boolean), else null: the page then draws the widget. Not a view: nothing is counted.
+ */
+export async function landingPageFloodCaptcha(token: string, ip: string | null): Promise<FloodCaptcha | null> {
+  if (!TOKEN.test(token)) return null;
+  const service = createServiceClient();
+  if (!service) return null;
+  return floodCaptchaSiteKey("landing", token, () => service.rpc("public_form_captcha_needed", { p_kind: "landing", p_token: token, p_ip_hash: keyedIpHash(ip) }));
+}
+
 const MESSAGES = {
   notFound: "הדף לא נמצא או שאינו פעיל.",
   notConfigured: "הדף אינו זמין כרגע.",
@@ -53,9 +65,12 @@ const MESSAGES = {
   error: "משהו השתבש. נסו שוב בעוד רגע.",
 } as const;
 
-export type LandingPageReply = { ok: true } | { ok: false; message: string };
+// captcha: CAP-12, the Turnstile site key while the form is flooded and this send carried no valid token
+export type LandingPageReply = { ok: true } | { ok: false; message: string; captcha?: FloodCaptcha };
 
-const json = (status: number, reply: LandingPageReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
+// (1158) ב: never framed, no-referrer (next.config.ts sets the same for the page)
+const json = (status: number, reply: LandingPageReply) =>
+  Response.json(reply, { status, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 
 function text(value: unknown, max: number): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim().slice(0, max) : null;
@@ -90,13 +105,26 @@ export async function handleLandingPageSubmit(request: Request, token: string): 
   };
   if (!payload.full_name || (!payload.phone && !payload.email)) return json(400, { ok: false, message: MESSAGES.missing });
 
+  // CAP-12: only while the form is flooded, the send needs a valid Turnstile token. A refused send is still handed to the
+  // submit as spam with nothing in it (counted against the sender, nothing kept), so the flood holds while refused sends keep coming
+  const ipHash = keyedIpHash(clientIp(request.headers));
+  const flood = await floodCaptchaCheck(
+    "landing",
+    token,
+    () => service.rpc("public_form_captcha_needed", { p_kind: "landing", p_token: token, p_ip_hash: ipHash }),
+    body,
+    clientIp(request.headers),
+  );
+
   const { error } = await service.rpc("landing_page_submit", {
     p_token: token,
-    p_payload: payload as unknown as Json,
-    p_ip_hash: keyedIpHash(clientIp(request.headers)),
-    p_user_agent: request.headers.get("user-agent")?.slice(0, 300) ?? null,
-    p_is_spam: isSpam,
+    p_payload: (flood.ok ? payload : {}) as unknown as Json,
+    p_ip_hash: ipHash,
+    p_user_agent: flood.ok ? (request.headers.get("user-agent")?.slice(0, 300) ?? null) : null,
+    p_is_spam: !flood.ok || isSpam,
   });
+  // the submit's own "not found", "closed" and rate-limit answers win over the CAPTCHA refusal
+  const captchaRefusal = () => json(403, { ok: false, message: (flood as { message: string }).message, captcha: (flood as { captcha: FloodCaptcha }).captcha });
   if (error) {
     if (error.code === "P0002") return json(404, { ok: false, message: MESSAGES.notFound });
     if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });
@@ -104,9 +132,11 @@ export async function handleLandingPageSubmit(request: Request, token: string): 
     // intake_submit's own refusal of the business (it stopped taking leads between the page's check and the submit): the
     // same neutral answer as a page that is not available, never a 500
     if (error.code === "P0001") return json(503, { ok: false, message: MESSAGES.notConfigured });
+    if (!flood.ok) return captchaRefusal();
     await serverLog("error", "landing_page.submit_failed", { code: error.code, error: error.message });
     return json(500, { ok: false, message: MESSAGES.error });
   }
+  if (!flood.ok) return captchaRefusal();
   // spam is answered like the rest
   return json(200, { ok: true });
 }

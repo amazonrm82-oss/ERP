@@ -114,6 +114,24 @@ export async function setQrExternalBlockAction(orgId: string, blocked: boolean, 
 }
 
 /**
+ * CMP-06 (owner (1159) א): the emergency switch for one business's landing pages. Platform owner or support (aal2); the
+ * reason goes into the platform log; switching on tells the business's owners once with a fixed line. The same state again
+ * changes nothing.
+ */
+export async function setLandingPageBlockAction(orgId: string, blocked: boolean, _prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isUuid(orgId) || typeof blocked !== "boolean") return fail(SESSION_EXPIRED);
+  const reason = text(formData, "reason");
+  if (reason === "" || reason.length > 500) return fail("יש לכתוב סיבה (עד 500 תווים).", { values: formValues(formData) });
+  const { data, error } = await supabase.rpc("platform_set_landing_page_block", { p_org: orgId, p_blocked: blocked, p_reason: reason });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminOrg(orgId));
+  const changed = data && typeof data === "object" && !Array.isArray(data) && (data as Record<string, unknown>).changed === true;
+  if (!changed) return { ok: true, message: blocked ? "דפי הנחיתה כבר מושבתים." : "דפי הנחיתה כבר פעילים." };
+  return { ok: true, message: blocked ? "דפי הנחיתה של העסק הושבתו." : "דפי הנחיתה של העסק הוחזרו." };
+}
+
+/**
  * SMS-06 (owner, 18 November 2026): until a clearing provider is chosen, the platform owner loads a prepaid SMS pack by hand
  * (300 / 1,000 / 5,000 segments; logged in the platform log). The note is optional.
  */

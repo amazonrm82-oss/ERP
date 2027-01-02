@@ -46,6 +46,25 @@
 -- * public.link_preview_public (021641's body): the closed kind list gains 'landing' (a listed preview bot gets the display
 --   name and logo only, by app.landing_page_open); nothing else changes.
 -- * app.plan_key_defaults: _deal_currency.sql's body (the latest) plus "landing_pages": false and "max_landing_pages": 0.
+-- * Owner answers (1155) א - (1159) א (1 January 2027):
+--   (1155) CAP-12's flood CAPTCHA: public.public_form_captcha_needed (021386's body) gains kind 'landing' (the page by
+--   token, its own form, the sender scoped by app.landing_page_sender as intake_submit sees it); nothing else changes.
+--   (1156) one image per page: landing_pages.image_path, an object in the PUBLIC bucket org-logos in the business's own
+--   folder, '<org id>/<uuid>' (the logo's shape, so the bucket's existing storage policies, size cap and types hold; no new
+--   bucket and no storage policy change; like the logo it is not counted in storage_gb). Written by owners/admins through a
+--   column grant, checked like organizations.logo_path: app.landing_pages_image_check (invoker; the writer must see the
+--   object; hint landing_page:image). A replaced or cleared image, and a deleted page's image, go to app.orphan_files
+--   (bucket org-logos) like a replaced logo (app.landing_pages_image_orphans, definer; app.org_logo_path_shared skips a
+--   path a record file holds); app.orphan_claimable (021184's body) never claims a path a business's logo or any landing
+--   page still uses. landing_page_public answers `image` only when it lies in the page's own business folder.
+--   (1157) public.landing_page_link_create(org, page) (definer; owners/admins of a writable business): a new token, the
+--   old one answers not found at once; audited landing_page_link without the token. The row's audit trigger is split
+--   (landing_pages_audit insert or delete; landing_pages_audit_update only while the token is unchanged), as 021243.
+--   (1159) the platform's emergency switch, as QR's 021088: app.landing_page_blocks (no grants),
+--   public.platform_set_landing_page_block(org, blocked, reason) (owner/support, aal2; logged landing_pages.block|unblock;
+--   switching on tells the business's active owners once with a fixed line, never the reason),
+--   public.platform_landing_page_block(org) (every platform role, the admin card) and public.landing_pages_blocked(org) (a
+--   member's boolean). While on, app.landing_page_open answers false, so every page, submit and preview is "not found".
 -- The two forms checks are added NOT VALID here and validated in _landing_pages_validate.sql (RVW-136).
 --
 -- Every statement is safe to run twice. No drop statement, no delete, no escaped code point.
@@ -277,6 +296,8 @@ create table if not exists public.landing_pages (
   show_phone      boolean not null default true,
   show_whatsapp   boolean not null default true,
   show_form       boolean not null default true,
+  -- (1156) ב: '<org id>/<uuid>' in the public bucket org-logos (the logo's shape); checked by app.landing_pages_image_check
+  image_path      text check (image_path is null or app.org_logo_org(image_path) = organization_id),
   assign_mode     text not null default 'round_robin' check (assign_mode in ('owner', 'round_robin')),
   owner_id        uuid,
   team_id         uuid,
@@ -302,7 +323,7 @@ grant select, delete on public.landing_pages to authenticated;
 grant insert (organization_id, name, template, is_active, headline, subheadline, blocks, button_label, thanks_text,
               show_phone, show_whatsapp, show_form, assign_mode, owner_id, team_id) on public.landing_pages to authenticated;
 grant update (name, template, is_active, headline, subheadline, blocks, button_label, thanks_text,
-              show_phone, show_whatsapp, show_form, assign_mode, owner_id, team_id) on public.landing_pages to authenticated;
+              show_phone, show_whatsapp, show_form, assign_mode, owner_id, team_id, image_path) on public.landing_pages to authenticated;
 
 do $$
 begin
@@ -328,8 +349,53 @@ $$;
 
 create or replace trigger landing_pages_touch before update on public.landing_pages
   for each row execute function app.touch_row();
-create or replace trigger landing_pages_audit after insert or update or delete on public.landing_pages
+-- (1157) א: the row's audit never carries a new token (only landing_page_link_create changes it; no client grant on it)
+create or replace trigger landing_pages_audit after insert or delete on public.landing_pages
   for each row execute function app.audit_row();
+create or replace trigger landing_pages_audit_update after update on public.landing_pages
+  for each row when (old.token is not distinct from new.token) execute function app.audit_row();
+
+-- (1156) ב: the image must be an uploaded object of this business in org-logos. Security invoker: the writer must be able
+-- to see the object it points at (as app.organizations_branding_check).
+create or replace function app.landing_pages_image_check() returns trigger
+language plpgsql security invoker
+set search_path = ''
+as $$
+begin
+  if new.image_path is not null
+     and (tg_op = 'INSERT' or new.image_path is distinct from old.image_path)
+     and (app.org_logo_org(new.image_path) is distinct from new.organization_id
+          or not exists (select 1 from storage.objects o where o.bucket_id = 'org-logos' and o.name = new.image_path)) then
+    raise exception 'the image must be an uploaded image of this business' using errcode = 'P0001', hint = 'landing_page:image';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.landing_pages_image_check() from public, anon;
+grant execute on function app.landing_pages_image_check() to authenticated, service_role;
+
+create or replace trigger landing_pages_image_check before insert or update of image_path on public.landing_pages
+  for each row execute function app.landing_pages_image_check();
+
+-- (1156) ב: a replaced or cleared image, and a deleted page's image, go to the nightly cleanup like a replaced logo
+-- (019920's organizations_logo_orphans); app.orphan_claimable never claims a path still in use.
+create or replace function app.landing_pages_image_orphans() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if old.image_path is not null and app.org_logo_org(old.image_path) = old.organization_id
+     and (tg_op = 'DELETE' or new.image_path is distinct from old.image_path)
+     and not app.org_logo_path_shared(old.image_path) then
+    insert into app.orphan_files (storage_path, bucket) values (old.image_path, 'org-logos') on conflict do nothing;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+revoke all on function app.landing_pages_image_orphans() from public, anon, authenticated;
+
+create or replace trigger landing_pages_image_orphans after update of image_path or delete on public.landing_pages
+  for each row execute function app.landing_pages_image_orphans();
 
 -- The plan (key and quota) and the lead owner. The outsider guard first, so a person outside the business gets RLS's plain
 -- refusal and learns nothing about its plan or its people.
@@ -612,7 +678,30 @@ as $$
 $$;
 revoke all on function app.landing_page_sender(uuid, text) from public, anon, authenticated, service_role;
 
--- The one not-found rule: the page is on, the plan holds the key, the business's public pages are open
+-- ----------------------------------------------------------------------------
+-- (1159) א: the platform's emergency switch (as QR's 021088)
+-- ----------------------------------------------------------------------------
+create table if not exists app.landing_page_blocks (
+  organization_id uuid primary key references public.organizations (id) on delete cascade,
+  blocked         boolean not null,
+  reason          text not null check (char_length(reason) between 1 and 500),
+  changed_by      uuid,
+  changed_at      timestamptz not null default now()
+);
+alter table app.landing_page_blocks enable row level security;
+revoke all on app.landing_page_blocks from public, anon, authenticated, service_role;
+
+-- true while the platform has switched off the business's landing pages (internal helper, no grants)
+create or replace function app.landing_pages_off(p_org uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((select b.blocked from app.landing_page_blocks b where b.organization_id = p_org), false)
+$$;
+revoke all on function app.landing_pages_off(uuid) from public, anon, authenticated, service_role;
+
+-- The one not-found rule: the page is on, the plan holds the key, the business's public pages are open and the platform
+-- has not switched its landing pages off
 create or replace function app.landing_page_open(p_page public.landing_pages) returns boolean
 language sql stable security definer
 set search_path = ''
@@ -620,6 +709,7 @@ as $$
   select p_page.id is not null and p_page.is_active
      and app.org_public_pages_open(p_page.organization_id)
      and app.org_has_feature(p_page.organization_id, 'landing_pages')
+     and not app.landing_pages_off(p_page.organization_id)
 $$;
 revoke all on function app.landing_page_open(public.landing_pages) from public, anon, authenticated;
 
@@ -668,7 +758,9 @@ begin
            'phone', case when v_page.show_phone then nullif(btrim(o.phone), '') end,
            'whatsapp', case when v_page.show_whatsapp and v_phone_e164 ~ '^\+[1-9][0-9]{7,14}$' then substr(v_phone_e164, 2) end,
            -- the lead form: a business that takes leads (a read-only or suspended one does)
-           'form', v_page.show_form and app.org_takes_leads(o.id))
+           'form', v_page.show_form and app.org_takes_leads(o.id),
+           -- (1156) ב: the page's own image, only in its own business's folder of org-logos
+           'image', case when app.org_logo_org(v_page.image_path) = v_page.organization_id then v_page.image_path end)
     into v_result
     from public.organizations o
    where o.id = v_page.organization_id;
@@ -896,5 +988,205 @@ end;
 $function$;
 revoke all on function public.link_preview_public(text, text, text) from public, anon, authenticated;
 grant execute on function public.link_preview_public(text, text, text) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- (1156) ב: the cleanup never claims an image still in use (021184's body plus the landing pages line)
+-- ----------------------------------------------------------------------------
+create or replace function app.orphan_claimable(p_bucket text, p_path text) returns boolean
+language sql stable
+set search_path = ''
+as $$
+  select p_bucket = 'record-files'
+      or (p_bucket = 'avatars' and not exists (select 1 from public.profiles p where p.avatar_url = p_path))
+      or (p_bucket = 'org-logos' and app.org_logo_org(p_path) is not null
+          and not exists (select 1 from public.organizations o where o.logo_path = p_path)
+          and not exists (select 1 from public.landing_pages l where l.image_path = p_path))
+      or (p_bucket = 'job-files'
+          and not exists (select 1 from public.background_requests r where r.source_path = p_path or r.file_path = p_path))
+$$;
+revoke all on function app.orphan_claimable(text, text) from public, anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- (1155) א: CAP-12's flood CAPTCHA on the landing page's form (021386's body plus the 'landing' branch)
+-- ----------------------------------------------------------------------------
+create or replace function public.public_form_captcha_needed(p_kind text, p_token text, p_ip_hash text default null)
+returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_form   uuid;
+  v_sender text;
+  v_owner  uuid;
+begin
+  if p_token is null or p_token !~ '^[0-9a-f]{32}$' then
+    return false;
+  end if;
+  if p_kind = 'form' then
+    select f.id into v_form from public.forms f where f.token = p_token and f.kind = 'form';
+    v_sender := p_ip_hash;
+  elsif p_kind = 'widget' then
+    select w.id into v_owner from public.site_widgets w where w.token = p_token;
+    select f.id into v_form from public.forms f
+     where v_owner is not null and f.site_widget_id = v_owner and f.kind = 'widget';
+    v_sender := app.site_widget_sender(v_owner, p_ip_hash);
+  elsif p_kind = 'card' then
+    select c.id into v_owner from public.business_cards c where c.token = p_token;
+    select f.id into v_form from public.forms f
+     where v_owner is not null and f.business_card_id = v_owner and f.kind = 'card';
+    v_sender := app.business_card_sender(v_owner, p_ip_hash);
+  elsif p_kind = 'page' then
+    select b.id into v_owner from public.business_pages b where b.token = p_token;
+    select f.id into v_form from public.forms f
+     where v_owner is not null and f.business_page_id = v_owner and f.kind = 'page';
+    v_sender := app.business_page_sender(v_owner, p_ip_hash);
+  elsif p_kind = 'landing' then
+    select l.id into v_owner from public.landing_pages l where l.token = p_token;
+    select f.id into v_form from public.forms f
+     where v_owner is not null and f.landing_page_id = v_owner and f.kind = 'landing';
+    v_sender := app.landing_page_sender(v_owner, p_ip_hash);
+  else
+    return false;
+  end if;
+  if v_form is null then
+    return false;
+  end if;
+  if v_sender is not null and (
+    select count(*) from (
+      select 1 from public.form_submissions s
+       where s.form_id = v_form and s.ip_hash = v_sender and s.created_at > now() - interval '10 minutes'
+       limit app.public_form_captcha_sender_at()
+    ) x
+  ) >= app.public_form_captcha_sender_at() then
+    return true;
+  end if;
+  return (
+    select count(*) from (
+      select 1 from public.form_submissions s
+       where s.form_id = v_form and s.created_at > now() - interval '10 minutes'
+       limit app.public_form_captcha_form_at()
+    ) x
+  ) >= app.public_form_captcha_form_at();
+end;
+$$;
+revoke all on function public.public_form_captcha_needed(text, text, text) from public, anon, authenticated;
+grant execute on function public.public_form_captcha_needed(text, text, text) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- (1157) א: a new link for a landing page (as BIZ-01's business_page_link_create, 021243)
+-- ----------------------------------------------------------------------------
+create or replace function public.landing_page_link_create(p_org uuid, p_page uuid) returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_page uuid;
+  v_token text;
+begin
+  if not app.is_admin(p_org) then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  if not app.org_writable(p_org) then
+    raise exception 'the organization is read-only' using errcode = 'P0001', hint = 'org:read_only';
+  end if;
+  v_token := replace(gen_random_uuid()::text, '-', '');
+  update public.landing_pages l set token = v_token
+   where l.organization_id = p_org and l.id = p_page
+  returning l.id into v_page;
+  if v_page is null then
+    raise exception 'landing page not found' using errcode = 'P0002';
+  end if;
+  insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+  values (p_org, auth.uid(), 'landing_page_link', 'landing_pages', v_page, jsonb_build_object('link', 'created'));
+  return v_token;
+end;
+$$;
+revoke all on function public.landing_page_link_create(uuid, uuid) from public, anon;
+grant execute on function public.landing_page_link_create(uuid, uuid) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- (1159) א: the switch's platform functions and the member's boolean
+-- ----------------------------------------------------------------------------
+create or replace function public.platform_set_landing_page_block(p_org uuid, p_blocked boolean, p_reason text)
+returns jsonb
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_current boolean;
+  v_changed boolean := false;
+begin
+  perform app.require_platform(array['support']);
+  if p_blocked is null or char_length(v_reason) not between 1 and 500 then
+    raise exception 'a state and a reason (1..500) are required' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.organizations o where o.id = p_org) then
+    raise exception 'organization not found' using errcode = 'P0002';
+  end if;
+  -- one change at a time per business: the row is taken first; a business never switched has no row (= pages on)
+  select b.blocked into v_current from app.landing_page_blocks b where b.organization_id = p_org for update;
+  if v_current is null and p_blocked then
+    insert into app.landing_page_blocks (organization_id, blocked, reason, changed_by)
+    values (p_org, true, v_reason, auth.uid())
+    on conflict (organization_id) do nothing;
+    if found then
+      v_changed := true;
+    else
+      -- a parallel first switch won the insert: judge against its row
+      select b.blocked into v_current from app.landing_page_blocks b where b.organization_id = p_org for update;
+    end if;
+  end if;
+  if not v_changed then
+    if coalesce(v_current, false) = p_blocked then
+      return jsonb_build_object('blocked', p_blocked, 'changed', false);
+    end if;
+    update app.landing_page_blocks
+       set blocked = p_blocked, reason = v_reason, changed_by = auth.uid(), changed_at = now()
+     where organization_id = p_org;
+  end if;
+  perform app.log_platform(case when p_blocked then 'landing_pages.block' else 'landing_pages.unblock' end, p_org,
+    jsonb_build_object('reason', v_reason));
+  -- switching on tells the business's active owners once, with a fixed line (never the reason)
+  if p_blocked then
+    insert into public.notifications (organization_id, user_id, type, title, body)
+    select p_org, m.user_id, 'system', 'דפי הנחיתה של העסק הושבתו',
+           'צוות מקסוז השבית זמנית את דפי הנחיתה של העסק. לפרטים פנו לתמיכה.'
+      from public.memberships m
+     where m.organization_id = p_org and m.role = 'owner' and m.status = 'active';
+  end if;
+  return jsonb_build_object('blocked', p_blocked, 'changed', true);
+end;
+$$;
+revoke all on function public.platform_set_landing_page_block(uuid, boolean, text) from public, anon;
+grant execute on function public.platform_set_landing_page_block(uuid, boolean, text) to authenticated;
+
+create or replace function public.platform_landing_page_block(p_org uuid) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_row app.landing_page_blocks;
+begin
+  perform app.require_platform(array['support', 'finance', 'readonly']);
+  select * into v_row from app.landing_page_blocks b where b.organization_id = p_org;
+  if v_row.organization_id is null then
+    return jsonb_build_object('blocked', false);
+  end if;
+  return jsonb_build_object('blocked', v_row.blocked, 'reason', v_row.reason, 'changed_at', v_row.changed_at);
+end;
+$$;
+revoke all on function public.platform_landing_page_block(uuid) from public, anon;
+grant execute on function public.platform_landing_page_block(uuid) to authenticated;
+
+-- a member of the business learns one boolean; anyone else gets null
+create or replace function public.landing_pages_blocked(p_org uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select case when app.is_member(p_org) then app.landing_pages_off(p_org) end
+$$;
+revoke all on function public.landing_pages_blocked(uuid) from public, anon;
+grant execute on function public.landing_pages_blocked(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

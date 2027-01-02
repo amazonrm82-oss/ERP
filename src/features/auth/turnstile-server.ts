@@ -150,7 +150,7 @@ export function passesWhenUnavailable(action: TurnstileAction): boolean {
 // CAP-12 (owner (509) א): the public forms ask only during a flood, and then pass while Cloudflare cannot be asked (as the
 // sign-in): the flood is ours to judge, an outage of Cloudflare's is not the visitor's fault. A missing or malformed token
 // is still refused.
-const FLOOD_FORM_ACTIONS: ReadonlySet<TurnstileAction> = new Set(["public_form", "widget_form", "card_form", "page_form"]);
+const FLOOD_FORM_ACTIONS: ReadonlySet<TurnstileAction> = new Set(["public_form", "widget_form", "card_form", "page_form", "landing_form"]);
 
 // one line per reason and form a minute, so an attack does not flood the log
 const lastLogged = new Map<string, number>();

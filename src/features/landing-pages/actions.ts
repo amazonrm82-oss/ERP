@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { actionContext } from "@/lib/action-context";
-import { fail, formValues, invalid, type ActionResult, type FormState } from "@/lib/action-result";
+import { INVALID_ARGS } from "@/lib/action-args";
+import { fail, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
 import type { Json } from "@/lib/database.types";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { pick } from "@/lib/validation";
+import { isOrgLogoPath, LOGOS_BUCKET } from "@/features/branding/logo";
 
 import { landingPageEditPath, landingPagesSettingsPath } from "./paths";
 import { blocksFromForm, landingPageSchema, newLandingPageSchema } from "./schema";
@@ -76,4 +78,51 @@ export async function deleteLandingPageAction(orgId: string, pageId: string): Pr
   if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidatePath(landingPagesSettingsPath(orgId));
   redirect(landingPagesSettingsPath(orgId));
+}
+
+/**
+ * (1157) א: a new secret link for the page (owners and admins of a writable business; the database makes the token, the old
+ * link answers "not found" at once, and the audit entry holds no token).
+ */
+export async function newLandingPageLinkAction(orgId: string, pageId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, pageId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("landing_page_link_create", { p_org: orgId, p_page: pageId });
+  if (error) {
+    if (error.code === "42501") return fail("רק בעלים ומנהלי מערכת יוצרים קישור חדש לדף נחיתה.");
+    if (error.code === "P0002") return fail(NOT_FOUND_OR_FORBIDDEN);
+    return fail(dbErrorMessage(error, "לא הצלחנו ליצור קישור חדש. נסו שוב."));
+  }
+  if (typeof data !== "string") return fail("לא הצלחנו ליצור קישור חדש. נסו שוב.");
+  revalidatePath(landingPagesSettingsPath(orgId));
+  revalidatePath(landingPageEditPath(orgId, pageId));
+  return ok();
+}
+
+/**
+ * (1156) ב: the image the browser just uploaded to the business's folder of org-logos (the logo's path) becomes the page's
+ * image; the database checks the object again. The old one is removed with the admin's own rights (best effort; the nightly
+ * cleanup takes what is left, never an image still in use).
+ */
+export async function setLandingImageAction(orgId: string, pageId: string, path: string | null): Promise<ActionResult> {
+  const context = await actionContext(orgId, pageId);
+  if (!context.ok) return context;
+  if (path !== null && !isOrgLogoPath(path, orgId)) return fail(INVALID_ARGS);
+  const { supabase } = context;
+  const { data: before, error: readError } = await supabase.from("landing_pages").select("image_path").eq("organization_id", orgId).eq("id", pageId).maybeSingle();
+  if (readError) return fail(dbErrorMessage(readError));
+  const { data, error } = await supabase.from("landing_pages").update({ image_path: path }).eq("organization_id", orgId).eq("id", pageId).select("id");
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשמור את התמונה. נסו שוב."));
+  if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  const old = before?.image_path;
+  if (old && old !== path && isOrgLogoPath(old, orgId)) {
+    // never an image the logo or another page still uses
+    const [{ data: logo }, { data: others }] = await Promise.all([
+      supabase.from("organizations").select("id").eq("id", orgId).eq("logo_path", old).maybeSingle(),
+      supabase.from("landing_pages").select("id").eq("organization_id", orgId).eq("image_path", old).limit(1),
+    ]);
+    if (!logo && (others ?? []).length === 0) await supabase.storage.from(LOGOS_BUCKET).remove([old]);
+  }
+  revalidatePath(landingPageEditPath(orgId, pageId));
+  return ok();
 }

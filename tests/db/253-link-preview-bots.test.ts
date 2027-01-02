@@ -595,7 +595,9 @@ describe("link previews for preview bots (WAB-05)", () => {
     // app.landing_page_open, the landing page's own not-found rule; test 650 compares the two); every other branch unchanged
     "public.link_preview_public(text,text,text)": "5d4b201c37eaba3fd0af812c90d28b7d",
     // CMP-06 (_landing_pages.sql): kind 'landing'; its not-found rule is app.landing_page_open, shared with link_preview_public
-    "public.landing_page_public(text,text)": "a248e221d586c8d587618655b2e9a955",
+    // (which since owner (1159) א also holds the platform's switch); owner (1156) ב adds only the 'image' field of a found
+    // page (rechecked 2 January 2027: not-found and rate-limited branches unchanged; test 650 covers the switch and the image)
+    "public.landing_page_public(text,text)": "c9e2ad506a71464776ae9b9cde1389c8",
   };
 
   // LEGAL-2 (4), owner 12 November 2026: the hosted form and the booking page also answer `notice`, the business's display

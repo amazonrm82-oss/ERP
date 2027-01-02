@@ -217,6 +217,17 @@ export async function getPlatformOrg(orgId: string): Promise<Obj | null> {
   return data ? obj(data) : null;
 }
 
+/** CMP-06 (owner (1159) א): whether the platform switched off the business's landing pages (same shape as the QR switch). */
+export async function getLandingPageBlock(orgId: string): Promise<QrExternalBlock> {
+  const supabase = await createClient();
+  const data = obj(must(await supabase.rpc("platform_landing_page_block", { p_org: orgId }), "platform_landing_page_block"));
+  return {
+    blocked: data.blocked === true,
+    reason: typeof data.reason === "string" ? data.reason : null,
+    changedAt: typeof data.changed_at === "string" ? data.changed_at : null,
+  };
+}
+
 /** BIZ-03 (owner, 27 October 2026, answer (ה)): whether the platform switched off the business's external QR links. */
 export type QrExternalBlock = { blocked: boolean; reason: string | null; changedAt: string | null };
 

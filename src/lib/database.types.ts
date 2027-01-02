@@ -1114,6 +1114,7 @@ export type LandingPageRow = {
   show_phone: boolean;
   show_whatsapp: boolean;
   show_form: boolean;
+  image_path: string | null;
   assign_mode: string;
   owner_id: string | null;
   team_id: string | null;
@@ -1133,6 +1134,7 @@ export type LandingPageWrite = {
   show_phone?: boolean;
   show_whatsapp?: boolean;
   show_form?: boolean;
+  image_path?: string | null;
   assign_mode?: string;
   owner_id?: string | null;
   team_id?: string | null;
@@ -7454,6 +7456,10 @@ export type Database = {
       business_page_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       // CMP-06: the landing page and its lead form (service_role only)
       landing_page_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      landing_page_link_create: { Args: { p_org: string; p_page: string }; Returns: string };
+      landing_pages_blocked: { Args: { p_org: string }; Returns: boolean };
+      platform_landing_page_block: { Args: { p_org: string }; Returns: Json };
+      platform_set_landing_page_block: { Args: { p_org: string; p_blocked: boolean; p_reason: string }; Returns: Json };
       landing_page_submit: {
         Args: { p_token: string; p_payload: Json; p_ip_hash?: string | null; p_user_agent?: string | null; p_is_spam?: boolean };
         Returns: Json;
